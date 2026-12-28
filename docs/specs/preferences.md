@@ -70,9 +70,10 @@ button to save them: a setting is changed where it is used, and kept from then o
 - What is remembered: `prefs::tests::the_file_of_the_first_start_is_exactly_this`,
   `prefs::tests::every_changed_setting_is_saved_and_loaded`,
   `prefs::tests::a_setting_is_saved_even_if_it_stays_as_it_is`,
+  `app::tests::a_message_changes_at_most_one_setting`,
   `prefs::tests::round_trips_through_json`, `prefs::tests::json_round_trips_any_prefs`,
-  `app::tests::apply_preferences_restores_zoom_and_wrap`,
-  `app::tests::apply_preferences_restores_theme`,
+  `app::settings::tests::apply_preferences_restores_zoom_and_wrap`,
+  `app::settings::tests::apply_preferences_restores_theme`,
   `tests::boot_with_no_files_keeps_the_single_untitled_tab`,
   `tests::preferences_persist_across_a_simulated_restart`,
   `keyboard::tests::the_window_goes_by_the_right_settings`.
@@ -86,7 +87,7 @@ button to save them: a setting is changed where it is used, and kept from then o
   `prefs::tests::each_missing_field_gets_its_first_value`,
   `prefs::tests::nothing_gets_into_the_state_as_the_file_has_it`,
   `prefs::tests::parsing_arbitrary_text_never_panics`,
-  `app::tests::apply_preferences_clamps_out_of_range_font_size`,
+  `app::settings::tests::apply_preferences_clamps_out_of_range_font_size`,
   `prefs_file::tests::a_corrupt_config_loads_defaults_without_panicking`.
 - Saving safely: `io::tests::atomic_write_overwrites_and_leaves_no_temp`,
   `io::tests::replacing::a_save_that_ends_halfway_leaves_the_old_file_whole` (only on Linux),
@@ -95,7 +96,7 @@ button to save them: a setting is changed where it is used, and kept from then o
   `io::tests::atomic_write_replaces_a_read_only_file_that_is_no_link`,
   `io::tests::atomic_write_fails_for_a_link_that_leads_to_no_file_it_may_write` (all three not on
   Windows), `io::tests::replacing_on_windows::a_link_to_the_settings_stays` (only on Windows),
-  `prefs_file::tests::concurrent_pref_writes_coalesce_to_the_latest_snapshot`,
+  `prefs_file::tests::settings_changed_during_a_write_wait_for_it_and_the_newest_are_saved`,
   `prefs_file::tests::changes_during_a_write_are_written_next_and_only_the_newest`,
   `prefs_file::tests::a_write_replaces_the_old_file_and_always_ends`,
   `tests::the_shell_writes_the_users_settings_one_at_a_time`.
@@ -110,4 +111,5 @@ button to save them: a setting is changed where it is used, and kept from then o
 | #157 | Written down as it is today | accepted |
 | #262 | The core keeps the settings in one place: a new one needs its field, its first value and the message that changes it. The app and the file do not change | accepted |
 | #260 | One part of the issue: where the settings file is, and that only one write of it runs at a time, are in a file of their own, `crates/iced/src/prefs_file.rs`, not in `main.rs`. The app and the file do not change. The other parts of the issue come later | accepted |
+| #616 | The messages that change a setting are handled in a file of their own in the core, `crates/core/src/app/settings.rs`, with their tests (ADR-0280). What is saved, and which values are valid, stays in `crates/core/src/prefs.rs`. The app does the same as before. No new test: the tests move with the code | accepted |
 | #423 | A `preferences.json` that is a symbolic link stays a link with a change of a setting, and the file behind it is saved | accepted |

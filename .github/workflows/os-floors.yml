@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   check:
-    name: "supported-OS floors (#177)"
+    name: "oldest supported OS versions (#177)"
     runs-on: ubuntu-latest
     timeout-minutes: 30 # a database that hangs holds each lookup for over two minutes
     outputs:
@@ -44,7 +44,7 @@ jobs:
       # covers. The report (stdout) goes to the run summary and to the issue
       # job; the script's errors (stderr, such as a malformed floors file) go
       # to the summary too.
-      - name: check the floors
+      - name: check the oldest supported versions
         id: check
         env:
           OS_FLOORS_ONLINE: "1"
@@ -87,7 +87,7 @@ jobs:
   # self-test) sets no status, and GitHub's `==` turns a missing value into 0,
   # so `status == '0'` alone would close a live issue on such a run.
   issue:
-    name: "tracking issue"
+    name: "the issue that tracks the findings"
     needs: check
     if: >-
       ${{ !cancelled() &&
@@ -108,7 +108,7 @@ jobs:
       FINDINGS: ${{ needs.check.outputs.findings }}
       STATUS: ${{ needs.check.outputs.status }}
     steps:
-      - name: open, update or close the tracking issue
+      - name: open, update or close the issue
         run: |
           # Every open issue, matched on the exact title: a search could miss
           # an issue opened moments before, until GitHub's index catches up.

@@ -96,21 +96,21 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 
 ## Acceptance
 
-- The list: `tests::every_textop_label_maps_and_headers_stay_inert`.
+- The list: `tests::every_text_operation_in_the_list_does_what_it_says_and_headers_do_nothing`.
 - What it changes: `textops::tests::selection_scopes_the_op_and_line_ops_widen_to_whole_lines`,
   `textops::tests::a_line_op_leaves_out_a_line_the_selection_ends_at_the_start_of`,
   `textops::tests::line_ops_change_exactly_the_lines_with_a_selected_character`,
   `textops::tests::an_empty_last_line_is_still_selected_for_the_next_operation`,
   `textops::tests::reversing_selected_lines_twice_brings_them_back`,
   `textops::tests::character_op_touches_exactly_the_selection`,
-  `app::tests::text_operation_rewrites_the_whole_document_and_marks_it_dirty`,
-  `app::tests::text_operation_on_a_selection_reveals_the_transformed_span`,
-  `app::tests::whole_document_text_operation_does_not_reveal_a_selection`,
-  `app::tests::text_operation_is_a_single_undo_step_that_restores_exactly`,
-  `app::tests::a_no_op_text_operation_records_nothing`,
-  `app::find_bar::tests::a_text_operation_resets_the_stale_find_highlight`,
-  `app::tests::a_change_of_the_text_reaches_the_editor_the_title_and_the_search`,
-  `app::tests::the_find_bar_and_the_title_are_right_after_any_message`,
+  `app::text_operations::tests::text_operation_rewrites_the_whole_document_and_marks_it_dirty`,
+  `app::text_operations::tests::text_operation_on_a_selection_reveals_the_transformed_span`,
+  `app::text_operations::tests::whole_document_text_operation_does_not_reveal_a_selection`,
+  `app::text_operations::tests::text_operation_is_a_single_undo_step_that_restores_exactly`,
+  `app::text_operations::tests::a_text_operation_that_changes_nothing_records_nothing`,
+  `app::find_bar::tests::a_text_operation_clears_the_old_find_highlight`,
+  `app::tests::a_change_of_the_text_reaches_the_editor_and_the_search`,
+  `app::tests::the_find_bar_is_right_after_any_message`,
   `tests::a_text_operation_on_a_selection_in_text_with_a_cr_changes_the_selected_text`,
   `tests::a_text_operation_changes_only_the_word_or_line_that_was_clicked`,
   `tests::a_line_operation_keeps_whole_lines_selected_for_the_next_one`,
@@ -135,10 +135,10 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
   `textops::tests::removing_only_blank_lines_leaves_none_of_them_behind`,
   `textops::tests::removing_blank_lines_at_the_end_leaves_no_empty_line`,
   `textops::tests::removing_selected_blank_lines_matches_split_and_join`.
-- Lines that end in a carriage return: `app::tests::a_text_operation_ends_a_line_at_a_single_cr`,
-  `app::tests::a_text_operation_on_a_selection_ends_a_line_at_a_single_cr`,
-  `app::tests::removing_lines_leaves_the_endings_of_the_others_alone`,
-  `app::tests::a_line_removed_from_a_selection_takes_its_ending_with_it`,
+- Lines that end in a carriage return: `app::text_operations::tests::a_text_operation_ends_a_line_at_a_single_cr`,
+  `app::text_operations::tests::a_text_operation_on_a_selection_ends_a_line_at_a_single_cr`,
+  `app::text_operations::tests::removing_lines_leaves_the_endings_of_the_others_alone`,
+  `app::text_operations::tests::a_line_removed_from_a_selection_takes_its_ending_with_it`,
   `textops::tests::a_line_ending_that_was_not_selected_is_not_selected_afterwards`,
   `textops::tests::a_cr_file_is_treated_like_an_lf_file`,
   `tests::a_line_operation_sees_the_lines_the_editor_shows`,
@@ -164,3 +164,4 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 | #466 | After an operation on a selection, the caret is at the same end of it as before, so the view stays there | accepted |
 | #340 | If an operation leaves an empty line at the end of what was selected, the next one works on that line too, except at the end of a text without a final line ending | accepted |
 | #263 | What has to happen after a command changed the text is written down in one place for Undo, Redo, `Replace`, `All` and the text operations. The app does the same as before | accepted |
+| #616 | The text operations in the core are in a file of their own, `crates/core/src/app/text_operations.rs`, with their tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |

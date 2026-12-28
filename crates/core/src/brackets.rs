@@ -273,7 +273,7 @@ mod tests {
         /// It works both ways: if `partner` belongs to `here`, then a caret right
         /// after `partner` finds `here`.
         #[test]
-        fn matching_is_involutive(text in ".{0,300}", caret in 0usize..400) {
+        fn the_partner_of_a_bracket_leads_back_to_it(text in ".{0,300}", caret in 0usize..400) {
             if let Some(m) = match_at(&text, caret)
                 && let Some(p) = m.partner
             {

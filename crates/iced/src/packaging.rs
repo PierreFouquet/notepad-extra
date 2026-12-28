@@ -24,14 +24,14 @@ fn shipped_metadata_matches_the_crate_version() {
     .expect("read metainfo.xml");
     assert!(
         metainfo.contains(&format!(r#"<release version="{version}""#)),
-        "metainfo.xml has no <release> entry for {version} — bump it with the version"
+        "metainfo.xml has no <release> entry for {version}. Add one when the version goes up"
     );
 
     let man = std::fs::read_to_string(root.join("packaging/linux/notepad-extra.1"))
         .expect("read man page");
     assert!(
         man.contains(&format!("notepad-extra {version}")),
-        "man page .TH line is not at {version} — bump it with the version"
+        "the .TH line of the man page does not say {version}. Change it with the version"
     );
 }
 
@@ -121,10 +121,10 @@ fn every_package_describes_the_app_in_the_same_words() {
         (
             "Windows installer",
             installer,
-            "Description=\"Notepad Extra — small, fast, fully offline text and code editor\""
+            "Description=\"Notepad Extra: small, fast, fully offline text and code editor\""
                 .to_string(),
         ),
-        // A wrong encoding would garble that dash.
+        // A wrong encoding would garble any letter outside ASCII.
         (
             "Windows installer",
             installer,
@@ -632,7 +632,7 @@ fn declared_os_floors_match_the_support_floors_file() {
         + wxs.matches(&format!("WINDOWSBUILD &gt;= {build}")).count();
     assert_eq!(
         gates, 1,
-        "wix/main.wxs must gate on `WINDOWSBUILD >= {build}` (windows_min_build) exactly once"
+        "wix/main.wxs must check `WINDOWSBUILD >= {build}` (windows_min_build) exactly once"
     );
     assert!(
         wxs.contains(&windows),

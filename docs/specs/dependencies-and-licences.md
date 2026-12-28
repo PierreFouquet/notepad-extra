@@ -89,7 +89,7 @@ Which code from others the project uses, under which conditions, and how that is
 - Security: `.github/workflows/audit.yml`, every week `audit-weekly.yml`.
 - Libraries opened at run time: `both_linux_packages_declare_every_library_opened_at_runtime`.
 - Marked changes in the editor widget: `scripts/editor-marks.sh`, `scripts/editor-marks.sh --self-test`,
-  `every_documented_divergence_issue_has_a_marker`.
+  `every_issue_listed_here_has_a_marker`.
 - Tools: `the_packaging_tools_are_installed_at_their_pinned_versions`.
 - No crate compiles C code with `cc`: `scripts/no-c-code.sh`, `scripts/no-c-code.sh --self-test`.
 - That a new crate is needed, is pure Rust and opens no connection is checked by a reviewer.
@@ -110,3 +110,4 @@ Which code from others the project uses, under which conditions, and how that is
 | #488 | `proc-macro2` is on its newest release, 1.0.112 (ADR-0214) | accepted |
 | #204 | One generated file holds the licence texts of everything that is built into the app, and the licence check fails when it is out of date | accepted |
 | #266 | Every difference between our editor widget and iced's has its marker, and a script that compares the two checks it | accepted |
+| #296 | The scripts for licences and dependency lists, the files they make, and the descriptions of our crates say in plain words what they mean. The lists themselves are the same | accepted |

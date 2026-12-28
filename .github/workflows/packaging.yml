@@ -45,7 +45,7 @@ env:
 
 jobs:
   metadata:
-    name: "metainfo + desktop validate"
+    name: "check the metainfo and the desktop file"
     runs-on: ubuntu-latest
     timeout-minutes: 70 # apt's tries: ADR-0281
     steps:
@@ -58,7 +58,7 @@ jobs:
         run: desktop-file-validate packaging/linux/io.github.PierreFouquet.NotepadExtra.desktop
 
   releases:
-    name: "supported releases"
+    name: "list the supported releases"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -78,7 +78,7 @@ jobs:
 
   # ---- Linux ---------------------------------------------------------------
   linux-build:
-    name: "deb, rpm, AppImage — build (${{ matrix.arch }})"
+    name: "build the deb, rpm and AppImage (${{ matrix.arch }})"
     # Built on ubuntu-22.04 on purpose (ADR-0086). Mirrors release.yml. Do not bump the
     # runner alone: it moves together with the floor in packaging/support-floors.toml, by
     # 2027-04-17 (ADR-0081), and a test checks it against that floor.
@@ -123,7 +123,7 @@ jobs:
           if-no-files-found: error
 
   linux-smoke:
-    name: "${{ matrix.image }} (${{ matrix.arch }}) — install · launch"
+    name: "${{ matrix.image }} (${{ matrix.arch }}): install and open"
     needs: [releases, linux-build]
     strategy:
       fail-fast: false
@@ -141,12 +141,12 @@ jobs:
         with:
           name: linux-${{ matrix.arch }}
           path: target
-      - name: install the display servers for the launch
+      - name: install the display servers for opening the app
         run: sudo bash packaging/apt-install.sh xvfb weston x11-utils x11-apps
       - name: pull the system's image
         run: bash packaging/try-again.sh 15 1200 ${CONTAINER_ENGINE:-docker} pull --quiet "$IMAGE"
       # Every format is tried, so one run tells which of them work here.
-      - name: install and launch on X11 and Wayland
+      - name: install and open on X11 and Wayland
         run: |
           failed=0
           for format in $FORMATS; do
@@ -176,7 +176,7 @@ jobs:
 
   # ---- Windows -------------------------------------------------------------
   windows-build:
-    name: "msi, exe — build (${{ matrix.arch }})"
+    name: "build the msi and exe (${{ matrix.arch }})"
     strategy:
       fail-fast: false
       matrix:
@@ -206,7 +206,7 @@ jobs:
   # Windows Server 2025 is Windows 11 24H2's x86_64 sibling, the same build. Why no list
   # of releases: ADR-0183.
   windows-smoke:
-    name: "${{ matrix.system }}, ${{ matrix.arch }} packages — install · launch"
+    name: "${{ matrix.system }}, ${{ matrix.arch }} packages: install and open"
     needs: windows-build
     strategy:
       fail-fast: false
@@ -238,7 +238,7 @@ jobs:
 
   # ---- macOS ---------------------------------------------------------------
   macos-build:
-    name: "dmg — build (${{ matrix.arch }})"
+    name: "build the dmg (${{ matrix.arch }})"
     strategy:
       fail-fast: false
       matrix:
@@ -262,7 +262,7 @@ jobs:
           if-no-files-found: error
 
   macos-smoke:
-    name: "macOS ${{ matrix.version }} (${{ matrix.arch }}) — install · launch"
+    name: "macOS ${{ matrix.version }} (${{ matrix.arch }}): install and open"
     needs: [releases, macos-build]
     strategy:
       fail-fast: false

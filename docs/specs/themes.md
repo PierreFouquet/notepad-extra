@@ -38,9 +38,9 @@ The app has a light and a dark look, and one button to change between them.
 
 ## Acceptance
 
-- Changing and remembering: `app::tests::theme_defaults_to_light`,
-  `app::tests::toggle_theme_flips_and_persists`, `app::tests::apply_preferences_restores_theme`,
-  `app::tests::toggling_theme_leaves_documents_untouched`,
+- Changing and remembering: `app::settings::tests::theme_defaults_to_light`,
+  `app::settings::tests::toggle_theme_flips_and_persists`, `app::settings::tests::apply_preferences_restores_theme`,
+  `app::settings::tests::toggling_theme_leaves_documents_untouched`,
   `prefs::tests::theme_serialises_to_a_stable_wire_form`,
   `prefs::tests::missing_fields_fall_back_per_field`,
   `tests::theme_toggle_flips_core_and_maps_to_iced_theme`.

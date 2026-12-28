@@ -38,11 +38,11 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           key: ${{ matrix.platform }}
-      - name: build .deb + .rpm
+      - name: build .deb and .rpm
         run: |
           bash packaging/build-linux.sh deb
           bash packaging/build-linux.sh rpm
-      - name: build .AppImage (isolated)
+      - name: build .AppImage (a failure here does not stop the job)
         continue-on-error: true
         run: bash packaging/build-linux.sh appimage
       # The AppImage ships as the .tar.gz only (#189, ADR-0089).
@@ -51,7 +51,7 @@ jobs:
           mkdir -p dist
           cp target/debian/*.deb dist/
           cp target/generate-rpm/*.rpm dist/
-          cp target/appimage/*.AppImage.tar.gz target/appimage/source-of-appimage-* dist/ 2>/dev/null || echo "no AppImage (isolated step may have failed)"
+          cp target/appimage/*.AppImage.tar.gz target/appimage/source-of-appimage-* dist/ 2>/dev/null || echo "no AppImage (the step that builds it may have failed)"
           ls -1 dist/
       - name: upload onto the release
         if: github.event_name == 'release'
@@ -94,7 +94,7 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           key: ${{ matrix.platform }}
-      - name: build .app + .dmg
+      - name: build .app and .dmg
         run: bash packaging/build-macos.sh
       - name: collect packages
         run: |

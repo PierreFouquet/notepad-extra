@@ -162,7 +162,7 @@ mod tests {
     }
 
     #[test]
-    fn lf_join_is_identity() {
+    fn joining_with_lf_changes_nothing() {
         assert_eq!(EndOfLine::Lf.join("a\nb\n"), "a\nb\n");
     }
 

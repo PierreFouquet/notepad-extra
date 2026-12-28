@@ -599,7 +599,7 @@ mod tests {
                 removed: "é".into(),
                 inserted: "©".into()
             }),
-            "a suffix matching only mid-char must not shrink the span"
+            "bytes that match only inside a character stay part of the change"
         );
 
         // 'é' (C3 A9) and 'è' (C3 A8) in a longer text. The shared end "aa" must
@@ -612,7 +612,7 @@ mod tests {
                 removed: "é".into(),
                 inserted: "è".into()
             }),
-            "a genuine char-aligned suffix is preserved"
+            "whole characters at the end stay out of the change"
         );
     }
 
@@ -688,7 +688,7 @@ mod tests {
     }
 
     #[test]
-    fn undo_and_redo_on_empty_stacks_are_noops() {
+    fn undo_and_redo_with_nothing_to_undo_or_redo_do_nothing() {
         let mut h = History::new();
         let mut c = String::new();
         assert!(!undo(&mut h, &mut c));
@@ -697,7 +697,7 @@ mod tests {
     }
 
     #[test]
-    fn adjacent_typing_coalesces_into_one_step() {
+    fn letters_typed_one_after_the_other_are_one_step() {
         let mut h = History::new();
         let mut c = String::new();
         for word in ["h", "he", "hel", "hell", "hello"] {
@@ -835,7 +835,7 @@ mod tests {
     }
 
     #[test]
-    fn a_deletion_is_its_own_step_and_seals_typing() {
+    fn a_deletion_is_its_own_step_and_ends_the_run_of_typing() {
         let mut h = History::new();
         let mut c = String::new();
         type_into(&mut h, &mut c, "abc");
@@ -873,7 +873,7 @@ mod tests {
         undo(&mut h, &mut c); // back to "a", redo has "ab"
         assert_eq!(c, "a");
         type_into(&mut h, &mut c, "aX"); // type something else
-        assert!(!redo(&mut h, &mut c), "redo future must be gone");
+        assert!(!redo(&mut h, &mut c), "there must be nothing left to redo");
         assert_eq!(c, "aX");
     }
 
@@ -890,7 +890,7 @@ mod tests {
     }
 
     #[test]
-    fn typing_after_save_does_not_coalesce_into_the_saved_step() {
+    fn typing_after_a_save_starts_a_new_step() {
         let mut h = History::new();
         let mut c = String::new();
         type_into(&mut h, &mut c, "ab");
@@ -903,7 +903,7 @@ mod tests {
     }
 
     #[test]
-    fn coalescing_appends_in_place_and_keeps_the_step_id() {
+    fn more_typing_makes_the_step_longer_and_keeps_its_number() {
         // More typing makes the step longer but does not replace it: a step keeps
         // its number, and only the new letter is added.
         let mut h = History::new();
@@ -924,7 +924,7 @@ mod tests {
     // ---- History: depth cap ----
 
     #[test]
-    fn depth_cap_bounds_the_undo_stack() {
+    fn the_undo_stack_drops_its_oldest_steps_at_the_limit() {
         let mut h = History::new();
         let mut c = String::new();
         // Each of these ends with a line break, so each is a separate step.
@@ -932,7 +932,7 @@ mod tests {
             let next = format!("{c}{i}\n");
             type_into(&mut h, &mut c, &next);
         }
-        assert_eq!(h.undo_depth(), MAX_UNDO, "history is bounded");
+        assert_eq!(h.undo_depth(), MAX_UNDO, "the number of steps has a limit");
         // The oldest steps were dropped. Undoing everything goes back MAX_UNDO
         // steps and stops there, before it reaches the start of the session.
         let mut undone = 0;
@@ -941,6 +941,10 @@ mod tests {
         }
         assert_eq!(undone, MAX_UNDO);
         assert!(c.starts_with("0\n") && c.ends_with("199\n"), "{c:?}");
-        assert_eq!(c.lines().count(), 200, "the 200 evicted steps stay applied");
+        assert_eq!(
+            c.lines().count(),
+            200,
+            "the 200 steps that were dropped stay applied"
+        );
     }
 }

@@ -99,13 +99,13 @@ belongs to its file, so switching away and back changes nothing.
 
 - Start, new and opened files: `app::tests::starts_with_one_blank_untitled_tab`,
   `tests::new_tab_adds_and_focuses_a_blank_buffer`, `ui_tests::clicking_new_opens_a_second_tab`,
-  `app::tests::opening_into_pristine_blank_reuses_the_tab`,
+  `app::tests::opening_into_an_untouched_blank_tab_reuses_it`,
   `app::tests::a_save_of_the_blank_tab_does_not_reach_the_file_that_took_its_place`,
   `app::tests::opening_after_edit_adds_a_tab`,
   `app::tests::dropping_many_files_reuses_the_blank_once_then_appends`,
-  `app::tests::a_blank_tab_whose_encoding_was_picked_is_not_pristine`.
+  `app::tests::a_blank_tab_whose_encoding_was_picked_does_not_count_as_untouched`.
 - A file that is already open: `app::tests::a_file_that_is_open_is_not_opened_again`,
-  `app::tests::active_index_and_nonempty_invariants_hold`,
+  `app::tests::there_is_always_a_tab_and_the_active_one_exists`,
   `tests::opening_a_file_that_is_open_goes_to_its_tab`,
   `tests::opening_a_file_that_is_open_checks_it_on_the_disk`,
   `tests::a_file_that_is_open_by_another_path_is_found_too`,
@@ -116,19 +116,22 @@ belongs to its file, so switching away and back changes nothing.
   `app::tests::a_click_on_a_tab_and_another_file_do_not_keep_a_tab_that_waits_to_close`.
 - Names: `document::tests::title_is_the_basename_or_untitled`,
   `app::tests::title_is_the_basename_not_the_full_path`,
-  `tests::tab_names_borrow_clean_titles_and_allocate_only_the_dirty_marker`,
+  `tests::the_name_of_a_saved_tab_is_not_copied_and_an_unsaved_one_gets_a_dot`,
   `tests::title_keeps_dirty_marker_and_app_name_across_updates`,
   `document::tests::a_name_that_is_not_utf_8_is_shown_with_a_replacement_character`,
   `app::tests::a_file_whose_name_is_not_utf_8_gets_its_language`.
+- The window title: `tests::title_keeps_dirty_marker_and_app_name_across_updates`,
+  `tests::starts_with_one_untitled_tab`, `tests::emptying_a_new_doc_again_clears_the_dirty_dot`,
+  `tests::boot_opens_cli_files_one_tab_each_and_focuses_the_last`.
 - What a tab keeps: `tests::switching_tabs_swaps_the_editor_buffer`,
   `tests::switching_tabs_restores_the_caret`,
-  `app::tests::language_override_is_per_tab_and_restored_on_switch`,
-  `app::find_bar::tests::switching_tabs_repoints_find_at_the_new_document`.
-- Closing: `ui_tests::clicking_the_in_tab_close_glyph_closes_a_clean_tab`,
+  `app::language_and_encoding::tests::language_override_is_per_tab_and_restored_on_switch`,
+  `app::find_bar::tests::switching_tabs_makes_find_search_the_new_document`.
+- Closing: `ui_tests::clicking_the_close_button_in_a_tab_closes_a_clean_tab`,
   `app::tests::closing_a_clean_tab_needs_no_confirmation`,
-  `app::tests::closing_last_tab_leaves_a_fresh_blank`,
-  `app::tests::closing_a_tab_before_a_middle_active_shifts_focus_left`,
-  `tests::closing_the_active_tab_keeps_the_survivor_caret`,
+  `app::tests::closing_the_last_tab_leaves_a_new_blank_one`,
+  `app::tests::closing_a_tab_left_of_the_active_one_keeps_the_same_tab_active`,
+  `tests::closing_the_active_tab_keeps_the_caret_of_the_tab_that_stays`,
   `app::tests::a_second_close_of_the_same_tab_closes_nothing`,
   `keyboard::tests::a_double_click_on_the_close_button_of_a_tab_closes_one_tab`.
 - Tabs that do not fit: `tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`,
@@ -137,13 +140,15 @@ belongs to its file, so switching away and back changes nothing.
   `ui_tests::the_wheel_scrolls_a_long_list_of_tabs`,
   `ui_tests::closing_a_saved_tab_in_the_list_leaves_the_list_open`,
   `ui_tests::a_question_an_error_a_drag_or_a_resize_closes_an_open_menu`.
-- Many tabs: `stress::hundreds_of_open_operations_stay_bounded`.
+- Many tabs: `stress::hundreds_of_opened_files_get_a_tab_each`.
 - A window of another size, and `▾ N more`:
   `ui_tests::the_tabs_follow_the_size_of_the_window_and_more_lists_the_others`.
 - No test: the tab on the right becomes active when the active tab in the middle closes.
 - No test: the system is asked for real paths only if a file has the same time and size as that of a
   tab, or if the file of a tab is known to have changed. Other capital letters are tested only on a disk
   that does not tell them apart.
+- No test: the window of the running app follows the title after a change. The window check looks at
+  the title only at the start, and `evals/unsaved-changes.md` looks at the `•`.
 - First contact: `evals/tabs.md`.
 
 ## Changes
@@ -156,3 +161,4 @@ belongs to its file, so switching away and back changes nothing.
 | #409 | Opening a file whose tab waits for a save to close it keeps the tab open | accepted |
 | #199 | A file whose name is not valid UTF-8 is shown with its name and a replacement character, and gets its language | accepted |
 | #529 | A click on the `×` of a tab names its document, so a double-click on the strip in a busy app no longer closes the next tab too | accepted |
+| #595 | The window works out its title from the active tab itself, and the core no longer sends it. The title says the same as before | accepted |

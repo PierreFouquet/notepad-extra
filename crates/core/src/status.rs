@@ -237,7 +237,7 @@ mod tests {
         /// numbers fit together: the caret's line exists, and no more is selected
         /// than there is.
         #[test]
-        fn status_is_always_sane(
+        fn the_status_bar_counts_no_more_than_the_text_has(
             text in ".{0,300}",
             caret in 0usize..400,
             selection in proptest::option::of((0usize..400, 0usize..400)),

@@ -566,12 +566,12 @@ impl Document {
         assert_eq!(
             self.totals,
             Totals::of(&self.content),
-            "chars/words/CRs drifted"
+            "the count of chars, words or CRs is wrong"
         );
         assert_eq!(
             self.line_starts,
             line_starts(&self.content),
-            "line index drifted"
+            "the line index is wrong"
         );
         assert_eq!(self.line_count(), find::line_count(&self.content));
         assert_ne!(
@@ -750,7 +750,7 @@ mod tests {
         assert!(d.undo().is_some());
         assert_eq!(d.content(), "ab\ncd");
         assert!(!d.dirty());
-        assert!(d.undo().is_none(), "the stack is drained");
+        assert!(d.undo().is_none(), "there is nothing left to undo");
         d.assert_derived_data_matches_recount();
     }
 
@@ -855,7 +855,7 @@ mod tests {
         let undone = d.undo().expect("a step to undo");
         assert_eq!(undone.at, 7);
         assert_eq!(d.content(), "one\ntwo");
-        assert!(!d.dirty(), "back on the saved bytes → clean");
+        assert!(!d.dirty(), "the saved text is back, so nothing is unsaved");
         d.assert_derived_data_matches_recount();
         let redone = d.redo().expect("a step to redo");
         assert_eq!(redone.inserted, "\nthree");
@@ -866,7 +866,7 @@ mod tests {
     }
 
     #[test]
-    fn mark_saved_adopts_the_text_and_encoding_as_the_baseline() {
+    fn mark_saved_makes_the_text_and_encoding_the_saved_ones() {
         let mut d = doc("a");
         d.commit("ab".into());
         d.encoding = FileEncoding::from_label("Windows-1252").unwrap();
@@ -900,7 +900,7 @@ mod tests {
     }
 
     #[test]
-    fn a_clean_document_holds_no_baseline_copy_and_the_first_edit_moves_one_in() {
+    fn a_clean_document_holds_its_text_once_and_the_first_edit_copies_nothing() {
         // The saved text of a loaded document is its content, so there is no copy
         // (#140).
         let mut d = doc("saved");
@@ -961,7 +961,7 @@ mod tests {
     }
 
     #[test]
-    fn a_load_trims_the_decode_slack_the_first_edit_would_keep() {
+    fn a_load_gives_back_spare_memory_that_the_first_edit_would_keep() {
         // A decoded file comes in memory reserved for the worst case, and the first
         // edit keeps that memory as the saved text (#140). So the load must give
         // back what is not needed.
@@ -970,7 +970,7 @@ mod tests {
         let (text, encoding, _) = read.unwrap();
         assert!(
             text.capacity() > text.len(),
-            "the decode leaves slack to trim"
+            "the decoded text has spare memory to give back"
         );
         let mut d = Document::blank(1);
         d.load(text, EndOfLine::Lf, encoding, false, None);
@@ -980,7 +980,7 @@ mod tests {
             .saved
             .text
             .as_ref()
-            .expect("dirty, so the baseline is held");
+            .expect("the document is unsaved, so it keeps the saved text");
         assert_eq!(saved, "café");
         assert_eq!(saved.capacity(), saved.len());
     }
@@ -1070,7 +1070,11 @@ mod tests {
         d.path = Some(PathBuf::from("/deep/path/to/notes.txt"));
         assert_eq!(d.title(), "notes.txt");
         d.path = Some(PathBuf::from("dir/"));
-        assert_eq!(d.title(), "Untitled", "an empty basename falls back");
+        assert_eq!(
+            d.title(),
+            "Untitled",
+            "a path without a file name gives \"Untitled\""
+        );
         d.manual_lang = Some("Rust");
         assert_eq!(d.language(), "Rust");
     }

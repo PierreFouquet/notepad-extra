@@ -127,16 +127,21 @@ decision to the user.
 - If parts of the file could not be read, the question says that as well; see
   [encodings](encodings.md).
 - The question goes away when the file is read again, and then it counts as cancelled. It also goes
-  away when a save of the file that was still running is done, and then closing or quitting goes on.
-  What was typed since that save began stays unsaved. The question stays if the tab has another file by
-  now, for example after `Save As…`, or if another tab is about to write over the same one.
-- Each answer is about the tab the question names, even if another one is active. `Overwrite` writes
-  its text, and `Save As…` shows the file picker for it. If the tab has no file any more, `Overwrite` asks
-  for a place; see [unsaved changes](unsaved-changes.md).
+  away when a save of the tab that was still running is done, and then closing or quitting goes on. That
+  is so even if it is a `Save As…` to another file, and nothing is written to the file of the question
+  then (#629). What was typed since that save began stays unsaved. The question stays if the tab had
+  already left the file of that save, and while another tab is about to write over the tab's file.
+- The question has the name of the file that it is about. `Overwrite` writes the tab's text to that file,
+  also if the tab goes to another one by then. After that the tab belongs to the file of the question.
+- Each answer is about the tab of the question, even if another one is active. `Overwrite` writes its
+  text, and `Save As…` shows the file picker for it. If the tab has no file any more, `Overwrite` asks for
+  a place; see [unsaved changes](unsaved-changes.md).
 - `Overwrite` is about the file as it was when the question came up. If another program has changed it
   again since then, or has only touched it, the app asks again. So `Overwrite` does nothing for a file that
   changes faster than the user can answer, such as a log that gets a line each second. `Save As…` with the
   same name overwrites such a file.
+- For a file that is not the tab's, the save fails with a message instead (#628), and the tab stays unsaved.
+  If the app has not looked at such a file yet when `Overwrite` is chosen, it asks again.
 - If the tab was closed with `Don’t Save` during the save, was loaded again meanwhile, or has gone to
   another file, nobody can be asked. The file is left alone then, a message says so, and neither the tab
   closes nor the app quits. In the first two cases the text that the user had saved comes back as a new
@@ -189,6 +194,8 @@ decision to the user.
   deleted it also says that it changed. It also stays when the file gets its old content back. If
   parts of the file could not be read, the app asks about overwriting it even after `Keep in
   editor`.
+- #627: the question says `changed on disk since you opened it` also about a file that was never opened,
+  such as one that another tab is just saving to.
 - #319: an Arabic or Hebrew file name turns the whole question around.
 - #314: if two open files have the same name, the question about overwriting does not say which one
   it is about.
@@ -210,12 +217,12 @@ decision to the user.
   `watch::tests::a_save_is_reported_once_and_soon`,
   `watch::tests::a_change_is_reported_while_a_folder_is_never_quiet`,
   `watch::tests::a_sibling_change_maps_back_to_the_open_file_in_that_dir`,
-  `watch::tests::a_write_through_a_symlink_target_still_surfaces_the_open_file`,
+  `watch::tests::a_write_through_a_symlink_target_still_reports_the_open_file`,
   `watch::tests::a_link_is_reported_once_for_events_in_its_own_and_its_targets_folder`,
   `watch::tests::a_directory_refused_at_the_native_watch_limit_is_polled_instead`,
-  `watch::tests::a_change_surfaces_by_polling_when_the_native_watcher_cannot_start`,
+  `watch::tests::a_change_is_found_by_polling_when_the_native_watcher_cannot_start`,
   `watch::tests::every_directory_is_polled_when_the_native_watcher_cannot_start`,
-  `tests::the_watch_set_tracks_open_titled_tabs`.
+  `tests::the_watched_files_are_those_of_the_open_titled_tabs`.
 - The look at all open files: `tests::a_change_right_before_a_new_watch_is_announced`,
   `tests::a_change_while_the_file_is_loaded_is_announced`,
   `tests::a_change_that_keeps_the_size_is_announced_even_if_the_file_is_just_being_loaded`,
@@ -264,11 +271,11 @@ decision to the user.
   `tests::a_new_watch_does_not_announce_our_own_save`,
   `tests::a_new_watch_does_not_repeat_what_was_answered`,
   `tests::a_new_watch_announces_nothing_for_a_pipe_or_a_system_file_that_stays_the_same`.
-- The text stays: `app::tests::watch_verdicts_never_touch_the_buffer`,
+- The text stays: `app::tests::what_the_watch_finds_never_changes_the_text`,
   `app::tests::external_change_while_clean_marks_modified_without_touching_the_buffer`,
   `app::tests::external_change_while_dirty_preserves_unsaved_edits`,
   `app::tests::a_deleted_file_is_marked_gone_and_keeps_the_buffer`.
-- The announcement: `tests::a_disk_change_arms_the_reload_bar_for_a_clean_tab`,
+- The announcement: `tests::a_disk_change_marks_a_clean_tab_as_changed`,
   `tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`,
   `tests::dialogs_writes_and_the_watcher_answer_for_their_own_tab`,
   `tests::reload_is_not_offered_while_quitting_waits_for_a_write`,
@@ -336,9 +343,9 @@ decision to the user.
   `tests::a_reload_keeps_the_encoding_the_file_was_reopened_in`.
 - The user and another program change one file, in random orders:
   `tests::no_content_of_another_program_is_lost_in_any_order`.
-- Saving over a change: `app::tests::stale_save_guard_prompts_before_overwriting_a_changed_file`,
-  `app::tests::save_as_to_a_new_path_ignores_a_stale_status`,
-  `tests::saving_over_a_changed_file_raises_then_cancels_the_overwrite_bar`,
+- Saving over a change: `app::tests::a_save_asks_before_it_overwrites_a_changed_file`,
+  `app::tests::save_as_to_a_new_path_ignores_what_is_known_about_the_old_file`,
+  `tests::saving_over_a_changed_file_shows_the_overwrite_bar_and_cancel_closes_it`,
   `tests::loading_a_tab_again_withdraws_the_question_about_overwriting_its_file`,
   `ui_tests::overwrite_bar_cancel_button_abandons_the_write`,
   `ui_tests::overwrite_bar_overwrite_button_writes_the_file`,

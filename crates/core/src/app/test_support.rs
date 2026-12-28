@@ -38,7 +38,7 @@ pub(super) fn meta(hash: u64, len: u64) -> DiskMeta {
 /// edited in the meantime.
 pub(super) fn saved(state: &mut State, id: TabId, path: &str) -> Vec<Effect> {
     if asked(&save_as(state, id, path)) == [id] {
-        update(state, Message::OverwriteConfirmed { id, look: None });
+        overwrite(state, id, None);
     }
     let doc = state.doc_mut(id).unwrap();
     let done = Message::FileSaved {
@@ -49,6 +49,14 @@ pub(super) fn saved(state: &mut State, id: TabId, path: &str) -> Vec<Effect> {
         encoding: doc.encoding,
     };
     update(state, done)
+}
+
+/// The user presses `Overwrite` in the question about document `id`.
+pub(super) fn overwrite(state: &mut State, id: TabId, look: Option<Look>) -> Vec<Effect> {
+    let doc = state.docs.iter().find(|d| d.id == id);
+    let asked = doc.and_then(|d| file_of(state, d));
+    let path = asked.cloned().unwrap_or_default();
+    update(state, Message::OverwriteConfirmed { id, path, look })
 }
 
 /// The user picks `path` for document `id` in the save dialog.
@@ -84,4 +92,14 @@ pub(super) fn asked(fx: &[Effect]) -> Vec<TabId> {
             _ => None,
         })
         .collect()
+}
+
+/// The `FileEncoding` with this label in the list.
+pub(super) fn enc(label: &str) -> FileEncoding {
+    FileEncoding::from_label(label).expect("known encoding label")
+}
+
+/// The first `WriteFile` among the effects, if there is one.
+pub(super) fn write_file(fx: &[Effect]) -> Option<&Effect> {
+    fx.iter().find(|e| matches!(e, Effect::WriteFile { .. }))
 }

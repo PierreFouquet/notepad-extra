@@ -229,7 +229,7 @@ mod tests {
     use super::PAUSE;
     use crate::keyboard::tests::{App, changed_on_disk, click_at, moved, opened, tap};
     use crate::large_file::tests::long_line;
-    use crate::tests::{keep, read_as};
+    use crate::tests::{keep, overwrite_click, read_as};
     use crate::{CloseChoice, Message, OverwriteChoice, QuitChoice};
     use iced::{Event, Point, Vector, window};
     use iced_test::simulator::click;
@@ -252,6 +252,26 @@ mod tests {
             self.send(opened(&path(name), "text"));
             self.types("x");
             self.shell.core.active_doc().id
+        }
+
+        /// The first tab and a new one are saved as `name`, and Ctrl+S in the first one asks
+        /// about that file. The window is drawn only after all of that, so that a question
+        /// about another file takes the place of an open one with nothing in between.
+        fn saves_behind_another_tab(&mut self, name: &str) {
+            let pick = |id| {
+                let path = Some(path(name).into());
+                Message::SavePicked { id, path }
+            };
+            let ids = self.shell.core.docs.iter().map(|doc| doc.id);
+            let (first, next) = (self.shell.core.docs[0].id, ids.max().unwrap() + 1);
+            self.carry_out(vec![
+                pick(first),
+                Message::Core(core::Message::NewTab),
+                pick(next),
+                Message::TabSelected(0),
+                Message::Core(core::Message::SaveRequested),
+            ]);
+            self.draws();
         }
 
         /// The same, and another program has changed the file.
@@ -331,9 +351,8 @@ mod tests {
         }
     }
 
-    fn overwrite(id: TabId) -> Message {
-        let choice = OverwriteChoice::Overwrite;
-        Message::OverwriteChoiceMade { id, choice }
+    fn overwrite(app: &App, id: TabId) -> Message {
+        overwrite_click(&app.shell, id, OverwriteChoice::Overwrite)
     }
 
     fn large(name: &str) -> Message {
@@ -437,7 +456,7 @@ mod tests {
         // The app looks whether a file that was gone is really there again.
         let there = tempfile::NamedTempFile::new().expect("a file");
         type Way<'a> = (&'a str, App, &'a dyn Fn(&mut App), &'a [&'a str]);
-        let ways: [Way; 13] = [
+        let ways: [Way; 14] = [
             (
                 "Overwrite for the first of two files while quitting",
                 with_question(|app| {
@@ -448,9 +467,17 @@ mod tests {
                 }),
                 &|app| {
                     let first = app.shell.core.docs[0].id;
-                    app.send(overwrite(first));
+                    app.send(overwrite(app, first));
                     app.send(saved(app, first, "xtext"));
                 },
+                &["Overwrite", "Save As…", "Cancel"],
+            ),
+            (
+                "A question about another file that the tab is saved to",
+                with_question(|app| {
+                    app.saves_behind_another_tab("b.txt");
+                }),
+                &|app| app.saves_behind_another_tab("d.txt"),
                 &["Overwrite", "Save As…", "Cancel"],
             ),
             (
@@ -458,7 +485,7 @@ mod tests {
                 with_question(asks_to_overwrite),
                 &|app| {
                     let id = app.shell.core.active_doc().id;
-                    app.send(overwrite(id));
+                    app.send(overwrite(app, id));
                     app.send(held_back(app, id));
                 },
                 &["Overwrite", "Save As…", "Cancel"],
@@ -472,7 +499,7 @@ mod tests {
                 }),
                 &|app| {
                     let notes = app.shell.core.docs[0].id;
-                    app.send(overwrite(notes));
+                    app.send(overwrite(app, notes));
                     app.send(saved(app, notes, "xtext"));
                 },
                 &["Reload", "Keep mine", "Save As…"],
@@ -732,7 +759,7 @@ mod tests {
         let mut app = with_question(asks_to_overwrite);
         let id = app.shell.core.active_doc().id;
         let choice = OverwriteChoice::Cancel;
-        app.carry_out(vec![Message::OverwriteChoiceMade { id, choice }]);
+        app.carry_out(vec![overwrite_click(&app.shell, id, choice)]);
         app.carry_out(vec![Message::Core(core::Message::SaveRequested)]);
         app.draws();
         assert!(!app.answers("Overwrite"));

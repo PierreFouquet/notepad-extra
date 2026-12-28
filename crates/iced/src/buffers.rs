@@ -456,7 +456,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_editor_cache_reconciles_whenever_its_keys_drift_from_the_docs() {
+    fn the_editor_buffers_are_put_right_whenever_they_do_not_match_the_documents() {
         // `sync` runs with every message to the core (#126). It does nothing when there
         // is already one buffer for each document, and only then. This test breaks that
         // in each possible way. In the app, a new tab leaves a buffer missing.
@@ -476,7 +476,11 @@ pub(crate) mod tests {
         // A buffer without a document is removed.
         buffers.0.insert(u64::MAX, content_of("ghost"));
         assert!(buffers.sync(&state.docs));
-        assert_eq!(ids(&buffers), vec![first, second], "an orphan is pruned");
+        assert_eq!(
+            ids(&buffers),
+            vec![first, second],
+            "a buffer without a document is removed"
+        );
 
         // A missing buffer is made again from the document's text.
         buffers.0.remove(&first);
@@ -484,7 +488,7 @@ pub(crate) mod tests {
         assert_eq!(
             ids(&buffers),
             vec![first, second],
-            "a missing one is recreated"
+            "a missing buffer is made again"
         );
 
         // As many buffers as documents, but one belongs to no document and one is
@@ -495,12 +499,12 @@ pub(crate) mod tests {
         assert_eq!(
             ids(&buffers),
             vec![first, second],
-            "a swapped key is reconciled, not mistaken for in-step"
+            "a buffer of no document is noticed although the number is right"
         );
         assert_eq!(
             buffers.get(first).text().trim_end(),
             "",
-            "the buffer comes back from the (blank) document, not the stray"
+            "the buffer has the text of the (blank) document, not of the extra buffer"
         );
     }
 

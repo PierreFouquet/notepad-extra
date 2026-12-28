@@ -421,7 +421,7 @@ mod tests {
         }
         assert!(
             seen,
-            "a real modification to a watched file should surface as a batch"
+            "a real modification to a watched file should be reported"
         );
     }
 
@@ -430,7 +430,7 @@ mod tests {
     /// has to be reported for `link.md`.
     #[cfg(unix)]
     #[test]
-    fn a_write_through_a_symlink_target_still_surfaces_the_open_file() {
+    fn a_write_through_a_symlink_target_still_reports_the_open_file() {
         for other_folder in [false, true] {
             // Where the link points, from the folder that it is in.
             let target = ["real.md", "../there/real.md"][usize::from(other_folder)];
@@ -460,7 +460,7 @@ mod tests {
             });
             assert!(
                 seen,
-                "editing a symlink's target must surface the opened symlink path \
+                "editing a symlink's target must report the path of the link that was opened \
                  (target in another folder: {other_folder})"
             );
         }
@@ -691,7 +691,7 @@ mod tests {
             }
             assert!(
                 seen,
-                "a change should surface while {} is written all the time",
+                "a change should be reported while {} is written all the time",
                 log.display()
             );
         }
@@ -1207,16 +1207,16 @@ mod tests {
     fn a_directory_refused_at_the_native_watch_limit_is_polled_instead() {
         assert!(
             a_change_surfaces_with::<AtLimit>(),
-            "a change in a directory refused at the watch limit should surface by polling"
+            "a change in a directory refused at the watch limit should be found by polling"
         );
     }
 
     /// A change is still noticed if the system's watcher cannot start (#175).
     #[test]
-    fn a_change_surfaces_by_polling_when_the_native_watcher_cannot_start() {
+    fn a_change_is_found_by_polling_when_the_native_watcher_cannot_start() {
         assert!(
             a_change_surfaces_with::<Unstartable>(),
-            "a change should surface by polling when the native watcher cannot start"
+            "a change should be found by polling when the native watcher cannot start"
         );
     }
 

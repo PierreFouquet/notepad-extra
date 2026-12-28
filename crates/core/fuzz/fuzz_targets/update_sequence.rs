@@ -170,6 +170,7 @@ const MESSAGES: &[Make] = &[
     |u| {
         Ok(Message::OverwriteConfirmed {
             id: arb_id(u)?,
+            path: arb_path(u)?,
             look: None,
         })
     },

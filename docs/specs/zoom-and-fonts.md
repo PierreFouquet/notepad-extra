@@ -52,23 +52,23 @@ window use.
 
 ## Acceptance
 
-- Zoom: `app::tests::fresh_state_opens_at_the_default_font_size`,
-  `app::tests::zoom_in_and_out_step_by_a_point_and_persist`,
-  `app::tests::zoom_reset_returns_to_the_default_from_either_side`,
-  `app::tests::zoom_out_clamps_at_the_minimum_never_zero_or_negative`,
-  `app::tests::zoom_in_clamps_at_the_maximum_and_cannot_overflow`,
-  `app::tests::zoom_stays_in_range_and_reset_is_exact`,
+- Zoom: `app::settings::tests::fresh_state_opens_at_the_default_font_size`,
+  `app::settings::tests::zoom_in_and_out_step_by_a_point_and_persist`,
+  `app::settings::tests::zoom_reset_returns_to_the_default_from_either_side`,
+  `app::settings::tests::zoom_out_clamps_at_the_minimum_never_zero_or_negative`,
+  `app::settings::tests::zoom_in_clamps_at_the_maximum_and_cannot_overflow`,
+  `app::settings::tests::zoom_stays_in_range_and_reset_is_exact`,
   `tests::zoom_messages_change_the_core_font_size_without_touching_the_buffer`,
-  `shortcuts::tests::zoom_accelerators_cover_both_glyphs_of_each_key`.
+  `shortcuts::tests::both_characters_of_each_zoom_key_work`.
 - The outline: `ui_tests::the_zoom_buttons_leave_their_outline_visible`.
 - No test: the outline looks whole on screen and the buttons in it touch each other, also while one is
   pointed at or pressed.
-- Choosing fonts: `app::tests::default_fonts_are_the_bundled_defaults`,
-  `app::tests::set_editor_and_ui_fonts_change_independently_and_persist`,
+- Choosing fonts: `app::settings::tests::default_fonts_are_the_bundled_defaults`,
+  `app::settings::tests::set_editor_and_ui_fonts_change_independently_and_persist`,
   `tests::font_pickers_change_the_core_fonts_independently`,
-  `app::tests::unknown_font_name_is_kept_verbatim_for_the_shell_to_resolve`,
-  `app::tests::empty_or_whitespace_font_name_falls_back_to_default`,
-  `app::tests::font_name_is_trimmed`.
+  `app::settings::tests::unknown_font_name_is_kept_verbatim_for_the_shell_to_resolve`,
+  `app::settings::tests::empty_or_whitespace_font_name_falls_back_to_default`,
+  `app::settings::tests::font_name_is_trimmed`.
 - The bundled font and the list: `fonts::tests::all_bundled_faces_are_real_fonts`,
   `fonts::tests::available_families_always_contains_the_bundled_family`,
   `fonts::tests::resolve_maps_a_name_to_that_family`,

@@ -253,7 +253,7 @@ fn check(
             return Ok(());
         }
         match look.map_err(Err).and_then(|_| read(path)) {
-            Ok(found) if found.hash == expected.hash => expected.look = look,
+            Ok(found) if Some(found.hash) == expected.hash => expected.look = look,
             Err(found) if found == expected.look => {} // gone again, as the user knows
             found => return Err(NotSaved::Changed(found)),
         }
@@ -1147,7 +1147,7 @@ mod tests {
             let old = read_fingerprint(&path).expect("read it");
             let deleted = Expected {
                 look: Err(io::ErrorKind::NotFound),
-                hash: old.hash,
+                hash: Some(old.hash),
             };
             let save = |expected| super::write_file_bytes(&path, b"mine", Some(expected)).map(drop);
             fs::write(&path, "theirs").expect("another program writes it");
@@ -1183,7 +1183,13 @@ mod tests {
         assert_eq!(save(Expected { look, ..old }), Ok(()));
         // Only a read could show that this is another content.
         let new = Expected::from(read_fingerprint(&path).expect("read it"));
-        assert_eq!(save(Expected { hash: 0, ..new }), Ok(()));
+        assert_eq!(
+            save(Expected {
+                hash: Some(0),
+                ..new
+            }),
+            Ok(())
+        );
     }
 
     #[test]
@@ -1229,7 +1235,7 @@ mod tests {
         // The user knows that the file is gone. It was back for a moment.
         let gone = Expected {
             look: Err(io::ErrorKind::NotFound),
-            hash: old.hash,
+            hash: Some(old.hash),
         };
         let deleted = check(&path, Some(gone), |path| {
             fs::remove_file(path).expect("delete it");
@@ -2197,7 +2203,7 @@ mod tests {
             assert_eq!(look_at(&path), None);
             let read_before = Expected {
                 look: Ok((None, 3)),
-                hash: 0,
+                hash: Some(0),
             };
             let saved = super::super::write_file_bytes(&path, b"new", Some(read_before));
             saved.expect("save");
@@ -3025,7 +3031,7 @@ mod tests {
     // the unsafe URL would never run and count as not covered. Clippy does not see
     // that it is used again.
     #[allow(clippy::needless_borrows_for_generic_args)]
-    fn open_external_spawns_iff_the_url_is_safe() {
+    fn open_external_starts_a_program_only_for_a_safe_url() {
         // The URL is checked before anything is started: an unsafe one never gets
         // there, a safe one does, with the arguments from `opener_argv`. A stand-in
         // counts the calls, so no browser opens.

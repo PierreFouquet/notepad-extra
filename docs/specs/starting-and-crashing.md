@@ -69,9 +69,9 @@ the app has to end.
 - Starting: `tests::starts_with_one_untitled_tab`,
   `tests::boot_with_no_files_keeps_the_single_untitled_tab`,
   `tests::boot_opens_cli_files_one_tab_each_and_focuses_the_last`,
-  `tests::boot_skips_unreadable_cli_paths_and_surfaces_the_error`,
+  `tests::boot_skips_unreadable_cli_paths_and_shows_the_error`,
   `tests::boot_with_only_bad_paths_still_starts_usable`,
-  `tests::arg_names_a_file_skips_launcher_tokens`, `tests::boot_ignores_launcher_injected_args`.
+  `tests::arg_names_a_file_skips_what_a_launcher_adds`, `tests::boot_ignores_arguments_that_a_launcher_adds`.
 - Preferences: `prefs::tests::corrupt_input_recovers_to_defaults`,
   `prefs::tests::missing_fields_fall_back_per_field`,
   `prefs_file::tests::a_missing_config_loads_defaults_like_first_run`,

@@ -151,13 +151,13 @@ The app shows which files have unsaved changes and asks before it throws any of 
 
 ## Acceptance
 
-- What counts as unsaved: `app::tests::edit_sets_dirty_and_emits_title_only_on_the_edge`,
-  `app::tests::reverting_to_the_saved_baseline_clears_the_dirty_marker`,
+- What counts as unsaved: `app::tests::an_edit_makes_a_clean_document_unsaved`,
+  `app::tests::going_back_to_the_saved_text_clears_the_dirty_marker`,
   `document::tests::undo_and_redo_apply_in_place_and_track_the_dirty_flag`,
-  `tests::reverting_a_new_doc_to_empty_clears_the_dirty_dot`,
-  `tests::reverting_a_saved_doc_to_its_baseline_clears_the_dirty_dot`,
-  `app::tests::set_encoding_on_a_clean_titled_tab_converts_and_dirties`,
-  `document::tests::mark_saved_adopts_the_text_and_encoding_as_the_baseline`.
+  `tests::emptying_a_new_doc_again_clears_the_dirty_dot`,
+  `tests::going_back_to_the_saved_text_clears_the_dirty_dot`,
+  `app::language_and_encoding::tests::set_encoding_on_a_clean_titled_tab_converts_and_marks_it_unsaved`,
+  `document::tests::mark_saved_makes_the_text_and_encoding_the_saved_ones`.
 - Changes during a save: `app::tests::an_edit_during_a_save_stays_unsaved_until_it_is_undone`,
   `app::tests::an_encoding_chosen_during_a_save_stays_unsaved`,
   `app::tests::after_a_save_an_undo_during_it_is_compared_with_the_written_text`,
@@ -191,8 +191,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `tests::the_question_about_closing_a_tab_has_the_name_that_the_tab_has_now`,
   `tests::cancelling_the_save_picker_during_close_does_not_close_later`,
   `tests::dialogs_writes_and_the_watcher_answer_for_their_own_tab`,
-  `tests::saving_via_the_shell_closes_the_tab_after_the_write_lands`.
-- Quitting: `app::tests::quit_exits_iff_nothing_is_dirty`,
+  `tests::a_tab_closed_with_save_goes_once_the_file_is_written`.
+- Quitting: `app::tests::quitting_asks_exactly_when_something_is_unsaved`,
   `app::tests::quit_confirm_counts_only_the_dirty_documents`,
   `app::tests::discard_all_on_quit_exits`,
   `app::tests::discard_all_asks_again_about_a_document_that_the_question_had_not_counted`,
@@ -233,8 +233,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::a_save_that_fails_keeps_the_app_open_even_if_nothing_is_unsaved`,
   `app::tests::after_discard_all_was_called_off_by_a_failed_save_the_app_asks_as_before`,
   `tests::an_answer_to_a_question_that_is_gone_does_nothing`,
-  `tests::the_window_holds_the_close_request_for_the_quit_guard`,
-  `tests::close_request_and_ctrl_q_route_to_the_quit_guard`,
+  `tests::closing_the_window_does_not_end_the_app_by_itself`,
+  `tests::closing_the_window_and_ctrl_q_go_through_the_check_for_unsaved_changes`,
   `keyboard::tests::closing_the_window_asks_about_what_was_typed_right_before`,
   `tests::cancelling_quit_keeps_the_app_and_clears_the_prompt`,
   `tests::quitting_clean_exits_without_a_prompt`, `tests::discarding_all_on_quit_exits`,
@@ -277,6 +277,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `tests::a_save_of_another_file_that_ends_leaves_the_question_about_overwriting`,
   `app::tests::an_older_save_leaves_the_question_while_another_tab_waits_to_write_the_file`,
   `app::tests::a_save_that_finds_a_changed_file_makes_the_loaded_text_unsaved`,
+  `app::tests::overwrite_of_another_file_that_was_held_back_leaves_the_tab_unsaved`,
+  `app::tests::overwrite_that_asks_again_takes_back_discard_all`,
   `app::tests::save_all_writes_a_file_that_was_asked_about_if_it_needs_no_answer`,
   `app::tests::discard_all_gives_up_a_text_that_waits_for_an_answer`,
   `app::tests::cancelling_the_overwrite_after_save_all_keeps_the_app_open`,

@@ -67,10 +67,10 @@ A change has every kind that applies to it (ADR-0103):
 ## Acceptance
 
 - Coverage: `scripts/coverage.sh`, as it is and with `PROPTEST_CASES=1`.
-- Stress: `hundreds_of_open_operations_stay_bounded`, `million_line_paste_round_trips`,
-  `closing_thousands_of_dirty_tabs_via_discard_is_bounded`,
+- Stress: `hundreds_of_opened_files_get_a_tab_each`, `million_line_paste_round_trips`,
+  `closing_thousands_of_unsaved_tabs_asks_for_each_and_leaves_one`,
   `catastrophic_regex_pattern_stays_linear`.
-- Time limits: `status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame`,
+- Time limits: `status_and_dirty_on_a_200k_line_document_cost_nothing_per_message`,
   `undo_and_redo_between_unsaved_states_copy_nothing`,
   `typing_at_the_top_of_a_200k_line_document_diffs_at_memory_speed`,
   `undo_redo_on_a_large_document_does_not_rebuild_the_buffer`,
@@ -81,7 +81,7 @@ A change has every kind that applies to it (ADR-0103):
 - No test: the fuzz target for messages gives up an input whose text grows too long, or could with
   the next replacement. The fuzzer has not found one by itself.
 - No test: on macOS, `spawn_watch_reports_a_real_modification` and
-  `a_write_through_a_symlink_target_still_surfaces_the_open_file` do not count a late report of an
+  `a_write_through_a_symlink_target_still_reports_the_open_file` do not count a late report of an
   earlier write. When such a report comes is up to macOS. The same goes for the write to another file, which
   keeps macOS from merging two writes (#512). Without it, the first of the two tests fails nearly every time if
   it runs alone on a Mac, but hardly ever together with the others.
@@ -126,4 +126,7 @@ A change has every kind that applies to it (ADR-0103):
 | #583 | The test that the app does not take its own save for a change by another program saves a text of another length, so that it notices this bug in every run | accepted |
 | #593 | The test for the guess in a large file times the small and the large text in turns, so that a computer that gets busier in the middle does not make it fail | accepted |
 | #260 | One part of the issue: the tests of the packages are in a file of their own, `crates/iced/src/packaging.rs`, not in `main.rs`. They check the same. The other parts of the issue come later | accepted |
+| #632 | A test notices if the message of one setting changes another one too, and another test does the same for the language and the encoding of a tab. The app does the same as before | accepted |
+| #636 | An ordinary test reaches the line for a failed save that nothing has asked for. Until now only random tests did (ADR-0105). The app does the same as before | accepted |
 | #600 | A second random test of the shell, next to the one about other programs, saves new tabs through a file picker that is answered late, also after its tab is closed, with saves that fail while the app asks about overwriting. No file picker opens in it. With the fix of #558 taken out, it fails | accepted |
+| #296 | The names of tests, the messages in their asserts and the output of `scripts/coverage.sh` are in clear words, so that a failed test or check can be understood without knowing the code. They check the same as before | accepted |

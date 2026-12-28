@@ -15,7 +15,7 @@ env:
 
 jobs:
   audit:
-    name: "dependency vulnerability audit (#129)"
+    name: "known security problems in dependencies (#129)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

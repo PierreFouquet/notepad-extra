@@ -3003,7 +3003,7 @@ mod tests {
     }
 
     #[test]
-    fn each_key_divergence_keeps_its_marker() {
+    fn the_main_changes_to_iced_keep_their_marker() {
         let lines: Vec<&str> = SOURCE.lines().collect();
         // An issue and the first line of something changed for it. The nearest marker
         // above that line must have the number of the issue.
@@ -3054,7 +3054,7 @@ mod tests {
                 .iter()
                 .position(|l| l.contains(anchor))
                 .unwrap_or_else(|| {
-                    panic!("divergence anchor vanished (moved/renamed?): {anchor:?}")
+                    panic!("the line to look for is gone (moved or renamed?): {anchor:?}")
                 });
             let nearest = (0..idx).rev().find_map(|j| marker_issue(lines[j]));
             assert_eq!(
@@ -3068,7 +3068,7 @@ mod tests {
     }
 
     #[test]
-    fn every_documented_divergence_issue_has_a_marker() {
+    fn every_issue_listed_here_has_a_marker() {
         let issues: std::collections::BTreeSet<u32> =
             SOURCE.lines().filter_map(marker_issue).collect();
         // The issues with a row in VENDORED.md: the two methods that are left out (#25),
@@ -3088,7 +3088,7 @@ mod tests {
         ] {
             assert!(
                 issues.contains(&expected),
-                "no NOTEPAD-EXTRA(#{expected}) marker remains — a documented divergence lost its tag",
+                "no NOTEPAD-EXTRA(#{expected}) marker is left, although this issue changed the widget",
             );
         }
     }
@@ -3552,7 +3552,7 @@ mod tests {
     /// cosmic-text would lay out the whole document again on every layout. Turning
     /// wrapping on gives the editor the width of the window again.
     #[test]
-    fn no_wrap_layout_width_ratchets_and_wrapping_restores_the_viewport() {
+    fn without_wrapping_the_editor_does_not_get_narrower_and_wrapping_restores_its_width() {
         // One line far wider than the simulator's window of 1024 px, and enough short
         // lines to scroll it out of view.
         let text = format!("{}\n{}", "x".repeat(400), "short\n".repeat(200));
@@ -3590,7 +3590,10 @@ mod tests {
             visible_width < 1024.0,
             "only short lines are visible now ({visible_width})"
         );
-        assert_eq!(second, first, "the no-wrap width never ratchets down");
+        assert_eq!(
+            second, first,
+            "without wrapping the editor never gets narrower again"
+        );
 
         // With wrapping, the lines have to fit into the window.
         lay_out(&content, Wrapping::Word);
@@ -3607,7 +3610,7 @@ mod tests {
     /// it. Here a long line makes the width large. Then it is scrolled away, and a Hebrew
     /// line comes into view, which must lie completely inside the window.
     #[test]
-    fn no_wrap_width_yields_to_the_visible_extent_while_rtl_text_is_on_screen() {
+    fn right_to_left_text_on_screen_brings_back_the_visible_width_without_wrapping() {
         // Line 0 is far wider than the simulator's window of 1024 px. The Hebrew line is
         // among short lines, well below the first screen.
         let text = format!(
@@ -3629,7 +3632,7 @@ mod tests {
         let ratcheted = content.0.borrow().editor.bounds().width;
         assert!(
             ratcheted > 1024.0,
-            "the long LTR line must ratchet the width past the window ({ratcheted})"
+            "the long left-to-right line must make the editor wider than the window ({ratcheted})"
         );
 
         // Scroll until the long line is gone and the Hebrew line is on screen.
@@ -3646,7 +3649,7 @@ mod tests {
         );
         assert!(
             bounds.width <= 1024.0,
-            "with RTL text on screen the width falls back to the visible extent, got {bounds:?}"
+            "with right-to-left text on screen the width is the visible one again, got {bounds:?}"
         );
         for run in rtl_runs {
             for glyph in run.glyphs {
@@ -5840,7 +5843,7 @@ mod tests {
     /// `text()` gives the same as iced's own version, `upstream` here, which is slower. It
     /// is checked for a text that was just opened and after edits.
     #[test]
-    fn text_matches_the_upstream_lines_formulation_after_edits() {
+    fn text_is_what_the_upstream_code_gives_after_edits() {
         fn upstream(content: &Content<iced::Renderer>) -> String {
             let mut out = String::new();
             let mut lines = content.lines().peekable();

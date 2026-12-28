@@ -163,11 +163,11 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 
 ## Acceptance
 
-- Wrapping: `app::tests::word_wrap_is_off_by_default`,
-  `app::tests::toggle_word_wrap_flips_and_persists`,
-  `app::tests::word_wrap_survives_edits_and_tab_changes`,
+- Wrapping: `app::settings::tests::word_wrap_is_off_by_default`,
+  `app::settings::tests::toggle_word_wrap_flips_and_persists`,
+  `app::settings::tests::word_wrap_survives_edits_and_tab_changes`,
   `tests::wrap_toggle_flips_core_state_without_touching_the_buffer`,
-  `text_editor::tests::no_wrap_layout_width_ratchets_and_wrapping_restores_the_viewport`.
+  `text_editor::tests::without_wrapping_the_editor_does_not_get_narrower_and_wrapping_restores_its_width`.
 - Scrollbars: `geometry::tests::thumb_is_at_least_the_minimum_length`,
   `geometry::tests::thumb_sits_at_the_track_start_when_unscrolled`,
   `geometry::tests::thumb_travels_toward_the_end_as_offset_grows`,
@@ -198,8 +198,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - Tab characters: `text_editor::tests::a_tab_is_drawn_as_wide_as_the_text_operations_count_it`.
 - The text stays inside: `text_editor::tests::a_row_of_text_is_cut_off_at_the_edge_of_the_text_area`,
   `text_editor::tests::a_letter_may_reach_a_pixel_over_the_left_edge`.
-- Line numbers: `app::tests::line_numbers_are_on_by_default`,
-  `app::tests::toggle_line_numbers_flips_and_persists`,
+- Line numbers: `app::settings::tests::line_numbers_are_on_by_default`,
+  `app::settings::tests::toggle_line_numbers_flips_and_persists`,
   `tests::line_numbers_toggle_flips_core_state_and_the_view_still_builds`,
   `geometry::tests::gutter_is_zero_when_disabled`,
   `geometry::tests::gutter_grows_with_the_line_count_digits`,
@@ -245,7 +245,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `ui_tests::a_text_operation_after_a_double_or_triple_click_changes_what_is_selected`,
   `tests::buffer_sync::the_buffer_always_holds_the_documents_text`.
 - Caret and tabs: `tests::switching_tabs_restores_the_caret`,
-  `tests::closing_the_active_tab_keeps_the_survivor_caret`.
+  `tests::closing_the_active_tab_keeps_the_caret_of_the_tab_that_stays`.
 - Typing goes into the text: `keyboard::tests::typing_goes_into_the_text_from_the_start`,
   `keyboard::tests::typing_goes_into_the_text_after_a_click_anywhere_else`,
   `keyboard::tests::typing_goes_into_another_document_as_soon_as_it_is_on_screen`,
@@ -270,7 +270,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - No test: dragging the scrollbar on the right, the wheel step, and when each scrollbar appears.
 - No test: how a wrapped line is broken, and the number and the band on it.
 - No test: that the letters are drawn where the selection and the caret are.
-- The whole window is drawn again: `tests::updates_count_up_the_repaint_nudge_except_cursor_tracking`,
+- The whole window is drawn again: `tests::messages_redraw_the_whole_window_but_a_pointer_movement_does_not`,
   `tests::several_messages_before_a_frame_still_redraw_the_whole_window`.
 - No test: that no old line number stays on screen while the text is scrolled.
 - No test: drawing the current line, and hiding it during a selection.

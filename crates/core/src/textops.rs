@@ -1033,7 +1033,7 @@ mod tests {
         /// Sorting keeps all lines and only changes their order. Doing it twice
         /// changes nothing more.
         #[test]
-        fn sort_is_a_permutation_and_idempotent(text in "[a-c\n]{0,40}") {
+        fn sorting_keeps_every_line_and_doing_it_again_changes_nothing(text in "[a-c\n]{0,40}") {
             let sorted = whole(ASC, &text);
             let mut before: Vec<&str> = text.split('\n').collect();
             let mut after: Vec<&str> = sorted.split('\n').collect();
@@ -1046,7 +1046,7 @@ mod tests {
         /// After removing duplicates no line is there twice, and doing it again
         /// changes nothing.
         #[test]
-        fn dedupe_is_idempotent_subset(text in "[a-c\n]{0,40}") {
+        fn removing_duplicate_lines_leaves_none_and_doing_it_again_changes_nothing(text in "[a-c\n]{0,40}") {
             let once = whole(TextOp::RemoveDuplicateLines, &text);
             prop_assert_eq!(whole(TextOp::RemoveDuplicateLines, &once), once.clone());
             // Take off one `\n` at the end first, as the operations do, or it counts

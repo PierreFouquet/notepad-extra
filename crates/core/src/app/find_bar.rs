@@ -645,7 +645,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_width_matches_navigate_and_wrap() {
+    fn find_next_gets_past_empty_matches_and_goes_on_at_the_top() {
         let mut s = State::default();
         update(&mut s, Message::Edited("aa".into()));
         update(&mut s, Message::FindOpened);
@@ -715,7 +715,7 @@ mod tests {
     }
 
     #[test]
-    fn invalid_regex_surfaces_error_without_panicking() {
+    fn invalid_regex_shows_an_error_without_panicking() {
         let mut s = State::default();
         update(&mut s, Message::Edited("hello".into()));
         update(&mut s, Message::FindOpened);
@@ -737,7 +737,7 @@ mod tests {
     }
 
     #[test]
-    fn clearing_query_resets_the_readout() {
+    fn clearing_the_query_clears_the_count_and_the_error() {
         let mut s = State::default();
         update(&mut s, Message::Edited("aaa".into()));
         find_for(&mut s, "a");
@@ -798,7 +798,7 @@ mod tests {
     }
 
     #[test]
-    fn replace_next_replaces_advances_and_dirties() {
+    fn replace_next_replaces_moves_on_and_marks_the_tab_unsaved() {
         let mut s = State::default();
         update(&mut s, Message::Edited("ab ab ab".into()));
         find_for(&mut s, "ab");
@@ -820,24 +820,23 @@ mod tests {
     fn replacing_the_only_match_reveals_the_replacement() {
         let mut s = State::default();
         // The file is freshly loaded and clean, so the replacement makes it
-        // unsaved, and a `SetTitle` comes along with the reveal.
+        // unsaved.
         load(&mut s, "/t/only.txt", "ab");
         assert!(!s.active_doc().dirty());
         find_for(&mut s, "ab");
         update(&mut s, Message::ReplaceTextChanged("XYZ".into()));
         let fx = replace_next(&mut s);
         assert_eq!(s.active_doc().content(), "XYZ");
-        assert!(s.active_doc().dirty(), "replacing dirties a clean doc");
-        assert!(fx.contains(&Effect::SetTitle {
-            title: "only.txt".into(),
-            dirty: true,
-        }));
+        assert!(
+            s.active_doc().dirty(),
+            "replacing marks a saved document unsaved"
+        );
         assert_eq!(s.find.current, None); // nothing left to find
         assert_eq!(reveal(&fx), Some((0, 3))); // falls back to the replacement
     }
 
     #[test]
-    fn replace_next_with_no_match_is_a_noop() {
+    fn replace_next_with_no_match_does_nothing() {
         let mut s = State::default();
         update(&mut s, Message::Edited("hello".into()));
         let id = s.active_doc().id;
@@ -845,12 +844,15 @@ mod tests {
         find_for(&mut s, "zzz");
         let fx = replace_next(&mut s);
         assert_eq!(s.active_doc().content(), "hello");
-        assert!(!s.active_doc().dirty(), "a no-match replace must not dirty");
+        assert!(
+            !s.active_doc().dirty(),
+            "a replace without a match must not mark the document unsaved"
+        );
         assert!(fx.is_empty());
     }
 
     #[test]
-    fn identity_replacement_reveals_but_does_not_dirty() {
+    fn replacing_text_with_itself_shows_it_but_changes_nothing() {
         let mut s = State::default();
         update(&mut s, Message::Edited("a".into()));
         let id = s.active_doc().id;
@@ -862,7 +864,7 @@ mod tests {
         assert_eq!(s.active_doc().content(), "a");
         assert!(
             !s.active_doc().dirty(),
-            "an identity replace must not dirty"
+            "replacing text with itself must not mark the document unsaved"
         );
         assert!(reveal(&fx).is_some());
         assert!(
@@ -954,7 +956,7 @@ mod tests {
     }
 
     #[test]
-    fn replace_all_with_no_match_is_a_noop() {
+    fn replace_all_with_no_match_does_nothing() {
         let mut s = State::default();
         update(&mut s, Message::Edited("hello".into()));
         let id = s.active_doc().id;
@@ -965,7 +967,7 @@ mod tests {
         assert_eq!(s.active_doc().content(), "hello");
         assert!(
             !s.active_doc().dirty(),
-            "a no-match replace-all must not dirty"
+            "Replace All without a match must not mark the document unsaved"
         );
         assert!(fx.is_empty());
     }
@@ -984,7 +986,7 @@ mod tests {
     }
 
     #[test]
-    fn editing_refreshes_the_readout_while_the_bar_is_open() {
+    fn an_edit_counts_the_matches_again_while_the_bar_is_open() {
         let mut s = State::default();
         update(&mut s, Message::Edited("foo".into()));
         find_for(&mut s, "foo");
@@ -995,7 +997,7 @@ mod tests {
     }
 
     #[test]
-    fn undo_and_redo_reset_the_stale_find_highlight() {
+    fn undo_and_redo_clear_the_old_find_highlight() {
         // Undo and redo change the text, so a match that was highlighted before
         // must not stay. It could lie past the end of the new text.
         let mut s = State::default();
@@ -1016,7 +1018,7 @@ mod tests {
     }
 
     #[test]
-    fn a_text_operation_resets_the_stale_find_highlight() {
+    fn a_text_operation_clears_the_old_find_highlight() {
         // A text operation changes the text as undo and redo do, so it must remove the
         // highlight and count again in the same way (#165).
         use crate::textops::TextOp;
@@ -1043,7 +1045,7 @@ mod tests {
     }
 
     #[test]
-    fn find_messages_are_inert_while_the_bar_is_closed() {
+    fn find_messages_do_nothing_while_the_bar_is_closed() {
         let mut s = State::default();
         update(&mut s, Message::Edited("aaa".into()));
         // The shell never sends these while the bar is closed. If it did, the core
@@ -1079,7 +1081,7 @@ mod tests {
     }
 
     #[test]
-    fn switching_tabs_repoints_find_at_the_new_document() {
+    fn switching_tabs_makes_find_search_the_new_document() {
         let mut s = State::default();
         load(&mut s, "/t/a.txt", "match match"); // reuses the blank tab → doc 0
         update(&mut s, Message::NewTab); // doc 1, empty, now active
@@ -1098,7 +1100,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_document_repoints_find_at_its_text() {
+    fn a_new_document_makes_find_search_its_text() {
         let mut s = State::default();
         update(&mut s, Message::Edited("a match".into()));
         find_for(&mut s, "match");
@@ -1111,7 +1113,7 @@ mod tests {
     }
 
     #[test]
-    fn opening_the_bar_does_not_move_the_caret_on_a_residual_query() {
+    fn opening_the_bar_with_an_earlier_query_does_not_move_the_caret() {
         // Opening the bar again with the query of the last search counts its
         // matches, but must not select the first one. The caret stays where it is
         // until Enter or Find Next (#97 item 2).
@@ -1134,7 +1136,7 @@ mod tests {
     }
 
     #[test]
-    fn seeding_the_query_from_a_selection_counts_without_revealing() {
+    fn taking_the_query_from_a_selection_counts_its_matches_and_does_not_move_the_caret() {
         // The text selected on one line becomes the query (#97 item 1). Its matches
         // are counted, but the caret stays where it is, as when the bar is opened
         // without one (item 2). The search starts with Enter or Find Next.
@@ -1144,8 +1146,14 @@ mod tests {
         assert!(s.find.open);
         assert_eq!(s.find.query, "foo");
         assert_eq!(s.find.count, 2);
-        assert!(s.find.current.is_none(), "seeding must not select a match");
-        assert!(reveal(&fx).is_none(), "seeding must not move the caret");
+        assert!(
+            s.find.current.is_none(),
+            "taking the query from the selection must not select a match"
+        );
+        assert!(
+            reveal(&fx).is_none(),
+            "taking the query from the selection must not move the caret"
+        );
         // Find Next then goes on from the selected text.
         update(&mut s, Message::FindNext { selection: (0, 3) });
         assert_eq!(s.find.current, Some(Match { start: 8, end: 11 }));

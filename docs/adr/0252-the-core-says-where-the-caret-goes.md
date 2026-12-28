@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-12-26
 Issue: #137, #281, #331, #344
-Governs: crates/iced/src/buffers.rs, crates/core/src/app.rs, crates/core/src/find.rs, crates/core/src/textops.rs
+Governs: crates/iced/src/buffers.rs, crates/core/src/app.rs, crates/core/src/app/find_bar.rs, crates/core/src/find.rs, crates/core/src/textops.rs
 
 ## Context
 

@@ -106,6 +106,32 @@ pub fn load_bundled() {
     });
 }
 
+/// A family that is like the built-in one with every letter twice as large, so that a test can
+/// tell by the layout whether a text is in the font that was picked. Call this in a process of
+/// its own: the fonts are the same for the whole process.
+#[cfg(test)]
+pub fn load_wide() -> &'static str {
+    const NAME: &str = "Wide Test Font";
+    load_bundled();
+    let mut bytes = BUNDLED_FONT_FACES[0].to_vec();
+    // The list of the tables comes first, with the name of each, a checksum and its place. `head`
+    // says how many units the size of a letter has. With half of them, each letter is twice as
+    // large.
+    let entry = bytes.windows(4).position(|name| name == b"head");
+    let place = entry.expect("the table") + 8;
+    let head = u32::from_be_bytes(bytes[place..place + 4].try_into().unwrap()) as usize;
+    let units = u16::from_be_bytes([bytes[head + 18], bytes[head + 19]]);
+    bytes[head + 18..head + 20].copy_from_slice(&(units / 2).to_be_bytes());
+    let mut system = iced_graphics::text::font_system().write().unwrap();
+    let db = system.raw().db_mut();
+    db.load_font_data(bytes);
+    let mut face = db.faces().last().expect("the face").clone();
+    db.remove_face(face.id);
+    face.families[0].0 = NAME.to_owned();
+    db.push_face_info(face);
+    NAME
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-07-05
 Issue: #33
-Governs: crates/core/src/find.rs, crates/core/src/app.rs
+Governs: crates/core/src/find.rs, crates/core/src/app/find_bar.rs
 
 ## Context
 

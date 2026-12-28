@@ -5,8 +5,8 @@
 //!
 //! 1. **`view`** draws the current [`core::State`] as a tree of iced widgets.
 //! 2. It carries out the [`Effect`]s that the core returns: native dialogs (`rfd`),
-//!    reading and writing files ([`core::io`]), the window title. What comes of them
-//!    goes back to the core as new messages.
+//!    reading and writing files ([`core::io`]). What comes of them goes back to the
+//!    core as new messages.
 //!
 //! Each tab has its own editor buffer ([`buffers`], #94, ADR-0041). The active tab's
 //! buffer is the one on screen. Switching tabs shows another buffer, so every tab keeps
@@ -22,8 +22,8 @@
 
 use iced::widget::text::Wrapping;
 use iced::widget::{
-    Column, Row, Space, button, column, container, mouse_area, opaque, pick_list, row, scrollable,
-    stack, text, text_input,
+    Column, Row, Space, column, container, mouse_area, opaque, pick_list, row, scrollable, stack,
+    text_input,
 };
 use iced::{Element, Fill, Length, Point, Subscription, Task, Vector, border};
 use notepad_core as core;
@@ -49,6 +49,9 @@ use text_editor::{BracketHighlight, Cursor, text_editor};
 // ADR-0027).
 mod buffers;
 use buffers::{Buffers, Readouts};
+// The controls that several parts of the window use (#261).
+mod chrome;
+use chrome::Chrome;
 
 // Fonts (#61, ADR-0061): the one font family that is built into the app, and the way
 // from the name of a family, picked or saved, to an `iced::Font`.
@@ -63,9 +66,8 @@ use highlight::SyntectHighlighter;
 // panels, inputs and dropdowns that `view` draws.
 mod theme;
 
-// How every dropdown is made (#219).
+// What the dropdowns do differently from those of iced (#219).
 mod dropdown;
-use dropdown::dropdown;
 
 // A leftover Wayland display that would keep the app from starting on X11 (#192).
 #[cfg(target_os = "linux")]
@@ -749,7 +751,6 @@ struct Shell {
     /// [`Shell::sync_editor_cache`] keeps one for each document in `core.docs`. So
     /// there is always one for the active tab, which [`Shell::active_editor`] relies on.
     buffers: Buffers,
-    title: String,
     error: Option<String>,
     /// The text of the go-to-line field. It becomes a number only when it is submitted.
     /// Everything else about finding is in the core.
@@ -877,7 +878,6 @@ impl Shell {
         // `active_editor` needs the first buffer even before the first `apply_core` (#94).
         let mut buffers = Buffers::default();
         buffers.sync(&core.docs);
-        let title = window_title(&core);
         // The first frame is drawn before any `update`, so the readouts have to be
         // there already (#126).
         let readouts = buffers.readouts(core.active_doc());
@@ -885,7 +885,6 @@ impl Shell {
             Shell {
                 core,
                 buffers,
-                title,
                 error: None,
                 goto_input: String::new(),
                 field_history: Default::default(),
@@ -912,8 +911,13 @@ impl Shell {
         )
     }
 
+    /// The window title: "• " if the active document is unsaved, then its
+    /// [`title`](core::Document::title), then the name of the app (#93). iced asks for it after
+    /// every batch of messages, and changes the window only if it is another one (#595).
     fn title(&self) -> String {
-        self.title.clone()
+        let doc = self.core.active_doc();
+        let dot = if doc.dirty() { "\u{2022} " } else { "" };
+        format!("{dot}{} — Notepad Extra", doc.title())
     }
 
     /// Where every message from iced comes in. After [`Shell::dispatch`] has handled
@@ -2085,10 +2089,6 @@ impl Shell {
     /// [`Shell::ask`].
     fn run_effect(&mut self, effect: Effect, by_itself: bool) -> Task<Message> {
         match effect {
-            Effect::SetTitle { title, dirty } => {
-                self.title = format_title(&title, dirty);
-                Task::none()
-            }
             Effect::PickOpenPath => Task::perform(pick_open(), Message::OpenPicked),
             Effect::ReadFile(file) => Self::read_file(file),
             Effect::PickSavePath { id } => {
@@ -2233,11 +2233,13 @@ impl Shell {
         });
     }
 
-    /// The font of the interface (#61), from the setting `ui_font`. `view` and its
-    /// parts put it on every widget, so that a newly picked font shows at once. iced
-    /// cannot change its default font while the app runs.
-    fn ui_font(&self) -> iced::Font {
-        fonts::resolve(&self.core.preferences().ui_font)
+    /// What makes the controls of the window, in the font of the interface (#61), from the
+    /// setting `ui_font`, and the colours of the theme. `view` and its parts ask for it in
+    /// every frame, so that a newly picked font shows at once. iced cannot change its default
+    /// font while the app runs.
+    fn chrome(&self) -> Chrome {
+        let font = fonts::resolve(&self.core.preferences().ui_font);
+        Chrome::new(font, self.tokens())
     }
 
     /// What the language picker shows as chosen (#32): the language the active tab
@@ -2251,10 +2253,11 @@ impl Shell {
     /// The zoom control (`A− │ A │ A+`, #35): three [`theme::segment`] buttons side by
     /// side within one rounded border ([`theme::segment_group`]). The middle one shows
     /// the font size. A click on it sets the normal size again, like Ctrl+0 (#39).
-    fn zoom_group(&self, ui: iced::Font, t: theme::Tokens) -> Element<'_, Message> {
+    fn zoom_group(&self, chrome: Chrome) -> Element<'_, Message> {
+        let t = chrome.tokens;
         let seg = |label: String, msg: Message, corners: border::Radius| {
-            button(text(label).font(ui))
-                .style(theme::segment(t, corners))
+            chrome
+                .button(label, theme::segment(t, corners))
                 .padding([4, 9])
                 .on_press(msg)
         };
@@ -2299,9 +2302,9 @@ impl Shell {
         id: TabId,
         name: Cow<'a, str>,
         active: bool,
-        ui: iced::Font,
-        t: theme::Tokens,
+        chrome: Chrome,
     ) -> Element<'a, Message> {
+        let t = chrome.tokens;
         let fg = if active { t.tab_active_fg } else { t.tab_fg };
         let strip = container(Space::new())
             .width(Fill)
@@ -2309,11 +2312,11 @@ impl Shell {
             .style(theme::tab_top(active, t));
         let body = container(
             row![
-                button(text(name).font(ui))
-                    .style(theme::tab_label(fg))
+                chrome
+                    .button(name, theme::tab_label(fg))
                     .on_press(Message::TabSelected(i)),
-                button(text("\u{00d7}").font(ui))
-                    .style(theme::tab_close(t))
+                chrome
+                    .button("\u{00d7}", theme::tab_close(t))
                     .on_press(Message::Core(core::Message::TabClosed(id))),
             ]
             .spacing(2)
@@ -2368,12 +2371,8 @@ impl Shell {
     /// button opens (ADR-0055). The active tab is always on the strip. The strip is as
     /// wide as the window and has the colour `tabs_bg`, so the active tab (`app_bg`)
     /// stands out.
-    fn tab_strip<'a>(
-        &'a self,
-        ui: iced::Font,
-        t: theme::Tokens,
-        split: &TabSplit<'a>,
-    ) -> Element<'a, Message> {
+    fn tab_strip<'a>(&'a self, chrome: Chrome, split: &TabSplit<'a>) -> Element<'a, Message> {
+        let t = chrome.tokens;
         let active = self.core.active;
         let mut tabs = row![].spacing(0);
         for &i in &split.visible {
@@ -2385,16 +2384,18 @@ impl Shell {
                 self.core.docs[i].id,
                 split.names[i].clone(),
                 i == active,
-                ui,
-                t,
+                chrome,
             ));
         }
         if !split.overflow.is_empty() {
             // In the accent colour while the menu is open, like the toggles in the
             // toolbar.
             tabs = tabs.push(
-                button(text(format!("\u{25be} {} more", split.overflow.len())).font(ui))
-                    .style(theme::toggle(t, self.tabs_menu_open))
+                chrome
+                    .button(
+                        format!("\u{25be} {} more", split.overflow.len()),
+                        theme::toggle(t, self.tabs_menu_open),
+                    )
                     .padding([6, 10])
                     .on_press(Message::ToggleTabsMenu),
             );
@@ -2411,20 +2412,20 @@ impl Shell {
     /// card has a fixed width and cuts off longer names.
     fn tabs_overflow_menu<'a>(
         &'a self,
-        ui: iced::Font,
-        t: theme::Tokens,
+        chrome: Chrome,
         split: &TabSplit<'a>,
     ) -> Element<'a, Message> {
+        let t = chrome.tokens;
         let mut list = column![].spacing(2);
         for &i in &split.overflow {
             list = list.push(
                 row![
-                    button(text(split.names[i].clone()).font(ui))
-                        .style(theme::ghost(t))
+                    chrome
+                        .button(split.names[i].clone(), theme::ghost(t))
                         .width(Fill)
                         .on_press(Message::TabSelected(i)),
-                    button(text("\u{00d7}").font(ui))
-                        .style(theme::tab_close(t))
+                    chrome
+                        .button("\u{00d7}", theme::tab_close(t))
                         .on_press(Message::Core(core::Message::TabClosed(
                             self.core.docs[i].id
                         ))),
@@ -2453,14 +2454,10 @@ impl Shell {
     }
 
     fn view(&self) -> Element<'_, Message> {
-        // The font of the interface (#61), from the saved setting. Every widget below
-        // gets it, so that a newly picked font shows *at once*. iced has no default
-        // font that could be changed while the app runs. `Font` is `Copy`, so `ui` is
-        // passed around by value.
-        let ui = self.ui_font();
-        // Every colour of the interface comes from the tokens of the current theme
-        // (#70). `Tokens` is `Copy`, so each `.style()` closure can have its own.
-        let t = self.tokens();
+        // The interface font and the colours of the current theme (#61, #70). `Chrome` is
+        // `Copy`, so it is passed around by value.
+        let chrome = self.chrome();
+        let t = chrome.tokens;
         // The theme button (#36) names the theme it switches *to* (ADR-0167). Both
         // symbols, moon and sun, are in the built-in DejaVu Sans Mono. The 🌙 emoji is
         // not, so the moon is ☾.
@@ -2471,8 +2468,8 @@ impl Shell {
         };
         // New, Open and Save are filled buttons, most others are plain ones (ghost).
         // The toggles below have the accent colour while they are on.
-        let tb = |label: &'static str| button(text(label).font(ui)).style(theme::btn(t));
-        let gh = |label: &'static str| button(text(label).font(ui)).style(theme::ghost(t));
+        let tb = |label: &'static str| chrome.button(label, theme::btn(t));
+        let gh = |label: &'static str| chrome.button(label, theme::ghost(t));
         // A thin vertical line between groups of buttons.
         let sep = || {
             container(Space::new())
@@ -2531,8 +2528,8 @@ impl Shell {
             (
                 // Find (#33), in the accent colour while the find bar is open.
                 bw(4),
-                button(text("Find").font(ui))
-                    .style(theme::toggle(t, self.core.find.open))
+                chrome
+                    .button("Find", theme::toggle(t, self.core.find.open))
                     .on_press(Message::ToggleFind)
                     .into(),
             ),
@@ -2541,30 +2538,31 @@ impl Shell {
                 // ever shown as chosen and the placeholder stays. The action changes
                 // the selection, or the whole document if nothing is selected.
                 picker_w,
-                dropdown(
+                chrome.dropdown(
                     pick_list(textop_options(), None::<String>, Message::SelectTextOp)
                         .placeholder(TEXT_OPS_PLACEHOLDER),
-                    ui,
-                    t,
                 ),
             ),
         ];
         let view_items: Vec<(f32, Element<'_, Message>)> = vec![
             // Zoom (#35): smaller, back to the normal size, larger, as one control.
-            (ZOOM_W, self.zoom_group(ui, t)),
+            (ZOOM_W, self.zoom_group(chrome)),
             (
                 // Word wrap (#34), in the accent colour while it is on.
                 bw(4),
-                button(text("Wrap").font(ui))
-                    .style(theme::toggle(t, self.core.preferences().word_wrap))
+                chrome
+                    .button("Wrap", theme::toggle(t, self.core.preferences().word_wrap))
                     .on_press(Message::Core(core::Message::ToggleWordWrap))
                     .into(),
             ),
             (
                 // Line numbers (#41), in the accent colour while they show.
                 bw(1),
-                button(text("#").font(ui))
-                    .style(theme::toggle(t, self.core.preferences().show_line_numbers))
+                chrome
+                    .button(
+                        "#",
+                        theme::toggle(t, self.core.preferences().show_line_numbers),
+                    )
                     .on_press(Message::Core(core::Message::ToggleLineNumbers))
                     .into(),
             ),
@@ -2578,8 +2576,8 @@ impl Shell {
             (
                 // The About panel (#40), in the accent colour while it is open.
                 bw(5),
-                button(text("About").font(ui))
-                    .style(theme::toggle(t, self.core.about_open()))
+                chrome
+                    .button("About", theme::toggle(t, self.core.about_open()))
                     .on_press(Message::ToggleAbout)
                     .into(),
             ),
@@ -2616,7 +2614,7 @@ impl Shell {
         // (ADR-0162) for the strip, for the overflow menu and for the check below
         // whether to show that menu.
         let split = self.tab_split();
-        let tabs = self.tab_strip(ui, t, &split);
+        let tabs = self.tab_strip(chrome, &split);
 
         let editor = text_editor(self.active_editor())
             .id(keyboard::TEXT)
@@ -2660,7 +2658,7 @@ impl Shell {
             .on_move(Message::EditorCursorMoved);
         // The menu that is open, if any.
         let menu = if let Some(anchor) = self.context_menu {
-            Some(self.context_menu_card(ui, anchor))
+            Some(self.context_menu_card(chrome, anchor))
         } else if self.tabs_menu_open && !split.overflow.is_empty() {
             // After tabs were closed in it, the menu can still count as open although all
             // tabs fit. Then there is nothing to show, and nothing may take a click.
@@ -2669,7 +2667,7 @@ impl Shell {
             // editor begins right under the tab strip, unless a bar is open between
             // them, so this corner is just below the `▾ N more` button and no offset
             // has to be worked out.
-            Some(self.tabs_overflow_menu(ui, t, &split))
+            Some(self.tabs_overflow_menu(chrome, &split))
         } else {
             None
         };
@@ -2682,9 +2680,9 @@ impl Shell {
             // `Message::Edit` in `dispatch`).
             Some(e) => {
                 let bar = row![
-                    text(format!("Error: {e}")).font(ui).width(Fill),
-                    button(text("\u{00d7}").font(ui))
-                        .style(theme::ghost(t))
+                    chrome.text(format!("Error: {e}")).width(Fill),
+                    chrome
+                        .button("\u{00d7}", theme::ghost(t))
                         .on_press(Message::DismissError),
                 ];
                 pause(e, bar.spacing(16).align_y(iced::Alignment::Center))
@@ -2708,7 +2706,7 @@ impl Shell {
                 let left_cells = cells.len();
                 let mut left = row![].spacing(16);
                 for c in cells {
-                    left = left.push(text(c).font(ui));
+                    left = left.push(chrome.text(c));
                 }
                 // On the right: the language, the line endings, and two dropdowns for
                 // the encoding (#50, ADR-0038). The first one shows the document's
@@ -2718,26 +2716,20 @@ impl Shell {
                 // never empty. The second one, "Reopen as…", reads the file again in
                 // the chosen encoding, if its bytes are valid in it. It never shows a
                 // choice.
-                let mode = container(text(s.language).font(ui).size(11))
+                let mode = container(chrome.text(s.language).size(11))
                     .padding([1, 9])
                     .style(theme::pill(t));
                 let right = row![
                     mode,
-                    text(s.eol).font(ui),
-                    dropdown(
-                        pick_list(encoding_options(), Some(&s.encoding), |label| {
-                            Message::Core(core::Message::SetEncoding(label))
-                        }),
-                        ui,
-                        t,
-                    ),
-                    dropdown(
+                    chrome.text(s.eol),
+                    chrome.dropdown(pick_list(encoding_options(), Some(&s.encoding), |label| {
+                        Message::Core(core::Message::SetEncoding(label))
+                    })),
+                    chrome.dropdown(
                         pick_list(encoding_options(), None::<String>, |label| Message::Core(
                             core::Message::ReopenAs(label)
                         ))
                         .placeholder("Reopen as…"),
-                        ui,
-                        t,
                     ),
                 ]
                 .spacing(16)
@@ -2780,8 +2772,8 @@ impl Shell {
         // toolbar, this bar wraps by the real widths of the units (`Row::wrap`), not by
         // estimates (#169, ADR-0056).
         let editor_font_unit = row![
-            text("Editor font:").font(ui),
-            dropdown(
+            chrome.text("Editor font:"),
+            chrome.dropdown(
                 pick_list(
                     families,
                     Some(self.core.preferences().editor_font.clone()),
@@ -2790,38 +2782,30 @@ impl Shell {
                 // A fixed width, so that a font with a long name does not make the
                 // picker wider and crowd the bar.
                 .width(Length::Fixed(200.0)),
-                ui,
-                t,
             ),
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center);
         let ui_font_unit = row![
-            text("UI font:").font(ui),
-            dropdown(
+            chrome.text("UI font:"),
+            chrome.dropdown(
                 pick_list(
                     families,
                     Some(self.core.preferences().ui_font.clone()),
                     |family| Message::Core(core::Message::SetUiFont(family)),
                 )
                 .width(Length::Fixed(200.0)),
-                ui,
-                t,
             ),
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center);
         let language_unit = row![
-            text("Language:").font(ui),
-            dropdown(
-                pick_list(
-                    language_options(),
-                    Some(language_selection),
-                    Message::SetLanguage,
-                ),
-                ui,
-                t,
-            ),
+            chrome.text("Language:"),
+            chrome.dropdown(pick_list(
+                language_options(),
+                Some(language_selection),
+                Message::SetLanguage,
+            )),
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center);
@@ -2892,44 +2876,26 @@ impl Shell {
 
         // While a menu is open, a see-through layer covers the whole window, and only the
         // menu is above it. A click beside the menu lands on that layer, which closes the
-        // menu and keeps the click to itself (#291). Because the layer has a shape for the
-        // pointer, iced hides the pointer from what is below: no button lights up, and the
-        // wheel does not scroll the text.
+        // menu and keeps the click to itself (#291). It also hides the pointer from what is
+        // below, so no button lights up there, and the wheel does not scroll the text.
         let mut in_front = Vec::new();
         if menu_open {
-            in_front.push(
-                mouse_area(Space::new().width(Fill).height(Fill))
-                    .on_press(Message::MenusDismissed)
-                    .on_right_press(Message::MenusDismissed)
-                    .interaction(iced::mouse::Interaction::Idle)
-                    .into(),
-            );
+            in_front.push(chrome.dismiss_layer(Message::MenusDismissed));
         }
 
         // The About panel (#40), in the middle of the window. The layer behind it dims
-        // the rest and closes the panel on a click beside it. Like the one for a menu, it
-        // hides the pointer from what is below (#388). The panel is not part of the column,
-        // so it covers the editor instead of pushing it down.
+        // the rest and closes the panel on a click beside it (#388). The panel is not part of
+        // the column, so it covers the editor instead of pushing it down.
         if self.core.about_open() {
-            in_front.push(
-                mouse_area(
-                    container(Space::new())
-                        .width(Fill)
-                        .height(Fill)
-                        .style(theme::bar(t.overlay)),
-                )
-                .on_press(Message::Core(core::Message::AboutClosed))
-                .on_right_press(Message::Core(core::Message::AboutClosed))
-                .interaction(iced::mouse::Interaction::Idle)
-                .into(),
-            );
+            let close = Message::Core(core::Message::AboutClosed);
+            in_front.push(chrome.dimmed_dismiss_layer(close));
             in_front.push(self.about_panel());
         }
 
         // While a file is dragged over the window, show the "drop to open" overlay on
         // top of everything (#42).
         if self.drag_hover {
-            in_front.push(Self::drop_overlay(ui, t));
+            in_front.push(Self::drop_overlay(chrome));
         }
 
         let screen = keyboard::Screen {
@@ -2944,28 +2910,28 @@ impl Shell {
     /// Save, Don't Save and Cancel, send a [`CloseChoice`] with the id of the document.
     /// So the right tab closes, even if the tabs have moved meanwhile.
     fn confirm_bar(&self, id: TabId) -> Element<'_, Message> {
-        let ui = self.ui_font();
-        let t = self.tokens();
+        let chrome = self.chrome();
+        let t = chrome.tokens;
         // Read when the bar is drawn, because "Save As" can change it while the bar is open.
         let title = self.title_of(id);
         let prompt = format!("\u{201c}{title}\u{201d} has unsaved changes.");
         let bar = container(
             row![
-                text(prompt).font(ui),
-                button(text("Save").font(ui))
-                    .style(theme::accent(t))
+                chrome.text(prompt),
+                chrome
+                    .button("Save", theme::accent(t))
                     .on_press(Message::CloseChoiceMade {
                         id,
                         choice: CloseChoice::Save,
                     }),
-                button(text("Don\u{2019}t Save").font(ui))
-                    .style(theme::danger(t))
+                chrome
+                    .button("Don\u{2019}t Save", theme::danger(t))
                     .on_press(Message::CloseChoiceMade {
                         id,
                         choice: CloseChoice::Discard,
                     }),
-                button(text("Cancel").font(ui))
-                    .style(theme::ghost(t))
+                chrome
+                    .button("Cancel", theme::ghost(t))
                     .on_press(Message::CloseChoiceMade {
                         id,
                         choice: CloseChoice::Cancel,
@@ -2990,21 +2956,21 @@ impl Shell {
     /// Discard all and Cancel, send a [`QuitChoice`].
     fn quit_confirm_bar<'a>(&'a self, unsaved: &'a Vec<TabId>) -> Element<'a, Message> {
         let (dirty, counted) = (unsaved.len(), unsaved.clone());
-        let ui = self.ui_font();
-        let t = self.tokens();
+        let chrome = self.chrome();
+        let t = chrome.tokens;
         let noun = if dirty == 1 { "document" } else { "documents" };
         let prompt = format!("{dirty} unsaved {noun}.");
         let bar = container(
             row![
-                text(prompt).font(ui),
-                button(text("Save all").font(ui))
-                    .style(theme::accent(t))
+                chrome.text(prompt),
+                chrome
+                    .button("Save all", theme::accent(t))
                     .on_press(Message::QuitChoiceMade(QuitChoice::SaveAll)),
-                button(text("Discard all").font(ui))
-                    .style(theme::danger(t))
+                chrome
+                    .button("Discard all", theme::danger(t))
                     .on_press(Message::QuitChoiceMade(QuitChoice::DiscardAll { counted })),
-                button(text("Cancel").font(ui))
-                    .style(theme::ghost(t))
+                chrome
+                    .button("Cancel", theme::ghost(t))
                     .on_press(Message::QuitChoiceMade(QuitChoice::Cancel)),
             ]
             .spacing(8)
@@ -3018,8 +2984,8 @@ impl Shell {
     /// The bar for a file that is only loaded after a yes. If that loses unsaved edits, it
     /// says so, and the button is red.
     fn load_confirm_bar<'a>(&'a self, pending: &'a PendingLoad) -> Element<'a, Message> {
-        let ui = self.ui_font();
-        let t = self.tokens();
+        let chrome = self.chrome();
+        let t = chrome.tokens;
         let loses_edits = loses_edits(&self.core, &pending.file);
         let is_large = |q: &&Question| matches!(q, Question::Load(p) if p.large.is_some());
         let waiting = self.questions.iter().skip(1).filter(is_large).count();
@@ -3029,21 +2995,21 @@ impl Shell {
         } else {
             "Load anyway"
         };
-        let yes = button(text(label).font(ui)).on_press(Message::LoadConfirmed(pending.id));
         let yes = if loses_edits {
-            yes.style(theme::danger(t))
+            chrome.button(label, theme::danger(t))
         } else {
-            yes.style(theme::accent(t))
+            chrome.button(label, theme::accent(t))
         };
+        let yes = yes.on_press(Message::LoadConfirmed(pending.id));
         let bar = container(
             row![
                 // If the text took the width that is left, the answers would be at the right
                 // edge and not beside it (#212).
-                text(prompt).font(ui),
+                chrome.text(prompt),
                 row![
                     yes,
-                    button(text("Cancel").font(ui))
-                        .style(theme::ghost(t))
+                    chrome
+                        .button("Cancel", theme::ghost(t))
                         .on_press(Message::LoadCancelled(pending.id)),
                 ]
                 .spacing(8),
@@ -3067,8 +3033,8 @@ impl Shell {
     /// disk never throws away edits without asking.
     fn disk_change_bar(&self) -> Element<'_, Message> {
         let doc = self.core.active_doc();
-        let ui = self.ui_font();
-        let t = self.tokens();
+        let chrome = self.chrome();
+        let t = chrome.tokens;
         let id = doc.id;
         let name = doc.title();
         let inner = match doc.disk_status {
@@ -3079,42 +3045,40 @@ impl Shell {
             DiskStatus::Gone {
                 answered: false, ..
             } => row![
-                text(format!(
+                chrome.text(format!(
                     "\u{201c}{name}\u{201d} was deleted or moved on disk. Your text is kept here."
-                ))
-                .font(ui),
-                button(text("Save As\u{2026}").font(ui))
-                    .style(theme::accent(t))
+                )),
+                chrome
+                    .button("Save As\u{2026}", theme::accent(t))
                     .on_press(Message::SaveTabAs(id)),
-                button(text("Keep in editor").font(ui))
-                    .style(theme::ghost(t))
+                chrome
+                    .button("Keep in editor", theme::ghost(t))
                     .on_press(Message::KeepMyChanges(id, doc.disk_status)),
             ],
             // The file and the text have both changed. Reload loses the edits, so it is
             // the red button, and Save As is there to keep both.
             DiskStatus::Modified(_) if doc.dirty() => row![
-                text(format!(
+                chrome.text(format!(
                     "\u{201c}{name}\u{201d} changed on disk, and you have unsaved edits."
-                ))
-                .font(ui),
-                button(text("Reload").font(ui))
-                    .style(theme::danger(t))
+                )),
+                chrome
+                    .button("Reload", theme::danger(t))
                     .on_press(Message::Core(core::Message::ReloadFromDisk { id })),
-                button(text("Keep mine").font(ui))
-                    .style(theme::accent(t))
+                chrome
+                    .button("Keep mine", theme::accent(t))
                     .on_press(Message::KeepMyChanges(id, doc.disk_status)),
-                button(text("Save As\u{2026}").font(ui))
-                    .style(theme::ghost(t))
+                chrome
+                    .button("Save As\u{2026}", theme::ghost(t))
                     .on_press(Message::SaveTabAs(id)),
             ],
             // No unsaved edits: Reload loses nothing, so it is the main button.
             DiskStatus::Modified(_) => row![
-                text(format!("\u{201c}{name}\u{201d} changed on disk.")).font(ui),
-                button(text("Reload").font(ui))
-                    .style(theme::accent(t))
+                chrome.text(format!("\u{201c}{name}\u{201d} changed on disk.")),
+                chrome
+                    .button("Reload", theme::accent(t))
                     .on_press(Message::Core(core::Message::ReloadFromDisk { id })),
-                button(text("Keep mine").font(ui))
-                    .style(theme::ghost(t))
+                chrome
+                    .button("Keep mine", theme::ghost(t))
                     .on_press(Message::KeepMyChanges(id, doc.disk_status)),
             ],
         };
@@ -3130,8 +3094,8 @@ impl Shell {
     /// says why. Overwrite writes anyway, Save As writes to another file, and Cancel does
     /// not write.
     fn overwrite_confirm_bar<'a>(&'a self, pending: &'a PendingOverwrite) -> Element<'a, Message> {
-        let ui = self.ui_font();
-        let t = self.tokens();
+        let chrome = self.chrome();
+        let t = chrome.tokens;
         let id = pending.id;
         // Read when the bar is drawn, because the file can also change while it is open.
         // What the tab knows is about its own file, which can be another one (#538).
@@ -3156,15 +3120,15 @@ impl Shell {
         };
         let bar = container(
             row![
-                text(prompt).font(ui),
-                button(text("Overwrite").font(ui))
-                    .style(theme::danger(t))
+                chrome.text(prompt),
+                chrome
+                    .button("Overwrite", theme::danger(t))
                     .on_press(answer(OverwriteChoice::Overwrite)),
-                button(text("Save As\u{2026}").font(ui))
-                    .style(theme::accent(t))
+                chrome
+                    .button("Save As\u{2026}", theme::accent(t))
                     .on_press(answer(OverwriteChoice::SaveAs)),
-                button(text("Cancel").font(ui))
-                    .style(theme::ghost(t))
+                chrome
+                    .button("Cancel", theme::ghost(t))
                     .on_press(answer(OverwriteChoice::Cancel)),
             ]
             .spacing(8)
@@ -3182,8 +3146,9 @@ impl Shell {
     /// The overlay that shows while a file is dragged over the window (#42). It dims
     /// the window and says "Drop files to open" in the middle. It takes no input, and
     /// it is gone as soon as the files are dropped or leave the window.
-    fn drop_overlay<'a>(font: iced::Font, t: theme::Tokens) -> Element<'a, Message> {
-        let card = container(text("Drop files to open").font(font).size(22))
+    fn drop_overlay<'a>(chrome: Chrome) -> Element<'a, Message> {
+        let t = chrome.tokens;
+        let card = container(chrome.text("Drop files to open").size(22))
             .padding([16, 28])
             .style(move |_theme: &iced::Theme| container::Style {
                 text_color: Some(t.accent_fg),
@@ -3205,11 +3170,11 @@ impl Shell {
     /// The right-click menu of the editor (#97 item 3, ADR-0161): a card with cut,
     /// copy, paste and select all. `anchor` is where the click was, counted from the
     /// editor's top left corner. Each button does its action and closes the menu.
-    fn context_menu_card(&self, ui: iced::Font, anchor: Point) -> Element<'_, Message> {
-        let t = self.tokens();
+    fn context_menu_card(&self, chrome: Chrome, anchor: Point) -> Element<'_, Message> {
+        let t = chrome.tokens;
         let item = |label: &'static str, msg: Message| {
-            button(text(label).font(ui))
-                .style(theme::ghost(t))
+            chrome
+                .button(label, theme::ghost(t))
                 .width(Fill)
                 .on_press(msg)
         };
@@ -3238,37 +3203,37 @@ impl Shell {
     ///
     /// This is a panel in the window, not a native dialog (ADR-0007).
     fn about_panel(&self) -> Element<'_, Message> {
-        let ui = self.ui_font();
-        let t = self.tokens();
+        let chrome = self.chrome();
+        let t = chrome.tokens;
         let heading = format!("{APP_NAME} {}", env!("NOTEPAD_EXTRA_VERSION"));
         let card = container(
             column![
-                text(heading).font(ui).size(20),
-                text(LICENSE).font(ui),
+                chrome.text(heading).size(20),
+                chrome.text(LICENSE),
                 row![
-                    button(text("Homepage").font(ui))
-                        .style(theme::ghost(t))
+                    chrome
+                        .button("Homepage", theme::ghost(t))
                         .on_press(Message::Core(core::Message::OpenUrl(
                             HOMEPAGE_URL.to_string()
                         ))),
-                    button(text("License").font(ui))
-                        .style(theme::ghost(t))
+                    chrome
+                        .button("License", theme::ghost(t))
                         .on_press(Message::Core(core::Message::OpenUrl(
                             LICENSE_URL.to_string()
                         ))),
-                    button(text("Third-party licenses").font(ui))
-                        .style(theme::ghost(t))
+                    chrome
+                        .button("Third-party licenses", theme::ghost(t))
                         // Unpacked on the click, and not each time the panel is drawn.
                         .on_press_with(|| {
                             Message::Core(core::Message::LicencesOpened(licences::text()))
                         }),
-                    button(text("Report an issue").font(ui))
-                        .style(theme::ghost(t))
+                    chrome
+                        .button("Report an issue", theme::ghost(t))
                         .on_press(Message::Core(core::Message::OpenUrl(
                             ISSUES_URL.to_string()
                         ))),
-                    button(text("Close").font(ui))
-                        .style(theme::accent(t))
+                    chrome
+                        .button("Close", theme::accent(t))
                         .on_press(Message::Core(core::Message::AboutClosed)),
                 ]
                 .spacing(8)
@@ -3288,8 +3253,8 @@ impl Shell {
     /// shows comes from the core, except the text of the go-to-line field.
     fn find_bar(&self) -> Element<'_, Message> {
         let find = &self.core.find;
-        let ui = self.ui_font();
-        let t = self.tokens();
+        let chrome = self.chrome();
+        let t = chrome.tokens;
 
         let readout = if let Some(err) = &find.error {
             format!("\u{26a0} {err}")
@@ -3304,60 +3269,56 @@ impl Shell {
         };
 
         let find_row = row![
-            text_input("Find", &find.query)
+            chrome
+                .input("Find", &find.query)
                 .id(FindField::Find.id())
-                .font(ui)
-                .style(theme::input(t))
                 .on_input(Message::FindQueryChanged)
                 .on_submit(Message::FindNext)
                 .width(Length::Fixed(220.0)),
-            button(text("Prev").font(ui))
-                .style(theme::btn(t))
+            chrome
+                .button("Prev", theme::btn(t))
                 .on_press(Message::FindPrev),
-            button(text("Next").font(ui))
-                .style(theme::btn(t))
+            chrome
+                .button("Next", theme::btn(t))
                 .on_press(Message::FindNext),
             option_button(
                 "Aa",
                 find.options.case_sensitive,
                 FindOption::CaseSensitive,
-                ui,
-                t,
+                chrome,
             ),
-            option_button("W", find.options.whole_word, FindOption::WholeWord, ui, t),
-            option_button(".*", find.options.regex, FindOption::Regex, ui, t),
-            text(readout).font(ui),
-            button(text("\u{00d7}").font(ui))
-                .style(theme::ghost(t))
+            option_button("W", find.options.whole_word, FindOption::WholeWord, chrome),
+            option_button(".*", find.options.regex, FindOption::Regex, chrome),
+            chrome.text(readout),
+            chrome
+                .button("\u{00d7}", theme::ghost(t))
                 .on_press(Message::Core(core::Message::FindClosed)),
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center);
 
         let replace_row = row![
-            text_input("Replace with", &find.replacement)
+            chrome
+                .input("Replace with", &find.replacement)
                 .id(FindField::Replace.id())
-                .font(ui)
-                .style(theme::input(t))
                 .on_input(Message::ReplaceQueryChanged)
                 .on_submit(Message::ReplaceOne)
                 .width(Length::Fixed(220.0)),
-            button(text("Replace").font(ui))
-                .style(theme::btn(t))
+            chrome
+                .button("Replace", theme::btn(t))
                 .on_press(Message::ReplaceOne),
-            button(text("All").font(ui))
-                .style(theme::btn(t))
+            chrome
+                .button("All", theme::btn(t))
                 .on_press(Message::ReplaceAll),
-            text("Go to line:").font(ui),
-            text_input("n", &self.goto_input)
+            chrome.text("Go to line:"),
+            chrome
+                .input("n", &self.goto_input)
                 .id(FindField::GoTo.id())
-                .font(ui)
-                .style(theme::input(t))
                 .on_input(Message::GoToInputChanged)
                 .on_submit(Message::GoToSubmit)
                 .width(Length::Fixed(70.0)),
-            button(text("Go").font(ui))
-                .style(theme::btn(t))
+            chrome
+                .button("Go", theme::btn(t))
                 .on_press(Message::GoToSubmit),
         ]
         .spacing(6)
@@ -3422,11 +3383,10 @@ fn option_button<'a>(
     label: &'a str,
     active: bool,
     option: FindOption,
-    font: iced::Font,
-    t: theme::Tokens,
+    chrome: Chrome,
 ) -> iced::widget::Button<'a, Message> {
-    button(text(label).font(font))
-        .style(theme::toggle(t, active))
+    chrome
+        .button(label, theme::toggle(chrome.tokens, active))
         .on_press(Message::Core(core::Message::FindOptionToggled(option)))
 }
 
@@ -3668,22 +3628,6 @@ const ISSUES_URL: &str = "https://github.com/PierreFouquet/notepad-extra/issues"
 /// About panel (#40).
 const LICENSE_URL: &str = "https://github.com/PierreFouquet/notepad-extra/blob/main/LICENSE";
 
-/// The window title for a document: "• " if it is `dirty`, then its `title` (the file
-/// name or `Untitled`), then the name of the app. The first title ([`window_title`])
-/// and every later one ([`Effect::SetTitle`]) are made here, so that none lacks the
-/// marker or the app's name (#93).
-fn format_title(title: &str, dirty: bool) -> String {
-    let dot = if dirty { "\u{2022} " } else { "" };
-    format!("{dot}{title} — Notepad Extra")
-}
-
-/// The first window title, for the active document. Later ones come with
-/// [`Effect::SetTitle`].
-fn window_title(core: &core::State) -> String {
-    let doc = core.active_doc();
-    format_title(&doc.title(), doc.dirty())
-}
-
 /// In a test no file picker opens on the screen. A test that plays one sends the message
 /// with its answer itself.
 async fn pick_open() -> Option<PathBuf> {
@@ -3760,6 +3704,7 @@ mod tests {
     //! Tests of the shell without a window or a GPU: they send messages and check the
     //! state.
     use super::*;
+    use crate::keyboard::tests::{App, opened};
     use crate::large_file::tests::{long_line, many_lines};
     use crate::text_editor::Position;
 
@@ -4022,7 +3967,7 @@ mod tests {
         assert_eq!(shell.core.active_doc().title(), "Untitled");
         // The first title is complete: the name and the app's name, and no marker
         // (#93).
-        assert_eq!(shell.title, "Untitled — Notepad Extra");
+        assert_eq!(shell.title(), "Untitled — Notepad Extra");
         assert_eq!(shell.active_editor().text().trim_end(), "");
     }
 
@@ -4058,7 +4003,7 @@ mod tests {
         // The editor shows the active file, and nothing counts as changed.
         assert_eq!(shell.active_editor().text().trim_end(), "fn beta() {}");
         assert!(shell.core.docs.iter().all(|d| !d.dirty()));
-        assert!(shell.title.contains("b.rs"), "title: {}", shell.title);
+        assert!(shell.title().contains("b.rs"), "title: {}", shell.title());
     }
 
     #[test]
@@ -4151,44 +4096,48 @@ mod tests {
 
     #[test]
     fn title_keeps_dirty_marker_and_app_name_across_updates() {
-        // The `•` and the "— Notepad Extra" have to be there after a `SetTitle` too,
-        // not only in the first title (#93).
+        // iced asks `Shell::title` after every batch of messages (#595). The `•` and the
+        // "— Notepad Extra" have to be there every time, not only at the start (#93).
         let (mut shell, _) = Shell::new();
 
         // An edit makes the document dirty: the marker appears, and the app's name
         // stays.
         let _ = shell.update(Message::Edit(paste("code")));
         assert!(
-            shell.title.starts_with("\u{2022} "),
+            shell.title().starts_with("\u{2022} "),
             "dirty marker: {}",
-            shell.title
+            shell.title()
         );
         assert!(
-            shell.title.contains("Notepad Extra"),
+            shell.title().contains("Notepad Extra"),
             "app name: {}",
-            shell.title
+            shell.title()
         );
 
         // A save takes the marker away. The app's name stays, and now the file name is
         // there too.
         let id = shell.core.active_doc().id;
         saved(&mut shell, id, "/tmp/new.py", changed_meta());
-        assert_eq!(shell.title, "new.py — Notepad Extra");
+        assert_eq!(shell.title(), "new.py — Notepad Extra");
 
         // Another edit brings the marker back, and undoing it takes the marker away
         // again, because that is the saved text. So the title follows `dirty()` both
         // ways.
         let _ = shell.update(Message::Edit(paste("!")));
-        assert!(shell.title.starts_with("\u{2022} "));
+        assert!(shell.title().starts_with("\u{2022} "));
         let _ = shell.update(Message::Core(core::Message::Undo));
         assert!(!shell.core.active_doc().dirty());
-        assert_eq!(shell.title, "new.py — Notepad Extra");
+        assert_eq!(shell.title(), "new.py — Notepad Extra");
+
+        // "Save As" under another name.
+        saved(&mut shell, id, "/tmp/other.rs", changed_meta());
+        assert_eq!(shell.title(), "other.rs — Notepad Extra");
 
         // It always names the active tab.
         let _ = shell.update(Message::Core(core::Message::NewTab));
-        assert_eq!(shell.title, "Untitled — Notepad Extra");
+        assert_eq!(shell.title(), "Untitled — Notepad Extra");
         let _ = shell.update(Message::TabSelected(0));
-        assert_eq!(shell.title, "new.py — Notepad Extra");
+        assert_eq!(shell.title(), "other.rs — Notepad Extra");
     }
 
     #[test]
@@ -4197,9 +4146,9 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("hello")));
         assert!(shell.core.active_doc().dirty());
         assert!(
-            shell.title.starts_with("\u{2022} "),
+            shell.title().starts_with("\u{2022} "),
             "dot appears: {}",
-            shell.title
+            shell.title()
         );
         // Select everything and delete it: the text is empty again, as it was at the
         // start.
@@ -4213,9 +4162,9 @@ mod tests {
             "empty again == saved baseline"
         );
         assert!(
-            !shell.title.starts_with('\u{2022}'),
+            !shell.title().starts_with('\u{2022}'),
             "dot cleared: {}",
-            shell.title
+            shell.title()
         );
     }
 
@@ -4243,9 +4192,9 @@ mod tests {
             shell.core.active_doc().content(),
         );
         assert!(
-            !shell.title.starts_with('\u{2022}'),
+            !shell.title().starts_with('\u{2022}'),
             "dot cleared: {}",
-            shell.title
+            shell.title()
         );
     }
 
@@ -4724,7 +4673,7 @@ mod tests {
             Ok(changed_meta()),
         ));
         assert_eq!(shell.active_editor().text().trim_end(), "two three one");
-        assert_eq!(shell.title, "\u{2022} note.txt — Notepad Extra");
+        assert_eq!(shell.title(), "\u{2022} note.txt — Notepad Extra");
         assert_eq!(shell.asks_to_close(), Some(id));
     }
 
@@ -5688,47 +5637,40 @@ mod tests {
         assert_eq!(shell.core.find.current.map(|m| m.start), Some(8));
     }
 
+    /// The first line of the active tab that is on the screen. The caret moves there.
+    fn first_line_in_view(app: &mut App) -> usize {
+        let editor = app.shell.active_editor_mut();
+        editor.perform(text_editor::Action::Click(Point::new(5.0, 5.0)));
+        editor.cursor().position.line
+    }
+
     /// `Next` scrolls back to a match that is still selected, if it is the only one (#284).
     #[test]
     fn find_next_scrolls_back_to_the_only_match() {
-        use iced_test::runtime::user_interface::{Cache, UserInterface};
-        let (mut shell, _) = Shell::new();
+        let mut app = App::start();
         let text = format!("needle\n{}", "short\n".repeat(200));
-        let _ = shell.update(Message::Edit(paste(&text)));
-        let _ = shell.update(Message::ToggleFind);
-        let _ = shell.update(Message::FindQueryChanged("needle".into()));
+        app.send(Message::Edit(paste(&text)));
+        app.send(Message::ToggleFind);
+        app.send(Message::FindQueryChanged("needle".into()));
+        app.send(Message::Edit(text_editor::Action::Scroll { lines: 100 }));
+        app.send(Message::FindNext);
+        assert_eq!(first_line_in_view(&mut app), 0);
+    }
 
-        // The state of the widgets is kept from one frame to the next, as in the app.
-        let mut cache = Cache::default();
-        let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, iced::Pixels(16.0));
-        let mut next_frame = |shell: &Shell| {
-            let window = iced::Size::new(1024.0, 768.0);
-            let built = std::mem::take(&mut cache);
-            let mut ui = UserInterface::build(shell.view(), window, built, &mut renderer);
-            let now = std::time::Instant::now();
-            let _ = ui.update(
-                &[iced::Event::Window(iced::window::Event::RedrawRequested(
-                    now,
-                ))],
-                iced::mouse::Cursor::Unavailable,
-                &mut renderer,
-                &mut iced::advanced::clipboard::Null,
-                &mut Vec::new(),
-            );
-            cache = ui.into_cache();
-        };
-        next_frame(&shell);
-        let scroll = text_editor::Action::Scroll { lines: 100 };
-        let _ = shell.update(Message::Edit(scroll));
-        next_frame(&shell);
-        let _ = shell.update(Message::FindNext);
-        next_frame(&shell);
-
-        // A click at the top of the view puts the caret into the first line that is there.
-        shell
-            .active_editor_mut()
-            .perform(text_editor::Action::Click(Point::new(5.0, 5.0)));
-        assert_eq!(shell.active_editor().cursor().position.line, 0);
+    /// `Go` scrolls back to the line that the caret is in, whatever ends the lines (#605).
+    #[test]
+    fn go_to_line_scrolls_back_to_the_line_of_the_caret() {
+        for ending in ["\n", "\r"] {
+            let mut app = App::start();
+            app.send(opened(
+                "/tmp/lines.txt",
+                &format!("short{ending}").repeat(200),
+            ));
+            app.send(Message::Edit(text_editor::Action::Scroll { lines: 100 }));
+            app.send(Message::GoToInputChanged("1".into()));
+            app.send(Message::GoToSubmit);
+            assert_eq!(first_line_in_view(&mut app), 0, "{ending:?}");
+        }
     }
 
     /// A field of the find bar makes the same steps as the text (#426).
@@ -15010,6 +14952,109 @@ mod ui_tests {
         assert!(ui.find("Rust").is_ok(), "and its language");
     }
 
+    /// Each text of the window as it is laid out: what it says and how large it is.
+    fn texts(shell: &Shell) -> Vec<(String, iced::Size)> {
+        use iced_test::selector::Candidate;
+
+        // So wide that no text gets less room because another one needs more.
+        let size = iced::Size::new(8000.0, 1000.0);
+        let mut ui = Simulator::with_size(iced::Settings::default(), size, shell.view());
+        let mut texts = Vec::new();
+        let _ = ui.find(|found: Candidate<'_>| {
+            if let Candidate::Text {
+                content, bounds, ..
+            } = found
+                // Such as the find bar's count before anything is searched for.
+                && !content.is_empty()
+            {
+                texts.push((content.to_string(), bounds.size()));
+            }
+            None::<()>
+        });
+        texts
+    }
+
+    /// Every part of the window takes its controls from [`Chrome`], with the font that is set
+    /// now: with one whose letters are twice as large, no text keeps its size. What is in a field
+    /// or a dropdown is not among the texts. A text that is as wide as the room it gets, such as
+    /// a name in the list of tabs or the error line, changes with that room whatever its font is.
+    /// For those there is the test in `chrome.rs` that reads the sources.
+    #[test]
+    fn every_text_of_the_window_is_in_the_picked_font() {
+        // The fonts are the same for the whole process, so this needs one of its own.
+        if !super::tests::alone("ui_tests::every_text_of_the_window_is_in_the_picked_font") {
+            return;
+        }
+        let wide = fonts::load_wide();
+        let changed = DiskMeta {
+            modified: None,
+            len: 9,
+            hash: 9,
+        };
+        let type_a_letter =
+            || Message::Edit(text_editor::Action::Edit(text_editor::Edit::Insert('!')));
+        let open_a_file = || file_read("/tmp/note.txt", read_as(b"hello"));
+        let always = texts(&Shell::new().0).len();
+        // The parts of the window that are not always there.
+        for (state, open) in [
+            (
+                "find",
+                (&|s: &mut Shell| send([Message::ToggleFind], s)) as &dyn Fn(&mut Shell),
+            ),
+            ("About", &|s| send([Message::ToggleAbout], s)),
+            ("menu", &|s| send([Message::ContextMenuOpened], s)),
+            ("list of tabs", &|s| {
+                send((0..20).map(|_| Message::Core(core::Message::NewTab)), s);
+                send([Message::ToggleTabsMenu], s);
+            }),
+            ("a file over the window", &|s| {
+                send([Message::FilesHovered], s)
+            }),
+            ("closing", &|s| {
+                send([type_a_letter()], s);
+                send([close_tab(s, 0)], s);
+            }),
+            ("quitting", &|s| {
+                let quit = Message::Core(core::Message::QuitRequested);
+                send([type_a_letter(), quit], s);
+            }),
+            ("large file", &|s| {
+                send([file_read("/tmp/huge.log", read_as(many_lines()))], s);
+            }),
+            ("overwriting", &|s| {
+                let question = PendingOverwrite {
+                    id: s.core.active_doc().id,
+                    path: PathBuf::from("/tmp/note.txt"),
+                    look: None,
+                };
+                s.ask(Question::Overwrite(question), false);
+            }),
+            ("changed file", &|s| {
+                send([open_a_file()], s);
+                send([checked(s, Some(changed)), type_a_letter()], s);
+            }),
+            ("changed file without edits", &|s| {
+                send([open_a_file()], s);
+                send([checked(s, Some(changed))], s);
+            }),
+            ("deleted file", &|s| {
+                send([open_a_file()], s);
+                send([checked(s, None)], s);
+            }),
+        ] {
+            let (mut shell, _) = Shell::new();
+            open(&mut shell);
+            let normal = texts(&shell);
+            let _ = shell.update(Message::Core(core::Message::SetUiFont(wide.into())));
+            let broad = texts(&shell);
+            assert!(normal.len() > always, "{state} is not shown: {normal:?}");
+            assert_eq!(normal.len(), broad.len(), "{state}");
+            for ((text, size), (_, other)) in normal.iter().zip(&broad) {
+                assert_ne!(size, other, "{state}: {text:?} is not in the picked font");
+            }
+        }
+    }
+
     /// The zoom buttons start inside the outline around them, and the ones at its ends
     /// follow its round corners. Otherwise they cover it (#253).
     #[test]
@@ -15024,7 +15069,7 @@ mod ui_tests {
         // the row of buttons in it the second.
         let mut boxes = Vec::new();
         let (shell, _) = Shell::new();
-        let _ = simulator(shell.zoom_group(shell.ui_font(), t)).find(|found: Candidate<'_>| {
+        let _ = simulator(shell.zoom_group(shell.chrome())).find(|found: Candidate<'_>| {
             if let Candidate::Container { bounds, .. } = found {
                 boxes.push(bounds);
             }

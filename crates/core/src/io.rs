@@ -248,17 +248,36 @@ fn check(
 /// Write `content` to `path`, and create missing folders. A new file always takes the
 /// place of the old one. If the app or the computer stops halfway, `path` holds either
 /// the whole old content or the whole new one, never half of it. Only on a drive that
-/// cannot be waited for, half of it can be left if the computer stops (ADR-0269). Used for
-/// the preferences (ADR-0052). Documents need [`write_file_bytes`], which keeps their
-/// permissions.
+/// cannot be waited for, half of it can be left if the computer stops (ADR-0269). A link
+/// stays, and the file behind it is replaced. If that is not possible, or if that file is
+/// read-only, this fails (ADR-0236). Used for the preferences (ADR-0052). Documents need
+/// [`write_file_bytes`], which keeps their permissions.
 pub fn write_file_atomic(path: &Path, content: &str) -> Result<(), String> {
     create_parent(path)?;
     let write = || {
-        let (temp, file) = new_file_beside(path, &mut File::options())?;
+        let target = behind_link(path)?;
+        let (temp, file) = new_file_beside(&target, &mut File::options())?;
         write_to_disk(file, content.as_bytes())?;
-        fs::rename(&temp.0, path)
+        fs::rename(&temp.0, &target)
     };
     write().map_err(save_failed)
+}
+
+/// The file that a new one has to take the place of: `path` itself, or the file behind it if it
+/// is a link. That one is made here if it is missing, and stays empty if the save then fails.
+fn behind_link(path: &Path) -> io::Result<PathBuf> {
+    if !path.is_symlink() {
+        return Ok(path.to_owned());
+    }
+    // Never a device or a pipe, which a new file would destroy. This has to come first, because
+    // opening a pipe waits until another program reads from it.
+    if path.metadata().is_ok_and(|file| !file.is_file()) {
+        return Err(io::Error::other("the link does not lead to a file"));
+    }
+    // The system follows the link here, so this fails where it refuses to, as it can in `/tmp`,
+    // which `canonicalize` would not notice. It also fails for a read-only file (ADR-0236).
+    File::options().append(true).create(true).open(path)?;
+    path.canonicalize()
 }
 
 fn create_parent(path: &Path) -> Result<(), String> {
@@ -827,6 +846,87 @@ mod tests {
         write_file_atomic(&path, "new").expect("write");
         assert_eq!(read_file(&path).expect("read"), "new");
         assert_eq!(read_file(&old).expect("read"), "old");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_write_keeps_a_link_and_replaces_the_file_behind_it() {
+        // Regression (#423): the new file took the place of the link.
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = tempdir().expect("tempdir");
+        let (links, real) = (dir.path().join("links"), dir.path().join("real"));
+        fs::create_dir(&links).expect("create a folder");
+        fs::create_dir(&real).expect("create a folder");
+        let file = real.join("p.json");
+        let (first, second) = (dir.path().join("first"), links.join("second"));
+        // Each link counts from its own folder.
+        symlink("links/second", &first).expect("link to the second link");
+        symlink("../real/p.json", &second).expect("link to the file");
+
+        // There is no file at the end yet.
+        write_file_atomic(&first, "old").expect("make the file through the links");
+        let mut old = File::open(&file).expect("open it");
+        // The new file has to be made beside the file, which can be on another drive than the
+        // link. So the folder of the link is closed. Root may write there all the same.
+        let lock = |mode| fs::set_permissions(dir.path(), fs::Permissions::from_mode(mode));
+        lock(0o555).expect("close the folder");
+        write_file_atomic(&first, "new").expect("write");
+        lock(0o755).expect("open the folder");
+
+        assert_eq!(fs::read_to_string(&file).expect("read"), "new");
+        let mut kept = String::new();
+        old.read_to_string(&mut kept).expect("read the old file");
+        assert_eq!(kept, "old", "written into the old file");
+        let to = |link| fs::read_link(link).expect("a link");
+        assert_eq!(to(&first), Path::new("links/second"));
+        assert_eq!(to(&second), Path::new("../real/p.json"));
+        assert_eq!(names_in(dir.path()), ["first", "links", "real"]);
+        assert_eq!(names_in(&links), ["second"]);
+        assert_eq!(names_in(&real), ["p.json"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_write_replaces_a_read_only_file_that_is_no_link() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("p.json");
+        fs::write(&path, "old").expect("seed the file");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).expect("lock it");
+        write_file_atomic(&path, "new").expect("write");
+        assert_eq!(fs::read_to_string(&path).expect("read"), "new");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_write_fails_for_a_link_that_leads_to_no_file_it_may_write() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = tempdir().expect("tempdir");
+        let at = |name: &str| dir.path().join(name);
+        fs::write(at("locked"), "old").expect("seed the file");
+        fs::set_permissions(at("locked"), fs::Permissions::from_mode(0o444)).expect("lock it");
+        let made = std::process::Command::new("mkfifo")
+            .arg(at("pipe"))
+            .status();
+        assert!(made.expect("run mkfifo").success());
+        for (link, to) in [("a", "locked"), ("b", "pipe"), ("c", "d"), ("d", "c")] {
+            symlink(to, at(link)).expect("a link");
+        }
+        // Root may write to a read-only file.
+        let may_write = File::options().write(true).open(at("locked")).is_ok();
+        for link in ["a", "b", "c"].iter().skip(usize::from(may_write)) {
+            // Opening the pipe would wait for a reader for ever.
+            let (path, (done, result)) = (at(link), std::sync::mpsc::channel());
+            thread::spawn(move || done.send(write_file_atomic(&path, "new")));
+            let result = result.recv_timeout(Duration::from_secs(10));
+            assert!(result.expect("the write does not end").is_err(), "{link}");
+            assert!(at(link).is_symlink(), "{link}");
+        }
+        if !may_write {
+            assert_eq!(fs::read_to_string(at("locked")).expect("read"), "old");
+        }
+        assert!(!at("pipe").is_file(), "the pipe was replaced");
+        assert_eq!(names_in(dir.path()), ["a", "b", "c", "d", "locked", "pipe"]);
     }
 
     #[test]
@@ -2192,6 +2292,23 @@ mod tests {
             );
             assert_eq!(names_in(dir.path()), ["link", "real"]);
             assert_eq!(names_in(&dir.path().join("real")), ["a.txt"]);
+        }
+
+        #[test]
+        fn a_link_to_the_settings_stays() {
+            let dir = tempdir().expect("tempdir");
+            let file = dir.path().join("p.json");
+            let link = dir.path().join("link");
+            if !can_link(&link, "p.json") {
+                return;
+            }
+            // There is no file behind the link at first.
+            for text in ["old", "new"] {
+                write_file_atomic(&link, text).expect("write");
+                assert_eq!(fs::read_to_string(&file).expect("read"), text);
+                assert_eq!(fs::read_link(&link).expect("a link"), Path::new("p.json"));
+            }
+            assert_eq!(names_in(dir.path()), ["link", "p.json"]);
         }
 
         /// `a.txt:note` is a second text in `a.txt`. Windows does not swap it.

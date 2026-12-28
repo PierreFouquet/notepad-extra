@@ -42,7 +42,8 @@ The app has a light and a dark look, and one button to change between them.
   `tests::paired_highlight_themes_load_and_differ`, `tests::paired_themes_have_readable_contrast`,
   `highlight::tests::theme_mode_changes_the_palette`.
 - Faint code colours made stronger:
-  `tests::every_stronger_colour_takes_the_place_of_one_in_the_theme`.
+  `tests::every_stronger_colour_takes_the_place_of_one_in_the_theme`,
+  `highlight::tests::only_blanks_have_the_faint_colour_of_a_markdown_line`.
 - No test: the wording of the button.
 - Text that can be read: `theme::tests::the_text_of_every_style_stands_out_from_its_background`, for
   the editor with its line numbers, buttons, fields, dropdowns, cards, pills and the status bar, and for

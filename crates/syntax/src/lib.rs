@@ -68,8 +68,7 @@ const LIGHT_STRONGER: &[(u32, u32)] = &[
     (0xed6a43ff, 0xe74616ff),
 ];
 
-/// The same for Monokai Extended: white that lets more of the background through than
-/// it can afford.
+/// The same for Monokai Extended: a white that is too transparent.
 const DARK_STRONGER: &[(u32, u32)] = &[(0xffffff33, 0xffffff5e)];
 
 /// The syntect [`Theme`] for the code in the light or dark theme (#36, ADR-0284):
@@ -428,7 +427,6 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
     use std::collections::BTreeSet;
-    use syntect::highlighting::ThemeItem;
 
     #[test]
     fn bundled_syntaxes_load() {
@@ -491,23 +489,23 @@ mod tests {
                 DARK_STRONGER,
             ),
         ] {
-            let hex = |item: &ThemeItem| {
-                let colour = item.style.foreground?;
-                Some(u32::from_be_bytes([colour.r, colour.g, colour.b, colour.a]))
+            let colours = |theme: &Theme| -> Vec<Option<u32>> {
+                let hex = |c: Color| u32::from_be_bytes([c.r, c.g, c.b, c.a]);
+                let items = theme.scopes.iter();
+                items.map(|item| item.style.foreground.map(hex)).collect()
             };
-            let built_in = &embedded_themes().get(name).scopes;
-            let ours = &highlight_theme(mode).scopes;
-            for &(old, new) in stronger {
-                let mut uses = built_in
-                    .iter()
-                    .zip(ours)
-                    .filter(|(item, _)| hex(item) == Some(old))
-                    .peekable();
-                assert!(uses.peek().is_some(), "{mode:?}: {old:08x} is not used");
+            let built_in = colours(embedded_themes().get(name));
+            for (old, _) in stronger {
                 assert!(
-                    uses.all(|(_, item)| hex(item) == Some(new)),
-                    "{mode:?}: {old:08x} did not become {new:08x}"
+                    built_in.contains(&Some(*old)),
+                    "{mode:?}: {old:08x} is not used"
                 );
+            }
+            // All other colours stay, also white that is not see-through.
+            for (was, is) in built_in.into_iter().zip(colours(highlight_theme(mode))) {
+                let listed = stronger.iter().find(|&&(old, _)| Some(old) == was);
+                let expected = listed.map_or(was, |&(_, new)| Some(new));
+                assert_eq!(is, expected, "{mode:?}: what became of {was:08x?}");
             }
         }
     }

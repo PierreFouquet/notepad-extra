@@ -491,6 +491,8 @@ mod tests {
     use super::*;
     use notepad_syntax::ThemeMode;
     use std::collections::BTreeSet;
+    use syntect::parsing::Scope;
+    use syntect::parsing::syntax_definition::Pattern;
 
     /// Cards and dropdown menus, which are everything that floats, must not get a
     /// blurred shadow (ADR-0057).
@@ -610,15 +612,18 @@ mod tests {
     /// least 3 to 1 on it (`docs/design/app.md`). That a selection needs 1.2 is our own
     /// limit, a little below what the two have today.
     ///
-    /// The colours listed here have less, and no more than these may (ADR-0284): no
-    /// language gives one of them to a character that can be seen.
+    /// The colours left out belong to scopes that no language has (ADR-0284). The one scope
+    /// listed here has only blanks, those in a line such as `- - -` in Markdown.
     #[test]
     fn a_selection_can_be_seen_and_code_on_it_can_be_read() {
-        for (mode, t, unseen) in [
-            // Blanks in a line such as `- - -` in Markdown.
-            (ThemeMode::Light, LIGHT, &[0xb3b3b3][..]),
-            // Scopes that no built-in language has.
-            (ThemeMode::Dark, DARK, &[0x565656, 0x636050, 0xb42a1d][..]),
+        let scopes = every_scope();
+        for (mode, t, blanks) in [
+            (
+                ThemeMode::Light,
+                LIGHT,
+                &["text.html.markdown meta.separator"][..],
+            ),
+            (ThemeMode::Dark, DARK, &[]),
         ] {
             let editor = editor(t)(&iced::Theme::Light, text_editor::Status::Active);
             let selection = over(editor.selection, t.app_bg);
@@ -626,21 +631,55 @@ mod tests {
                 selection.relative_contrast(t.app_bg) > 1.2,
                 "{mode:?}: the selection is too hard to see"
             );
-            let faint: BTreeSet<u32> = notepad_syntax::highlight_theme(mode)
+            let on_selection = |c: syntect::highlighting::Color| {
+                let text = Color::from_rgba8(c.r, c.g, c.b, f32::from(c.a) / 255.0);
+                over(text, selection).relative_contrast(selection)
+            };
+            let theme = notepad_syntax::highlight_theme(mode);
+            // Code that no entry of the theme is for.
+            assert!(theme.settings.foreground.map(on_selection) >= Some(3.0));
+            let faint: Vec<String> = theme
                 .scopes
                 .iter()
-                .filter_map(|item| item.style.foreground)
-                .filter(|c| {
-                    let text = Color::from_rgba8(c.r, c.g, c.b, f32::from(c.a) / 255.0);
-                    over(text, selection).relative_contrast(selection) < 3.0
+                .filter(|item| {
+                    let colour = item.style.foreground;
+                    colour.is_some_and(|c| on_selection(c) < 3.0)
                 })
-                .map(|c| u32::from_be_bytes([0, c.r, c.g, c.b]))
+                .flat_map(|item| &item.scope.selectors)
+                .map(|selector| selector.path.as_slice())
+                .filter(|path| {
+                    path.iter()
+                        .all(|part| scopes.iter().any(|&scope| part.is_prefix_of(scope)))
+                })
+                .map(|path| {
+                    path.iter()
+                        .map(|part| part.build_string())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
                 .collect();
-            assert_eq!(
-                faint,
-                unseen.iter().copied().collect(),
-                "{mode:?}: the colours with less than 3 to 1 while selected"
-            );
+            assert_eq!(faint, blanks, "{mode:?}: less than 3 to 1 while selected");
         }
+    }
+
+    /// Every scope that some language can give to text.
+    fn every_scope() -> BTreeSet<Scope> {
+        let mut scopes = BTreeSet::new();
+        let languages = notepad_syntax::syntax_set().clone().into_builder();
+        for language in languages.syntaxes() {
+            scopes.insert(language.scope);
+            for context in language.contexts.values() {
+                scopes.extend(&context.meta_scope);
+                scopes.extend(&context.meta_content_scope);
+                for pattern in &context.patterns {
+                    if let Pattern::Match(found) = pattern {
+                        scopes.extend(&found.scope);
+                        let captures = found.captures.iter().flatten();
+                        scopes.extend(captures.flat_map(|(_, scopes)| scopes));
+                    }
+                }
+            }
+        }
+        scopes
     }
 }

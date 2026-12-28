@@ -284,9 +284,9 @@ decision to the user.
   `tests::the_file_is_looked_at_after_a_save_and_not_during_it`,
   `tests::what_another_program_writes_during_a_save_is_announced_after_it`,
   `tests::a_check_that_ends_after_a_save_does_not_announce_it`,
-  `app::tests::closing_waits_for_a_save_until_it_is_done_or_called_off`.
+  `app::closing::tests::closing_waits_for_a_save_until_it_is_done_or_called_off`.
 - Two tabs with one file: `tests::every_tab_with_the_file_is_told_about_a_change`,
-  `app::tests::what_one_tab_saves_has_changed_on_disk_for_another_with_the_same_file`.
+  `app::saving::tests::what_one_tab_saves_has_changed_on_disk_for_another_with_the_same_file`.
 - The announcement goes away: `tests::a_file_moved_away_and_back_is_no_longer_announced`,
   `tests::an_announcement_goes_away_only_when_the_file_has_its_old_content_back`,
   `tests::a_change_during_a_reload_stays_announced`,
@@ -343,8 +343,8 @@ decision to the user.
   `tests::a_reload_keeps_the_encoding_the_file_was_reopened_in`.
 - The user and another program change one file, in random orders:
   `tests::no_content_of_another_program_is_lost_in_any_order`.
-- Saving over a change: `app::tests::a_save_asks_before_it_overwrites_a_changed_file`,
-  `app::tests::save_as_to_a_new_path_ignores_what_is_known_about_the_old_file`,
+- Saving over a change: `app::saving::tests::a_save_asks_before_it_overwrites_a_changed_file`,
+  `app::saving::tests::save_as_to_a_new_path_ignores_what_is_known_about_the_old_file`,
   `tests::saving_over_a_changed_file_shows_the_overwrite_bar_and_cancel_closes_it`,
   `tests::loading_a_tab_again_withdraws_the_question_about_overwriting_its_file`,
   `ui_tests::overwrite_bar_cancel_button_abandons_the_write`,
@@ -355,16 +355,16 @@ decision to the user.
   `tests::questions::saving_another_changed_file_does_not_cancel_the_first_question`,
   `tests::an_answer_to_a_question_that_is_gone_does_nothing`,
   `tests::the_overwrite_question_goes_away_with_its_tab_and_quitting_goes_on`,
-  `app::tests::a_changed_file_is_never_overwritten_without_an_answer`,
+  `app::saving::tests::a_changed_file_is_never_overwritten_without_an_answer`,
   `app::outside_changes::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - The look right before a save: `tests::a_save_asks_about_a_change_that_the_watch_has_not_reported`,
   `tests::a_file_that_the_user_has_kept_in_the_editor_is_written_without_a_question`,
   `tests::a_save_through_another_name_of_the_file_is_not_lost`,
-  `app::tests::a_save_expects_the_file_that_the_user_knows`,
-  `app::tests::a_save_over_a_file_that_nobody_has_reported_asks_first`,
-  `app::tests::a_save_that_was_held_back_writes_nothing_that_was_never_saved`,
-  `app::tests::a_save_that_no_tab_can_ask_about_leaves_the_file_and_says_so`,
-  `app::tests::two_saves_that_find_another_file_ask_once`,
+  `app::saving::tests::a_save_expects_the_file_that_the_user_knows`,
+  `app::saving::tests::a_save_over_a_file_that_nobody_has_reported_asks_first`,
+  `app::saving::tests::a_save_that_was_held_back_writes_nothing_that_was_never_saved`,
+  `app::saving::tests::a_save_that_no_tab_can_ask_about_leaves_the_file_and_says_so`,
+  `app::saving::tests::two_saves_that_find_another_file_ask_once`,
   `io::tests::a_save_leaves_a_file_alone_that_is_not_the_expected_one`,
   `io::tests::replacing::a_change_while_a_save_waits_for_the_disk_is_noticed`, on Windows
   `io::tests::replacing_on_windows::a_change_while_a_save_waits_for_the_drive_is_noticed` and
@@ -373,7 +373,7 @@ decision to the user.
   `io::tests::replacing::a_pipe_is_written_to_and_stays`.
 - The app's own saves: `tests::the_apps_own_saves_are_no_reason_to_ask`,
   `tests::a_tab_asks_once_about_the_save_of_another_tab`,
-  `app::tests::a_save_that_has_waited_expects_what_the_one_before_has_written`,
+  `app::saving::tests::a_save_that_has_waited_expects_what_the_one_before_has_written`,
   `io::tests::a_save_reads_the_file_only_if_a_look_shows_something_else`.
 - `Overwrite` is about one version of the file:
   `tests::overwrite_is_about_the_file_as_it_was_when_the_question_came_up`,

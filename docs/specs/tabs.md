@@ -128,11 +128,11 @@ belongs to its file, so switching away and back changes nothing.
   `app::language_and_encoding::tests::language_override_is_per_tab_and_restored_on_switch`,
   `app::find_bar::tests::switching_tabs_makes_find_search_the_new_document`.
 - Closing: `ui_tests::clicking_the_close_button_in_a_tab_closes_a_clean_tab`,
-  `app::tests::closing_a_clean_tab_needs_no_confirmation`,
-  `app::tests::closing_the_last_tab_leaves_a_new_blank_one`,
-  `app::tests::closing_a_tab_left_of_the_active_one_keeps_the_same_tab_active`,
+  `app::closing::tests::closing_a_clean_tab_needs_no_confirmation`,
+  `app::closing::tests::closing_the_last_tab_leaves_a_new_blank_one`,
+  `app::closing::tests::closing_a_tab_left_of_the_active_one_keeps_the_same_tab_active`,
   `tests::closing_the_active_tab_keeps_the_caret_of_the_tab_that_stays`,
-  `app::tests::a_second_close_of_the_same_tab_closes_nothing`,
+  `app::closing::tests::a_second_close_of_the_same_tab_closes_nothing`,
   `keyboard::tests::a_double_click_on_the_close_button_of_a_tab_closes_one_tab`.
 - Tabs that do not fit: `tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`,
   `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,

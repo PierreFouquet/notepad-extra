@@ -8,8 +8,8 @@
 
 use super::find_bar::resync_find_after_doc_change;
 use super::{
-    DiskMeta, Effect, FileToRead, Message, State, TabId, about, apply, go_to_tab, read_again,
-    remove_doc,
+    DiskMeta, Effect, FileToRead, Message, State, TabId, about, apply, closing, go_to_tab,
+    read_again, remove_doc,
 };
 use crate::document::Document;
 use crate::encoding::{Decode, FileEncoding};
@@ -28,7 +28,7 @@ pub(super) fn pick_file() -> Vec<Effect> {
 // The user has asked for the file, so neither the app (#516) nor its tab (#409) waits
 // to close any more.
 pub(super) fn open_path(state: &mut State, path: PathBuf) -> Vec<Effect> {
-    state.pending_quit = None;
+    closing::keep_app_open(state);
     match state.tab_of(&path) {
         Some(index) => go_to_tab(state, index),
         None => vec![Effect::ReadFile(FileToRead::opening(path))],
@@ -49,7 +49,7 @@ pub(super) fn loaded(
     if let Some(index) = state.tab_of(&path) {
         return apply(state, Message::TabSelected(index));
     }
-    state.pending_quit = None; // the user may have agreed to load it only now (#516)
+    closing::keep_app_open(state); // the user may have agreed to load it only now (#516)
     let (eol, normalized) = EndOfLine::normalize(content);
     let language = notepad_syntax::detect(&path.to_string_lossy());
 
@@ -103,7 +103,7 @@ pub(super) fn reopen_as(state: &mut State, label: String) -> Vec<Effect> {
 pub(super) fn open_licences(state: &mut State, text: String) -> Vec<Effect> {
     about::close(state);
     // The user has asked for a text, as for a file (#516).
-    state.pending_quit = None;
+    closing::keep_app_open(state);
     let open = state
         .docs
         .iter()

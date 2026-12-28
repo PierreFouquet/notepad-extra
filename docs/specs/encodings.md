@@ -178,7 +178,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::a_large_log_that_is_cut_off_is_recognised_by_its_first_part`,
   `encoding::tests::a_text_that_only_looks_cut_off_in_a_letter_keeps_its_encoding`,
   `encoding::tests::a_jumble_has_ten_pairs_of_a_letter_and_a_sign_or_four_and_many_signs`,
-  `app::tests::a_log_that_is_opened_in_the_middle_of_a_letter_is_right_after_a_reload`.
+  `app::outside_changes::tests::a_log_that_is_opened_in_the_middle_of_a_letter_is_right_after_a_reload`.
 - Every file opens: `encoding::tests::decode_never_panics`,
   `tests::dropping_a_binary_file_opens_it`,
   `tests::opening_non_utf8_bytes_opens_lossily_without_error`.

@@ -195,3 +195,43 @@ pub(super) fn read_again(state: &mut State, id: TabId, lossy: bool) -> Vec<Effec
         },
     )
 }
+
+/// The shell could not carry out the first write in `fx`.
+pub(super) fn write_failed(fx: &[Effect]) -> Message {
+    match write_done(fx) {
+        Message::FileSaved {
+            id, path, content, ..
+        } => Message::SaveFailed { id, path, content },
+        _ => unreachable!("write_done gives a FileSaved"),
+    }
+}
+
+/// The texts that the effects write, each with the name of its file.
+pub(super) fn writes(fx: &[Effect]) -> Vec<(&str, &str)> {
+    fx.iter()
+        .filter_map(|e| match e {
+            Effect::WriteFile { path, content, .. } => {
+                Some((path.to_str().unwrap(), content.as_str()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The ids of the documents that the effects write, in order.
+pub(super) fn written(fx: &[Effect]) -> Vec<TabId> {
+    fx.iter()
+        .filter_map(|e| match e {
+            Effect::WriteFile { id, .. } => Some(*id),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The `ConfirmOverwrite` for document `id`, whose file is `name`.
+pub(super) fn ask_to_overwrite(id: TabId, name: &str) -> Effect {
+    Effect::ConfirmOverwrite {
+        id,
+        path: Path::new("/t").join(name),
+    }
+}

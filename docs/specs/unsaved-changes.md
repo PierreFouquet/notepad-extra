@@ -298,7 +298,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::overwrite_after_save_all_and_a_failed_save_as_saves_and_keeps_the_app_open`,
   `app::tests::no_mark_stays_behind_when_the_save_as_fails_while_the_app_asks_about_overwriting`,
   `app::tests::no_text_is_lost_when_overwrite_takes_back_discard_all_after_the_save_as_has_failed`.
-- A text that was kept with `Keep mine`: `app::tests::a_text_that_was_kept_is_unsaved`,
+- A text that was kept with `Keep mine`: `app::outside_changes::tests::a_text_that_was_kept_is_unsaved`,
   `tests::reopening_asks_before_it_loses_a_text_that_was_kept`.
 - The buttons of the two questions, clicked in the window:
   `ui_tests::save_in_the_question_about_closing_writes_the_file_and_closes_the_tab`,

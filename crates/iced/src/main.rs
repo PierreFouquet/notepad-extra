@@ -4023,7 +4023,7 @@ mod tests {
     }
 
     #[test]
-    fn boot_skips_unreadable_cli_paths_and_surfaces_the_error() {
+    fn boot_skips_unreadable_cli_paths_and_shows_the_error() {
         // A path that cannot be read (a missing file, a folder) opens no tab, as with
         // drag and drop (#42). The good files still open (#92).
         let dir = tempfile::tempdir().unwrap();
@@ -4061,7 +4061,7 @@ mod tests {
     }
 
     #[test]
-    fn arg_names_a_file_skips_launcher_tokens() {
+    fn arg_names_a_file_skips_what_a_launcher_adds() {
         // Real paths can be opened. So can a file whose name begins with `-`, if it is
         // written as `./-name`, and a Windows path.
         assert!(arg_names_a_file(Path::new("/home/u/notes.txt")));
@@ -4076,7 +4076,7 @@ mod tests {
     }
 
     #[test]
-    fn boot_ignores_launcher_injected_args() {
+    fn boot_ignores_arguments_that_a_launcher_adds() {
         // Regression: on the first start the banner said "Failed to read file … (os
         // error 2)", because `-psn_…` from the Finder was taken for a missing file. Any
         // switch and any empty argument has to be ignored, so the app starts just as it
@@ -4141,7 +4141,7 @@ mod tests {
     }
 
     #[test]
-    fn reverting_a_new_doc_to_empty_clears_the_dirty_dot() {
+    fn emptying_a_new_doc_again_clears_the_dirty_dot() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("hello")));
         assert!(shell.core.active_doc().dirty());
@@ -4169,7 +4169,7 @@ mod tests {
     }
 
     #[test]
-    fn reverting_a_saved_doc_to_its_baseline_clears_the_dirty_dot() {
+    fn going_back_to_the_saved_text_clears_the_dirty_dot() {
         let (mut shell, _) = Shell::new();
         // Load a saved file "hello" (no trailing newline), like opening from disk.
         let _ = shell.update(file_read("/tmp/greeting.txt", read_as("hello")));
@@ -4264,7 +4264,7 @@ mod tests {
     }
 
     #[test]
-    fn tab_names_borrow_clean_titles_and_allocate_only_the_dirty_marker() {
+    fn tab_names_are_copied_only_to_add_the_dirty_marker() {
         // `tab_split` runs once per frame (#126). The name of a tab without unsaved
         // changes has to be the document's own title, borrowed. Only a name with the
         // "•", or one that is not UTF-8, may be a new string. The `Cow` variant tells
@@ -4319,7 +4319,7 @@ mod tests {
     }
 
     #[test]
-    fn cursor_move_does_not_dirty() {
+    fn a_cursor_move_leaves_the_document_saved() {
         let (mut shell, _) = Shell::new();
         let move_action = text_editor::Action::Move(text_editor::Motion::Right);
         let _ = shell.update(Message::Edit(move_action));
@@ -4356,7 +4356,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_read_surfaces_an_error_without_touching_docs() {
+    fn a_failed_read_shows_an_error_without_touching_docs() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(file_read("/tmp/nope", Err("boom".to_string())));
         assert_eq!(shell.core.docs.len(), 1);
@@ -4848,7 +4848,7 @@ mod tests {
     }
 
     #[test]
-    fn closing_the_active_tab_keeps_the_survivor_caret() {
+    fn closing_the_active_tab_keeps_the_caret_of_the_tab_that_stays() {
         // When the active tab is closed, another one becomes active. Its buffer has to
         // be exactly as it was left, with the same caret and scroll position. It must
         // not be built again, which would put the caret at the top (#94).
@@ -5249,7 +5249,7 @@ mod tests {
     }
 
     #[test]
-    fn a_second_gated_file_waits_behind_the_first_instead_of_replacing_it() {
+    fn a_second_large_file_waits_behind_the_first_instead_of_replacing_it() {
         // Two large files that come together, from one drop or from the command line.
         // The second one must not take the place of the first, because then the first
         // would neither open nor be mentioned (#148).
@@ -5273,7 +5273,7 @@ mod tests {
     }
 
     #[test]
-    fn opening_one_gated_file_still_offers_the_next() {
+    fn opening_one_large_file_still_offers_the_next() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (mut shell, _) = Shell::new();
         ask_about_long_line(&mut shell, dir.path(), "wide.txt");
@@ -5312,7 +5312,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cr_joined_long_line_stays_gated_and_says_why() {
+    fn a_cr_joined_long_line_is_still_asked_about_and_says_why() {
         // There are fewer lines than the limit, and the size is below its limit too.
         // But the core ends a line only at `\n`, so for it this is one line of 540 KB,
         // and every key press would count the words in all of it again
@@ -5410,7 +5410,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cr_joined_file_over_the_size_gate_still_warns_about_the_long_line() {
+    fn a_cr_joined_file_over_the_size_limit_still_warns_about_the_long_line() {
         // 42,000 lines of 200 bytes that end in a lone `\r`: below the limit for the
         // lines, over the one for the size, and a single line of 8 MB for the core. The
         // prompt begins with the size, but it also has to name the line endings,
@@ -5435,7 +5435,7 @@ mod tests {
     // ---- Quitting and closing the window (#69) ----
 
     #[test]
-    fn the_window_holds_the_close_request_for_the_quit_guard() {
+    fn closing_the_window_does_not_end_the_app_by_itself() {
         // A request to close the window must not end the app by itself (#69). The shell
         // has to get it as `QuitRequested`, so that it can ask about unsaved tabs. If
         // this setting is `true`, for example because `.window(..)` replaces a separate
@@ -5461,7 +5461,7 @@ mod tests {
     }
 
     #[test]
-    fn close_request_and_ctrl_q_route_to_the_quit_guard() {
+    fn closing_the_window_and_ctrl_q_go_through_the_check_for_unsaved_changes() {
         // Closing the window (✕, Alt+F4) and Ctrl/⌘+Q both go through the check for
         // unsaved changes. They never end the app directly (#69).
         let close = iced::Event::Window(iced::window::Event::CloseRequested);
@@ -6689,7 +6689,7 @@ mod tests {
     }
 
     #[test]
-    fn a_redo_after_a_reveal_inserts_without_eating_the_revealed_selection() {
+    fn a_redo_after_a_reveal_does_not_replace_the_revealed_selection() {
         // Found by `buffer_sync` (#137). Replacing one match selects the new text. The
         // redo after it only inserts something: a caret without a selection goes to the
         // place, and the text is pasted. But `move_to` in the editor kept the anchor of
@@ -7536,7 +7536,7 @@ mod tests {
     }
 
     #[test]
-    fn updates_count_up_the_repaint_nudge_except_cursor_tracking() {
+    fn every_update_but_a_pointer_movement_redraws_the_whole_window() {
         // Every message counts up the nudge, which makes that frame redraw the whole
         // window. The exceptions are pointer movements and resizing (ADR-0072).
         let (mut shell, _) = Shell::new();
@@ -7617,7 +7617,7 @@ mod tests {
     }
 
     #[test]
-    fn selecting_a_group_header_is_inert() {
+    fn selecting_a_group_header_does_nothing() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(file_read("/tmp/x.rs", read_as("code")));
         let _ = shell.update(Message::SetLanguage("Python".into()));
@@ -7640,7 +7640,7 @@ mod tests {
     }
 
     #[test]
-    fn every_textop_label_maps_and_headers_stay_inert() {
+    fn every_text_operation_in_the_list_has_a_command_and_headers_do_nothing() {
         // Every entry of the picker does what it says.
         let ops = [
             ("Sort Lines A→Z", "b\nC\na", "C\na\nb"),
@@ -8288,7 +8288,7 @@ mod tests {
     }
 
     #[test]
-    fn escape_dismisses_about_then_find_then_is_inert() {
+    fn escape_closes_about_then_find_then_does_nothing() {
         let (mut shell, _) = Shell::new();
 
         // Nothing is open: Escape does nothing.
@@ -8968,7 +8968,7 @@ mod tests {
     }
 
     #[test]
-    fn a_disk_change_arms_the_reload_bar_for_a_clean_tab() {
+    fn a_disk_change_shows_the_reload_bar_for_a_clean_tab() {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/note.txt", "hello");
         assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
@@ -9215,7 +9215,7 @@ mod tests {
     }
 
     #[test]
-    fn saving_over_a_changed_file_raises_then_cancels_the_overwrite_bar() {
+    fn saving_over_a_changed_file_shows_the_overwrite_bar_that_can_be_cancelled() {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/note.txt", "hello");
         // The user has unsaved edits, and then the file changes on disk.
@@ -10080,7 +10080,7 @@ mod tests {
     }
 
     #[test]
-    fn an_in_sync_save_never_raises_the_overwrite_bar() {
+    fn a_save_of_an_unchanged_file_never_shows_the_overwrite_bar() {
         // A save must not ask anything if the file has not changed on disk.
         let (mut shell, _) = Shell::new();
         open_file(&mut shell, "/tmp/note.txt", "hello");
@@ -11974,7 +11974,7 @@ mod tests {
     }
 
     #[test]
-    fn the_watch_set_tracks_open_titled_tabs() {
+    fn the_watched_files_are_those_of_the_open_titled_tabs() {
         let (mut shell, _) = Shell::new();
         // The first tab has no file, so there is nothing to watch and no watcher runs.
         assert!(shell.watched.is_empty());
@@ -13470,7 +13470,7 @@ mod ui_tests {
     }
 
     #[test]
-    fn clicking_the_in_tab_close_glyph_closes_a_clean_tab() {
+    fn clicking_the_close_button_in_a_tab_closes_a_clean_tab() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Core(core::Message::NewTab)); // two clean tabs
         assert_eq!(shell.core.docs.len(), 2);
@@ -13506,7 +13506,7 @@ mod ui_tests {
     /// is no error anywhere. The shortcut opens the bar, and the caret just stays in
     /// the editor. So look for each id in the real view.
     #[test]
-    fn find_bar_inputs_carry_the_ids_the_accelerators_focus() {
+    fn the_fields_of_the_find_bar_have_the_ids_that_the_shortcuts_focus() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::OpenFind(FindField::Find));
         assert!(shell.core.find.open, "Ctrl+F opened the bar");

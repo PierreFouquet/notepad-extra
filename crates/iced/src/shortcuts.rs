@@ -128,7 +128,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn command_char_accelerators_map_to_their_intents() {
+    fn each_shortcut_with_a_letter_sends_its_command() {
         // Each letter with Ctrl/Cmd gives the message that belongs to it (#39).
         // `on_key` gives it, whatever has the focus.
         assert!(matches!(
@@ -169,7 +169,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn shift_variants_select_the_secondary_intent() {
+    fn shift_picks_the_second_command_of_a_key() {
         // With Shift, Save becomes Save As, Undo becomes Redo, and F3 finds the
         // previous match.
         assert!(matches!(
@@ -187,7 +187,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn zoom_accelerators_cover_both_glyphs_of_each_key() {
+    fn both_characters_of_each_zoom_key_work() {
         // Ctrl+= and Ctrl++ both zoom in, Ctrl+- and Ctrl+_ both zoom out, and Ctrl+0
         // goes back to the normal size. Each pair of characters is usually on one key.
         for c in ["=", "+"] {
@@ -209,7 +209,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn f3_and_escape_fire_without_the_command_modifier() {
+    fn f3_and_escape_work_without_ctrl_or_cmd() {
         // These two shortcuts need no Ctrl or Cmd.
         assert!(matches!(
             on_key(Key::Named(Named::F3), Modifiers::empty()),
@@ -222,7 +222,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn accelerators_ignore_the_letter_case_of_the_key() {
+    fn shortcuts_ignore_the_letter_case_of_the_key() {
         // Some keyboard layouts send the capital letter. The table is asked with the
         // small one, so Ctrl+Shift+S is still Save As.
         assert!(matches!(
@@ -236,7 +236,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn plain_keys_and_unbound_accelerators_are_left_alone() {
+    fn plain_keys_and_unused_shortcuts_are_left_alone() {
         // Plain typing, without Ctrl or Cmd, is never a shortcut, so the editor still
         // gets it.
         assert!(on_key(ch("n"), Modifiers::empty()).is_none());

@@ -866,7 +866,7 @@ mod tests {
     }
 
     #[test]
-    fn mark_saved_adopts_the_text_and_encoding_as_the_baseline() {
+    fn mark_saved_makes_the_text_and_encoding_the_saved_ones() {
         let mut d = doc("a");
         d.commit("ab".into());
         d.encoding = FileEncoding::from_label("Windows-1252").unwrap();
@@ -900,7 +900,7 @@ mod tests {
     }
 
     #[test]
-    fn a_clean_document_holds_no_baseline_copy_and_the_first_edit_moves_one_in() {
+    fn a_clean_document_holds_no_second_copy_of_its_text_until_the_first_edit() {
         // The saved text of a loaded document is its content, so there is no copy
         // (#140).
         let mut d = doc("saved");
@@ -961,7 +961,7 @@ mod tests {
     }
 
     #[test]
-    fn a_load_trims_the_decode_slack_the_first_edit_would_keep() {
+    fn a_load_gives_back_spare_memory_that_the_first_edit_would_keep() {
         // A decoded file comes in memory reserved for the worst case, and the first
         // edit keeps that memory as the saved text (#140). So the load must give
         // back what is not needed.

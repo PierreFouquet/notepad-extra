@@ -57,12 +57,12 @@ Every change to the text can be taken back, one step at a time, and brought back
   `app::tests::undo_and_redo_hand_the_shell_the_exact_edit_first`,
   `app::tests::redo_with_nothing_to_redo_changes_nothing_and_reveals_nothing`,
   `app::tests::undo_all_then_redo_all_round_trips`,
-  `app::find_bar::tests::undo_and_redo_reset_the_stale_find_highlight`,
+  `app::find_bar::tests::undo_and_redo_clear_the_old_find_highlight`,
   `tests::undo_then_redo_resyncs_the_editor_buffer`,
   `tests::undo_then_redo_reveals_the_edit_site_not_the_top`,
   `tests::undo_with_nothing_to_undo_is_harmless`,
-  `shortcuts::tests::command_char_accelerators_map_to_their_intents`,
-  `shortcuts::tests::shift_variants_select_the_secondary_intent`.
+  `shortcuts::tests::each_shortcut_with_a_letter_sends_its_command`,
+  `shortcuts::tests::shift_picks_the_second_command_of_a_key`.
 - Steps: `history::tests::adjacent_typing_coalesces_into_one_step`,
   `history::tests::typing_before_the_same_letters_is_one_step`,
   `history::tests::redo_of_a_moved_step_brings_back_what_was_pasted`,
@@ -73,17 +73,17 @@ Every change to the text can be taken back, one step at a time, and brought back
   `tests::a_word_typed_in_a_field_before_the_same_letters_is_one_step`,
   `history::tests::a_newline_breaks_the_typing_run`,
   `history::tests::a_paste_with_a_line_break_joins_no_typing`,
-  `history::tests::a_deletion_is_its_own_step_and_seals_typing`,
+  `history::tests::a_deletion_is_its_own_step_and_ends_the_run_of_typing`,
   `history::tests::typing_after_save_does_not_coalesce_into_the_saved_step`,
   `history::tests::typing_after_an_undo_or_a_redo_is_a_new_step`,
   `app::find_bar::tests::replace_all_replaces_everything_in_one_undo_step`,
   `app::find_bar::tests::a_replacement_joins_neither_the_typing_around_it_nor_another_replacement`,
   `app::text_operations::tests::text_operation_is_a_single_undo_step_that_restores_exactly`,
   `stress::million_line_paste_is_a_single_undo_step`.
-- What is kept: `history::tests::depth_cap_bounds_the_undo_stack`,
+- What is kept: `history::tests::the_undo_stack_drops_its_oldest_steps_at_the_limit`,
   `history::tests::a_new_edit_after_undo_clears_the_redo_future`,
   `history::tests::undo_and_redo_on_empty_stacks_are_noops`,
-  `app::tests::file_reloaded_replaces_the_buffer_and_redetects_eol`,
+  `app::tests::a_reloaded_file_replaces_the_text_and_its_line_ending`,
   `document::tests::undo_and_redo_apply_in_place_and_track_the_dirty_flag`.
 - Long documents: `stress::edit_storm_then_full_undo_walks_back_consistently`,
   `tests::undo_redo_on_a_large_document_does_not_rebuild_the_buffer`.

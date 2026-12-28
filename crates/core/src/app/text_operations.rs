@@ -71,7 +71,7 @@ mod tests {
     }
 
     #[test]
-    fn a_no_op_text_operation_records_nothing() {
+    fn a_text_operation_that_changes_nothing_records_nothing() {
         let mut s = State::default();
         update(&mut s, Message::Edited("apple\nbanana".into()));
         let id = s.active_doc().id;

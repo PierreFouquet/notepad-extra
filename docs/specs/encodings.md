@@ -203,8 +203,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `tests::a_reload_can_find_bytes_that_the_tab_could_not_have_before`. For an open question that goes
   away, see [changes from outside](changes-from-outside.md).
 - The list: `encoding::tests::options_match_table`.
-- Saving: `app::language_and_encoding::tests::set_encoding_on_a_clean_titled_tab_converts_and_dirties`,
-  `app::language_and_encoding::tests::set_encoding_on_a_dirty_tab_converts_and_threads_into_the_next_save`,
+- Saving: `app::language_and_encoding::tests::set_encoding_on_a_clean_titled_tab_converts_and_marks_it_unsaved`,
+  `app::language_and_encoding::tests::set_encoding_on_a_dirty_tab_converts_and_the_next_save_uses_it`,
   `app::language_and_encoding::tests::set_encoding_on_an_untitled_buffer_converts`,
   `app::language_and_encoding::tests::convert_then_save_clears_the_dirty_marker`,
   `app::language_and_encoding::tests::a_convert_leaves_the_eol_untouched`,
@@ -224,8 +224,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::a_save_reads_back_as_the_same_text_or_is_refused`,
   `encoding::tests::a_save_whose_bytes_look_like_a_bom_is_not_refused`,
   `encoding::tests::an_encoding_with_one_byte_for_each_character_changes_none`.
-- Reading again: `app::tests::reopen_as_on_a_titled_tab_re_reads_the_bytes`,
-  `app::tests::reopen_as_on_an_untitled_buffer_is_a_no_op`,
+- Reading again: `app::tests::reopen_as_on_a_titled_tab_reads_the_file_again`,
+  `app::tests::reopen_as_on_an_untitled_tab_does_nothing`,
   `tests::reloading_bytes_redecodes_the_active_tab_under_the_chosen_encoding`,
   `tests::reloading_bytes_invalid_in_the_chosen_encoding_is_blocked`,
   `tests::reading_an_open_file_again_asks_first_if_it_is_large`,

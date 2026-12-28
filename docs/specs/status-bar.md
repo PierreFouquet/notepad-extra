@@ -81,12 +81,12 @@ file is stored. An error is shown there too.
 - Always up to date: `tests::readouts_follow_caret_moves_edits_and_undo`,
   `tests::readouts_follow_a_tab_switch`, `tests::readouts_follow_a_find_reveal`,
   `tests::readouts_follow_language_and_encoding_changes`, `tests::status_follows_go_to_line`.
-- Fast in a large document: `status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame`.
+- Fast in a large document: `status_and_dirty_on_a_200k_line_document_cost_nothing_per_message`.
 - Language, line ending and encoding: `status::tests::eol_encoding_and_language_pass_through`,
   `tests::status_reflects_language_eol_and_encoding_after_load`,
   `tests::opening_utf16_le_bom_bytes_decodes_and_status_names_the_encoding`,
   `tests::set_encoding_on_an_untitled_tab_converts_and_marks_dirty`.
-- Errors: `tests::a_failed_read_surfaces_an_error_without_touching_docs`,
+- Errors: `tests::a_failed_read_shows_an_error_without_touching_docs`,
   `tests::a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not`,
   `tests::dismissing_the_error_restores_the_status_row_without_touching_the_doc`.
 - After the start: `ui_tests::the_status_bar_is_right_immediately_after_the_start`.

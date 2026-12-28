@@ -715,7 +715,7 @@ mod tests {
     }
 
     #[test]
-    fn invalid_regex_surfaces_error_without_panicking() {
+    fn invalid_regex_shows_an_error_without_panicking() {
         let mut s = State::default();
         update(&mut s, Message::Edited("hello".into()));
         update(&mut s, Message::FindOpened);
@@ -798,7 +798,7 @@ mod tests {
     }
 
     #[test]
-    fn replace_next_replaces_advances_and_dirties() {
+    fn replace_next_replaces_moves_on_and_marks_the_tab_unsaved() {
         let mut s = State::default();
         update(&mut s, Message::Edited("ab ab ab".into()));
         find_for(&mut s, "ab");
@@ -836,7 +836,7 @@ mod tests {
     }
 
     #[test]
-    fn replace_next_with_no_match_is_a_noop() {
+    fn replace_next_with_no_match_does_nothing() {
         let mut s = State::default();
         update(&mut s, Message::Edited("hello".into()));
         let id = s.active_doc().id;
@@ -852,7 +852,7 @@ mod tests {
     }
 
     #[test]
-    fn identity_replacement_reveals_but_does_not_dirty() {
+    fn replacing_text_with_itself_shows_it_but_changes_nothing() {
         let mut s = State::default();
         update(&mut s, Message::Edited("a".into()));
         let id = s.active_doc().id;
@@ -956,7 +956,7 @@ mod tests {
     }
 
     #[test]
-    fn replace_all_with_no_match_is_a_noop() {
+    fn replace_all_with_no_match_does_nothing() {
         let mut s = State::default();
         update(&mut s, Message::Edited("hello".into()));
         let id = s.active_doc().id;
@@ -997,7 +997,7 @@ mod tests {
     }
 
     #[test]
-    fn undo_and_redo_reset_the_stale_find_highlight() {
+    fn undo_and_redo_clear_the_old_find_highlight() {
         // Undo and redo change the text, so a match that was highlighted before
         // must not stay. It could lie past the end of the new text.
         let mut s = State::default();
@@ -1018,7 +1018,7 @@ mod tests {
     }
 
     #[test]
-    fn a_text_operation_resets_the_stale_find_highlight() {
+    fn a_text_operation_clears_the_old_find_highlight() {
         // A text operation changes the text as undo and redo do, so it must remove the
         // highlight and count again in the same way (#165).
         use crate::textops::TextOp;
@@ -1045,7 +1045,7 @@ mod tests {
     }
 
     #[test]
-    fn find_messages_are_inert_while_the_bar_is_closed() {
+    fn find_messages_do_nothing_while_the_bar_is_closed() {
         let mut s = State::default();
         update(&mut s, Message::Edited("aaa".into()));
         // The shell never sends these while the bar is closed. If it did, the core
@@ -1081,7 +1081,7 @@ mod tests {
     }
 
     #[test]
-    fn switching_tabs_repoints_find_at_the_new_document() {
+    fn switching_tabs_makes_find_search_the_new_document() {
         let mut s = State::default();
         load(&mut s, "/t/a.txt", "match match"); // reuses the blank tab → doc 0
         update(&mut s, Message::NewTab); // doc 1, empty, now active
@@ -1100,7 +1100,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_document_repoints_find_at_its_text() {
+    fn a_new_document_makes_find_search_its_text() {
         let mut s = State::default();
         update(&mut s, Message::Edited("a match".into()));
         find_for(&mut s, "match");
@@ -1113,7 +1113,7 @@ mod tests {
     }
 
     #[test]
-    fn opening_the_bar_does_not_move_the_caret_on_a_residual_query() {
+    fn opening_the_bar_with_an_earlier_query_does_not_move_the_caret() {
         // Opening the bar again with the query of the last search counts its
         // matches, but must not select the first one. The caret stays where it is
         // until Enter or Find Next (#97 item 2).
@@ -1136,7 +1136,7 @@ mod tests {
     }
 
     #[test]
-    fn seeding_the_query_from_a_selection_counts_without_revealing() {
+    fn a_query_taken_from_a_selection_is_counted_without_moving_to_a_match() {
         // The text selected on one line becomes the query (#97 item 1). Its matches
         // are counted, but the caret stays where it is, as when the bar is opened
         // without one (item 2). The search starts with Enter or Find Next.

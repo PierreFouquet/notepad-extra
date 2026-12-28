@@ -1601,7 +1601,7 @@ mod tests {
     }
 
     #[test]
-    fn opening_into_pristine_blank_reuses_the_tab() {
+    fn opening_into_an_untouched_blank_tab_reuses_it() {
         let mut s = State::default();
         load(&mut s, "/tmp/hello.rs", "fn main() {}\n");
         assert_eq!(s.docs.len(), 1, "should reuse the lone blank tab");
@@ -1729,7 +1729,7 @@ mod tests {
     }
 
     #[test]
-    fn reverting_to_the_saved_baseline_clears_the_dirty_marker() {
+    fn going_back_to_the_saved_text_clears_the_dirty_marker() {
         let mut s = State::default();
         load(&mut s, "/tmp/example.txt", "saved\n");
         assert!(!s.active_doc().dirty());
@@ -1992,7 +1992,7 @@ mod tests {
     }
 
     #[test]
-    fn closing_last_tab_leaves_a_fresh_blank() {
+    fn closing_the_last_tab_leaves_a_new_blank_one() {
         let mut s = State::default();
         load(&mut s, "/tmp/a.txt", "a");
         let closed = s.active_doc().id;
@@ -2003,7 +2003,7 @@ mod tests {
     }
 
     #[test]
-    fn a_blank_tab_whose_encoding_was_picked_is_not_pristine() {
+    fn a_blank_tab_whose_encoding_was_picked_does_not_count_as_untouched() {
         // The other tests of `is_pristine_blank` use a tab that nobody has touched.
         // There all three of its conditions hold, so an `||` in place of the `&&`
         // would not fail. Picking an encoding is the only way to make a tab unsaved
@@ -2035,7 +2035,7 @@ mod tests {
     }
 
     #[test]
-    fn closing_a_tab_before_a_middle_active_shifts_focus_left() {
+    fn closing_a_tab_left_of_the_active_one_keeps_the_same_tab_active() {
         // The active tab must not be the last one. For that one the limit for
         // `active >= len` already gives the right index, so the test would pass
         // without the `active -= 1` below it.
@@ -2059,7 +2059,7 @@ mod tests {
     }
 
     #[test]
-    fn save_path_chosen_for_unknown_id_is_a_noop() {
+    fn save_path_chosen_for_unknown_id_does_nothing() {
         let mut s = State::default();
         let fx = update(
             &mut s,
@@ -2072,7 +2072,7 @@ mod tests {
     }
 
     #[test]
-    fn a_write_that_nothing_has_asked_for_is_a_noop() {
+    fn a_write_that_nothing_has_asked_for_does_nothing() {
         let mut s = State::default();
         update(&mut s, Message::Edited("unsaved".into()));
         let fx = update(&mut s, file_saved(9999, "/tmp/x.rs", "", None));
@@ -2131,7 +2131,7 @@ mod tests {
     // ---- Character encoding selection (#50/#59/#103) ----------------------
 
     #[test]
-    fn file_loaded_stores_the_detected_encoding_as_the_clean_baseline() {
+    fn a_loaded_file_keeps_its_detected_encoding_and_counts_as_saved() {
         let mut s = State::default();
         update(
             &mut s,
@@ -2148,7 +2148,7 @@ mod tests {
     }
 
     #[test]
-    fn reopen_as_on_a_titled_tab_re_reads_the_bytes() {
+    fn reopen_as_on_a_titled_tab_reads_the_file_again() {
         // "Reopen as…" reads the file again and decodes it strictly, to correct a
         // wrongly detected encoding. The text only changes when `FileReloaded`
         // comes. Until then the tab stays clean and keeps its encoding.
@@ -2173,7 +2173,7 @@ mod tests {
     }
 
     #[test]
-    fn reopen_as_on_an_untitled_buffer_is_a_no_op() {
+    fn reopen_as_on_an_untitled_tab_does_nothing() {
         // There is no file to read again, so nothing happens: the text and its
         // encoding stay as they are.
         let mut s = State::default();
@@ -2216,7 +2216,7 @@ mod tests {
     }
 
     #[test]
-    fn file_reloaded_replaces_the_buffer_and_redetects_eol() {
+    fn a_reloaded_file_replaces_the_text_and_its_line_ending() {
         let mut s = State::default();
         load(&mut s, "/t/win.txt", "a\nb"); // starts LF
         update(&mut s, Message::SetLanguage(Some("Python".into())));
@@ -2501,7 +2501,7 @@ mod tests {
     }
 
     #[test]
-    fn discard_for_unknown_id_is_a_harmless_noop() {
+    fn discard_for_unknown_id_does_no_harm() {
         let mut s = State::default();
         update(&mut s, Message::Edited("x".into()));
         let fx = update(&mut s, Message::TabCloseDiscard(9999));
@@ -3119,7 +3119,7 @@ mod tests {
     // ---- Files changed by another program (#51) ----
 
     #[test]
-    fn file_loaded_captures_the_disk_baseline() {
+    fn a_loaded_file_keeps_what_was_seen_on_the_disk() {
         let mut s = State::default();
         let m = meta(7, 3);
         load_with_meta(&mut s, "/t/a.txt", "abc", m);
@@ -3535,7 +3535,7 @@ mod tests {
     }
 
     #[test]
-    fn reload_from_disk_without_a_path_is_a_noop() {
+    fn reload_from_disk_without_a_path_does_nothing() {
         let mut s = State::default();
         // A fresh untitled tab has no path.
         let id = s.active_doc().id;
@@ -3737,7 +3737,7 @@ mod tests {
     }
 
     #[test]
-    fn stale_save_guard_prompts_before_overwriting_a_changed_file() {
+    fn a_save_asks_before_it_overwrites_a_changed_file() {
         let mut s = State::default();
         load_with_meta(&mut s, "/t/a.txt", "abc", meta(1, 3));
         update(&mut s, Message::Edited("mine\n".into()));
@@ -7077,7 +7077,7 @@ mod tests {
     }
 
     #[test]
-    fn an_in_sync_save_writes_directly_without_a_prompt() {
+    fn a_save_of_an_unchanged_file_writes_without_asking() {
         // The ordinary case: the file has not changed, so the save asks nothing.
         let mut s = State::default();
         load_with_meta(&mut s, "/t/a.txt", "abc", meta(1, 3));
@@ -7090,7 +7090,7 @@ mod tests {
     }
 
     #[test]
-    fn save_as_to_a_new_path_ignores_a_stale_status() {
+    fn save_as_to_a_new_path_ignores_what_is_known_about_the_old_file() {
         // The system's dialog has already asked about overwriting the chosen file.
         // The status of the tab is about the *old* file, so the core asks nothing.
         let mut s = State::default();
@@ -7130,7 +7130,7 @@ mod tests {
     }
 
     #[test]
-    fn disk_changed_for_an_unknown_id_is_a_noop() {
+    fn disk_changed_for_an_unknown_id_does_nothing() {
         let mut s = State::default();
         load_with_meta(&mut s, "/t/a.txt", "abc", meta(1, 3));
         assert!(update(&mut s, disk_changed(9999, GONE)).is_empty());
@@ -7138,7 +7138,7 @@ mod tests {
     }
 
     #[test]
-    fn a_watch_event_with_no_load_baseline_adopts_the_fingerprint() {
+    fn the_first_look_at_a_file_with_no_fingerprint_is_kept_without_asking() {
         // A load for which the shell could not get a fingerprint has none
         // (`disk: None`). The first report of the watch then cannot show that the
         // content has changed, so its fingerprint is remembered and the user is not
@@ -7209,7 +7209,7 @@ mod tests {
         /// answers "Keep mine", the text never changes. A change on disk only marks
         /// the tab.
         #[test]
-        fn watch_verdicts_never_touch_the_buffer(
+        fn what_the_watch_finds_never_changes_the_text(
             content in ".{0,80}",
             verdicts in prop::collection::vec(
                 prop_oneof![
@@ -7659,7 +7659,7 @@ mod tests {
         /// inside the list, and nothing panics. Opening a file never gives it a second
         /// tab, and its tab is then the active one (#209).
         #[test]
-        fn active_index_and_nonempty_invariants_hold(seq in prop::collection::vec(arb_message(), 0..80)) {
+        fn there_is_always_a_tab_and_the_active_one_exists(seq in prop::collection::vec(arb_message(), 0..80)) {
             let mut s = State::default();
             for m in seq {
                 let (opened, loaded) = match &m {
@@ -7743,7 +7743,7 @@ mod tests {
         /// The text and the undo history always agree: after any edits, undoing
         /// everything and redoing it gives the same text again.
         #[test]
-        fn buffer_stays_consistent_under_random_edits(edits in prop::collection::vec(any::<String>(), 0..40)) {
+        fn random_edits_are_kept_and_can_be_undone_and_redone(edits in prop::collection::vec(any::<String>(), 0..40)) {
             let mut s = State::default();
             for e in edits {
                 update(&mut s, Message::Edited(e.clone()));
@@ -7777,7 +7777,7 @@ mod tests {
         /// Only `ToggleWordWrap` changes word wrap (#34). After any messages, it is
         /// on if there was an odd number of them.
         #[test]
-        fn word_wrap_tracks_toggle_parity(seq in prop::collection::vec(arb_message(), 0..80)) {
+        fn word_wrap_is_on_after_an_odd_number_of_toggles(seq in prop::collection::vec(arb_message(), 0..80)) {
             let mut s = State::default();
             let mut toggles = 0usize;
             for m in seq {

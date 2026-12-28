@@ -70,7 +70,7 @@ A change has every kind that applies to it (ADR-0103):
 - Stress: `hundreds_of_open_operations_stay_bounded`, `million_line_paste_round_trips`,
   `closing_thousands_of_dirty_tabs_via_discard_is_bounded`,
   `catastrophic_regex_pattern_stays_linear`.
-- Time limits: `status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame`,
+- Time limits: `status_and_dirty_on_a_200k_line_document_cost_nothing_per_message`,
   `undo_and_redo_between_unsaved_states_copy_nothing`,
   `typing_at_the_top_of_a_200k_line_document_diffs_at_memory_speed`,
   `undo_redo_on_a_large_document_does_not_rebuild_the_buffer`,
@@ -81,7 +81,7 @@ A change has every kind that applies to it (ADR-0103):
 - No test: the fuzz target for messages gives up an input whose text grows too long, or could with
   the next replacement. The fuzzer has not found one by itself.
 - No test: on macOS, `spawn_watch_reports_a_real_modification` and
-  `a_write_through_a_symlink_target_still_surfaces_the_open_file` do not count a late report of an
+  `a_write_through_a_symlink_target_still_reports_the_open_file` do not count a late report of an
   earlier write. When such a report comes is up to macOS. The same goes for the write to another file, which
   keeps macOS from merging two writes (#512). Without it, the first of the two tests fails nearly every time if
   it runs alone on a Mac, but hardly ever together with the others.

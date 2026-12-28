@@ -97,7 +97,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_file_just_under_every_threshold_is_not_gated() {
+    fn a_file_just_under_every_limit_opens_without_asking() {
         // First a text that is below all three limits: one line too few, almost the
         // full size, and no long line. Then each limit is reached on its own. So if one
         // is missing or compares the wrong way, its case fails. (This only measures the
@@ -207,7 +207,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn only_lone_crs_that_make_the_long_line_change_the_phrasing() {
+    fn only_lone_crs_that_make_the_long_line_change_the_wording() {
         let half = "c".repeat(LARGE_FILE_LINE_BYTES / 2);
         // Two lines that are short on screen, but one long line for the core, because
         // of the lone `\r`.

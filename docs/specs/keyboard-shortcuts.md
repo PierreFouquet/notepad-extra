@@ -155,12 +155,12 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 
 ## Acceptance
 
-- The first table: `shortcuts::tests::command_char_accelerators_map_to_their_intents`,
-  `shortcuts::tests::shift_variants_select_the_secondary_intent`,
-  `shortcuts::tests::zoom_accelerators_cover_both_glyphs_of_each_key`,
-  `shortcuts::tests::f3_and_escape_fire_without_the_command_modifier`,
-  `shortcuts::tests::accelerators_ignore_the_letter_case_of_the_key`,
-  `shortcuts::tests::plain_keys_and_unbound_accelerators_are_left_alone`,
+- The first table: `shortcuts::tests::each_shortcut_with_a_letter_sends_its_command`,
+  `shortcuts::tests::shift_picks_the_second_command_of_a_key`,
+  `shortcuts::tests::both_characters_of_each_zoom_key_work`,
+  `shortcuts::tests::f3_and_escape_work_without_ctrl_or_cmd`,
+  `shortcuts::tests::shortcuts_ignore_the_letter_case_of_the_key`,
+  `shortcuts::tests::plain_keys_and_unused_shortcuts_are_left_alone`,
   `tests::on_event_leaves_keys_and_window_events_alone`,
   `keyboard::tests::a_shortcut_works_once_whatever_is_open`,
   `keyboard::tests::no_shortcut_does_anything_behind_the_about_panel`.
@@ -217,7 +217,7 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   `app::text_operations::tests::indenting_twice_is_two_steps_even_if_only_one_line_gets_a_tab`.
 - No test: while an input method puts a word together, it gets Tab first, like every other key.
 - Find bar: `tests::open_find_is_idempotent`,
-  `ui_tests::find_bar_inputs_carry_the_ids_the_accelerators_focus`,
+  `ui_tests::the_fields_of_the_find_bar_have_the_ids_that_the_shortcuts_focus`,
   `ui_tests::each_find_field_has_its_own_id`,
   `tests::opening_find_prefills_from_a_single_line_selection`.
 - Undo and Redo in the find bar:
@@ -228,8 +228,8 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   `keyboard::tests::what_can_be_undone_in_a_field_starts_anew_when_the_bar_opens`,
   `keyboard::tests::undo_in_a_field_works_with_a_russian_keyboard`,
   `keyboard::tests::a_step_that_does_not_fit_the_field_does_nothing`.
-- Escape and Quit: `tests::escape_dismisses_about_then_find_then_is_inert`,
-  `tests::close_request_and_ctrl_q_route_to_the_quit_guard`.
+- Escape and Quit: `tests::escape_closes_about_then_find_then_does_nothing`,
+  `tests::closing_the_window_and_ctrl_q_go_through_the_check_for_unsaved_changes`.
 - No test: F3 with the bar closed, and the second table, apart from the presses these tests use along the way.
 - No test: Enter in the three fields of the find bar.
 - No test: anything in the Mac column that differs from Cmd in place of Ctrl.

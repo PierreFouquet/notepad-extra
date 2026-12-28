@@ -96,7 +96,7 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 
 ## Acceptance
 
-- The list: `tests::every_textop_label_maps_and_headers_stay_inert`.
+- The list: `tests::every_text_operation_in_the_list_has_a_command_and_headers_do_nothing`.
 - What it changes: `textops::tests::selection_scopes_the_op_and_line_ops_widen_to_whole_lines`,
   `textops::tests::a_line_op_leaves_out_a_line_the_selection_ends_at_the_start_of`,
   `textops::tests::line_ops_change_exactly_the_lines_with_a_selected_character`,
@@ -107,8 +107,8 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
   `app::text_operations::tests::text_operation_on_a_selection_reveals_the_transformed_span`,
   `app::text_operations::tests::whole_document_text_operation_does_not_reveal_a_selection`,
   `app::text_operations::tests::text_operation_is_a_single_undo_step_that_restores_exactly`,
-  `app::text_operations::tests::a_no_op_text_operation_records_nothing`,
-  `app::find_bar::tests::a_text_operation_resets_the_stale_find_highlight`,
+  `app::text_operations::tests::a_text_operation_that_changes_nothing_records_nothing`,
+  `app::find_bar::tests::a_text_operation_clears_the_old_find_highlight`,
   `app::tests::a_change_of_the_text_reaches_the_editor_and_the_search`,
   `app::tests::the_find_bar_is_right_after_any_message`,
   `tests::a_text_operation_on_a_selection_in_text_with_a_cr_changes_the_selected_text`,

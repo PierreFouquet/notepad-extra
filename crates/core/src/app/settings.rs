@@ -319,7 +319,7 @@ mod tests {
     }
 
     #[test]
-    fn odd_number_of_toggles_lands_on() {
+    fn an_odd_number_of_toggles_ends_on() {
         let mut s = State::default();
         for _ in 0..1001 {
             update(&mut s, Message::ToggleWordWrap);

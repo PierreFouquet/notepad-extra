@@ -170,7 +170,7 @@ mod tests {
     }
 
     #[test]
-    fn set_encoding_on_a_clean_titled_tab_converts_and_dirties() {
+    fn set_encoding_on_a_clean_titled_tab_converts_and_marks_it_unsaved() {
         // The picker always converts, even in a clean tab that has a file: it sets
         // the encoding for the next save and the tab becomes unsaved. The file is
         // not read again. A wrongly detected encoding is corrected with `ReopenAs`.
@@ -186,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn set_encoding_on_a_dirty_tab_converts_and_threads_into_the_next_save() {
+    fn set_encoding_on_a_dirty_tab_converts_and_the_next_save_uses_it() {
         let mut s = State::default();
         load(&mut s, "/t/doc.txt", "héllo");
         update(&mut s, Message::Edited("héllo!".into())); // now dirty

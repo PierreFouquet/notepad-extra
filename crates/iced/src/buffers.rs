@@ -456,7 +456,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_editor_cache_reconciles_whenever_its_keys_drift_from_the_docs() {
+    fn the_editor_buffers_are_put_right_whenever_they_do_not_match_the_documents() {
         // `sync` runs with every message to the core (#126). It does nothing when there
         // is already one buffer for each document, and only then. This test breaks that
         // in each possible way. In the app, a new tab leaves a buffer missing.

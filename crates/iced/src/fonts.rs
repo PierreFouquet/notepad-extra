@@ -217,7 +217,7 @@ mod tests {
     }
 
     #[test]
-    fn interning_is_stable_across_calls() {
+    fn the_same_font_name_is_kept_only_once() {
         // Both calls must return the same copy of the name. Otherwise `view`, which
         // calls `resolve` on every frame, would use more memory with each frame.
         let (a, b) = ("Some Installed Face", "Some Installed Face");

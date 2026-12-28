@@ -201,12 +201,12 @@ How files are opened and saved. The app changes nothing in them that the user di
   `tests::dropping_a_binary_file_opens_it`.
 - What cannot be opened: `io::tests::read_file_bytes_still_errors_on_io_failure`,
   `tests::dropping_a_directory_is_skipped_not_opened`,
-  `tests::a_failed_read_surfaces_an_error_without_touching_docs`.
+  `tests::a_failed_read_shows_an_error_without_touching_docs`.
 - Saving: `app::tests::save_without_path_asks_for_one_then_writes`,
   `app::tests::save_as_asks_for_a_path_for_the_named_tab_even_when_titled`,
   `app::tests::file_saved_clears_dirty_and_updates_language`,
   `app::language_and_encoding::tests::manual_override_survives_edits_and_save_as`,
-  `app::tests::an_in_sync_save_writes_directly_without_a_prompt`,
+  `app::tests::a_save_of_an_unchanged_file_writes_without_asking`,
   `io::tests::write_file_bytes_roundtrips_and_creates_dirs`,
   `io::tests::saving_over_a_file_leaves_only_the_new_text`.
 - The old text or the new one:
@@ -306,7 +306,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `app::tests::one_overwrite_is_enough_while_the_first_save_as_of_a_tab_runs`,
   `pause::tests::what_takes_the_place_of_a_question_has_a_pause_of_its_own`,
   `app::tests::a_file_does_not_open_in_a_blank_tab_that_is_being_saved`,
-  `app::tests::a_write_that_nothing_has_asked_for_is_a_noop`,
+  `app::tests::a_write_that_nothing_has_asked_for_does_nothing`,
   `app::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
   `app::tests::no_text_is_lost_in_the_same_random_saves_as_every_time`,
   `tests::a_save_that_waits_for_another_is_written_even_if_that_one_fails`,
@@ -323,8 +323,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Messages: `tests::a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not`,
   `tests::dismissing_the_error_restores_the_status_row_without_touching_the_doc`,
   `io::tests::write_file_bytes_reports_an_error_when_the_write_itself_fails`.
-- Keys: `shortcuts::tests::command_char_accelerators_map_to_their_intents`,
-  `shortcuts::tests::shift_variants_select_the_secondary_intent`.
+- Keys: `shortcuts::tests::each_shortcut_with_a_letter_sends_its_command`,
+  `shortcuts::tests::shift_picks_the_second_command_of_a_key`.
 - A failed save: `app::tests::after_a_save_that_failed_no_text_counts_as_saved`,
   `tests::a_write_that_panics_has_failed`.
 - A text that comes back:

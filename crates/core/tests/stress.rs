@@ -161,7 +161,7 @@ fn edit_storm_then_full_undo_walks_back_consistently() {
 }
 
 #[test]
-fn rapid_tab_churn_never_underflows() {
+fn closing_tabs_over_and_over_always_leaves_one() {
     let mut s = State::default();
     for _ in 0..1000 {
         update(&mut s, Message::NewTab);
@@ -503,7 +503,7 @@ fn two_hundred_thousand_lines() -> State {
 }
 
 #[test]
-fn status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame() {
+fn status_and_dirty_on_a_200k_line_document_cost_nothing_per_message() {
     // The shell asks for the status bar's numbers and the unsaved state after every
     // message. They must come from what the document remembers and from its line
     // index. Counting the words in each `status()` costs about 50 ms at this size in a
@@ -713,7 +713,7 @@ fn typing_at_the_top_of_a_200k_line_document_diffs_at_memory_speed() {
 }
 
 #[test]
-fn typing_at_the_top_of_a_200k_line_document_lands_single_char_edits() {
+fn typing_at_the_top_of_a_200k_line_document_records_single_char_edits() {
     // The same typing through the real `update()`, where each character arrives as
     // the whole new text. The text and all counts must be right afterwards (#126), and
     // each step must hold only the character that was typed.

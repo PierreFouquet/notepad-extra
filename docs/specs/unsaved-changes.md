@@ -152,12 +152,12 @@ The app shows which files have unsaved changes and asks before it throws any of 
 ## Acceptance
 
 - What counts as unsaved: `app::tests::an_edit_makes_a_clean_document_unsaved`,
-  `app::tests::reverting_to_the_saved_baseline_clears_the_dirty_marker`,
+  `app::tests::going_back_to_the_saved_text_clears_the_dirty_marker`,
   `document::tests::undo_and_redo_apply_in_place_and_track_the_dirty_flag`,
-  `tests::reverting_a_new_doc_to_empty_clears_the_dirty_dot`,
-  `tests::reverting_a_saved_doc_to_its_baseline_clears_the_dirty_dot`,
-  `app::language_and_encoding::tests::set_encoding_on_a_clean_titled_tab_converts_and_dirties`,
-  `document::tests::mark_saved_adopts_the_text_and_encoding_as_the_baseline`.
+  `tests::emptying_a_new_doc_again_clears_the_dirty_dot`,
+  `tests::going_back_to_the_saved_text_clears_the_dirty_dot`,
+  `app::language_and_encoding::tests::set_encoding_on_a_clean_titled_tab_converts_and_marks_it_unsaved`,
+  `document::tests::mark_saved_makes_the_text_and_encoding_the_saved_ones`.
 - Changes during a save: `app::tests::an_edit_during_a_save_stays_unsaved_until_it_is_undone`,
   `app::tests::an_encoding_chosen_during_a_save_stays_unsaved`,
   `app::tests::after_a_save_an_undo_during_it_is_compared_with_the_written_text`,
@@ -233,8 +233,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::a_save_that_fails_keeps_the_app_open_even_if_nothing_is_unsaved`,
   `app::tests::after_discard_all_was_called_off_by_a_failed_save_the_app_asks_as_before`,
   `tests::an_answer_to_a_question_that_is_gone_does_nothing`,
-  `tests::the_window_holds_the_close_request_for_the_quit_guard`,
-  `tests::close_request_and_ctrl_q_route_to_the_quit_guard`,
+  `tests::closing_the_window_does_not_end_the_app_by_itself`,
+  `tests::closing_the_window_and_ctrl_q_go_through_the_check_for_unsaved_changes`,
   `keyboard::tests::closing_the_window_asks_about_what_was_typed_right_before`,
   `tests::cancelling_quit_keeps_the_app_and_clears_the_prompt`,
   `tests::quitting_clean_exits_without_a_prompt`, `tests::discarding_all_on_quit_exits`,

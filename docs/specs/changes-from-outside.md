@@ -217,12 +217,12 @@ decision to the user.
   `watch::tests::a_save_is_reported_once_and_soon`,
   `watch::tests::a_change_is_reported_while_a_folder_is_never_quiet`,
   `watch::tests::a_sibling_change_maps_back_to_the_open_file_in_that_dir`,
-  `watch::tests::a_write_through_a_symlink_target_still_surfaces_the_open_file`,
+  `watch::tests::a_write_through_a_symlink_target_still_reports_the_open_file`,
   `watch::tests::a_link_is_reported_once_for_events_in_its_own_and_its_targets_folder`,
   `watch::tests::a_directory_refused_at_the_native_watch_limit_is_polled_instead`,
-  `watch::tests::a_change_surfaces_by_polling_when_the_native_watcher_cannot_start`,
+  `watch::tests::a_change_is_found_by_polling_when_the_native_watcher_cannot_start`,
   `watch::tests::every_directory_is_polled_when_the_native_watcher_cannot_start`,
-  `tests::the_watch_set_tracks_open_titled_tabs`.
+  `tests::the_watched_files_are_those_of_the_open_titled_tabs`.
 - The look at all open files: `tests::a_change_right_before_a_new_watch_is_announced`,
   `tests::a_change_while_the_file_is_loaded_is_announced`,
   `tests::a_change_that_keeps_the_size_is_announced_even_if_the_file_is_just_being_loaded`,
@@ -271,11 +271,11 @@ decision to the user.
   `tests::a_new_watch_does_not_announce_our_own_save`,
   `tests::a_new_watch_does_not_repeat_what_was_answered`,
   `tests::a_new_watch_announces_nothing_for_a_pipe_or_a_system_file_that_stays_the_same`.
-- The text stays: `app::tests::watch_verdicts_never_touch_the_buffer`,
+- The text stays: `app::tests::what_the_watch_finds_never_changes_the_text`,
   `app::tests::external_change_while_clean_marks_modified_without_touching_the_buffer`,
   `app::tests::external_change_while_dirty_preserves_unsaved_edits`,
   `app::tests::a_deleted_file_is_marked_gone_and_keeps_the_buffer`.
-- The announcement: `tests::a_disk_change_arms_the_reload_bar_for_a_clean_tab`,
+- The announcement: `tests::a_disk_change_shows_the_reload_bar_for_a_clean_tab`,
   `tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`,
   `tests::dialogs_writes_and_the_watcher_answer_for_their_own_tab`,
   `tests::reload_is_not_offered_while_quitting_waits_for_a_write`,
@@ -343,9 +343,9 @@ decision to the user.
   `tests::a_reload_keeps_the_encoding_the_file_was_reopened_in`.
 - The user and another program change one file, in random orders:
   `tests::no_content_of_another_program_is_lost_in_any_order`.
-- Saving over a change: `app::tests::stale_save_guard_prompts_before_overwriting_a_changed_file`,
-  `app::tests::save_as_to_a_new_path_ignores_a_stale_status`,
-  `tests::saving_over_a_changed_file_raises_then_cancels_the_overwrite_bar`,
+- Saving over a change: `app::tests::a_save_asks_before_it_overwrites_a_changed_file`,
+  `app::tests::save_as_to_a_new_path_ignores_what_is_known_about_the_old_file`,
+  `tests::saving_over_a_changed_file_shows_the_overwrite_bar_that_can_be_cancelled`,
   `tests::loading_a_tab_again_withdraws_the_question_about_overwriting_its_file`,
   `ui_tests::overwrite_bar_cancel_button_abandons_the_write`,
   `ui_tests::overwrite_bar_overwrite_button_writes_the_file`,

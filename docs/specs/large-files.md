@@ -116,15 +116,15 @@ that nobody sits in front of a frozen window and wonders why.
 - When it asks: `tests::opening_a_many_line_file_asks_before_loading`,
   `tests::opening_a_many_megabyte_file_asks_before_loading`,
   `tests::opening_one_enormous_line_asks_before_loading`,
-  `large_file::tests::a_file_just_under_every_threshold_is_not_gated`,
+  `large_file::tests::a_file_just_under_every_limit_opens_without_asking`,
   `large_file::tests::each_limit_is_reached_at_its_number_and_not_one_before`,
   `tests::an_ordinary_file_opens_without_asking`,
   `large_file::tests::line_endings_count_the_lines_the_editor_shows`,
   `tests::reading_an_open_file_again_asks_first_if_it_is_large`.
 - What it says: `tests::a_cr_only_file_reports_its_real_line_count`,
-  `tests::a_cr_joined_long_line_stays_gated_and_says_why`,
-  `tests::a_cr_joined_file_over_the_size_gate_still_warns_about_the_long_line`,
-  `large_file::tests::only_lone_crs_that_make_the_long_line_change_the_phrasing`,
+  `tests::a_cr_joined_long_line_is_still_asked_about_and_says_why`,
+  `tests::a_cr_joined_file_over_the_size_limit_still_warns_about_the_long_line`,
+  `large_file::tests::only_lone_crs_that_make_the_long_line_change_the_wording`,
   `tests::the_prompt_says_how_many_more_large_files_are_waiting`,
   `tests::the_prompt_fits_a_file_that_is_already_open`,
   `ui_tests::the_question_about_another_tab_warns_about_its_edits_and_hides_no_announcement`.
@@ -142,8 +142,8 @@ that nobody sits in front of a frozen window and wonders why.
   `tests::a_file_that_arrives_after_its_tab_was_saved_under_another_name_is_ignored`,
   `tests::a_question_about_loading_again_goes_when_its_tab_has_no_use_for_it`.
 - Half a second before an answer: the tests are in the spec for [unsaved changes](unsaved-changes.md).
-- Several files: `tests::a_second_gated_file_waits_behind_the_first_instead_of_replacing_it`,
-  `tests::opening_one_gated_file_still_offers_the_next`,
+- Several files: `tests::a_second_large_file_waits_behind_the_first_instead_of_replacing_it`,
+  `tests::opening_one_large_file_still_offers_the_next`,
   `tests::an_answer_for_a_file_the_bar_no_longer_shows_is_ignored`,
   `tests::a_large_file_that_is_opened_again_before_the_answer_is_asked_about_once`,
   `tests::a_question_about_loading_again_does_not_stand_for_opening_the_file`,

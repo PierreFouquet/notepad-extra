@@ -835,7 +835,7 @@ mod tests {
     }
 
     #[test]
-    fn a_deletion_is_its_own_step_and_seals_typing() {
+    fn a_deletion_is_its_own_step_and_ends_the_run_of_typing() {
         let mut h = History::new();
         let mut c = String::new();
         type_into(&mut h, &mut c, "abc");
@@ -924,7 +924,7 @@ mod tests {
     // ---- History: depth cap ----
 
     #[test]
-    fn depth_cap_bounds_the_undo_stack() {
+    fn the_undo_stack_drops_its_oldest_steps_at_the_limit() {
         let mut h = History::new();
         let mut c = String::new();
         // Each of these ends with a line break, so each is a separate step.

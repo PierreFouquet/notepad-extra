@@ -62,7 +62,7 @@ the libraries in the app, and leads to the project's pages.
 - The panel: `app::about::tests::about_panel_opens_and_closes_without_side_effects`,
   `app::about::tests::about_panel_does_not_disturb_the_buffer`, `tests::about_button_toggles_the_panel`,
   `ui_tests::clicking_about_opens_the_centred_modal`,
-  `tests::escape_dismisses_about_then_find_then_is_inert`,
+  `tests::escape_closes_about_then_find_then_does_nothing`,
   `ui_tests::a_click_on_the_about_panel_leaves_it_open`.
 - Typing while it is open: `keyboard::tests::typing_does_not_reach_a_field_behind_the_about_panel`,
   `keyboard::tests::typing_goes_into_the_text_once_the_about_panel_is_closed`.

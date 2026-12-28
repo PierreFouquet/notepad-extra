@@ -203,7 +203,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0188](0188-only-the-msi-and-the-macos-app-refuse-an-old-system.md) | Only the .msi and the macOS app refuse an old system | accepted |
 | [0189](0189-windows-server-is-not-refused.md) | The .msi does not check Windows Server | accepted |
 | [0190](0190-windows-also-gets-a-portable-exe.md) | Windows also gets a portable .exe | accepted |
-| [0191](0191-the-windows-build-machine-is-named-by-version.md) | Windows packages are built on a machine named by its version | accepted |
+| [0191](0191-the-windows-build-machine-is-named-by-version.md) | Windows packages are built on a machine named by its version | superseded by ADR-0282 |
 | [0192](0192-publishing-a-github-release-builds-its-packages.md) | Publishing a GitHub release builds its packages | accepted |
 | [0193](0193-both-windows-chips-get-an-msi.md) | Windows on Arm gets its own .msi, built with WiX 3 | accepted |
 | [0194](0194-open-files-are-watched-with-notify.md) | Open files are watched with the notify crate | accepted |
@@ -244,7 +244,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0235](0235-the-core-asks-linux-for-access-lists-and-tags.md) | The core uses the rustix crate to notice access lists and tags on Linux | accepted |
 | [0236](0236-a-save-swaps-in-a-new-file.md) | A save writes a new file and swaps it in, unless that loses something | accepted |
 | [0237](0237-shortcuts-come-from-the-widget-around-the-window.md) | The widget around the window carries out the shortcuts | accepted |
-| [0240](0240-the-image-and-the-install-are-tried-three-times.md) | In a package test, the image and the install are tried three times | accepted |
+| [0240](0240-the-image-and-the-install-are-tried-three-times.md) | In a package test, the image and the install are tried three times | superseded by ADR-0281 |
 | [0241](0241-a-save-swaps-on-a-drive-type-once-it-was-tried.md) | A save swaps in a new file on every type of drive, once it was tried there | accepted |
 | [0243](0243-codes-that-the-library-only-reads.md) | A save finds the codes that the library only reads | accepted |
 | [0244](0244-a-newer-push-stops-the-older-runs.md) | A newer push to a PR stops its older runs | accepted |
@@ -273,3 +273,5 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0277](0277-a-button-in-the-about-panel-shows-the-third-party-licences.md) | A button in the About panel shows the third-party licences | accepted |
 | [0278](0278-the-linux-app-keeps-kdes-blur-protocol.md) | The Linux app keeps KDE's blur protocol, which is LGPL only | accepted |
 | [0279](0279-the-source-of-the-appimage-runtime-is-on-the-release-page.md) | All the source of the AppImage's runtime is on the release page | accepted |
+| [0281](0281-a-try-that-hangs-is-stopped-and-a-hung-mac-job-runs-again.md) | A try that hangs is stopped, and a job that froze on a Mac may run again | accepted |
+| [0282](0282-packages-are-built-on-machines-named-by-version.md) | Packages are built on machines named by their version | accepted |

@@ -81,7 +81,8 @@ GitHub in the [spec for releases](releases.md).
   version, and uninstalled.
 - A failed AppImage does not hide the result of the `.deb` and `.rpm` (ADR-0090).
 - The download of a system's image and the install are each tried up to three times, because their
-  servers can fail for a moment. The test itself is never tried again (ADR-0240).
+  servers can fail for a moment. A try that hangs is stopped at a time limit. The test itself is
+  never tried again (ADR-0281).
 
 ## Out of scope
 
@@ -140,3 +141,5 @@ GitHub in the [spec for releases](releases.md).
 | #205 | The test of the `.dmg` mounts and unmounts the image with `diskutil`, because macOS 27 deprecates `hdiutil` | accepted |
 | #591 | A failed Linux package test also prints the lines of the Wayland protocol, which say how far the app got | accepted |
 | #572 | The source of everything in the AppImage's runtime is on the release page next to the AppImage, as one archive with a script that builds the runtime again, because it contains libfuse, which is under the LGPL. Without it there is no AppImage. The AppImages that the package checks keep on GitHub have it next to them too. Releases that are already out stay as they are (ADR-0279) | accepted |
+| #559 | A download or an install in a package test that hangs is stopped after some minutes and counts as a failed try, on every Linux system ("Yes"). A try may take 20 minutes, for the image and for an install, and 5 in the checks with a desktop | accepted |
+| #564 | The `.dmg` for Apple's own chips is built on `macos-26`, and every package is built on a machine named by its version. A test fails if a build job, or any Mac or Windows job in `packaging.yml` or `release.yml`, is on a name that can move by itself | accepted |

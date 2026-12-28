@@ -47,13 +47,11 @@ jobs:
   metadata:
     name: "metainfo + desktop validate"
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 70 # apt's tries: ADR-0281
     steps:
       - uses: actions/checkout@v7
       - name: install validators
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends appstream desktop-file-utils
+        run: sudo bash packaging/apt-install.sh appstream desktop-file-utils
       - name: validate AppStream metainfo
         run: appstreamcli validate --no-net packaging/linux/io.github.PierreFouquet.NotepadExtra.metainfo.xml
       - name: validate desktop entry
@@ -132,7 +130,7 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.releases.outputs.systems) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 75 # the tries of an install: ADR-0281
     env:
       IMAGE: ${{ matrix.image }}
       FORMATS: ${{ matrix.formats }}
@@ -144,11 +142,9 @@ jobs:
           name: linux-${{ matrix.arch }}
           path: target
       - name: install the display servers for the launch
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb weston x11-utils x11-apps
+        run: sudo bash packaging/apt-install.sh xvfb weston x11-utils x11-apps
       - name: pull the system's image
-        run: bash packaging/try-again.sh 15 ${CONTAINER_ENGINE:-docker} pull --quiet "$IMAGE"
+        run: bash packaging/try-again.sh 15 1200 ${CONTAINER_ENGINE:-docker} pull --quiet "$IMAGE"
       # Every format is tried, so one run tells which of them work here.
       - name: install and launch on X11 and Wayland
         run: |
@@ -174,7 +170,7 @@ jobs:
           name: linux-x86_64
           path: target
       - name: pull the system's image
-        run: bash packaging/try-again.sh 15 docker pull --quiet "${{ matrix.image }}"
+        run: bash packaging/try-again.sh 15 300 docker pull --quiet "${{ matrix.image }}"
       - name: open the app from its menu entry
         run: bash packaging/smoke-desktop.sh "${{ matrix.image }}" "${{ matrix.desktop }}" "${{ matrix.display }}"
 
@@ -247,7 +243,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: arm64, runner: macos-latest }
+          - { arch: arm64, runner: macos-26 } # named by version: ADR-0282
           - { arch: x86_64, runner: macos-15-intel }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60 # the Intel runners have needed 25

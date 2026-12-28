@@ -17,6 +17,7 @@ display and no graphics card. Most tests are there.
 | Fuzzing (`cargo-fuzz`) | `crates/core/fuzz/` | see below, needs nightly Rust |
 | The shell, without a window | `mod tests` and `mod ui_tests` in `crates/iced/src/main.rs` | `cargo test -p notepad-iced` |
 | The real window | `packaging/smoke-linux.sh` | on Linux, with the tools named in `AGENTS.md` §6: `cargo build -p notepad-iced`, then `packaging/smoke-linux.sh binary target/debug/notepad-extra` |
+| What goes into the packages | `crates/iced/tests/packaging.rs`; a check that needs something of the app is in `mod tests` in `crates/iced/src/main.rs` | `cargo test -p notepad-iced` |
 | The packages | `packaging/smoke-*` (#44, #190) | see `AGENTS.md` §6 |
 | Coverage | `scripts/coverage.sh` | `scripts/coverage.sh` |
 

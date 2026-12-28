@@ -79,6 +79,7 @@ button to save them: a setting is changed where it is used, and kept from then o
   `tests::preferences_persist_across_a_simulated_restart`,
   `keyboard::tests::the_window_goes_by_the_right_settings`.
 - The file: `tests::config_path_lands_in_a_per_user_notepad_extra_dir`,
+  `tests::the_settings_file_is_in_the_folder_that_this_system_has_for_them`,
   `tests::a_missing_config_loads_defaults_like_first_run`,
   `io::tests::atomic_write_then_read_roundtrip_and_creates_dirs`.
 - Damaged or incomplete files: `prefs::tests::missing_fields_fall_back_per_field`,
@@ -94,7 +95,6 @@ button to save them: a setting is changed where it is used, and kept from then o
   `io::tests::replacing::a_save_that_ends_halfway_leaves_the_old_file_whole` (only on Linux),
   `io::tests::atomic_write_replaces_the_old_file_and_never_writes_into_it`,
   `tests::concurrent_pref_writes_coalesce_to_the_latest_snapshot`.
-- No test: the exact folder on each system.
 - No test: the app goes on working when the settings cannot be saved.
 - First contact: `evals/preferences.md`.
 

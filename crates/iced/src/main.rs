@@ -10044,6 +10044,40 @@ mod tests {
         assert_eq!(path.parent().unwrap().file_name().unwrap(), "notepad-extra");
     }
 
+    /// The folders of ADR-0169, each set to another place, so that the path of another system
+    /// does not pass.
+    #[test]
+    fn the_settings_file_is_in_the_folder_that_this_system_has_for_them() {
+        use crate::failure::tests::{IN_CHILD, run_in_child};
+        const NAME: &str =
+            "tests::the_settings_file_is_in_the_folder_that_this_system_has_for_them";
+        if std::env::var_os(IN_CHILD).is_some() {
+            let var = |name| PathBuf::from(std::env::var_os(name).unwrap());
+            let folder = if cfg!(target_os = "windows") {
+                var("APPDATA")
+            } else if cfg!(target_os = "macos") {
+                var("HOME").join("Library/Application Support")
+            } else if var("XDG_CONFIG_HOME").is_absolute() {
+                var("XDG_CONFIG_HOME")
+            } else {
+                var("HOME").join(".config")
+            };
+            let file = folder.join("notepad-extra").join("preferences.json");
+            assert_eq!(config_path(), Some(file));
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        // A relative `$XDG_CONFIG_HOME` does not count.
+        for xdg in [root.path().join("xdg"), PathBuf::from("relative")] {
+            run_in_child(NAME, |child| {
+                child
+                    .env("HOME", root.path().join("home"))
+                    .env("APPDATA", root.path().join("appdata"))
+                    .env("XDG_CONFIG_HOME", &xdg);
+            });
+        }
+    }
+
     // ---- External-change watch (#51) ----
 
     /// A fingerprint for a file that another program has changed. It is different from

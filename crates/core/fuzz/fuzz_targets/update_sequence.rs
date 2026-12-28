@@ -259,8 +259,8 @@ fuzz_target!(|data: &[u8]| {
             "active index must stay in bounds"
         );
         // Zoom (#35) must always leave the font size inside its limits.
-        assert!(state.font_size() >= State::MIN_FONT_SIZE);
-        assert!(state.font_size() <= State::MAX_FONT_SIZE);
+        assert!(state.preferences().font_size >= State::MIN_FONT_SIZE);
+        assert!(state.preferences().font_size <= State::MAX_FONT_SIZE);
         // The highlighted match must never reach past the end of the text.
         if let Some(hit) = state.find.current {
             let content = state.active_doc().content();

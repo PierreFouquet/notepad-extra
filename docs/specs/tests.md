@@ -123,3 +123,4 @@ A change has every kind that applies to it (ADR-0103):
 | #269 | The setup that the tests write out again and again, such as an opened file, a finished save or a click that goes back to the shell, has one helper of each kind at the top of the test module that uses it | accepted |
 | #583 | The test that the app does not take its own save for a change by another program saves a text of another length, so that it notices this bug in every run | accepted |
 | #593 | The test for the guess in a large file times the small and the large text in turns, so that a computer that gets busier in the middle does not make it fail | accepted |
+| #260 | One part of the issue: the tests of the packages are in a file of their own, `crates/iced/src/packaging.rs`, not in `main.rs`. They check the same. The other parts of the issue come later | accepted |

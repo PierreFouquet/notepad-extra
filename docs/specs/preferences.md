@@ -1,7 +1,7 @@
 # Preferences
 
 Status: accepted
-Issue: #157, #38, #61, #96
+Issue: #157, #38, #61, #96, #262
 
 The app remembers a few settings from one start to the next. There is no settings window and no
 button to save them: a setting is changed where it is used, and kept from then on.
@@ -69,13 +69,15 @@ button to save them: a setting is changed where it is used, and kept from then o
 
 ## Acceptance
 
-- What is remembered: `prefs::tests::default_matches_a_fresh_state`,
+- What is remembered: `prefs::tests::the_file_of_the_first_start_is_exactly_this`,
+  `prefs::tests::every_changed_setting_is_saved_and_loaded`,
+  `prefs::tests::a_setting_is_saved_even_if_it_stays_as_it_is`,
   `prefs::tests::round_trips_through_json`, `prefs::tests::json_round_trips_any_prefs`,
-  `app::tests::preferences_snapshot_reflects_the_live_prefs`,
   `app::tests::apply_preferences_restores_zoom_and_wrap`,
   `app::tests::apply_preferences_restores_theme`,
   `tests::boot_with_no_files_keeps_the_single_untitled_tab`,
-  `tests::preferences_persist_across_a_simulated_restart`.
+  `tests::preferences_persist_across_a_simulated_restart`,
+  `keyboard::tests::the_window_goes_by_the_right_settings`.
 - The file: `tests::config_path_lands_in_a_per_user_notepad_extra_dir`,
   `tests::a_missing_config_loads_defaults_like_first_run`,
   `io::tests::atomic_write_then_read_roundtrip_and_creates_dirs`.
@@ -83,6 +85,8 @@ button to save them: a setting is changed where it is used, and kept from then o
   `prefs::tests::corrupt_input_recovers_to_defaults`,
   `prefs::tests::wrong_typed_field_recovers_to_defaults`,
   `prefs::tests::unknown_fields_are_ignored_forward_compat`,
+  `prefs::tests::each_missing_field_gets_its_first_value`,
+  `prefs::tests::nothing_gets_into_the_state_as_the_file_has_it`,
   `prefs::tests::parsing_arbitrary_text_never_panics`,
   `app::tests::apply_preferences_clamps_out_of_range_font_size`,
   `tests::a_corrupt_config_loads_defaults_without_panicking`.
@@ -99,3 +103,4 @@ button to save them: a setting is changed where it is used, and kept from then o
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #262 | The core keeps the settings in one place: a new one needs its field, its first value and the message that changes it. The app and the file do not change | accepted |

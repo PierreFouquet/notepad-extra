@@ -61,8 +61,8 @@ Every change to the text can be taken back, one step at a time, and brought back
   `tests::undo_then_redo_resyncs_the_editor_buffer`,
   `tests::undo_then_redo_reveals_the_edit_site_not_the_top`,
   `tests::undo_with_nothing_to_undo_is_harmless`,
-  `tests::command_char_accelerators_map_to_their_intents`,
-  `tests::shift_variants_select_the_secondary_intent`.
+  `shortcuts::tests::command_char_accelerators_map_to_their_intents`,
+  `shortcuts::tests::shift_variants_select_the_secondary_intent`.
 - Steps: `history::tests::adjacent_typing_coalesces_into_one_step`,
   `history::tests::typing_before_the_same_letters_is_one_step`,
   `history::tests::redo_of_a_moved_step_brings_back_what_was_pasted`,

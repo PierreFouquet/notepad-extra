@@ -88,6 +88,9 @@ mod licences;
 // Gives the keyboard to the text or to a field of the find bar (#221).
 mod keyboard;
 
+// The keys of the shortcuts (#39), and the message that each one gives.
+mod shortcuts;
+
 // The pause before a question or another message with buttons can be answered (ADR-0273).
 mod pause;
 use pause::pause;
@@ -226,105 +229,6 @@ fn on_window_event(event: &iced::Event) -> Option<Message> {
 fn request_exit() -> Task<Message> {
     EXIT_REQUESTED.store(true, Ordering::Relaxed);
     iced::window::latest().and_then(iced::window::close)
-}
-
-/// Turn a key press into a [`Message`] for the keyboard shortcuts (#39), whatever has
-/// the focus. `at` is the widget that has it, which matters only for Undo and Redo: in a
-/// field of the find bar they become [`Message::UndoIn`] and [`Message::RedoIn`] (#224).
-/// For a key without Ctrl, Cmd or Alt it can be `None` although something has the focus,
-/// because nobody has looked.
-///
-/// * **F3 / Shift+F3**: find the next / previous match.
-/// * **Escape**: close the About panel or the find bar. [`Shell::dispatch`] looks which
-///   is open.
-/// * Ctrl or Cmd with another key: see [`command_shortcut`]. If `key` is no shortcut,
-///   `modified_key` counts, which is what it types with Shift and Num Lock (#367). A
-///   French keyboard types 0 only with Shift.
-///
-/// Shortcuts are carried out from here only (ADR-0160). [`keyboard::keyboard`] calls this
-/// for every key press (ADR-0237).
-fn on_key(
-    at: Option<&iced::advanced::widget::Id>,
-    key: &iced::keyboard::Key,
-    modified_key: &iced::keyboard::Key,
-    physical_key: iced::keyboard::key::Physical,
-    modifiers: iced::keyboard::Modifiers,
-) -> Option<Message> {
-    use iced::keyboard::Key;
-    use iced::keyboard::key::Named;
-
-    match key.as_ref() {
-        Key::Named(Named::F3) => {
-            return Some(if modifiers.shift() {
-                Message::FindPrev
-            } else {
-                Message::FindNext
-            });
-        }
-        Key::Named(Named::Escape) => return Some(Message::Escape),
-        _ => {}
-    }
-    let message = command_shortcut(key, physical_key, modifiers)
-        .or_else(|| command_shortcut(modified_key, physical_key, modifiers))?;
-    let field = FindField::ALL
-        .into_iter()
-        .find(|field| at == Some(&field.id()));
-    Some(match (message, field) {
-        (Message::Core(core::Message::Undo), Some(field)) => Message::UndoIn(field),
-        (Message::Core(core::Message::Redo), Some(field)) => Message::RedoIn(field),
-        (Message::OpenFind(to), Some(_)) => Message::GoToField(to),
-        (message, _) => message,
-    })
-}
-
-/// The shortcuts made of Ctrl or Cmd and a character (#39). [`on_key`] carries them
-/// out.
-///
-/// * **Ctrl/Cmd+N / O / S**: new, open, save. **Shift** with `S` is save as.
-/// * **Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z / Ctrl/Cmd+Y**: undo, redo, redo.
-/// * **Ctrl/Cmd+F / H / G**: open the find bar with the caret in the find, replace or
-///   go-to-line field (#128, ADR-0164).
-/// * **Ctrl/Cmd+ = / + / - / _ / 0**: zoom in, in, out, out, back to normal.
-/// * **Ctrl/Cmd+Q**: quit, but ask about unsaved changes first (#69).
-///
-/// [`iced::keyboard::Modifiers::command`] is Cmd (⌘) on macOS and Ctrl elsewhere, so
-/// one table is enough. If `key` types a letter that is not Latin, `physical_key` counts,
-/// the place of the key on an English keyboard (#222). Everything else gives `None`:
-/// ordinary typing, and the editor's own Ctrl+C/V/X/A.
-fn command_shortcut(
-    key: &iced::keyboard::Key,
-    physical_key: iced::keyboard::key::Physical,
-    modifiers: iced::keyboard::Modifiers,
-) -> Option<Message> {
-    if !modifiers.command() || keyboard::types(modifiers, std::env::consts::OS) {
-        return None;
-    }
-    match key.to_latin(physical_key)?.to_ascii_lowercase() {
-        'n' => Some(Message::Core(core::Message::NewTab)),
-        'o' => Some(Message::Core(core::Message::OpenRequested)),
-        's' => Some(if modifiers.shift() {
-            Message::SaveAs
-        } else {
-            Message::Core(core::Message::SaveRequested)
-        }),
-        'z' => Some(if modifiers.shift() {
-            Message::Core(core::Message::Redo)
-        } else {
-            Message::Core(core::Message::Undo)
-        }),
-        'y' => Some(Message::Core(core::Message::Redo)),
-        'f' => Some(Message::OpenFind(FindField::Find)),
-        'h' => Some(Message::OpenFind(FindField::Replace)),
-        'g' => Some(Message::OpenFind(FindField::GoTo)),
-        '=' | '+' => Some(Message::Core(core::Message::ZoomIn)),
-        '-' | '_' => Some(Message::Core(core::Message::ZoomOut)),
-        '0' => Some(Message::Core(core::Message::ZoomReset)),
-        // Quit, after asking about unsaved changes (#69). macOS needs this one: its ⌘Q
-        // can end the app without a `CloseRequested` event for the window. On Linux and
-        // Windows it does the same as ✕.
-        'q' => Some(Message::Core(core::Message::QuitRequested)),
-        _ => None,
-    }
 }
 
 /// Turn every step of the mouse wheel into a [`Message::ScrollNudge`]. An open dropdown
@@ -1097,7 +1001,7 @@ impl Shell {
     /// Everything in [`Shell::view`] that we style ourselves takes them from here.
     /// [`Shell::theme`] has the same colours for the rest.
     fn tokens(&self) -> theme::Tokens {
-        tokens_for(self.core.preferences().theme)
+        theme::Tokens::of(self.core.preferences().theme)
     }
 
     /// The background of the window, in the colour `app_bg` like the interface on it
@@ -1117,10 +1021,10 @@ impl Shell {
     /// change of theme shows at once. The colours of the highlighted code are chosen in
     /// [`Shell::view`], by the same `ThemeMode`.
     ///
-    /// Each theme is built once ([`app_theme`], ADR-0162). A custom `iced::Theme` is an
-    /// `Arc`, so handing out a clone costs next to nothing.
+    /// Each theme is built once ([`theme::Tokens::iced_theme`], ADR-0162). A custom
+    /// `iced::Theme` is an `Arc`, so handing out a clone costs next to nothing.
     fn theme(&self) -> iced::Theme {
-        app_theme(self.core.preferences().theme)
+        theme::Tokens::iced_theme(self.core.preferences().theme)
     }
 
     /// The active tab's editor buffer. There is always one (#94): with every
@@ -3734,45 +3638,6 @@ fn textop_from_label(label: &str) -> Option<core::TextOp> {
     })
 }
 
-/// The colours of the interface for `mode` (#70). [`Shell::tokens`] and [`app_theme`]
-/// both take them from here, so they cannot disagree about which theme is on.
-fn tokens_for(mode: core::ThemeMode) -> theme::Tokens {
-    match mode {
-        core::ThemeMode::Light => theme::LIGHT,
-        core::ThemeMode::Dark => theme::DARK,
-    }
-}
-
-/// The `iced::Theme` for `mode` (#36, #70), built **once** per mode. Callers get a
-/// clone of its `Arc` (#126, ADR-0162). iced asks the app for its theme on every frame,
-/// and `iced::Theme::custom` mixes dozens of colours, for every state of every widget
-/// (`palette::Extended::generate`).
-fn app_theme(mode: core::ThemeMode) -> iced::Theme {
-    static LIGHT: OnceLock<iced::Theme> = OnceLock::new();
-    static DARK: OnceLock<iced::Theme> = OnceLock::new();
-    let cell = match mode {
-        core::ThemeMode::Light => &LIGHT,
-        core::ThemeMode::Dark => &DARK,
-    };
-    cell.get_or_init(|| {
-        let t = tokens_for(mode);
-        iced::Theme::custom(
-            APP_NAME.to_owned(),
-            iced::theme::Palette {
-                background: t.app_bg,
-                text: t.text,
-                primary: t.accent,
-                success: t.accent,
-                // We have no colour of our own for a warning, so this is the red for
-                // danger. Nothing in the interface uses `warning`.
-                warning: t.danger,
-                danger: t.danger,
-            },
-        )
-    })
-    .clone()
-}
-
 /// The display name in the About panel (#40) and of the two iced themes.
 const APP_NAME: &str = "Notepad Extra";
 /// The licence of the project, shown in the About panel. The crate metadata and the
@@ -3828,7 +3693,7 @@ fn look_at_file(path: Option<PathBuf>) -> Task<Message> {
 
 /// Write the text of document `id` to `path`, with the line ending `eol` and in `encoding`
 /// (#50). Returns the [`Message::Saved`] for it, with the text and the encoding as they
-/// came in, and with the fingerprint of what is in the file now (#51). The watcher will
+/// came in, and with the fingerprint of the file that was written (#51, #500). The watcher will
 /// also report our own write, and with this the app sees that nothing new is there
 /// (ADR-0044).
 ///
@@ -3844,8 +3709,7 @@ fn write_document(
 ) -> Message {
     let write = || {
         let bytes = core::encoding::encode_for_save(&eol.join(&content), encoding)?;
-        core::io::write_file_bytes(&path, &bytes, expected)?;
-        Ok(watch::fingerprint(&path, &bytes))
+        core::io::write_file_bytes(&path, &bytes, expected)
     };
     Message::Saved {
         result: write(),
@@ -3932,12 +3796,22 @@ mod tests {
         Message::FileRead { file, result }
     }
 
+    /// What a test takes for the version of the file at `path`: a hash and the length of
+    /// `bytes`, and the time of the file, or none if there is no file.
+    pub(crate) fn fingerprint(path: &Path, bytes: &[u8]) -> DiskMeta {
+        DiskMeta {
+            modified: std::fs::metadata(path).and_then(|m| m.modified()).ok(),
+            len: bytes.len() as u64,
+            hash: core::io::hash_bytes(bytes),
+        }
+    }
+
     /// Opens a file with this content in a tab, with the `FileRead` that the app would
     /// send. The tab then has a fingerprint to compare a change on disk with, with the time
     /// of the file at `path`, if there is one.
     fn open_file(shell: &mut Shell, path: &str, content: &str) -> TabId {
         let bytes = content.as_bytes().to_vec();
-        let disk = watch::fingerprint(Path::new(path), &bytes);
+        let disk = fingerprint(Path::new(path), &bytes);
         let _ = shell.update(file_read(path, Ok((disk, bytes))));
         shell.core.active_doc().id
     }
@@ -4037,7 +3911,7 @@ mod tests {
     /// missing.
     pub(crate) fn read_as(bytes: impl Into<Vec<u8>>) -> Result<(DiskMeta, Vec<u8>), String> {
         let bytes = bytes.into();
-        Ok((watch::fingerprint(Path::new(""), &bytes), bytes))
+        Ok((fingerprint(Path::new(""), &bytes), bytes))
     }
 
     /// The file is not there.
@@ -4714,6 +4588,43 @@ mod tests {
         assert_eq!(shell.core.active_doc().language(), "Python");
     }
 
+    /// A pipe stands for a file that the save has not closed yet. The text is far longer than a
+    /// pipe holds, so the save is still writing when another file takes the name of the pipe.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_save_remembers_the_time_of_what_it_wrote_and_not_of_the_file_now_at_its_path() {
+        // Regression (#500): the time was asked for by the path, after the save.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        let theirs = dir.path().join("theirs");
+        let their_time = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1);
+        std::fs::File::create(&theirs)
+            .and_then(|file| file.set_modified(their_time))
+            .expect("their file");
+        let made = std::process::Command::new("mkfifo").arg(&path).status();
+        assert!(made.expect("run mkfifo").success());
+        let reader = std::thread::spawn({
+            let path = path.clone();
+            move || {
+                use std::io::Read;
+                let mut pipe = std::fs::File::open(&path).expect("open the pipe");
+                pipe.read_exact(&mut [0]).expect("the first byte");
+                std::fs::rename(theirs, &path).expect("put their file there");
+                std::io::copy(&mut pipe, &mut std::io::sink()).expect("the rest");
+            }
+        });
+        let text = "x".repeat(1 << 20);
+        let utf8 = core::FileEncoding::from_label("UTF-8").expect("UTF-8");
+        let done = write_document(7, path, text, core::EndOfLine::Lf, utf8, None);
+        let Message::Saved { result, .. } = done else {
+            panic!("expected Saved, got {done:?}");
+        };
+        let disk = result.expect("saved");
+        reader.join().expect("the reader");
+        assert!(disk.modified.is_some_and(|time| time != their_time));
+        assert_eq!(disk.len, 1 << 20);
+    }
+
     #[test]
     fn a_document_is_written_with_its_line_ending_and_encoding() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -4738,7 +4649,10 @@ mod tests {
             panic!("expected Saved, got {done:?}");
         };
         assert_eq!(std::fs::read(&path).unwrap(), b"\xe9\r\nb");
-        assert_eq!(result, Ok(watch::fingerprint(&path, b"\xe9\r\nb")));
+        let (disk, found) = (result.expect("saved"), fingerprint(&path, b"\xe9\r\nb"));
+        assert_eq!((disk.len, disk.hash), (found.len, found.hash));
+        // Windows can change the time when the file is closed.
+        assert!(cfg!(windows) || disk.modified == found.modified);
         // The document compares itself with this, so it has to be what was given (#163).
         assert_eq!((id, content.as_str(), encoding), (7, "é\nb", latin));
         // A character that the encoding does not have: the file stays as it was.
@@ -5236,7 +5150,7 @@ mod tests {
         assert!(shell.active_editor().text() == newer, "and shows it");
         assert_eq!(
             doc.disk_meta(),
-            Some(&watch::fingerprint(&path, newer.as_bytes())),
+            Some(&fingerprint(&path, newer.as_bytes())),
             "the next change is compared with the text in the tab"
         );
     }
@@ -7265,7 +7179,7 @@ mod tests {
             assert!(doc.content() == newer, "disk = {disk}");
             assert_eq!(
                 doc.disk_meta(),
-                Some(&watch::fingerprint(&path, newer.as_bytes())),
+                Some(&fingerprint(&path, newer.as_bytes())),
                 "the next change is compared with the text in the tab (disk = {disk})"
             );
             assert_eq!(shell.buffers.get(id).text(), doc.content());
@@ -7873,6 +7787,9 @@ mod tests {
             theme::LIGHT.accent,
             "light primary is LIGHT.accent"
         );
+        // The boxes around matching brackets, and around one without a partner.
+        let boxes = [light.success, light.danger];
+        assert_eq!(boxes, [theme::LIGHT.accent, theme::LIGHT.danger]);
         let _ = shell.view(); // the light view can be built
 
         let _ = shell.update(Message::Core(core::Message::ToggleTheme));
@@ -7889,8 +7806,10 @@ mod tests {
             theme::DARK.accent,
             "dark primary is DARK.accent"
         );
-        // The two really differ. If `tokens()` always gave the same colours, this would
-        // fail.
+        let boxes = [dark.success, dark.danger];
+        assert_eq!(boxes, [theme::DARK.accent, theme::DARK.danger]);
+        // The two really differ. If `Tokens::of` always gave the same colours, this
+        // would fail.
         assert_ne!(dark.background, light.background, "dark and light differ");
         let _ = shell.view(); // the dark view can be built
 
@@ -8326,310 +8245,8 @@ mod tests {
 
     // ---- Keyboard shortcuts (#39) ----
 
-    use iced::keyboard::key::{Code, Named, NativeCode, Physical};
-    use iced::keyboard::{Key, Modifiers};
-
-    /// A key for a character, as the app gets it from iced: the key without Shift.
-    fn ch(c: &str) -> Key {
-        Key::Character(c.into())
-    }
-
-    /// The "command" modifier: ⌘ on macOS and Ctrl elsewhere. With it, the tests check
-    /// what the app does on each system.
-    fn cmd() -> Modifiers {
-        Modifiers::COMMAND
-    }
-
-    /// [`super::on_key`] for a key whose place on the keyboard does not matter.
-    fn on_key(key: Key, modifiers: Modifiers) -> Option<Message> {
-        let nowhere = Physical::Unidentified(NativeCode::Unidentified);
-        super::on_key(None, &key, &key, nowhere, modifiers)
-    }
-
-    #[test]
-    fn command_char_accelerators_map_to_their_intents() {
-        // Each letter with Ctrl/Cmd gives the message that belongs to it (#39).
-        // `on_key` sends it, whatever has the focus.
-        assert!(matches!(
-            on_key(ch("n"), cmd()),
-            Some(Message::Core(core::Message::NewTab))
-        ));
-        assert!(matches!(
-            on_key(ch("o"), cmd()),
-            Some(Message::Core(core::Message::OpenRequested))
-        ));
-        assert!(matches!(
-            on_key(ch("s"), cmd()),
-            Some(Message::Core(core::Message::SaveRequested))
-        ));
-        assert!(matches!(
-            on_key(ch("z"), cmd()),
-            Some(Message::Core(core::Message::Undo))
-        ));
-        assert!(matches!(
-            on_key(ch("y"), cmd()),
-            Some(Message::Core(core::Message::Redo))
-        ));
-        // Find, Replace and Go to line open the same bar, but each puts the caret in
-        // its own field (#128). So check the *field* as well. Otherwise nobody would
-        // notice if all three went to the same one.
-        for (c, want) in [
-            ("f", FindField::Find),
-            ("h", FindField::Replace),
-            ("g", FindField::GoTo),
-        ] {
-            match on_key(ch(c), cmd()) {
-                Some(Message::OpenFind(got)) => {
-                    assert_eq!(got, want, "Ctrl+{c} should focus {want:?}, not {got:?}")
-                }
-                other => panic!("Ctrl+{c} should open the find bar, got {other:?}"),
-            }
-        }
-    }
-
-    #[test]
-    fn shift_variants_select_the_secondary_intent() {
-        // With Shift, Save becomes Save As, Undo becomes Redo, and F3 finds the
-        // previous match.
-        assert!(matches!(
-            on_key(ch("s"), cmd() | Modifiers::SHIFT),
-            Some(Message::SaveAs)
-        ));
-        assert!(matches!(
-            on_key(ch("z"), cmd() | Modifiers::SHIFT),
-            Some(Message::Core(core::Message::Redo))
-        ));
-        assert!(matches!(
-            on_key(Key::Named(Named::F3), Modifiers::SHIFT),
-            Some(Message::FindPrev)
-        ));
-    }
-
-    #[test]
-    fn zoom_accelerators_cover_both_glyphs_of_each_key() {
-        // Ctrl+= and Ctrl++ both zoom in, Ctrl+- and Ctrl+_ both zoom out, and Ctrl+0
-        // goes back to the normal size. Each pair of characters is usually on one key.
-        for c in ["=", "+"] {
-            assert!(matches!(
-                on_key(ch(c), cmd()),
-                Some(Message::Core(core::Message::ZoomIn))
-            ));
-        }
-        for c in ["-", "_"] {
-            assert!(matches!(
-                on_key(ch(c), cmd()),
-                Some(Message::Core(core::Message::ZoomOut))
-            ));
-        }
-        assert!(matches!(
-            on_key(ch("0"), cmd()),
-            Some(Message::Core(core::Message::ZoomReset))
-        ));
-    }
-
-    #[test]
-    fn f3_and_escape_fire_without_the_command_modifier() {
-        // These two shortcuts need no Ctrl or Cmd.
-        assert!(matches!(
-            on_key(Key::Named(Named::F3), Modifiers::empty()),
-            Some(Message::FindNext)
-        ));
-        assert!(matches!(
-            on_key(Key::Named(Named::Escape), Modifiers::empty()),
-            Some(Message::Escape)
-        ));
-    }
-
-    #[test]
-    fn accelerators_ignore_the_letter_case_of_the_key() {
-        // Some keyboard layouts send the capital letter. The table is asked with the
-        // small one, so Ctrl+Shift+S is still Save As.
-        assert!(matches!(
-            on_key(ch("S"), cmd() | Modifiers::SHIFT),
-            Some(Message::SaveAs)
-        ));
-        assert!(matches!(
-            on_key(ch("N"), cmd()),
-            Some(Message::Core(core::Message::NewTab))
-        ));
-    }
-
-    #[test]
-    fn plain_keys_and_unbound_accelerators_are_left_alone() {
-        // Plain typing, without Ctrl or Cmd, is never a shortcut, so the editor still
-        // gets it.
-        assert!(on_key(ch("n"), Modifiers::empty()).is_none());
-        assert!(on_key(ch("a"), Modifiers::empty()).is_none());
-        // The editor's own Ctrl+C/V/X/A, and Ctrl with any key that is no shortcut,
-        // give nothing here, so the widget deals with them. (Ctrl+Q is not in this
-        // list, because it is the shortcut for quitting, #69.)
-        for c in ["c", "v", "x", "a", "1"] {
-            assert!(
-                on_key(ch(c), cmd()).is_none(),
-                "Ctrl+{c} is not a shell accelerator"
-            );
-        }
-        // A named key that is no shortcut gives nothing either.
-        assert!(on_key(Key::Named(Named::Enter), Modifiers::empty()).is_none());
-    }
-
-    /// What Ctrl or Cmd does together with the key at `place` if that key types `c`.
-    fn command_at(place: Code, c: &str) -> String {
-        command_with(place, ch(c), ch(c))
-    }
-
-    /// The same for a key that types something else with Shift or Num Lock.
-    fn command_with(place: Code, key: Key, modified: Key) -> String {
-        let place = Physical::Code(place);
-        format!("{:?}", super::on_key(None, &key, &modified, place, cmd()))
-    }
-
-    /// #389. Of several shortcuts for the same thing, one is enough.
-    #[test]
-    fn the_man_page_names_every_shortcut() {
-        let man = include_str!("../../../packaging/linux/notepad-extra.1");
-        let names = |shortcut: &str| {
-            man.split_whitespace()
-                .any(|word| word.trim_matches('"') == shortcut)
-        };
-        let mut found = std::collections::BTreeMap::<String, bool>::new();
-        for (held, prefix) in [(cmd(), "Ctrl+"), (cmd() | Modifiers::SHIFT, "Ctrl+Shift+")] {
-            for key in ' '..='~' {
-                let key = key.to_ascii_uppercase().to_string();
-                if let Some(message) = on_key(ch(&key), held) {
-                    *found.entry(format!("{message:?}")).or_default() |=
-                        names(&format!("{prefix}{key}"));
-                }
-            }
-        }
-        assert!(found.contains_key("Core(QuitRequested)"));
-        let missing: Vec<_> = found.iter().filter(|(_, named)| !**named).collect();
-        assert!(missing.is_empty(), "{missing:?}");
-        for shortcut in ["F3", "Shift+F3", "Esc", "Tab", "Shift+Tab"] {
-            assert!(names(shortcut), "{shortcut}");
-        }
-    }
-
-    #[test]
-    fn a_letter_that_is_not_latin_counts_as_the_place_of_its_key() {
-        // Each row: the key on an English keyboard, and what it types there, on a
-        // Russian and on a Greek keyboard.
-        for (place, english, russian, greek) in [
-            (Code::KeyN, "n", "т", "ν"),
-            (Code::KeyO, "o", "щ", "ο"),
-            (Code::KeyS, "s", "ы", "σ"),
-            (Code::KeyZ, "z", "я", "ζ"),
-            (Code::KeyY, "y", "н", "υ"),
-            (Code::KeyF, "f", "а", "φ"),
-            (Code::KeyH, "h", "р", "η"),
-            (Code::KeyG, "g", "п", "γ"),
-        ] {
-            let wanted = command_at(place, english);
-            assert_ne!(wanted, "None");
-            assert_eq!(command_at(place, russian), wanted, "Russian {russian}");
-            assert_eq!(command_at(place, greek), wanted, "Greek {greek}");
-        }
-        assert_eq!(command_at(Code::KeyQ, "й"), "Some(Core(QuitRequested))");
-        // A Greek keyboard has a `;` there, and that counts as itself.
-        assert_eq!(command_at(Code::KeyQ, ";"), "None");
-        // A Thai keyboard has a letter in the place of the 0.
-        assert_eq!(command_at(Code::Digit0, "จ"), "Some(Core(ZoomReset))");
-        let place = Physical::Code(Code::KeyS);
-        let (key, held) = (ch("ы"), cmd() | Modifiers::SHIFT);
-        let save_as = super::on_key(None, &key, &key, place, held);
-        assert!(matches!(save_as, Some(Message::SaveAs)));
-    }
-
-    #[test]
-    fn a_latin_letter_or_a_sign_counts_wherever_its_key_is() {
-        for (keyboard, place, c, wanted) in [
-            ("French", Code::KeyW, "z", "Some(Core(Undo))"),
-            ("French", Code::KeyZ, "w", "None"),
-            ("French", Code::KeyA, "q", "Some(Core(QuitRequested))"),
-            ("French", Code::KeyQ, "a", "None"),
-            ("French", Code::Digit6, "-", "Some(Core(ZoomOut))"),
-            ("Dvorak", Code::KeyY, "f", "Some(OpenFind(Find))"),
-            ("Dvorak", Code::KeyF, "u", "None"),
-            ("Dvorak", Code::KeyQ, "'", "None"),
-            ("Turkish", Code::Equal, "-", "Some(Core(ZoomOut))"),
-            ("Turkish", Code::KeyI, "ı", "None"),
-        ] {
-            assert_eq!(command_at(place, c), wanted, "{keyboard} {c}");
-        }
-    }
-
-    /// #367
-    #[test]
-    fn a_digit_or_sign_that_needs_shift_or_num_lock_counts_with_it() {
-        let insert = || Key::Named(Named::Insert);
-        for (keyboard, place, key, modified, wanted) in [
-            (
-                "French",
-                Code::Digit0,
-                ch("à"),
-                ch("0"),
-                "Some(Core(ZoomReset))",
-            ),
-            (
-                "Czech",
-                Code::Digit0,
-                ch("é"),
-                ch("0"),
-                "Some(Core(ZoomReset))",
-            ),
-            (
-                "Hungarian",
-                Code::Digit7,
-                ch("7"),
-                ch("="),
-                "Some(Core(ZoomIn))",
-            ),
-            (
-                "Turkish",
-                Code::Digit4,
-                ch("4"),
-                ch("+"),
-                "Some(Core(ZoomIn))",
-            ),
-            (
-                "number pad",
-                Code::Numpad0,
-                insert(),
-                ch("0"),
-                "Some(Core(ZoomReset))",
-            ),
-            // Without Shift or Num Lock it is not that character.
-            ("French", Code::Digit0, ch("à"), ch("à"), "None"),
-            ("number pad", Code::Numpad0, insert(), insert(), "None"),
-            // If the key is a shortcut without Shift, that one counts.
-            (
-                "French",
-                Code::Digit6,
-                ch("-"),
-                ch("6"),
-                "Some(Core(ZoomOut))",
-            ),
-            (
-                "German",
-                Code::Digit0,
-                ch("0"),
-                ch("="),
-                "Some(Core(ZoomReset))",
-            ),
-            // The letters a, c, v and x with Shift are not for the table either.
-            ("English", Code::KeyC, ch("c"), ch("C"), "None"),
-        ] {
-            let got = command_with(place, key.clone(), modified);
-            assert_eq!(got, wanted, "{keyboard} {key:?}");
-        }
-    }
-
-    #[test]
-    fn ctrl_and_alt_together_are_no_shortcut_on_windows() {
-        // They are AltGr there, and with Q a German keyboard types `@`.
-        let quit = on_key(ch("q"), cmd() | Modifiers::ALT);
-        assert_eq!(quit.is_none(), cfg!(target_os = "windows"));
-    }
+    use crate::shortcuts::tests::{ch, cmd, on_key};
+    use iced::keyboard::Modifiers;
 
     #[test]
     fn on_event_leaves_keys_and_window_events_alone() {
@@ -9550,11 +9167,30 @@ mod tests {
         )));
         // The write is done, and the tab remembers the file as it is now...
         update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
-        let saved = watch::fingerprint(&path, &std::fs::read(&path).unwrap());
+        let saved = fingerprint(&path, &std::fs::read(&path).unwrap());
         assert_eq!(shell.core.active_doc().disk_meta(), Some(&saved));
         // ...and then the watcher reports our own write. That must change nothing and
         // show no bar.
         update_and_finish(&mut shell, watched(&path));
+        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+
+        // Windows and network drives can set another time when the file is closed (#500).
+        // The check then reads the file, finds what was saved, and the next save asks
+        // nothing.
+        let set_another_time = || {
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .and_then(|file| file.set_modified(std::time::SystemTime::UNIX_EPOCH))
+                .expect("set the time");
+        };
+        set_another_time();
+        update_and_finish(&mut shell, watched(&path));
+        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+        set_another_time();
+        let _ = shell.update(Message::Edit(paste("ah ")));
+        update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
+        assert!(!shell.core.active_doc().dirty());
         assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
     }
 
@@ -9779,7 +9415,7 @@ mod tests {
                     "one",
                     Ok(DiskMeta {
                         modified: None,
-                        ..watch::fingerprint(path, b"one")
+                        ..fingerprint(path, b"one")
                     }),
                 );
                 update_and_finish(&mut shell, done);
@@ -9820,7 +9456,7 @@ mod tests {
             // The check began during the save, with what the tab remembered then.
             let base = shell.core.active_doc().disk_meta().copied();
             std::fs::write(&path, "one").expect("a file");
-            let disk = watch::fingerprint(&path, b"one");
+            let disk = fingerprint(&path, b"one");
             saved(&mut shell, id, path.to_str().unwrap(), disk);
             std::fs::write(&path, on_disk).expect("a file");
             let result = Message::DiskChangeObserved {
@@ -12890,7 +12526,8 @@ mod tests {
 #[cfg(test)]
 mod ui_tests {
     use super::tests::{
-        GONE, close_tab, file_read, file_read_again, keep, read_as, update_and_finish, watched,
+        GONE, close_tab, file_read, file_read_again, fingerprint, keep, read_as, update_and_finish,
+        watched,
     };
     use super::*;
     use crate::large_file::tests::{long_line, many_lines};
@@ -13111,7 +12748,7 @@ mod ui_tests {
         let _ = shell.update(file_read("/tmp/a.txt", read_as("mine")));
         let changed = DiskMeta {
             hash: 1,
-            ..watch::fingerprint(Path::new(""), b"other")
+            ..fingerprint(Path::new(""), b"other")
         };
         let message = checked(&shell, Some(changed));
         let _ = shell.update(message);
@@ -14419,7 +14056,7 @@ mod ui_tests {
         let (mut shell, _) = Shell::new();
         update_and_finish(&mut shell, Message::FileDropped(path.to_path_buf()));
         std::fs::write(path, "theirs").expect("change the file");
-        let theirs = watch::fingerprint(path, b"theirs");
+        let theirs = fingerprint(path, b"theirs");
         let _ = shell.update(checked(&shell, Some(theirs)));
         update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
         assert_eq!(std::fs::read_to_string(path).unwrap(), "theirs");

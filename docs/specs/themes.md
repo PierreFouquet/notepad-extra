@@ -1,7 +1,7 @@
 # Themes
 
 Status: accepted
-Issue: #157, #36, #70, #260
+Issue: #157, #36, #70, #260, #255
 
 The app has a light and a dark look, and one button to change between them.
 
@@ -68,3 +68,4 @@ The app has a light and a dark look, and one button to change between them.
 | #239 | The line numbers have a contrast of at least 4.5 to 1, in both themes | accepted |
 | #237 | Selected text has a background of its own, pale blue in the light theme and dark blue in the dark one. Plain text has a contrast of at least 4.5 to 1 with it, in the editor and in text fields. Highlighted code keeps its own colours, and some of them have less | accepted |
 | #260 | One part of the issue: which colours each theme has, and the `iced::Theme` made of them, are in `crates/iced/src/theme.rs`, not in `main.rs`. No colour changes. The other parts of the issue are changes of their own | accepted |
+| #255 | Every style of the app is in `crates/iced/src/theme.rs`, also those of the message for dropped files and of the window's background. The `×` of a tab gets the corners of controls and that message those of cards, as `docs/design/app.md` says. Nothing else looks different | accepted |

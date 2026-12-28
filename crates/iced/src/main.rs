@@ -12700,9 +12700,10 @@ mod tests {
             undone: HashSet<char>,
             discarded: HashSet<char>,
             discarded_all: HashSet<char>,
-            /// What was in the files of another program when the question about overwriting
-            /// for a tab came up.
-            asked_about: HashMap<TabId, Vec<String>>,
+            /// What was in the files of another program when the question about overwriting a
+            /// file for a tab came up. One about another file of the tab may take its place
+            /// (#609).
+            asked_about: HashMap<(TabId, PathBuf), Vec<String>>,
             /// What another program wrote and the user has agreed to overwrite with "Overwrite".
             agreed: HashSet<String>,
             /// Who may write over a file once, whatever is in it: the tab that has picked it,
@@ -12752,12 +12753,12 @@ mod tests {
                     .collect()
             }
 
-            fn asked_to_overwrite(&self) -> impl Iterator<Item = TabId> + '_ {
+            fn asked_to_overwrite(&self) -> impl Iterator<Item = (TabId, PathBuf)> + '_ {
                 self.shell
                     .questions
                     .iter()
                     .filter_map(|question| match question {
-                        Question::Overwrite(save) => Some(save.id),
+                        Question::Overwrite(save) => Some((save.id, save.path.clone())),
                         _ => None,
                     })
             }
@@ -12778,11 +12779,12 @@ mod tests {
                     | Message::Core(core::Message::QuitRequested)
                     | Message::Core(core::Message::SaveRequested)
                     | Message::SaveAs => self.discarded_all.clear(),
-                    Message::OverwriteChoiceMade { id, choice, .. } => match choice {
+                    Message::OverwriteChoiceMade { id, path, choice } => match choice {
                         OverwriteChoice::Overwrite => {
                             self.overwrites.insert(*id);
                             self.discarded_all.clear();
-                            let texts = self.asked_about.get(id).into_iter().flatten();
+                            let question = (*id, path.clone());
+                            let texts = self.asked_about.get(&question).into_iter().flatten();
                             self.agreed.extend(texts.cloned());
                         }
                         OverwriteChoice::SaveAs => self.discarded_all.clear(),
@@ -12864,16 +12866,20 @@ mod tests {
                     self.written.extend(pieces(text));
                 }
                 let asked = Vec::from_iter(self.asked_to_overwrite());
-                self.asked_about.retain(|id, _| asked.contains(id));
+                self.asked_about
+                    .retain(|question, _| asked.contains(question));
                 let others = files.values().filter(|text| text.starts_with("other "));
-                for id in &asked {
+                for question in &asked {
                     let texts = || others.clone().cloned().collect();
-                    self.asked_about.entry(*id).or_insert_with(texts);
+                    self.asked_about
+                        .entry(question.clone())
+                        .or_insert_with(texts);
                 }
                 // A tab that waits for an answer has its question or its picker, or else it
                 // counts as unsaved for good.
                 for doc in &self.shell.core.docs {
-                    let waits = asked.contains(&doc.id) || self.pickers.contains(&doc.id);
+                    let is_asked = asked.iter().any(|(id, _)| *id == doc.id);
+                    let waits = is_asked || self.pickers.contains(&doc.id);
                     prop_assert!(waits || !doc.asks_to_overwrite(), "stuck after {sent}");
                 }
                 if self.has_quit {

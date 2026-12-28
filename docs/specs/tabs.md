@@ -156,3 +156,4 @@ belongs to its file, so switching away and back changes nothing.
 | #409 | Opening a file whose tab waits for a save to close it keeps the tab open | accepted |
 | #199 | A file whose name is not valid UTF-8 is shown with its name and a replacement character, and gets its language | accepted |
 | #529 | A click on the `×` of a tab names its document, so a double-click on the strip in a busy app no longer closes the next tab too | accepted |
+| #595 | The window works out its title from the active tab itself, and the core no longer sends it. The title says the same as before | accepted |

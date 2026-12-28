@@ -8,8 +8,8 @@
 //! ```
 //!
 //! [`update`] never touches a file, a window or the GPU. It changes the [`State`]
-//! and returns [`Effect`]s, which tell the shell what to do: show a file dialog,
-//! read or write a file, set the window title.
+//! and returns [`Effect`]s, which tell the shell what to do, such as to show a
+//! file dialog, or to read or write a file.
 #![forbid(unsafe_code)]
 
 pub mod app;

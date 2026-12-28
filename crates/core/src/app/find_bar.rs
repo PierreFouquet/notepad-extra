@@ -820,7 +820,7 @@ mod tests {
     fn replacing_the_only_match_reveals_the_replacement() {
         let mut s = State::default();
         // The file is freshly loaded and clean, so the replacement makes it
-        // unsaved, and a `SetTitle` comes along with the reveal.
+        // unsaved.
         load(&mut s, "/t/only.txt", "ab");
         assert!(!s.active_doc().dirty());
         find_for(&mut s, "ab");
@@ -828,10 +828,6 @@ mod tests {
         let fx = replace_next(&mut s);
         assert_eq!(s.active_doc().content(), "XYZ");
         assert!(s.active_doc().dirty(), "replacing dirties a clean doc");
-        assert!(fx.contains(&Effect::SetTitle {
-            title: "only.txt".into(),
-            dirty: true,
-        }));
         assert_eq!(s.find.current, None); // nothing left to find
         assert_eq!(reveal(&fx), Some((0, 3))); // falls back to the replacement
     }

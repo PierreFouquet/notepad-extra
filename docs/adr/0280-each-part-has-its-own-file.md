@@ -23,7 +23,7 @@ In the core:
 
 - `app.rs` keeps `State`, `Message`, `Effect`, `update` and `apply`, and the tests that send every kind
   of message. It also keeps what belongs to no single group: a new tab and the choice of a tab, typing,
-  undo and redo, and the functions that several groups use, such as `rewrite` and `title_effect`.
+  undo and redo, and the functions that several groups use, such as `rewrite` and `go_to_tab`.
 - The groups are modules in `app/`, private to `app`, so they see the private fields of `State`:
 
   | Module | Messages |

@@ -238,7 +238,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: arm64, runner: macos-latest }
+          - { arch: arm64, runner: macos-26 } # named by version: ADR-0282
           - { arch: x86_64, runner: macos-15-intel }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60 # the Intel runners have needed 25

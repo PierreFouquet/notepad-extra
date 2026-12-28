@@ -17,5 +17,5 @@ No blocker and no major finding, 1 minor one and 4 nits.
 | nit | No test noticed a wrong colour for the boxes around brackets. Older than this change | Fixed in `50550532` |
 
 The old and the new `on_key` gave the same message for 101 million combinations of key, typed character,
-place, modifiers and focus. 32 mistakes were tried in the table and the colours. Six went unnoticed. Four
+place, modifiers and focus. 38 mistakes were tried in the table and the colours. Six went unnoticed. Four
 of them are above. The other two are the colour for warnings and the name of the theme, which nobody can see.

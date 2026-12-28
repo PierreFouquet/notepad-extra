@@ -791,27 +791,24 @@ fn the_guess_for_a_large_file_looks_only_at_its_first_part() {
     // them, it would take about 26 times as long (ADR-0259).
     let encoding = FileEncoding::from_label("Windows-1252").unwrap();
     let time = |bytes: &[u8]| {
-        // The fastest of three, so that a short pause of the machine does not count.
-        let times = [(); 3].map(|()| {
-            let bytes = bytes.to_vec();
-            let started = Instant::now();
-            assert_eq!(Decode::Detect.decode(bytes).unwrap().1, encoding);
-            started.elapsed()
-        });
-        times.into_iter().min().unwrap()
+        let bytes = bytes.to_vec();
+        let started = Instant::now();
+        assert_eq!(Decode::Detect.decode(bytes).unwrap().1, encoding);
+        started.elapsed()
     };
     // Some old files have `\r` as line ends.
     let small = b"Gr\xfc\xdfe f\xfcr \xc4nne.\r".repeat(16_000);
-    let once = time(&small);
     let accents = small.repeat(32);
     // With one accent, there is never enough to stop, but words of ASCII are left out. Looking
     // for them takes about as long as the 256 KB, and guessing from them 6 times as long.
     let ascii = [&b"caf\xe9\n"[..], &b"It is being checked\n".repeat(416_000)].concat();
-    for (what, bytes, limit) in [("accents", accents, 12 * once), ("ASCII", ascii, 3 * once)] {
-        let took = time(&bytes);
+    for (what, bytes, times) in [("accents", accents, 12), ("ASCII", ascii, 3)] {
+        // The two are timed in turns, and one good turn of three is enough, so that neither a
+        // pause of the machine nor more work on it later on makes this fail (#593).
+        let turns = [(); 3].map(|()| (time(&small), time(&bytes)));
         assert!(
-            took < limit,
-            "8 MB of {what} took {took:?}, the limit is {limit:?}: all of it is guessed from (#377)"
+            turns.iter().any(|(small, large)| *large < times * *small),
+            "256 KB and 8 MB of {what} took {turns:?}: all of it is guessed from (#377)"
         );
     }
 }

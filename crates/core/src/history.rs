@@ -228,7 +228,9 @@ impl History {
         self.next_id += 1;
         self.undo.push_back(Entry { edit, id });
         self.coalescible = false;
-        self.enforce_cap();
+        if self.undo.len() > MAX_UNDO {
+            self.undo.pop_front();
+        }
     }
 
     /// Take back the newest step. Returns the [`Edit`] the caller has to apply to
@@ -266,14 +268,6 @@ impl History {
         self.undo
             .back_mut()
             .filter(|top| edit.at == top.edit.at + top.edit.inserted.len())
-    }
-
-    /// Drop the oldest steps once there are more than [`MAX_UNDO`]. At the limit
-    /// this drops one step for each new one.
-    fn enforce_cap(&mut self) {
-        while self.undo.len() > MAX_UNDO {
-            self.undo.pop_front();
-        }
     }
 
     /// Current undo depth, for this module's tests.
@@ -894,8 +888,6 @@ mod tests {
             type_at(&format!("{before}{after}"), before.len(), &word);
         }
     }
-
-    // ---- History: a save ----
 
     #[test]
     fn typing_after_save_does_not_coalesce_into_the_saved_step() {

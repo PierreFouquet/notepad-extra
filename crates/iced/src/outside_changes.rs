@@ -1,8 +1,9 @@
 //! What another program does to the open files (#51): the watch over them, what it reports,
-//! the check of a changed file, and the bar about it with what its buttons do. What one
-//! might look for here and does not find: how the watching itself is done, which is in
-//! `watch.rs`, the look at one file that opening and saving ask for too (`look_at_file`),
-//! and the question before a save writes over a changed file.
+//! the check of a changed file, and the bar about it with what its buttons do.
+//!
+//! Not here: how the watching itself is done is in `watch.rs`. The look at one file, which
+//! opening and saving ask for too (`look_at_file`), is in `main.rs`, and the question before
+//! a save writes over a changed file is in `questions.rs`.
 
 use super::{Message, Question, Shell, core, look_at_file, on_own_thread, theme, watch};
 use crate::pause::pause;
@@ -329,8 +330,6 @@ fn watch_worker(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(unix)]
-    use crate::saving::write_document;
     use crate::test_support::*;
     use crate::{CloseChoice, OverwriteChoice, QuitChoice};
     use notepad_core::io::NotSaved;
@@ -585,36 +584,6 @@ mod tests {
         update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
         assert!(!shell.core.active_doc().dirty());
         assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
-    }
-
-    /// A save can put a new file in the place of the old one (ADR-0236). The tab has to
-    /// remember the new one, also if the file was opened through a link.
-    #[cfg(unix)]
-    #[test]
-    fn a_check_after_our_own_save_finds_nothing_new() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let file = dir.path().join("a.txt");
-        let link = dir.path().join("link.txt");
-        std::fs::write(&file, "old").expect("seed the file");
-        std::os::unix::fs::symlink(&file, &link).expect("link to the file");
-        for path in [file, link] {
-            let (mut shell, _) = Shell::new();
-            let id = open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "old");
-            let encoding = shell.core.active_doc().encoding;
-            // Not as long as "old". Both writes can get the same time, and then only the length
-            // tells them apart (#583).
-            let text = "newer".to_string();
-            let _ = shell.update(Message::SavePicked {
-                id,
-                path: Some(path.clone()),
-            });
-            let saved = write_document(id, path.clone(), text, core::EndOfLine::Lf, encoding, None);
-            let _ = shell.update(saved);
-            // The watcher reports the save. There is nothing to read or to announce.
-            let check = shell.update(watched(&path));
-            assert_eq!(check.units(), 0);
-            assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
-        }
     }
 
     /// The write of document `id` has failed.

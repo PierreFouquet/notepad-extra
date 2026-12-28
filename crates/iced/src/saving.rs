@@ -1,6 +1,9 @@
 //! Saving: the save dialog, what an answer to it does, writing a file and what comes after
-//! that. The arms of `SaveAs` and `SaveTabAs` are short and stay in `dispatch`. The question
-//! about overwriting a file is not here, nor are closing and quitting, which wait for a save.
+//! that.
+//!
+//! Not here: the arms of `SaveAs` and `SaveTabAs` are short and stay in `dispatch`. The
+//! question about overwriting a file is in `questions.rs`, and so are closing and quitting,
+//! which wait for a save.
 
 #[cfg(doc)]
 use super::{Effect, pick_open};
@@ -147,7 +150,7 @@ pub(super) async fn pick_save() -> Option<PathBuf> {
 ///
 /// If the encoding does not have one of the characters, nothing is written, and the file
 /// stays as it is (#103, ADR-0036). Nor if the file there is not `expected` (ADR-0271).
-pub(super) fn write_document(
+fn write_document(
     id: TabId,
     path: PathBuf,
     content: String,
@@ -979,6 +982,230 @@ mod tests {
             path: None,
         });
         assert_eq!(shell.core.unsaved(), [first]);
+    }
+
+    #[test]
+    fn the_app_closes_before_it_looks_at_the_saved_file() {
+        // What was typed during that look was gone, because the core had already decided
+        // to close the app.
+        use iced_test::futures::futures::{StreamExt, executor::block_on};
+        use iced_test::runtime::{Action, task::into_stream};
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "from another program").expect("a file");
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, path.to_str().unwrap(), "one");
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
+        let task = shell.update(file_saved(id, path, "one", Ok(changed_meta())));
+        let mut work = into_stream(task).expect("a window to close");
+        assert!(matches!(block_on(work.next()), Some(Action::Window(_))));
+        let look = block_on(work.next());
+        let is_look = |action| matches!(action, Action::Output(Message::DiskEvent { .. }));
+        assert!(look.is_some_and(is_look));
+    }
+
+    #[test]
+    fn a_save_asks_about_a_change_that_the_watch_has_not_reported() {
+        // Regression (#211, #385, #521): the save wrote over the text of the other program, or
+        // made a second copy of the file where it was before, and nobody was asked.
+        type Act = fn(&Path, &Path);
+        type Start = fn(TabId) -> Vec<Message>;
+        let acts: [(&str, Act); 5] = [
+            ("writes it", |path, _| {
+                std::fs::write(path, "their text").expect("change the file");
+            }),
+            ("replaces it", |path, other| {
+                std::fs::write(other, "their text").expect("write a new file");
+                std::fs::rename(other, path).expect("put it there");
+            }),
+            ("deletes it", |path, _| {
+                std::fs::remove_file(path).expect("delete the file");
+            }),
+            ("moves its folder", |path, other| {
+                std::fs::rename(path.parent().expect("its folder"), other).expect("move it");
+            }),
+            ("puts another folder there", |path, other| {
+                let folder = path.parent().expect("its folder");
+                std::fs::rename(folder, other).expect("move it");
+                std::fs::create_dir(folder).expect("make another one");
+                std::fs::write(path, "their text").expect("with such a file");
+            }),
+        ];
+        let starts: [(&str, Start); 3] = [
+            ("Save", |_| {
+                vec![Message::Core(core::Message::SaveRequested)]
+            }),
+            ("closing the tab", |id| {
+                let choice = CloseChoice::Save;
+                vec![
+                    Message::Core(core::Message::TabClosed(id)),
+                    Message::CloseChoiceMade { id, choice },
+                ]
+            }),
+            ("Save all", |_| {
+                vec![
+                    Message::Core(core::Message::QuitRequested),
+                    Message::QuitChoiceMade(QuitChoice::SaveAll),
+                ]
+            }),
+        ];
+        for ((act, change), (start, messages)) in acts
+            .into_iter()
+            .flat_map(|act| starts.map(|start| (act, start)))
+        {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let path = dir.path().join("folder").join("a.txt");
+            std::fs::create_dir(dir.path().join("folder")).expect("make the folder");
+            std::fs::write(&path, "hello").expect("seed the file");
+            let (mut shell, _) = Shell::new();
+            let id = open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "hello");
+            let _ = shell.update(Message::Edit(paste("mine, ")));
+            change(&path, &dir.path().join("other"));
+            let theirs = text_in(&path);
+
+            for message in messages(id) {
+                assert!(!update_and_finish(&mut shell, message), "{act}, {start}");
+            }
+            assert_eq!(overwrite_question(&shell), Some(id), "{act}, {start}");
+            assert_eq!(text_in(&path), theirs, "{act}, {start}");
+            let doc = shell.core.active_doc();
+            assert!(doc.dirty() && doc.disk_status.is_announced());
+            assert_eq!(shell.error, None);
+
+            let choice = OverwriteChoice::Overwrite;
+            let click = overwrite_click(&shell, id, choice);
+            let has_ended = update_and_finish(&mut shell, click);
+            assert_eq!(text_in(&path).as_deref(), Some("mine, hello"), "{act}");
+            assert_eq!(has_ended, start == "Save all", "{act}");
+            let is_open = shell.core.docs.iter().any(|doc| doc.id == id);
+            assert_eq!(is_open, start != "closing the tab", "{act}, {start}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_the_user_has_kept_in_the_editor_is_written_without_a_question() {
+        for is_back in [false, true] {
+            let (mut shell, path, _dir) = open_a_real_file();
+            let id = shell.core.active_doc().id;
+            std::fs::remove_file(&path).expect("delete the file");
+            check_file(&mut shell, &path);
+            let _ = shell.update(keep(&shell));
+            if is_back {
+                // Nobody has said that this may be written over.
+                std::fs::write(&path, "their text").expect("write a new file");
+            }
+            update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
+            let (question, text) = match is_back {
+                true => (Some(id), "their text"),
+                false => (None, "hello"),
+            };
+            assert_eq!(overwrite_question(&shell), question);
+            assert_eq!(text_in(&path).as_deref(), Some(text));
+        }
+    }
+
+    #[test]
+    fn a_saved_text_whose_tab_is_closed_is_shown_in_a_new_tab() {
+        for fails in [false, true] {
+            let (mut shell, path, _dir) = open_a_real_file();
+            let id = shell.core.active_doc().id;
+            let _ = shell.update(Message::Edit(paste("mine, ")));
+            let save = shell.update(Message::Core(core::Message::SaveRequested));
+            let _ = shell.update(close_tab(&shell, 0));
+            let choice = CloseChoice::Discard;
+            let _ = shell.update(Message::CloseChoiceMade { id, choice });
+            std::fs::write(&path, "their text").expect("change the file");
+            for mut message in finish(save) {
+                if fails && let Message::Saved { result, .. } = &mut message {
+                    *result = Err(NotSaved::Failed("disk full".into()));
+                }
+                update_and_finish(&mut shell, message);
+            }
+            assert_eq!(text_in(&path).as_deref(), Some("their text"));
+            assert!(shell.error.is_some());
+            let tabs = shell.core.docs.iter();
+            let tabs: Vec<_> = tabs
+                .map(|d| (d.title(), d.dirty(), shell.buffers.get(d.id).text()))
+                .collect();
+            let shown = |text: &str| text.to_string();
+            assert_eq!(
+                tabs,
+                [
+                    ("Untitled".into(), false, shown("")),
+                    ("Untitled".into(), true, shown("mine, hello")),
+                ]
+            );
+        }
+    }
+
+    /// A save can put a new file in the place of the old one (ADR-0236). The tab has to
+    /// remember the new one, also if the file was opened through a link.
+    #[cfg(unix)]
+    #[test]
+    fn a_check_after_our_own_save_finds_nothing_new() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("a.txt");
+        let link = dir.path().join("link.txt");
+        std::fs::write(&file, "old").expect("seed the file");
+        std::os::unix::fs::symlink(&file, &link).expect("link to the file");
+        for path in [file, link] {
+            let (mut shell, _) = Shell::new();
+            let id = open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "old");
+            let encoding = shell.core.active_doc().encoding;
+            // Not as long as "old". Both writes can get the same time, and then only the length
+            // tells them apart (#583).
+            let text = "newer".to_string();
+            let _ = shell.update(Message::SavePicked {
+                id,
+                path: Some(path.clone()),
+            });
+            let saved = write_document(id, path.clone(), text, core::EndOfLine::Lf, encoding, None);
+            let _ = shell.update(saved);
+            // The watcher reports the save. There is nothing to read or to announce.
+            let check = shell.update(watched(&path));
+            assert_eq!(check.units(), 0);
+            let status = shell.core.active_doc().disk_status;
+            assert_eq!(status, core::DiskStatus::InSync);
+        }
+    }
+
+    #[test]
+    fn the_apps_own_saves_are_no_reason_to_ask() {
+        let (mut shell, path, _dir) = open_a_real_file();
+        // One save after the other, and the second one has waited for the first.
+        let _ = shell.update(Message::Edit(paste("1 ")));
+        let first = shell.update(Message::Core(core::Message::SaveRequested));
+        let _ = shell.update(Message::Edit(paste("2 ")));
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        for message in finish(first) {
+            update_and_finish(&mut shell, message);
+        }
+        assert_eq!(text_in(&path).as_deref(), Some("1 2 hello"));
+        // Some drives round the time, or change it when the file is closed.
+        let rounded = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        write_with_time(&path, "1 2 hello", rounded);
+        let _ = shell.update(Message::Edit(paste("3 ")));
+        update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
+        assert_eq!(overwrite_question(&shell), None);
+        assert_eq!(text_in(&path).as_deref(), Some("1 2 3 hello"));
+    }
+
+    #[test]
+    fn a_save_through_another_name_of_the_file_is_not_lost() {
+        // The app takes these for two files (#465), so the first tab has not heard of it.
+        let (mut shell, path, dir) = open_a_real_file();
+        let name = dir.path().join("b.txt");
+        std::fs::hard_link(&path, &name).expect("give it a second name");
+        let first = shell.core.active_doc().id;
+        open_file(&mut shell, name.to_str().expect("a UTF-8 path"), "hello");
+        let _ = shell.update(Message::Edit(paste("mine, ")));
+        update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
+        assert_eq!(text_in(&path).as_deref(), Some("mine, hello"));
+        let _ = shell.update(Message::TabSelected(0));
+        update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
+        assert_eq!(overwrite_question(&shell), Some(first));
+        assert_eq!(text_in(&path).as_deref(), Some("mine, hello"));
     }
 }
 

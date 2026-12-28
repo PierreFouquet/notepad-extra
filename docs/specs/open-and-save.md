@@ -337,7 +337,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `app::saving::tests::of_two_saves_that_are_given_up_the_newer_text_comes_back`,
   `questions::tests::the_question_about_quitting_counts_a_text_that_comes_back`,
   `app::closing::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
-  `tests::a_saved_text_whose_tab_is_closed_is_shown_in_a_new_tab`.
+  `saving::tests::a_saved_text_whose_tab_is_closed_is_shown_in_a_new_tab`.
 - `Save` in the toolbar: `saving::ui_tests::save_in_the_toolbar_writes_the_file_and_leaves_the_caret`.
 - A failed save shows its message:
   `saving::ui_tests::a_save_that_the_encoding_refuses_says_so_in_the_window`.

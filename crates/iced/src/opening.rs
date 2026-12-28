@@ -1,8 +1,10 @@
 //! How files get into the app (#616): the open dialog, the files named at the start and
 //! files that are dropped, with the overlay, and how a file is read and taken into a tab,
-//! also when it is read again. What one might look for here and does not find: the
-//! question before a large file is loaded and what its answers do, and what happens when
-//! another program changes an open file.
+//! also when it is read again.
+//!
+//! Not here: the question before a large file is loaded and what its answers do are in
+//! `questions.rs`. What happens when another program changes an open file is in
+//! `outside_changes.rs`.
 
 use super::{Chrome, Message, PendingLoad, Question, Shell, core, look_at_file};
 use crate::large_file::why_large;
@@ -831,5 +833,35 @@ mod tests {
         );
         assert_eq!(shell.core.active_doc().content(), "changed");
         assert_eq!(shell.status().encoding, "ISO-8859-2");
+    }
+
+    #[test]
+    fn a_reload_can_find_bytes_that_the_tab_could_not_have_before() {
+        // Another program has written the file only up to the middle of a letter (#387).
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, "/tmp/note.txt", "\u{fc} caf\u{e9}");
+        assert!(shell.error.is_none());
+        let read = |decode| {
+            let bytes = read_as(b"\xC3\xBC caf\xC3");
+            file_read_again(id, "/tmp/note.txt", decode, bytes)
+        };
+        let utf_8 = core::FileEncoding::default();
+        let _ = shell.update(read(core::Decode::Keep(utf_8)));
+        assert_eq!(shell.core.active_doc().content(), "\u{fc} caf\u{FFFD}");
+        assert!(shell.error.is_some());
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        assert_eq!(overwrite_question(&shell), Some(id));
+        // "Reopen as…" with an encoding that has all of the bytes ends it.
+        let latin = core::FileEncoding::from_label("Windows-1252").unwrap();
+        let _ = shell.update(read(core::Decode::Strict(latin)));
+        assert_eq!(shell.core.active_doc().content(), "Ã¼ cafÃ");
+        assert!(shell.error.is_none());
+        assert_eq!(
+            shell
+                .update(Message::Core(core::Message::SaveRequested))
+                .units(),
+            1
+        );
+        assert_eq!(overwrite_question(&shell), None);
     }
 }

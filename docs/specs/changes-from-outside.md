@@ -268,7 +268,7 @@ decision to the user.
   `app::outside_changes::tests::a_file_is_read_again_only_if_something_new_can_be_in_it`,
   `outside_changes::tests::a_check_reports_the_size_of_the_text_it_has_read`,
   `outside_changes::tests::our_own_save_is_not_mistaken_for_an_external_change`,
-  `outside_changes::tests::a_check_after_our_own_save_finds_nothing_new`,
+  `saving::tests::a_check_after_our_own_save_finds_nothing_new`,
   `outside_changes::tests::a_new_watch_does_not_announce_our_own_save`,
   `outside_changes::tests::a_new_watch_does_not_repeat_what_was_answered`,
   `outside_changes::tests::a_new_watch_announces_nothing_for_a_pipe_or_a_system_file_that_stays_the_same`.
@@ -359,9 +359,9 @@ decision to the user.
   `questions::tests::the_overwrite_question_goes_away_with_its_tab_and_quitting_goes_on`,
   `app::saving::tests::a_changed_file_is_never_overwritten_without_an_answer`,
   `app::outside_changes::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
-- The look right before a save: `tests::a_save_asks_about_a_change_that_the_watch_has_not_reported`,
-  `tests::a_file_that_the_user_has_kept_in_the_editor_is_written_without_a_question`,
-  `tests::a_save_through_another_name_of_the_file_is_not_lost`,
+- The look right before a save: `saving::tests::a_save_asks_about_a_change_that_the_watch_has_not_reported`,
+  `saving::tests::a_file_that_the_user_has_kept_in_the_editor_is_written_without_a_question`,
+  `saving::tests::a_save_through_another_name_of_the_file_is_not_lost`,
   `app::saving::tests::a_save_expects_the_file_that_the_user_knows`,
   `app::saving::tests::a_save_over_a_file_that_nobody_has_reported_asks_first`,
   `app::saving::tests::a_save_that_was_held_back_writes_nothing_that_was_never_saved`,
@@ -373,7 +373,7 @@ decision to the user.
   `io::tests::replacing_on_windows::a_change_between_two_tries_to_swap_is_noticed`,
   `io::tests::a_change_while_a_save_reads_the_file_is_noticed`,
   `io::tests::replacing::a_pipe_is_written_to_and_stays`.
-- The app's own saves: `tests::the_apps_own_saves_are_no_reason_to_ask`,
+- The app's own saves: `saving::tests::the_apps_own_saves_are_no_reason_to_ask`,
   `questions::tests::a_tab_asks_once_about_the_save_of_another_tab`,
   `app::saving::tests::a_save_that_has_waited_expects_what_the_one_before_has_written`,
   `io::tests::a_save_reads_the_file_only_if_a_look_shows_something_else`.

@@ -1,7 +1,7 @@
 # Zoom and fonts
 
 Status: accepted
-Issue: #157, #35, #61, #97
+Issue: #157, #35, #61, #97, #261
 
 The user sets how large the text in the editor is, and which fonts the editor and the rest of the
 window use.
@@ -76,6 +76,10 @@ window use.
 - `Iced-Icons`: `fonts::tests::the_font_for_iceds_symbols_is_not_offered`,
   `prefs_file::tests::saved_settings_with_the_font_for_iceds_symbols_get_the_built_in_one`.
 - Remembering: `tests::preferences_persist_across_a_simulated_restart`.
+- The whole window in the chosen font: `ui_tests::every_text_of_the_window_is_in_the_picked_font`,
+  `chrome::tests::every_control_is_laid_out_in_the_chosen_font`,
+  `chrome::tests::only_this_file_makes_a_control_that_needs_the_font`,
+  `chrome::tests::a_control_that_is_made_by_hand_is_noticed`.
 - No test: which font is shown when the remembered one is missing.
 - No test: `UI font:` leaves the editor alone on screen, and the size leaves the toolbar alone.
 - First contact: `evals/zoom-and-fonts.md`.
@@ -87,3 +91,4 @@ window use.
 | #157 | Written down as it is today | accepted |
 | #253 | `A−`, the size and `A+` look like one group: a thin outline with round corners goes around all three | accepted |
 | #280 | `Iced-Icons`, a font without letters that comes with iced, is not in the lists. If the saved settings name it, the built-in font is used instead | accepted |
+| #261 | The controls that several parts of the window use are made in one shared file, which gives each one the font of `UI font:`. The app looks and behaves as before | accepted |

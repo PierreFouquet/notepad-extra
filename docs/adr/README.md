@@ -275,3 +275,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0280](0280-each-part-has-its-own-file.md) | Each part of the window and each group of commands has a file of its own | accepted |
 | [0281](0281-a-try-that-hangs-is-stopped-and-a-hung-mac-job-runs-again.md) | A try that hangs is stopped, and a job that froze on a Mac may run again | accepted |
 | [0282](0282-packages-are-built-on-machines-named-by-version.md) | Packages are built on machines named by their version | accepted |
+| [0283](0283-one-value-makes-the-shared-controls.md) | One value holds the font and the colours and makes the shared controls | accepted |

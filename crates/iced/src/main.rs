@@ -13864,7 +13864,7 @@ mod ui_tests {
     /// The toolbar, the lists, the find bar and the About panel send the core's message for
     /// each command, and a list sends what was chosen (#259). The `×` of a tab in the list
     /// of tabs is held by `a_click_on_an_entry_of_an_open_menu_chooses_it`, and `Reload` by
-    /// `disk_changed_bar_reload_button_loads_the_file_again`.
+    /// `disk_changed_bar_buttons_answer_for_the_file_that_the_bar_names`.
     #[test]
     fn each_button_and_list_sends_the_message_for_its_command() {
         let (mut shell, _) = Shell::new();
@@ -13905,17 +13905,17 @@ mod ui_tests {
         let ui_font = dropdown_at(&mut ui, "UI font:");
         drop(ui);
         let family = &fonts::available_families()[0];
-        // The entry of the list of encodings that is 40 px above its picker.
+        // The entry of the list of encodings that is right above its picker.
         let chosen = "GBK";
         for (list, below, message) in [
             (
                 editor_font,
-                40.0,
+                29.0,
                 format!("[Core(SetEditorFont({family:?}))]"),
             ),
-            (ui_font, 40.0, format!("[Core(SetUiFont({family:?}))]")),
-            (encoding, -40.0, format!("[Core(SetEncoding({chosen:?}))]")),
-            (reopen, -40.0, format!("[Core(ReopenAs({chosen:?}))]")),
+            (ui_font, 29.0, format!("[Core(SetUiFont({family:?}))]")),
+            (encoding, -29.0, format!("[Core(SetEncoding({chosen:?}))]")),
+            (reopen, -29.0, format!("[Core(ReopenAs({chosen:?}))]")),
         ] {
             let mut ui = simulator(shell.view());
             click_at(&mut ui, list);
@@ -13934,7 +13934,7 @@ mod ui_tests {
         // The `\u{00d7}` of the find bar is right after `.*`.
         let close = clicked(&shell, &|ui| {
             let regex = ui.find(".*").expect(".*").bounds();
-            Point::new(regex.x + regex.width + 24.0, regex.center_y())
+            Point::new(regex.x + regex.width + 36.0, regex.center_y())
         });
         assert_eq!(close, "[Core(FindClosed)]");
 
@@ -14144,6 +14144,29 @@ mod ui_tests {
         );
         let mut ui = simulator(shell.view());
         ui.find("THIRD-PARTY-LICENSES.txt").expect("the tab");
+    }
+
+    /// `view` runs with every movement of the mouse, so it must not unpack the licences. In
+    /// a debug build a view takes 0.6 ms and unpacking 10 ms, so both are about four times
+    /// away from the limit. A busy computer gets three tries.
+    #[test]
+    fn the_about_panel_unpacks_the_licences_only_on_the_click() {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::ToggleAbout);
+        let mut times = Vec::new();
+        let is_quick = (0..3).any(|_| {
+            let start = Instant::now();
+            std::hint::black_box(licences::text());
+            let once = start.elapsed();
+            let start = Instant::now();
+            for _ in 0..40 {
+                std::hint::black_box(shell.view());
+            }
+            let views = start.elapsed();
+            times.push((views, once));
+            views < once * 10
+        });
+        assert!(is_quick, "40 views, and unpacking once: {times:?}");
     }
 
     /// The app has no smallest size. So the buttons have to be whole in every window

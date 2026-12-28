@@ -21,21 +21,17 @@
 #![cfg_attr(not(any(debug_assertions, test)), windows_subsystem = "windows")]
 
 use iced::widget::text::Wrapping;
-use iced::widget::{
-    Space, column, container, mouse_area, opaque, pick_list, row, stack, text_input,
-};
+use iced::widget::{Space, column, container, mouse_area, stack};
 use iced::{Element, Fill, Length, Point, Subscription, Task, Vector};
 use notepad_core as core;
 use notepad_core::io::NotSaved;
-use notepad_core::{DiskMeta, DiskStatus, Effect, FileToRead, FindOption, Look, TabId};
-use std::borrow::Cow;
+use notepad_core::{DiskMeta, DiskStatus, Effect, FileToRead, Look, TabId};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::mem::{Discriminant, discriminant};
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
 
 // Our copy of iced 0.14's `text_editor` (ADR-0068), with a visible vertical scrollbar
 // (#34) and more added. The `text_editor` function, `Cursor` and `Position` are the
@@ -80,7 +76,6 @@ use prefs_file::PrefsFile;
 
 // When a file is large enough to ask before it opens (#102).
 mod large_file;
-use large_file::why_large;
 
 // The licences of the libraries in the app, which build.rs compresses (ADR-0277).
 mod licences;
@@ -93,7 +88,6 @@ mod shortcuts;
 
 // The pause before a question or another message with buttons can be answered (ADR-0273).
 mod pause;
-use pause::pause;
 
 // What build.rs embeds in the Windows exe (#193), included here for its tests.
 #[cfg(test)]
@@ -149,7 +143,7 @@ mod outside_changes;
 // The questions of the app: how each is drawn, the list of those that are open, and what
 // the answers do (#616).
 mod questions;
-use questions::{PendingLoad, PendingOverwrite, loses_edits};
+use questions::{PendingLoad, PendingOverwrite};
 
 /// The app's id on Linux: the Wayland app-id and the X11 `WM_CLASS` (ADR-0017). It has
 /// to be the name of `packaging/linux/io.github.PierreFouquet.NotepadExtra.desktop`

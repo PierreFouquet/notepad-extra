@@ -6,8 +6,9 @@
 //! has checked it. The `About` button is in the toolbar, and `Shell::view` puts the layer
 //! that dims the window behind the panel.
 
-use super::*;
-use iced::widget::column;
+use super::{APP_NAME, Message, Shell, core, licences, theme};
+use iced::widget::{column, container, opaque, row};
+use iced::{Element, Fill, Task};
 
 /// The licence of the project, shown in the About panel. The crate metadata and the
 /// packaging `metainfo.xml` name the same one.
@@ -147,6 +148,7 @@ mod tests {
 mod ui_tests {
     use super::*;
     use crate::test_support::ui::*;
+    use iced::Point;
     use iced_test::{Simulator, simulator};
     use std::time::Instant;
 

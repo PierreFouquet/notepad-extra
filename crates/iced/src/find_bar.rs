@@ -5,8 +5,10 @@
 //! bar are in `shortcuts.rs`, and who gets what is typed is in `keyboard.rs`. The `Find`
 //! button is in the toolbar. Escape closes the bar in `main.rs`.
 
-use super::*;
-use iced::widget::column;
+use super::{Chrome, Message, Shell, core, theme};
+use iced::widget::{column, container, row, text_input};
+use iced::{Element, Fill, Length, Task};
+use notepad_core::FindOption;
 
 /// The field of the find bar that gets the caret when the bar is opened (#128).
 /// `Ctrl+F`, `Ctrl+H` and `Ctrl+G` open the same bar and differ only in this
@@ -348,7 +350,8 @@ mod tests {
     use super::*;
     use crate::keyboard::tests::{App, opened};
     use crate::test_support::*;
-    use crate::text_editor::Position;
+    use crate::text_editor::{self, Cursor, Position};
+    use iced::Point;
 
     #[test]
     fn toggling_find_opens_and_closes_the_bar() {
@@ -841,6 +844,7 @@ mod ui_tests {
     use super::*;
     use crate::test_support::ui::*;
     use iced_test::simulator;
+    use std::collections::HashSet;
 
     #[test]
     fn find_button_reveals_the_find_bar() {

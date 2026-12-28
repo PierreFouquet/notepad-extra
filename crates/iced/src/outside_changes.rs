@@ -4,7 +4,8 @@
 //! `watch.rs`, the look at one file that opening and saving ask for too (`look_at_file`),
 //! and the question before a save writes over a changed file.
 
-use super::{Message, Question, Shell, core, look_at_file, on_own_thread, pause, theme, watch};
+use super::{Message, Question, Shell, core, look_at_file, on_own_thread, theme, watch};
+use crate::pause::pause;
 use iced::widget::{container, row};
 use iced::{Element, Subscription, Task};
 use notepad_core::{DiskMeta, DiskStatus, Look, TabId};

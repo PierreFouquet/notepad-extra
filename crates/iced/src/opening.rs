@@ -4,9 +4,9 @@
 //! question before a large file is loaded and what its answers do, and what happens when
 //! another program changes an open file.
 
-use super::{
-    Chrome, Message, PendingLoad, Question, Shell, core, look_at_file, loses_edits, why_large,
-};
+use super::{Chrome, Message, PendingLoad, Question, Shell, core, look_at_file};
+use crate::large_file::why_large;
+use crate::questions::loses_edits;
 use iced::widget::container;
 use iced::{Element, Fill, Task};
 use notepad_core::{DiskMeta, FileToRead};

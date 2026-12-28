@@ -6,8 +6,11 @@
 //! `main.rs`, because the bracket highlight needs them too. The language is picked on the
 //! controls bar.
 
-use super::*;
-use iced::widget::column;
+use super::{Chrome, Message, Shell, core, theme};
+use crate::pause::pause;
+use iced::widget::{Space, column, container, pick_list, row};
+use iced::{Element, Fill};
+use std::sync::OnceLock;
 
 impl Shell {
     /// What the status bar shows for the active document (#37, #55). [`Shell::update`]
@@ -126,7 +129,7 @@ fn encoding_options() -> &'static [String] {
 mod tests {
     use super::*;
     use crate::test_support::*;
-    use crate::text_editor::Position;
+    use crate::text_editor::{self, Cursor, Position};
 
     // ---- Status bar (#37) ----
 

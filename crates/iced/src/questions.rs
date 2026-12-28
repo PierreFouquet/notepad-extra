@@ -8,7 +8,14 @@
 //! has to ask, is in `opening.rs`. The bar about a file that has changed on disk is not one
 //! of the questions. It is in `outside_changes.rs`.
 
-use super::*;
+use super::{CloseChoice, Message, OverwriteChoice, Question, QuitChoice, Shell, core, theme};
+use crate::pause::pause;
+use iced::widget::{container, row};
+use iced::{Element, Task};
+use notepad_core::{DiskMeta, FileToRead, Look, TabId};
+use std::borrow::Cow;
+use std::mem::{Discriminant, discriminant};
+use std::path::PathBuf;
 
 impl Question {
     /// What tells one question from another: its kind, and the tab or the file it is about.
@@ -428,10 +435,16 @@ mod tests {
     //! Tests without a window: they send messages and check the state. The window asks one
     //! question at a time (#305, ADR-0275), and the random test is about that.
     use super::*;
+    use crate::EXIT_REQUESTED;
     use crate::large_file::tests::{long_line, many_lines};
+    use crate::large_file::why_large;
     use crate::test_support::*;
+    use notepad_core::DiskStatus;
+    use notepad_core::io::NotSaved;
     use proptest::prelude::*;
+    use std::collections::HashSet;
     use std::path::Path;
+    use std::sync::atomic::Ordering;
 
     #[test]
     fn an_answer_about_one_tab_leaves_the_question_about_another_open() {
@@ -3136,6 +3149,8 @@ mod ui_tests {
     use super::*;
     use crate::large_file::tests::{long_line, many_lines};
     use crate::test_support::{ui::checked, ui::*, *};
+    use crate::text_editor;
+    use iced::Point;
     use iced_test::simulator;
     use std::path::Path;
 

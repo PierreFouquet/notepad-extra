@@ -106,7 +106,7 @@ GitHub in the [spec for releases](releases.md).
   `every_package_carries_the_licences`, `shipped_metadata_matches_the_crate_version`.
 - The licence texts of other people's code: `every_package_carries_the_licences`, and the
   `smoke-*` scripts compare the file in the package with the one in the repository.
-- The man page: `tests::the_man_page_names_every_shortcut`.
+- The man page: `shortcuts::tests::the_man_page_names_every_shortcut`.
 - Tools: `the_packaging_tools_are_installed_at_their_pinned_versions`.
 - C runtime on Windows: `the_windows_exe_carries_its_own_c_runtime`.
 - Name and icon of the window: `window_settings_carry_the_desktop_entry_app_id`,

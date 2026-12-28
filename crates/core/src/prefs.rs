@@ -16,8 +16,9 @@ use serde::{Deserialize, Serialize};
 pub const CURRENT_VERSION: u32 = 1;
 
 /// The settings, as [`State`] holds them and as they are saved in a JSON file. A new
-/// one is a field here and its first value in [`Preferences::default`]. A file that
-/// lacks a field gets that value, and keeps all the others (ADR-0050).
+/// one is a field here and its first value in [`Preferences::default`]. If not every
+/// value makes sense, [`Preferences::make_valid`] corrects it. A file that lacks a
+/// field gets its first value, and keeps all the others (ADR-0050).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
@@ -53,7 +54,7 @@ impl Default for Preferences {
             show_line_numbers: true,
             editor_font: State::DEFAULT_EDITOR_FONT.to_string(),
             ui_font: State::DEFAULT_UI_FONT.to_string(),
-            theme: ThemeMode::Light, // ADR-0060
+            theme: ThemeMode::default(), // ADR-0060
         }
     }
 }
@@ -78,9 +79,9 @@ impl Preferences {
             .migrated()
     }
 
-    /// Correct what a file edited by hand, or a change, may have made of a value. A
-    /// [`State`] does this to everything it takes (ADR-0050). The font size moves
-    /// into the zoom range. Spaces around a font name are cut off, and an empty name
+    /// Correct values that make no sense, from a file edited by hand or from a
+    /// change. A [`State`] does this to all settings it takes (ADR-0050). The font
+    /// size moves into the zoom range. Spaces around a font name are cut off, and an empty name
     /// becomes the default font.
     pub(crate) fn make_valid(&mut self) {
         self.version = CURRENT_VERSION;
@@ -91,11 +92,11 @@ impl Preferences {
             (&mut self.editor_font, State::DEFAULT_EDITOR_FONT),
             (&mut self.ui_font, State::DEFAULT_UI_FONT),
         ] {
-            *name = match name.trim() {
-                "" => default,
-                trimmed => trimmed,
+            match name.trim() {
+                "" => *name = default.to_string(),
+                trimmed if trimmed.len() < name.len() => *name = trimmed.to_string(),
+                _ => {}
             }
-            .to_string();
         }
     }
 

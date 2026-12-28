@@ -3901,32 +3901,27 @@ fn window_title(core: &core::State) -> String {
     format_title(&doc.title(), doc.dirty())
 }
 
-#[cfg(not(test))]
+/// In a test no file picker opens on the screen. A test that plays one sends the message
+/// with its answer itself.
 async fn pick_open() -> Option<PathBuf> {
+    if cfg!(test) {
+        return None;
+    }
     rfd::AsyncFileDialog::new()
         .pick_file()
         .await
         .map(|h| h.path().to_path_buf())
 }
 
-#[cfg(not(test))]
+/// In a test it picks nothing, like [`pick_open`].
 async fn pick_save() -> Option<PathBuf> {
+    if cfg!(test) {
+        return None;
+    }
     rfd::AsyncFileDialog::new()
         .save_file()
         .await
         .map(|h| h.path().to_path_buf())
-}
-
-/// In a test no file picker opens on the screen. A test that plays one sends the message
-/// with its answer itself.
-#[cfg(test)]
-async fn pick_open() -> Option<PathBuf> {
-    None
-}
-
-#[cfg(test)]
-async fn pick_save() -> Option<PathBuf> {
-    None
 }
 
 /// Look at the file at `path` now, as if the watch had reported it. It happens in the
@@ -13324,8 +13319,10 @@ mod tests {
             /// What another program wrote and the user has agreed to overwrite with "Overwrite".
             agreed: HashSet<String>,
             /// Who may write over a file once, whatever is in it: the tab that has picked it,
-            /// because the system's picker asks about that, or that got "Overwrite".
+            /// because the system's picker asks about that.
             picks: HashSet<(TabId, PathBuf)>,
+            /// The tabs that got "Overwrite", after which they may write over what other tabs
+            /// have saved. One tab can get it for two files before it has written the first.
             overwrites: HashSet<TabId>,
         }
 
@@ -13470,7 +13467,7 @@ mod tests {
                     let new = &files[path];
                     let is_gone = |p: &char| !new.contains(*p) && !self.undone.contains(p);
                     let gone = Vec::from_iter(pieces(old).filter(is_gone));
-                    let is_agreed = is_picked || gone.is_empty() || self.overwrites.remove(id);
+                    let is_agreed = is_picked || gone.is_empty() || self.overwrites.contains(id);
                     prop_assert!(is_agreed, "{gone:?} is overwritten after {sent}");
                     let is_other = old.starts_with("other ") && old != new;
                     let is_agreed = is_picked || self.agreed.contains(old);

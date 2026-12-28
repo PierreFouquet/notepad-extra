@@ -253,6 +253,26 @@ mod tests {
             self.shell.core.active_doc().id
         }
 
+        /// The first tab and a new one are saved as `name`, and Ctrl+S in the first one asks
+        /// about that file. The window is drawn only after all of that, so that a question
+        /// about another file takes the place of an open one with nothing in between.
+        fn saves_behind_another_tab(&mut self, name: &str) {
+            let pick = |id| {
+                let path = Some(path(name).into());
+                Message::SavePicked { id, path }
+            };
+            let ids = self.shell.core.docs.iter().map(|doc| doc.id);
+            let (first, next) = (self.shell.core.docs[0].id, ids.max().unwrap() + 1);
+            self.carry_out(vec![
+                pick(first),
+                Message::Core(core::Message::NewTab),
+                pick(next),
+                Message::TabSelected(0),
+                Message::Core(core::Message::SaveRequested),
+            ]);
+            self.draws();
+        }
+
         /// The same, and another program has changed the file.
         fn opens_changed(&mut self, name: &str) -> TabId {
             let id = self.opens(name);
@@ -435,7 +455,7 @@ mod tests {
         // The app looks whether a file that was gone is really there again.
         let there = tempfile::NamedTempFile::new().expect("a file");
         type Way<'a> = (&'a str, App, &'a dyn Fn(&mut App), &'a [&'a str]);
-        let ways: [Way; 13] = [
+        let ways: [Way; 14] = [
             (
                 "Overwrite for the first of two files while quitting",
                 with_question(|app| {
@@ -449,6 +469,14 @@ mod tests {
                     app.send(overwrite(app, first));
                     app.send(saved(app, first, "xtext"));
                 },
+                &["Overwrite", "Save As…", "Cancel"],
+            ),
+            (
+                "A question about another file that the tab is saved to",
+                with_question(|app| {
+                    app.saves_behind_another_tab("b.txt");
+                }),
+                &|app| app.saves_behind_another_tab("d.txt"),
                 &["Overwrite", "Save As…", "Cancel"],
             ),
             (

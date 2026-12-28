@@ -656,12 +656,13 @@ pub enum Message {
     /// is missing it does not yet, though it should (#208).
     KeepMine { id: TabId },
     /// The user agreed to overwrite the file at `path` with the text of document `id` (see
-    /// [`Effect::ConfirmOverwrite`], whose `path` it is). The [`Effect::WriteFile`] that was held back
-    /// follows now. `look` is what the file looked like when the question came up. If it has
-    /// changed again since, the user is asked again (ADR-0271). `None` if the shell does not
-    /// know. Then it is what was last reported of the tab's own file. If the document has no
-    /// file any more, because its "Save As" has failed, [`Effect::PickSavePath`] follows
-    /// instead (#558).
+    /// [`Effect::ConfirmOverwrite`], whose `path` it is). The [`Effect::WriteFile`] that was
+    /// held back follows now. `look` is what the file looked like when the question came up. If
+    /// it has changed again since, the user is asked again (ADR-0271), or for a file that is not
+    /// the tab's, told that the save has failed. `None` if the shell does not know. Then it is
+    /// what was last reported of the tab's own file, and of another one the user is asked again.
+    /// If the document has no file any more, because its "Save As" has failed,
+    /// [`Effect::PickSavePath`] follows instead (#558).
     OverwriteConfirmed {
         id: TabId,
         path: PathBuf,
@@ -777,17 +778,15 @@ pub enum Effect {
     /// number and the buttons "Save all", "Discard all" and "Cancel". It answers with
     /// [`Message::QuitSaveAll`], [`Message::QuitDiscardAll`], or nothing to cancel.
     ConfirmQuit,
-    /// A save would overwrite the file of document `id`, which has changed on disk
-    /// since we loaded or saved it (ADR-0271), or has bytes that could not be read
-    /// ([`Document::lossy`], ADR-0224), or both. The shell must ask the user first.
-    /// It answers with [`Message::OverwriteConfirmed`] to write it anyway,
-    /// [`Message::SaveAsRequested`] to save under another name, or
-    /// [`Message::SaveAbandoned`] to cancel. `title` is the document's name, for the
-    /// question.
+    /// A save of document `id` would overwrite the file at `path`: another program has
+    /// changed it since the app loaded or saved it (ADR-0271), it has bytes that could not be
+    /// read ([`Document::lossy`], ADR-0224), or another tab is saving to it (ADR-0221). The
+    /// shell must ask the user first. It answers with [`Message::OverwriteConfirmed`] to
+    /// write it anyway, [`Message::SaveAsRequested`] to save under another name, or
+    /// [`Message::SaveAbandoned`] to cancel.
     ConfirmOverwrite {
         id: TabId,
-        title: String,
-        /// The file that the question is about.
+        /// The file that the question is about, and is named after.
         path: PathBuf,
     },
     /// Show this message where errors from reading and saving are shown (ADR-0166).
@@ -1398,6 +1397,11 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             let expected = if doc.path.as_ref() == Some(&path) {
                 let known = doc.expected(&path).zip(look.or(doc.last_look()));
                 known.map(|(known, look)| Expected { look, ..known })
+            } else if look.is_none() && !state.saves.iter().any(|save| save.path == path) {
+                // Nobody has seen that file, and no save to it is on its way, which would tell
+                // this one what is there. So it could not look (#538). Ask again.
+                state.discarded.clear();
+                return Vec::from_iter(confirm_overwrite(state, id, path));
             } else {
                 look.map(|look| Expected { look, hash: None })
             };
@@ -1539,11 +1543,7 @@ fn bring_back(state: &mut State, id: TabId, save: &Save, content: String) {
 fn confirm_overwrite(state: &mut State, id: TabId, path: PathBuf) -> Option<Effect> {
     let doc = state.doc_mut(id)?;
     doc.asks_to_overwrite = true;
-    Some(Effect::ConfirmOverwrite {
-        id,
-        title: crate::text::basename(&path).into_owned(),
-        path,
-    })
+    Some(Effect::ConfirmOverwrite { id, path })
 }
 
 /// The next step of quitting (#69), once nothing in `pending_quit` is being saved any
@@ -5711,7 +5711,6 @@ mod tests {
             fx,
             vec![Effect::ConfirmOverwrite {
                 id,
-                title: "a.txt".into(),
                 path: "/t/a.txt".into(),
             }],
             "a stale save warns instead of writing straight over the newer copy"
@@ -5750,7 +5749,6 @@ mod tests {
     fn ask_to_overwrite(id: TabId, name: &str) -> Effect {
         Effect::ConfirmOverwrite {
             id,
-            title: name.into(),
             path: Path::new("/t").join(name),
         }
     }
@@ -7250,6 +7248,24 @@ mod tests {
     }
 
     #[test]
+    fn overwrite_without_a_look_at_another_file_asks_again() {
+        // A write of `c.txt` with nothing expected would not look at it (#538).
+        let mut s = State::default();
+        let (id, first, _) = saved_again_behind_another_tab(&mut s, true);
+        let second = update(&mut s, write_failed(&first));
+        update(&mut s, write_done(&second));
+        let path = PathBuf::from("/t/c.txt");
+        let answer = Message::OverwriteConfirmed {
+            id,
+            path,
+            look: None,
+        };
+        let fx = update(&mut s, answer);
+        assert_eq!(fx.first(), Some(&ask_to_overwrite(id, "c.txt")));
+        assert_eq!(written(&fx), Vec::<TabId>::new());
+    }
+
+    #[test]
     fn overwrite_counts_only_once_against_another_tab() {
         let mut s = State::default();
         let id = edited_and_changed_on_disk(&mut s, "/t/a.txt");
@@ -7831,7 +7847,7 @@ mod tests {
             Message::OverwriteConfirmed {
                 id,
                 path: asked,
-                look: None,
+                look: Some(GONE_LOOK),
             },
             Message::SavePathChosen { id, path },
         ] {
@@ -8491,7 +8507,6 @@ mod tests {
         fn pick(&mut self, s: &mut State, id: TabId, path: &str) -> Result<(), TestCaseError> {
             let path = PathBuf::from(path);
             self.picking.retain(|&picking| picking != id);
-            self.overwrite.retain(|asked| asked.0 != id);
             self.send(s, Message::SavePathChosen { id, path })
         }
 

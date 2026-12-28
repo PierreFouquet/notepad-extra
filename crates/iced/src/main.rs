@@ -801,7 +801,6 @@ struct LargeFileScan {
 #[derive(Debug, Clone)]
 struct PendingOverwrite {
     id: TabId,
-    title: String,
     /// The file that the question is about, and that "Overwrite" writes.
     path: PathBuf,
     /// What the file at `path` looked like when the question came up, once the app has seen
@@ -2352,7 +2351,7 @@ impl Shell {
             }
             // Ask before writing over a file, with a bar in the window (see
             // [`PendingOverwrite`]).
-            Effect::ConfirmOverwrite { id, title, path } => {
+            Effect::ConfirmOverwrite { id, path } => {
                 // One that is open for this tab can be about the file that it had before.
                 self.questions.retain(|question| {
                     !matches!(question, Question::Overwrite(old) if old.id == id && old.path != path)
@@ -2360,7 +2359,6 @@ impl Shell {
                 let look = look_at_file(Some(path.clone()));
                 let question = PendingOverwrite {
                     id,
-                    title,
                     path,
                     look: None,
                 };
@@ -3331,7 +3329,7 @@ impl Shell {
         // What the tab knows is about its own file, which can be another one (#538).
         let doc = self.core.docs.iter().find(|doc| doc.id == id);
         let doc = doc.filter(|doc| doc.path.as_ref() == Some(&pending.path));
-        let name = format!("\u{201c}{}\u{201d}", pending.title);
+        let name = format!("\u{201c}{}\u{201d}", core::text::basename(&pending.path));
         let prompt = match doc {
             Some(doc) if doc.lossy() && !doc.disk_status.save_asks() => {
                 format!("Parts of {name} could not be read. Overwrite it and lose them?")
@@ -10342,8 +10340,7 @@ mod tests {
         shell.ask(
             Question::Overwrite(PendingOverwrite {
                 id: id + 100,
-                title: "closed.txt".into(),
-                path: PathBuf::new(),
+                path: PathBuf::from("/tmp/closed.txt"),
                 look: None,
             }),
             false,
@@ -10963,6 +10960,17 @@ mod tests {
         }
     }
 
+    /// The saves in `running` were not done after all, and left no file.
+    fn fail(mut running: Vec<Message>) -> Vec<Message> {
+        for message in &mut running {
+            if let Message::Saved { path, result, .. } = message {
+                let _ = std::fs::remove_file(path);
+                *result = Err(NotSaved::Failed("disk full".into()));
+            }
+        }
+        running
+    }
+
     /// While the save `running` of the tab at `index` to `path` has not been heard of, a new
     /// tab saves there too, and Ctrl+S in the first one asks. Returns the look at the file.
     fn ask_behind_a_second_tab(shell: &mut Shell, index: usize, path: &Path) -> Vec<Message> {
@@ -11033,11 +11041,7 @@ mod tests {
         let look = ask_behind_a_second_tab(&mut shell, 0, &b);
         deliver(&mut shell, look);
         // The "Save As" fails after all, and the question about b.txt stays.
-        for message in &mut running {
-            if let Message::Saved { result, .. } = message {
-                *result = Err(NotSaved::Failed("disk full".into()));
-            }
-        }
+        running = fail(running);
         hear_all(&mut shell, running);
         let click = overwrite_click(&shell, id, OverwriteChoice::Overwrite);
         write_with_time(&a, "theirs", std::time::UNIX_EPOCH);
@@ -11053,6 +11057,57 @@ mod tests {
         hear_all(&mut shell, late);
         assert_eq!(std::fs::read_to_string(&a).expect("a.txt"), "theirs");
         assert_eq!(overwrite_question(&shell), Some(id), "it is not answered");
+    }
+
+    #[test]
+    fn overwrite_leaves_another_file_alone_that_has_changed_since_the_question() {
+        // The question is about b.txt, and the tab is at its own file again, because the
+        // "Save As" has failed (#538). All that the app knows of b.txt is how it looked.
+        let (mut shell, _, dir) = open_a_real_file();
+        let b = dir.path().join("b.txt");
+        let _ = shell.update(Message::Edit(paste("mine ")));
+        let id = shell.core.active_doc().id;
+        let picked = Some(b.clone());
+        let running = finish(shell.update(Message::SavePicked { id, path: picked }));
+        let look = ask_behind_a_second_tab(&mut shell, 0, &b);
+        deliver(&mut shell, look);
+        hear_all(&mut shell, fail(running)); // the second tab writes b.txt
+        write_with_time(&b, "theirs", std::time::UNIX_EPOCH);
+        let written = finish(answer_overwrite(&mut shell, OverwriteChoice::Overwrite));
+        hear_all(&mut shell, written);
+        assert_eq!(std::fs::read_to_string(&b).expect("b.txt"), "theirs");
+        let error = shell.error.as_deref().expect("a message");
+        assert!(error.contains("another program has changed"), "{error}");
+    }
+
+    #[test]
+    fn overwrite_asks_again_about_another_file_that_the_app_has_not_looked_at() {
+        // Both saves fail, and the look at b.txt has not come back (#538). Another program
+        // writes b.txt before the click.
+        let (mut shell, _, dir) = open_a_real_file();
+        let b = dir.path().join("b.txt");
+        let _ = shell.update(Message::Edit(paste("mine ")));
+        let text = shell.core.active_doc().content().to_string();
+        let id = shell.core.active_doc().id;
+        let picked = Some(b.clone());
+        let running = finish(shell.update(Message::SavePicked { id, path: picked }));
+        let (_, waiting) = save_new_tab_as(&mut shell, &b, "second");
+        assert!(waiting.is_empty());
+        let _ = shell.update(Message::TabSelected(0));
+        let _late = finish(shell.update(Message::Core(core::Message::SaveRequested)));
+        let second = fail(running).into_iter();
+        let second: Vec<_> = second
+            .flat_map(|message| finish(shell.update(message)))
+            .collect();
+        hear_all(&mut shell, fail(second));
+        write_with_time(&b, "theirs", std::time::UNIX_EPOCH);
+        let look = finish(answer_overwrite(&mut shell, OverwriteChoice::Overwrite));
+        hear_all(&mut shell, look);
+        assert_eq!(std::fs::read_to_string(&b).expect("b.txt"), "theirs");
+        assert_eq!(overwrite_question(&shell), Some(id), "it asks again");
+        let written = finish(answer_overwrite(&mut shell, OverwriteChoice::Overwrite));
+        hear_all(&mut shell, written);
+        assert_eq!(std::fs::read_to_string(&b).expect("b.txt"), text);
     }
 
     #[test]
@@ -12640,7 +12695,9 @@ mod tests {
                     format!("reopen {}", name(&load.file.path))
                 }
                 Question::Load(load) => format!("load {}", name(&load.file.path)),
-                Question::Overwrite(save) => format!("overwrite {}", save.title),
+                Question::Overwrite(save) => {
+                    format!("overwrite {}", core::text::basename(&save.path))
+                }
             };
             shell.questions.iter().map(in_short).collect()
         }
@@ -13148,7 +13205,7 @@ mod tests {
                     if let Question::Overwrite(save) = question {
                         let id = save.id;
                         let is_covered = core.is_unsaved(id) || core.is_being_saved(id);
-                        prop_assert!(is_covered, "{} can close after {sent}", save.title);
+                        prop_assert!(is_covered, "{:?} can close after {sent}", save.path);
                     }
                 }
                 // The other way round, no tab waits for a question that is not there. There is no
@@ -15365,8 +15422,7 @@ mod ui_tests {
         shell.ask(
             Question::Overwrite(PendingOverwrite {
                 id,
-                title: "note.txt".into(),
-                path: PathBuf::new(),
+                path: PathBuf::from("/tmp/note.txt"),
                 look: None,
             }),
             false,
@@ -15602,8 +15658,7 @@ mod ui_tests {
         shell.ask(
             Question::Overwrite(PendingOverwrite {
                 id,
-                title: "a file with quite a long name, as they often are.txt".into(),
-                path: PathBuf::new(),
+                path: PathBuf::from("/tmp/a file with quite a long name, as they often are.txt"),
                 look: None,
             }),
             false,

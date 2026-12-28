@@ -53,7 +53,7 @@ cargo llvm-cov report "${LOCKED[@]}" "${PKGS[@]}" --json --output-path "$COV_JSO
 
 # 4. Print a short table for the log, one line per file.
 jq -r '.data[0]
-    | "line coverage: \(.totals.lines.percent * 100 | round / 100)% aggregate over \(.files | length) files",
+    | "line coverage: \(.totals.lines.percent * 100 | round / 100)% of all lines, in \(.files | length) files",
       ( .files[]
         | "  \(.summary.lines.percent * 100 | round / 100)%\t\(.summary.lines.covered)/\(.summary.lines.count)\t\(.filename | sub(".*/notepad-extra/"; ""))" )
     ' "$COV_JSON" | { column -t -s $'\t' 2>/dev/null || cat; }
@@ -71,7 +71,7 @@ while IFS= read -r src; do
     grep -Fxq "$abs" <<<"$reported" || missing+=("$src")
 done < <(find crates/core/src crates/syntax/src -name '*.rs')
 if [[ ${#missing[@]} -gt 0 ]]; then
-    echo "coverage.sh: code-bearing file absent from coverage (untested or not compiled?):" >&2
+    echo "coverage.sh: these files have code but are missing from the coverage report (does no test run them, or are they not compiled?):" >&2
     printf '  - %s\n' "${missing[@]}" >&2
     exit 1
 fi
@@ -80,17 +80,17 @@ fi
 #    fail if there is anything.
 offenders=$(jq -r --argjson agg "$GATE" --argjson each "$PER_FILE_GATE" '
     [ ( if .data[0].totals.lines.percent < $agg
-        then "aggregate \(.data[0].totals.lines.percent * 100 | round / 100)% < \($agg)%"
+        then "all files together: \(.data[0].totals.lines.percent * 100 | round / 100)%, the limit is \($agg)%"
         else empty end ),
       ( .data[0].files[]
         | select(.summary.lines.percent < $each)
-        | "\(.filename | sub(".*/notepad-extra/"; "")) at \(.summary.lines.percent * 100 | round / 100)% < \($each)%" ) ]
+        | "\(.filename | sub(".*/notepad-extra/"; "")): \(.summary.lines.percent * 100 | round / 100)%, the limit is \($each)%" ) ]
     | .[]' "$COV_JSON")
 
 if [[ -n "$offenders" ]]; then
-    echo "coverage.sh: line coverage below gate:" >&2
+    echo "coverage.sh: the tests run too few lines:" >&2
     echo "$offenders" | sed 's/^/  - /' >&2
     exit 1
 fi
 
-echo "coverage.sh: OK — aggregate >= ${GATE}%, every file >= ${PER_FILE_GATE}%."
+echo "coverage.sh: OK. All files together reach at least ${GATE}%, and each file at least ${PER_FILE_GATE}%."

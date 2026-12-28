@@ -24,7 +24,7 @@ env:
 
 jobs:
   core:
-    name: "core — fmt · clippy · test"
+    name: "core: rustfmt, clippy and tests"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -42,7 +42,7 @@ jobs:
         run: cargo fmt --manifest-path crates/core/fuzz/Cargo.toml -- --check
       - name: clippy (deny warnings)
         run: cargo clippy --locked --package notepad-core --package notepad-syntax --all-targets -- -D warnings
-      - name: test (unit + proptest + stress)
+      - name: test (unit, proptest and stress)
         run: cargo test --locked --package notepad-core --package notepad-syntax --all-targets --verbose
 
   shell:
@@ -50,7 +50,7 @@ jobs:
     # macOS (ADR-0003), each on both chips its packages are for. None of this needs a GPU
     # or a window. Only on Linux is the app opened as well, on virtual X11 and Wayland
     # displays.
-    name: "iced shell — ${{ matrix.os }}"
+    name: "the app (notepad-iced): build and tests on ${{ matrix.os }}"
     strategy:
       fail-fast: false
       matrix:
@@ -66,7 +66,7 @@ jobs:
       # Only Linux needs extra packages: a virtual display, and the X11 and Wayland
       # libraries that the app loads when it starts. What the app uses on macOS and
       # Windows is part of the system.
-      - name: install virtual display + runtime libs (Linux)
+      - name: install a virtual display and the libraries the app needs (Linux)
         if: runner.os == 'Linux'
         run: |
           # The X11 and xkbcommon libraries winit dlopens that the runner may lack
@@ -82,22 +82,22 @@ jobs:
         run: cargo clippy --locked --package notepad-iced --all-targets -- -D warnings
       - name: build
         run: cargo build --locked --package notepad-iced
-      - name: test (headless shell wiring + UI simulator)
+      - name: test the app without a window (messages and simulated clicks)
         # This includes the `ui_tests`. They click through the real widgets with
         # iced_test's Simulator, which needs no window and no GPU (#70), so they run the
         # same on every system.
         run: cargo test --locked --package notepad-iced --all-targets --verbose
-      - name: test the core (unit + proptest + stress)
+      - name: test the core (unit, proptest and stress)
         if: matrix.os != 'ubuntu-latest' # where the job above has done it
         run: cargo test --locked --package notepad-core --package notepad-syntax --all-targets --verbose
       # The editor's window has to appear (ADR-0093). A process that stays alive proves
       # nothing: one that failed to start waits in its error dialog (#187).
-      - name: windowed smoke (X11 and Wayland, software renderer)
+      - name: check that the app opens a window (X11 and Wayland, software renderer)
         if: runner.os == 'Linux'
         run: bash packaging/smoke-linux.sh binary target/debug/notepad-extra
 
   coverage:
-    name: "core + syntax — coverage gate"
+    name: "core and syntax: line coverage"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -109,17 +109,17 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-llvm-cov
-      - name: coverage gate
+      - name: check the line coverage
         run: bash scripts/coverage.sh --summary-only
       # The same gate with a single proptest case and a fixed seed: ADR-0105.
-      - name: coverage gate, one proptest case
+      - name: check the line coverage again, with one proptest case
         run: bash scripts/coverage.sh --summary-only
         env:
           PROPTEST_CASES: "1"
           PROPTEST_RNG_SEED: "1"
 
   fuzz:
-    name: "core — fuzz targets"
+    name: "core: fuzz targets"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -132,7 +132,7 @@ jobs:
       # `cargo fuzz` has no `--locked` and passes none on to cargo, so this checks the fuzz
       # crate's own lockfile (ADR-0197). It has to come before the build, which would
       # update the file silently.
-      - name: verify the fuzz lockfile is in sync
+      - name: check that the fuzz lockfile is up to date
         run: cargo metadata --locked --format-version 1 --manifest-path crates/core/fuzz/Cargo.toml > /dev/null
       # Without `--target`, cargo-fuzz builds for musl here, and that fails. Its libc is
       # linked statically (`error: sanitizer is incompatible with statically linked
@@ -140,7 +140,7 @@ jobs:
       - name: build fuzz targets
         run: cargo fuzz build --fuzz-dir crates/core/fuzz --target x86_64-unknown-linux-gnu
       # From cargo's own list, so that no target is forgotten: ADR-0198.
-      - name: smoke-run every target (15s each)
+      - name: run every fuzz target for 15 s
         run: |
           for target in $(cargo fuzz list --fuzz-dir crates/core/fuzz); do
             echo "::group::fuzz $target"
@@ -149,7 +149,7 @@ jobs:
           done
 
   licenses:
-    name: "dependency licence audit (#17)"
+    name: "licences, dependencies and copied code (#17)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -170,10 +170,10 @@ jobs:
       # Fails if a dependency comes only under a copyleft licence, or if
       # packaging/CRATE-LICENSES.md or THIRD-PARTY-LICENSES.txt does not match Cargo.lock (see
       # scripts/license-audit.sh). Online, so that cargo can fetch the registry index.
-      - name: licence audit + inventory freshness
+      - name: check the licences, and that their lists are up to date
         run: LICENSE_AUDIT_ONLINE=1 bash scripts/license-audit.sh --check
       # The dependency lists for the distributions (#8, #12, #13) must match Cargo.lock.
-      - name: packaging dependency lists freshness
+      - name: check that the packaging dependency lists are up to date
         run: PACKAGING_DEPS_ONLINE=1 bash scripts/packaging-deps.sh --check
       # The crates in vendor/ have no checksum in Cargo.lock, so this takes its place
       # (#149). Each copy must be its crates.io release, checked by sha256, plus its
@@ -190,7 +190,7 @@ jobs:
   # restart-unstarted.yml only ever runs from main, so this is what checks a change to
   # the script it calls (#202).
   restart-script:
-    name: "restart of jobs without a machine — self-test"
+    name: "test of the script that restarts jobs without a machine"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -200,7 +200,7 @@ jobs:
 
   # Pointers to decisions, statuses, personas and indexes in docs/ (#157).
   planning-docs:
-    name: "planning docs — pointers, statuses, indexes"
+    name: "planning docs: links, statuses and indexes"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

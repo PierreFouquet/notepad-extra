@@ -121,10 +121,10 @@ fn every_package_describes_the_app_in_the_same_words() {
         (
             "Windows installer",
             installer,
-            "Description=\"Notepad Extra — small, fast, fully offline text and code editor\""
+            "Description=\"Notepad Extra: small, fast, fully offline text and code editor\""
                 .to_string(),
         ),
-        // A wrong encoding would garble that dash.
+        // A wrong encoding would garble any letter outside ASCII.
         (
             "Windows installer",
             installer,

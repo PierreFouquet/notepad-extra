@@ -169,6 +169,15 @@ pub struct FindState {
     pub error: Option<String>,
 }
 
+impl FindState {
+    /// Sets together what the bar says about the matches.
+    fn set_readout(&mut self, count: usize, current: Option<Match>, ordinal: usize) {
+        self.count = count;
+        self.current = current;
+        self.ordinal = ordinal;
+    }
+}
+
 /// The whole application state. Always holds at least one document.
 #[derive(Debug, Clone)]
 pub struct State {
@@ -976,50 +985,13 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
         }
 
         Message::Edited(content) => {
-            let mut fx = apply_edit(state, content);
-            fx.extend(refresh_find_after_edit(state));
+            let fx = apply_edit(state, content);
+            resync_find_after_doc_change(state);
             fx
         }
 
-        Message::Undo => {
-            let Some(edit) = state.docs[state.active].undo() else {
-                return vec![];
-            };
-            // Put the caret where the undo changed something (ADR-0025). The edit
-            // is now at `at..at + inserted.len()`, so reveal its end.
-            let caret = edit.at + edit.inserted.len();
-            // First the shell makes the same edit in its buffer (#137).
-            let mut fx = vec![Effect::ApplyEdit {
-                id: state.docs[state.active].id,
-                edit,
-            }];
-            fx.extend(title_effect(state)); // content and the "•" may both change
-            fx.extend(refresh_find_after_edit(state));
-            fx.push(Effect::RevealRange {
-                start: caret,
-                end: caret,
-            });
-            fx
-        }
-
-        Message::Redo => {
-            let Some(edit) = state.docs[state.active].redo() else {
-                return vec![];
-            };
-            // Reveal the end of the edit, as in `Undo` above (#94).
-            let caret = edit.at + edit.inserted.len();
-            let mut fx = vec![Effect::ApplyEdit {
-                id: state.docs[state.active].id,
-                edit,
-            }];
-            fx.extend(title_effect(state));
-            fx.extend(refresh_find_after_edit(state));
-            fx.push(Effect::RevealRange {
-                start: caret,
-                end: caret,
-            });
-            fx
-        }
+        Message::Undo => undo_or_redo(state, Document::undo),
+        Message::Redo => undo_or_redo(state, Document::redo),
 
         Message::SaveRequested => Vec::from_iter(save(state, state.active_doc().id)),
 
@@ -1854,23 +1826,57 @@ fn apply_edit(state: &mut State, new_content: String) -> Vec<Effect> {
     vec![]
 }
 
-/// [`apply_edit`] for a change that the core makes itself (a replacement or a
-/// text operation). The editor's buffer still holds the old text, so the effects
-/// start with an [`Effect::ApplyEdit`], and the shell makes the same edit there
-/// (#137). `edit` is what turns the old text into `new_content`, or `None` if they are
-/// equal.
-/// Returns nothing if the text stays the same.
-fn apply_rewrite(state: &mut State, new_content: String, edit: Option<Edit>) -> Vec<Effect> {
-    let Some(edit) = edit else {
+/// Undo or Redo, whichever `step` is. The caret goes to the end of what changed
+/// (ADR-0025, #94).
+fn undo_or_redo(state: &mut State, step: fn(&mut Document) -> Option<Edit>) -> Vec<Effect> {
+    let Some(edit) = step(&mut state.docs[state.active]) else {
         return vec![];
     };
+    let caret = edit.at + edit.inserted.len();
+    resync_find_after_doc_change(state);
+    // The title is sent also if the "•" stays as it was.
+    rewrite_effects(state, Some(edit), true, (caret, caret))
+}
+
+/// [`apply_edit`] for a change that the core makes itself (a replacement or a
+/// text operation). `edit` is what turns the old text into `new_content`, or `None`
+/// if they are equal. `reveal` is what [`rewrite_effects`] shows. The find bar is
+/// left to the caller.
+fn apply_rewrite(
+    state: &mut State,
+    new_content: String,
+    edit: Option<Edit>,
+    reveal: (usize, usize),
+) -> Vec<Effect> {
     let doc = &mut state.docs[state.active];
     let was_dirty = doc.dirty();
-    doc.commit_rewrite(new_content, edit.clone());
-    let mut fx = vec![Effect::ApplyEdit { id: doc.id, edit }];
-    if was_dirty != doc.dirty() {
-        fx.extend(title_effect(state));
+    if let Some(edit) = &edit {
+        doc.commit_rewrite(new_content, edit.clone());
     }
+    let title = was_dirty != doc.dirty();
+    rewrite_effects(state, edit, title, reveal)
+}
+
+/// What the shell has to do after the core has changed the text of the active
+/// document by `edit`, in this order: make the same edit in the editor's buffer,
+/// which still holds the old text (#137), set the title if `title`, and then
+/// select `reveal`, whose offsets are in the new text. Without an `edit` it only
+/// selects.
+fn rewrite_effects(
+    state: &State,
+    edit: Option<Edit>,
+    title: bool,
+    (start, end): (usize, usize),
+) -> Vec<Effect> {
+    let mut fx = vec![];
+    if let Some(edit) = edit {
+        let id = state.active_doc().id;
+        fx.push(Effect::ApplyEdit { id, edit });
+        if title {
+            fx.extend(title_effect(state));
+        }
+    }
+    fx.push(Effect::RevealRange { start, end });
     fx
 }
 
@@ -1903,50 +1909,36 @@ fn refresh_find(state: &mut State, select_first: bool) -> Vec<Effect> {
     if !state.find.open {
         return vec![];
     }
-    let matcher = compile_query(&mut state.find);
-    let content = state.docs[state.active].content();
-    let (count, current, ordinal, effect) = match &matcher {
-        Some(m) => {
-            let current = if select_first {
-                m.find_from(content, 0)
-            } else {
-                state.find.current
-            };
-            // Get both numbers in one pass over the text (#126), and not in one
-            // pass each.
-            let (count, ordinal) = m.count_and_ordinal(content, current.map(|h| h.start));
-            let effect = if select_first {
-                current.map(|h| Effect::RevealRange {
-                    start: h.start,
-                    end: h.end,
-                })
-            } else {
-                None
-            };
-            (count, current, ordinal, effect)
-        }
-        None => (0, None, 0, None),
+    let Some(matcher) = compile_query(&mut state.find) else {
+        state.find.set_readout(0, None, 0);
+        return vec![];
     };
-    state.find.count = count;
-    state.find.current = current;
-    state.find.ordinal = ordinal;
-    effect.into_iter().collect()
+    let content = state.docs[state.active].content();
+    let current = if select_first {
+        matcher.find_from(content, 0)
+    } else {
+        state.find.current
+    };
+    // Get both numbers in one pass over the text (#126), and not in one pass each.
+    let (count, ordinal) = matcher.count_and_ordinal(content, current.map(|h| h.start));
+    state.find.set_readout(count, current, ordinal);
+    current
+        .filter(|_| select_first)
+        .map(|h| Effect::RevealRange {
+            start: h.start,
+            end: h.end,
+        })
+        .into_iter()
+        .collect()
 }
 
-/// Another document has become active (open, new, select, close): remove the old
-/// highlight and count the matches in this one.
+/// Another document has become active, or the text of the active one has changed:
+/// remove the highlight, which could now point past the end of the text, and count
+/// the matches again. They are only counted while the bar is open, so typing in a
+/// huge file costs nothing extra.
 fn resync_find_after_doc_change(state: &mut State) {
     state.find.current = None;
     let _ = refresh_find(state, false);
-}
-
-/// The active text has changed (typing, undo, redo, a text operation). Remove the
-/// highlight, which could now point past the end of the text, and count the matches
-/// again. They are only counted while the bar is open, so typing in a huge file
-/// costs nothing extra.
-fn refresh_find_after_edit(state: &mut State) -> Vec<Effect> {
-    state.find.current = None;
-    refresh_find(state, false)
 }
 
 /// Find Next and Find Previous. Goes from `selection` to the next match in that
@@ -1955,9 +1947,7 @@ fn refresh_find_after_edit(state: &mut State) -> Vec<Effect> {
 fn navigate(state: &mut State, selection: (usize, usize), forward: bool) -> Vec<Effect> {
     let Some(matcher) = compile_query(&mut state.find) else {
         // Empty or invalid pattern: nothing to move to.
-        state.find.count = 0;
-        state.find.current = None;
-        state.find.ordinal = 0;
+        state.find.set_readout(0, None, 0);
         return vec![];
     };
     let content = state.docs[state.active].content();
@@ -1982,10 +1972,9 @@ fn navigate(state: &mut State, selection: (usize, usize), forward: bool) -> Vec<
     }
     // Without one in that direction, go on at the other end.
     let next = found.or(if forward { first } else { last });
-    state.find.count = count;
-    state.find.ordinal = next.map_or(0, |(_, ordinal)| ordinal);
+    let ordinal = next.map_or(0, |(_, ordinal)| ordinal);
     let next = next.map(|(hit, _)| hit);
-    state.find.current = next;
+    state.find.set_readout(count, next, ordinal);
     next.map(|h| Effect::RevealRange {
         start: h.start,
         end: h.end,
@@ -2036,8 +2025,7 @@ fn replace_current(state: &mut State, selection: (usize, usize)) -> Vec<Effect> 
     // The place of the match is known. A comparison of the texts could name another one
     // between equal letters, and Undo would put the caret there (#520).
     let edit = (rep.edit.removed != rep.edit.inserted).then_some(rep.edit);
-    let mut fx = apply_rewrite(state, rep.text, edit);
-    let content = state.docs[state.active].content();
+    let content = &rep.text;
     // As in `replace_all`, an empty match right behind the new text does not count (#497,
     // #514). At the end of the text there is nothing behind it.
     let end = rep.range.end;
@@ -2050,16 +2038,10 @@ fn replace_current(state: &mut State, selection: (usize, usize)) -> Vec<Effect> 
     let next = next.or_else(|| matcher.find_from(content, 0));
     // One pass for the count and the ordinal (#126); see `refresh_find`.
     let (count, ordinal) = matcher.count_and_ordinal(content, next.map(|h| h.start));
-    state.find.count = count;
-    state.find.current = next;
-    state.find.ordinal = ordinal;
+    state.find.set_readout(count, next, ordinal);
     // Reveal the next match, or the new replacement if there is none.
     let reveal = next.unwrap_or(rep.range);
-    fx.push(Effect::RevealRange {
-        start: reveal.start,
-        end: reveal.end,
-    });
-    fx
+    apply_rewrite(state, rep.text, edit, (reveal.start, reveal.end))
 }
 
 /// Replace every match, as one undo step. `replace_all` goes through the text once,
@@ -2079,14 +2061,9 @@ fn replace_all_matches(state: &mut State, mut selection: (usize, usize)) -> Vec<
         return vec![];
     }
     let edit = history::diff(state.docs[state.active].content(), &new_content);
-    let mut fx = apply_rewrite(state, new_content, edit);
-    state.find.current = None;
-    state.find.ordinal = 0;
     // The replacement may contain the query, so count again in the new text.
-    state.find.count = matcher.count(state.docs[state.active].content());
-    let (start, end) = selection;
-    fx.push(Effect::RevealRange { start, end });
-    fx
+    state.find.set_readout(matcher.count(&new_content), None, 0);
+    apply_rewrite(state, new_content, edit, selection)
 }
 
 /// Run a text operation (#54) in the active document, as one undo step.
@@ -2104,12 +2081,10 @@ fn text_operation(
     if applied.content == *content {
         return vec![];
     }
-    let (start, end) = applied.selection;
     let edit = history::diff(content, &applied.content);
-    let mut fx = apply_rewrite(state, applied.content, edit);
+    let fx = apply_rewrite(state, applied.content, edit, applied.selection);
     // The highlight and the count were for the old text (#165).
-    fx.extend(refresh_find_after_edit(state));
-    fx.push(Effect::RevealRange { start, end });
+    resync_find_after_doc_change(state);
     fx
 }
 

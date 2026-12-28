@@ -33,7 +33,7 @@ written. If the behaviour changes, the change also edits the contract. A new are
 | [Tests](tests.md) | accepted | #157, #25, #27, #70, #80, #98, #126, #142, #203 |
 | [Text operations](text-operations.md) | accepted | #157, #54, #137, #153, #165 |
 | [Themes](themes.md) | accepted | #157, #36, #70 |
-| [Toolbar and menus](toolbar-and-menus.md) | accepted | #157, #39, #54, #70, #169 |
+| [Toolbar and menus](toolbar-and-menus.md) | accepted | #157, #39, #54, #70, #169, #259 |
 | [Undo and redo](undo-and-redo.md) | accepted | #157, #30, #94, #126, #137 |
 | [Unsaved changes](unsaved-changes.md) | accepted | #157, #31, #69, #93, #97, #126, #140 |
 | [Zoom and fonts](zoom-and-fonts.md) | accepted | #157, #35, #61, #97 |

@@ -607,13 +607,13 @@ pub enum Message {
     /// another encoding, and the next save writes the text in the new one, or fails
     /// if that has no way to write one of the characters ([`Effect::WriteFile`]).
     /// The file is not read again. To correct a wrongly detected encoding, use
-    /// [`Message::ReopenAs`]. An unknown label
+    /// [`Message::ReopenAs`] (ADR-0038). An unknown label
     /// ([`crate::encoding::FileEncoding::from_label`]) is ignored, as in
     /// [`Message::SetLanguage`].
     SetEncoding(String),
 
     /// Read the active tab's file again and decode it with an encoding the user
-    /// chose, to correct a wrongly detected one. It is decoded *strictly*
+    /// chose, to correct a wrongly detected one (ADR-0038). It is decoded *strictly*
     /// ([`Decode::Strict`]): if the bytes are not valid in that encoding, the text
     /// stays as it is, just as a save is refused when it would lose characters. If the
     /// tab has unsaved changes, the shell asks before it loads the text (#212). An

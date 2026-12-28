@@ -70,6 +70,7 @@ the libraries in the app, and leads to the project's pages.
   `keyboard::tests::keys_right_after_the_escape_that_closes_the_about_panel_are_not_lost`.
 - The licences of the libraries:
   `ui_tests::the_button_in_the_about_panel_shows_the_licences_in_a_tab`,
+  `ui_tests::the_about_panel_unpacks_the_licences_only_on_the_click`,
   `app::tests::the_licences_open_in_an_unchanged_tab_and_close_the_about_panel`,
   `app::tests::the_licences_keep_crlf_apart_from_the_text`,
   `app::tests::the_licences_that_are_open_are_shown_again_and_not_opened_twice`,

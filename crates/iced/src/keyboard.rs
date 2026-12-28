@@ -15,7 +15,7 @@ use iced::advanced::{input_method, layout, mouse, overlay, renderer};
 use iced::keyboard::{self, Key, Modifiers, key::Named};
 use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
 use iced::{touch, window};
-use notepad_core::TabId;
+use notepad_core::{self as core, TabId};
 use std::env::consts::OS;
 
 /// The id of the text.
@@ -272,12 +272,13 @@ impl Keyboard<'_> {
             // the key is held, more often than a long text can be drawn.
             self.keys_wait = !matches!(
                 message,
-                Message::ZoomIn
-                    | Message::ZoomOut
-                    | Message::ZoomReset
-                    | Message::Undo
-                    | Message::Redo
-                    | Message::FindNext
+                Message::Core(
+                    core::Message::ZoomIn
+                        | core::Message::ZoomOut
+                        | core::Message::ZoomReset
+                        | core::Message::Undo
+                        | core::Message::Redo
+                ) | Message::FindNext
                     | Message::FindPrev
             );
             shell.publish(message);
@@ -589,7 +590,7 @@ pub(crate) mod tests {
     use iced_test::runtime::{Action, task};
     use iced_test::selector::{Bounded, Selector};
     use iced_test::{Simulator, simulator};
-    use notepad_core::{DiskMeta, FileToRead};
+    use notepad_core::{self as core, DiskMeta, FileToRead};
     use proptest::collection::vec;
     use proptest::prelude::*;
     use proptest::{option, sample};
@@ -1162,7 +1163,7 @@ pub(crate) mod tests {
         app.presses(Named::Escape);
         app.types("a");
         app.shortcut("f");
-        app.send(Message::CloseFind);
+        app.send(Message::Core(core::Message::FindClosed));
         app.types("b");
         app.shortcut("f");
         app.clicks("Find");
@@ -1250,7 +1251,7 @@ pub(crate) mod tests {
     fn the_find_bar_opened_right_after_a_new_tab_has_the_keyboard() {
         let mut app = App::start();
         // Both messages arrive before the widgets get another event.
-        let _ = app.shell.update(Message::NewTab);
+        let _ = app.shell.update(Message::Core(core::Message::NewTab));
         app.send(Message::OpenFind(FindField::Find));
         app.types("a");
         assert_eq!(app.shell.core.find.query, "a");
@@ -1976,7 +1977,16 @@ pub(crate) mod tests {
     #[test]
     fn a_shortcut_that_is_held_does_not_wait_for_each_step_to_be_drawn() {
         let f3 = simulator::press_key(Named::F3, None);
-        for press in [ctrl("="), ctrl("-"), ctrl("z"), ctrl("y"), f3] {
+        let back = with(Modifiers::SHIFT, f3.clone());
+        for press in [
+            ctrl("="),
+            ctrl("-"),
+            ctrl("0"),
+            ctrl("z"),
+            ctrl("y"),
+            f3,
+            back,
+        ] {
             assert_eq!(App::start().messages(&vec![press; 9]).len(), 9);
         }
     }
@@ -2121,7 +2131,9 @@ pub(crate) mod tests {
             app.types("a");
             let id = app.shell.core.active_doc().id;
             let content = app.text().to_owned();
-            let _ = app.shell.update(Message::Save);
+            let _ = app
+                .shell
+                .update(Message::Core(core::Message::SaveRequested));
             app.event(ctrl("n"));
             app.event(Event::Window(window::Event::CloseRequested));
             app.pauses();
@@ -3383,7 +3395,7 @@ pub(crate) mod tests {
             ("the list of tabs", Message::ToggleTabsMenu),
             ("no list of tabs", Message::ToggleTabsMenu),
             ("the About panel", Message::ToggleAbout),
-            ("no About panel", Message::CloseAbout),
+            ("no About panel", Message::Core(core::Message::AboutClosed)),
             ("a dragged file", Message::FilesHovered),
             ("no dragged file", Message::FilesHoveredLeft),
         ] {
@@ -3418,18 +3430,29 @@ pub(crate) mod tests {
         let (_, column) = click(&[], 200.0, 14.0);
         // The third row is below the text, unless the first line wraps.
         assert_eq!(click(&[], 200.0, 50.0).0, 1, "no wrapping");
-        assert_eq!(click(&[Message::ToggleWordWrap], 200.0, 50.0).0, 0);
-        let without_numbers = click(&[Message::ToggleLineNumbers], 200.0, 14.0);
+        assert_eq!(
+            click(&[Message::Core(core::Message::ToggleWordWrap)], 200.0, 50.0).0,
+            0
+        );
+        let without_numbers = click(
+            &[Message::Core(core::Message::ToggleLineNumbers)],
+            200.0,
+            14.0,
+        );
         assert!(without_numbers.1 > column, "the text moves to the left");
-        let larger = [Message::ZoomIn, Message::ZoomIn, Message::ZoomIn];
+        let larger = [
+            Message::Core(core::Message::ZoomIn),
+            Message::Core(core::Message::ZoomIn),
+            Message::Core(core::Message::ZoomIn),
+        ];
         assert!(click(&larger, 200.0, 14.0).1 < column, "larger letters");
 
         let mut app = App::start();
         for change in [
-            Message::ZoomIn,
-            Message::ToggleTheme,
-            Message::SetEditorFont("One".into()),
-            Message::SetUiFont("Two".into()),
+            Message::Core(core::Message::ZoomIn),
+            Message::Core(core::Message::ToggleTheme),
+            Message::Core(core::Message::SetEditorFont("One".into())),
+            Message::Core(core::Message::SetUiFont("Two".into())),
         ] {
             app.send(change);
         }

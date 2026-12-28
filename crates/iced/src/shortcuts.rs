@@ -4,10 +4,12 @@
 
 use crate::{FindField, Message, keyboard};
 use notepad_core as core;
+use std::env::consts::OS;
 
 /// Turn a key press into a [`Message`] for the keyboard shortcuts (#39), whatever has
-/// the focus. `at` is the widget that has it, which matters only for Undo and Redo: in a
-/// field of the find bar they become [`Message::UndoIn`] and [`Message::RedoIn`] (#224).
+/// the focus. `at` is the widget that has it. In a field of the find bar, Undo and Redo
+/// become [`Message::UndoIn`] and [`Message::RedoIn`] (#224), and the three keys that open
+/// the bar become [`Message::GoToField`] (#231).
 /// For a key without Ctrl, Cmd or Alt it can be `None` although something has the focus,
 /// because nobody has looked.
 ///
@@ -41,8 +43,8 @@ pub fn on_key(
         Key::Named(Named::Escape) => return Some(Message::Escape),
         _ => {}
     }
-    let message = command_shortcut(key, physical_key, modifiers)
-        .or_else(|| command_shortcut(modified_key, physical_key, modifiers))?;
+    let message = command_shortcut(key, physical_key, modifiers, OS)
+        .or_else(|| command_shortcut(modified_key, physical_key, modifiers, OS))?;
     let field = FindField::ALL
         .into_iter()
         .find(|field| at == Some(&field.id()));
@@ -67,13 +69,14 @@ pub fn on_key(
 /// [`iced::keyboard::Modifiers::command`] is Cmd (⌘) on macOS and Ctrl elsewhere, so
 /// one table is enough. If `key` types a letter that is not Latin, `physical_key` counts,
 /// the place of the key on an English keyboard (#222). Everything else gives `None`:
-/// ordinary typing, and the editor's own Ctrl+C/V/X/A.
+/// ordinary typing, and the editor's own Ctrl+C/V/X/A. `system` is for [`keyboard::types`].
 fn command_shortcut(
     key: &iced::keyboard::Key,
     physical_key: iced::keyboard::key::Physical,
     modifiers: iced::keyboard::Modifiers,
+    system: &str,
 ) -> Option<Message> {
-    if !modifiers.command() || keyboard::types(modifiers, std::env::consts::OS) {
+    if !modifiers.command() || keyboard::types(modifiers, system) {
         return None;
     }
     match key.to_latin(physical_key)?.to_ascii_lowercase() {
@@ -241,6 +244,8 @@ pub(crate) mod tests {
         // gets it.
         assert!(on_key(ch("n"), Modifiers::empty()).is_none());
         assert!(on_key(ch("a"), Modifiers::empty()).is_none());
+        // Nor is a letter with Alt alone.
+        assert!(on_key(ch("s"), Modifiers::ALT).is_none());
         // The editor's own Ctrl+C/V/X/A, and Ctrl with any key that is no shortcut,
         // give nothing here, so the widget deals with them. (Ctrl+Q is not in this
         // list, because it is the shortcut for quitting, #69.)
@@ -408,7 +413,11 @@ pub(crate) mod tests {
     #[test]
     fn ctrl_and_alt_together_are_no_shortcut_on_windows() {
         // They are AltGr there, and with Q a German keyboard types `@`.
-        let quit = on_key(ch("q"), cmd() | Modifiers::ALT);
-        assert_eq!(quit.is_none(), cfg!(target_os = "windows"));
+        let held = cmd() | Modifiers::CTRL | Modifiers::ALT;
+        let nowhere = Physical::Unidentified(NativeCode::Unidentified);
+        let quit = |system| command_shortcut(&ch("q"), nowhere, held, system);
+        assert!(quit("windows").is_none());
+        assert!(quit("linux").is_some());
+        assert_eq!(on_key(ch("q"), held).is_none(), OS == "windows");
     }
 }

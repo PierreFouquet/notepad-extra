@@ -131,11 +131,11 @@ impl Tokens {
     /// and `iced::Theme::custom` mixes dozens of colours, for every state of every widget
     /// (`palette::Extended::generate`).
     pub fn iced_theme(mode: core::ThemeMode) -> iced::Theme {
-        static LIGHT: OnceLock<iced::Theme> = OnceLock::new();
-        static DARK: OnceLock<iced::Theme> = OnceLock::new();
+        static LIGHT_THEME: OnceLock<iced::Theme> = OnceLock::new();
+        static DARK_THEME: OnceLock<iced::Theme> = OnceLock::new();
         let cell = match mode {
-            core::ThemeMode::Light => &LIGHT,
-            core::ThemeMode::Dark => &DARK,
+            core::ThemeMode::Light => &LIGHT_THEME,
+            core::ThemeMode::Dark => &DARK_THEME,
         };
         cell.get_or_init(|| {
             let t = Self::of(mode);

@@ -8405,6 +8405,9 @@ mod tests {
             theme::LIGHT.accent,
             "light primary is LIGHT.accent"
         );
+        // The boxes around matching brackets, and around one without a partner.
+        let boxes = [light.success, light.danger];
+        assert_eq!(boxes, [theme::LIGHT.accent, theme::LIGHT.danger]);
         let _ = shell.view(); // the light view can be built
 
         let _ = shell.update(Message::Core(core::Message::ToggleTheme));
@@ -8421,8 +8424,10 @@ mod tests {
             theme::DARK.accent,
             "dark primary is DARK.accent"
         );
-        // The two really differ. If `tokens()` always gave the same colours, this would
-        // fail.
+        let boxes = [dark.success, dark.danger];
+        assert_eq!(boxes, [theme::DARK.accent, theme::DARK.danger]);
+        // The two really differ. If `Tokens::of` always gave the same colours, this
+        // would fail.
         assert_ne!(dark.background, light.background, "dark and light differ");
         let _ = shell.view(); // the dark view can be built
 

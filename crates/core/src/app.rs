@@ -148,7 +148,8 @@ pub struct State {
     /// The state of the find bar (#33).
     pub find: FindState,
     /// Whether the About panel is open (#40). Read with [`State::about_open`],
-    /// changed by [`Message::AboutOpened`] and [`Message::AboutClosed`]. Not saved.
+    /// changed by [`Message::AboutOpened`] and [`Message::AboutClosed`].
+    /// [`Message::QuitRequested`] and [`Message::LicencesOpened`] close it too. Not saved.
     about_open: bool,
     /// The settings that are kept from one run to the next (#38), one set for all
     /// tabs. Read with [`State::preferences`]. Only [`State::apply_preferences`] and

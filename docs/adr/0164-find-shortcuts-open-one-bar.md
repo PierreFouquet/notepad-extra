@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-07-08
 Issue: #39, #128
-Governs: crates/iced/src/main.rs
+Governs: crates/iced/src/main.rs, crates/iced/src/shortcuts.rs
 
 ## Context
 

@@ -96,8 +96,8 @@ cover.
 - Restarting: `scripts/restart-unstarted-jobs.sh --self-test`. It also compares the condition of the
   job in `restart-unstarted.yml` with the expected text.
 - No test: a package check is started again only when AGENTS.md allows it. If one was, the PR says so.
-- The same build machines and time limits in `release.yml` and `packaging.yml`:
-  `both_workflows_build_on_the_same_machines`.
+- The same build machines and time limits in `release.yml` and `packaging.yml`, and no job of theirs
+  on `macos-latest` or `windows-latest`: `both_workflows_build_on_the_same_machines`.
 - No schedule on PRs: `a_workflow_that_runs_on_pull_requests_has_no_schedule`.
 - Docs: `scripts/planning-docs.sh --self-test`, `scripts/planning-docs.sh --check`.
 - What GitHub does with the triggers, the rights, the cancelling of older runs and the tracking issue

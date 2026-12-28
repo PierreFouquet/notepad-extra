@@ -10950,6 +10950,25 @@ mod tests {
     }
 
     #[test]
+    fn overwrite_after_only_the_apps_own_saves_asks_once_for_a_tab_with_a_file() {
+        // The tab has another file while its "Save As" is running (#609). A question about
+        // that one did not learn what the app itself then wrote to the new file.
+        let (mut shell, _, dir) = open_a_real_file();
+        let path = dir.path().join("b.txt");
+        let _ = shell.update(Message::Edit(paste("mine ")));
+        let id = shell.core.active_doc().id;
+        let picked = Some(path.clone());
+        let running = finish(shell.update(Message::SavePicked { id, path: picked }));
+        let look = ask_behind_a_second_tab(&mut shell, 0, &path);
+        deliver(&mut shell, look);
+        hear_all(&mut shell, running);
+        let written = finish(answer_overwrite(&mut shell, OverwriteChoice::Overwrite));
+        hear_all(&mut shell, written);
+        assert_eq!(overwrite_question(&shell), None, "it does not ask again");
+        assert_eq!(std::fs::read_to_string(&path).expect("b.txt"), "mine hello");
+    }
+
+    #[test]
     fn a_question_about_the_old_file_makes_way_for_one_about_the_new_file() {
         // The app asks about a.txt while the picker of "Save As" is still open, and then
         // about b.txt, which was picked. The first question stayed and took the answer (#609).

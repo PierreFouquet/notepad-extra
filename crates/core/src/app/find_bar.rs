@@ -633,6 +633,11 @@ mod tests {
             ]),
             replacement in "[x; \n\r]{0,3}",
         ) {
+            // Next to a `\n\r`, the new text can change which endings belong together.
+            let mut text = text;
+            while text.contains("\n\r") {
+                text = text.replace("\n\r", "\n");
+            }
             let mut all = regex_replace(&text, query, &replacement);
             let presses = all.find.count;
             update(&mut all, Message::ReplaceAll { selection: (0, 0) });
@@ -814,6 +819,26 @@ mod tests {
         replace_next(&mut s);
         replace_next(&mut s);
         assert_eq!(s.active_doc().content(), "X cab cab");
+    }
+
+    #[test]
+    fn a_regex_finds_no_empty_line_inside_an_lf_cr() {
+        let mut s = State::default();
+        update(&mut s, Message::Edited("one\n\rtwo\n\r".into()));
+        update(&mut s, Message::FindOptionToggled(FindOption::Regex));
+        find_for(&mut s, "^$");
+        // Only the last line is empty.
+        assert_eq!((s.find.count, s.find.ordinal), (1, 1));
+        assert_eq!(s.find.current, Some(Match { start: 10, end: 10 }));
+        for fx in [find_next(&mut s), find_prev(&mut s)] {
+            assert_eq!(reveal(&fx), Some((10, 10)));
+        }
+        update(&mut s, Message::ReplaceTextChanged("X".into()));
+        update(&mut s, Message::ReplaceNext { selection: (0, 0) });
+        assert_eq!(s.active_doc().content(), "one\n\rtwo\n\rX");
+        update(&mut s, Message::Undo);
+        update(&mut s, Message::ReplaceAll { selection: (0, 0) });
+        assert_eq!(s.active_doc().content(), "one\n\rtwo\n\rX");
     }
 
     #[test]

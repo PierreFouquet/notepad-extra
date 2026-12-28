@@ -54,7 +54,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - With `W`, only whole words are found.
 - With `.*`, the search text is a regular expression. `^` and `$` stand for the start and the end of
   a line, and `.` stands for any character but those that end one. A line ends at `\n`, at `\r` and
-  at `\r\n` (ADR-0223).
+  at `\r\n` (ADR-0223). Where a `\n\r` is one line ending, an empty match between its two characters
+  is left out, so `^$` finds no empty line there (ADR-0134).
 - Each option can be combined with the others, and a change searches again at once.
 - A regular expression that is not valid shows `⚠` and the reason in place of the count. Nothing is
   found or replaced, and the text stays.
@@ -106,8 +107,6 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   and `)` around the search text, which the user did not type.
 - #244: in a narrow window, `Go` and `×` are cut off.
 - #245: one match reads `1 matches`.
-- #475: in a regular expression, `\n\r` counts as two line endings, so `^$` finds an empty line between
-  the two. Elsewhere it is one ending (ADR-0223).
 
 ## Out of scope
 
@@ -172,6 +171,11 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `find::tests::whole_word_only_matches_bounded_words`,
   `find::tests::literal_mode_escapes_metacharacters`, `find::tests::regex_anchors_are_per_line`,
   `find::tests::a_single_cr_ends_a_line_in_a_regex`,
+  `find::tests::an_lf_cr_is_one_line_ending_in_a_regex`,
+  `find::tests::a_match_that_is_not_empty_stays_inside_an_lf_cr`,
+  `find::tests::replace_next_passes_over_the_middle_of_an_lf_cr`,
+  `app::find_bar::tests::a_regex_finds_no_empty_line_inside_an_lf_cr`,
+  `stress::a_long_run_of_lf_cr_is_read_only_once`,
   `app::find_bar::tests::case_sensitivity_toggle_changes_match_count`,
   `app::find_bar::tests::whole_word_toggle_restricts_matches`,
   `app::find_bar::tests::regex_toggle_enables_pattern_matching`,

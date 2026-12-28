@@ -26,10 +26,12 @@ name, and the user can choose another one.
 
 ### Choosing a language
 
-- The `Language:` dropdown shows the language of the active tab. If the app told it from the file
-  name, `(detected)` stands behind it, as in `Rust (detected)` or `Plain Text (detected)`. A language
-  that the user chose has nothing behind it. Choosing the language that is detected turns it into a
-  chosen one.
+- The `Language:` dropdown shows the language of the active tab. Until the user chooses one,
+  `(detected)` stands behind it, as in `Rust (detected)`, or `Plain Text (detected)` in a new tab. A
+  language that the user chose has nothing behind it. Choosing the language that is detected turns it
+  into a chosen one.
+- The dropdown is wider while a long name with `(detected)` is shown, such as
+  `Bourne Again Shell (bash) (detected)`.
 - The list holds the names alone, and the current language is marked in it.
 - Its first two entries are `Auto-detect` and `Plain Text`. The languages follow in groups: Popular,
   Web · Markup, Scripting, Systems · Compiled, Data · Config, Other.
@@ -130,4 +132,4 @@ name, and the user can choose another one.
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #199 | A file whose name is not valid UTF-8 gets its language | accepted |
-| #251 | The `Language:` dropdown says `Rust (detected)` if the app told the language from the file name, and `Rust` if the user chose it; `Plain Text` the same way. The list keeps its names, and choosing the detected language turns it into a chosen one | accepted |
+| #251 | The `Language:` dropdown says `Rust (detected)` if the app worked the language out, and `Rust` if the user chose it; `Plain Text` the same way. The list keeps its names, and choosing the detected language turns it into a chosen one | accepted |

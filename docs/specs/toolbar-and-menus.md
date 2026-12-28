@@ -39,7 +39,8 @@ the fonts and the language. There is no menu bar.
 
 - It holds three dropdowns, each with its name before it: `Editor font:`, `UI font:` and
   `Language:`.
-- Each shows what is chosen now. The language is that of the active tab.
+- Each shows what is in use now. The language is that of the active tab, with `(detected)` behind it
+  until the user chooses one.
 
 ### Other menus
 

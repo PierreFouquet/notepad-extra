@@ -44,7 +44,7 @@ own. Everything is checked in both themes.
 | Name | Used for |
 | --- | --- |
 | `accent`, `accent_hover`, `accent_fg` | What is switched on, active or focused, and the main button of a question; the text on it |
-| `danger` | A button that can lose something, closing a tab, and a bracket without a partner. The text on it is `accent_fg` too |
+| `danger` | Only a button that can lose something, closing a tab, and a bracket without a partner. The text on such a button is `accent_fg` too |
 | `app_bg`, `text`, `text_muted` | The editor's background; normal text; secondary text, such as the line numbers, and placeholders |
 | `selection` | The background of selected text, in the editor and in text fields. A match of the search is selected text too. In the editor, a selected line break shows as a narrow block at the end of its line |
 | `toolbar_bg`, `toolbar_border`, `divider` | Toolbar and controls bar; the line under them; the line between button groups |
@@ -93,7 +93,7 @@ Each is a function in `theme.rs`. Styles are written there and nowhere else.
 | Red button | `danger` | An answer that loses something |
 | Switch | `toggle` | Something that is on or off. It looks like a main button while on |
 | Joined buttons | `segment`, `segment_group` | A few steps of one setting, such as zoom |
-| Dropdown | `picker`, `picker_menu` | Choosing one of many. Also a list of actions, if its label says so. A value that the app worked out itself has `(detected)` behind it, as in `Rust (detected)`; the entries of the list do not |
+| Dropdown | `picker`, `picker_menu` | Choosing one of many. Also a list of actions, if its label says so. If the list has `Auto-detect`, `(detected)` stands behind the value until the user chooses one, as in `Rust (detected)`. The entries of the list do not have it |
 | Text field | `input` | Typing. The outline turns `accent` while it is focused |
 | Editor | `editor` | The text of the active file, with its line numbers |
 | Tab | `tab_top`, `tab_body`, `tab_label`, `tab_close` | An open file, and nothing else |

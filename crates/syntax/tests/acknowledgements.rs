@@ -58,19 +58,19 @@ fn the_notices_of_the_syntaxes_and_themes_are_up_to_date() {
 }
 
 /// Sources whose licence asks for no notice, so their text is in neither file.
-const NO_NOTICE: &[(&str, &str)] = &[
-    // "Permission to copy, use, modify, sell and distribute this software is
-    // granted", with no condition about a notice. bat leaves it out too.
-    ("syntaxes/01_Packages", "the licence of Sublime's Packages"),
-    ("syntaxes/02_Extra/GLSL", "Unlicense"),
-    ("syntaxes/02_Extra/Kotlin", "Unlicense"),
-    ("syntaxes/02_Extra/GraphQL", "WTFPL"),
-    ("syntaxes/02_Extra/Gomod", "WTFPL"),
-    ("themes/github-sublime-theme", "WTFPL"),
-    (
-        "syntect",
-        "made in code by syntect, whose licence the crates' texts hold",
-    ),
+const NO_NOTICE: &[&str] = &[
+    // The licence of Sublime's Packages: "Permission to copy, use, modify, sell and
+    // distribute this software is granted", with no condition. bat leaves it out too.
+    "syntaxes/01_Packages",
+    // Unlicense
+    "syntaxes/02_Extra/GLSL",
+    "syntaxes/02_Extra/Kotlin",
+    // WTFPL
+    "syntaxes/02_Extra/GraphQL",
+    "syntaxes/02_Extra/Gomod",
+    "themes/github-sublime-theme",
+    // Made in code by syntect, whose licence is with those of the crates.
+    "syntect",
 ];
 
 /// Sources for which we found no licence. What to do about them is open (#652). Add
@@ -81,7 +81,6 @@ const NO_LICENCE_FOUND: &[&str] = &[
     "syntaxes/02_Extra/INI",
     "syntaxes/02_Extra/Jinja2",
     "syntaxes/02_Extra/LESS",
-    "syntaxes/02_Extra/LiveScript",
     "syntaxes/02_Extra/Racket",
     "syntaxes/02_Extra/TodoTxt",
     "syntaxes/02_Extra/Verilog",
@@ -103,14 +102,14 @@ fn every_built_in_theme_and_language_has_a_known_licence() {
         .collect();
 
     let listed = listing();
-    let listed: Vec<String> = listed
+    let listed: BTreeSet<String> = listed
         .for_syntaxes()
         .iter()
         .chain(listed.for_themes())
-        .map(|licence| licence.rel_path.display().to_string().replace('\\', "/"))
+        .filter_map(|licence| licence.rel_path.parent())
+        .map(|folder| folder.display().to_string().replace('\\', "/"))
         .collect();
-    let by_hand = include_str!("../../../packaging/licences/syntaxes-and-themes-by-hand.txt")
-        .replace('\r', "");
+    let by_hand = include_str!("../../../packaging/licences/syntaxes-and-themes-by-hand.txt");
 
     let mut known = BTreeSet::new();
     for line in include_str!("sources.txt").lines() {
@@ -118,13 +117,17 @@ fn every_built_in_theme_and_language_has_a_known_licence() {
             continue;
         }
         let (source, names) = line.split_once(": ").expect("`source: names`");
-        let folder = format!("{source}/");
+        let places = [
+            listed.contains(source),
+            by_hand.contains(&format!("\n  {source}\n")),
+            NO_NOTICE.contains(&source),
+            NO_LICENCE_FOUND.contains(&source),
+        ];
         assert!(
-            listed.iter().any(|file| file.starts_with(&folder))
-                || by_hand.contains(&format!("\n  {source}\n"))
-                || NO_NOTICE.iter().any(|(free, _)| *free == source)
-                || NO_LICENCE_FOUND.contains(&source),
-            "no licence text for {source}, which {names} come from"
+            places.iter().filter(|here| **here).count() == 1,
+            "{source}, which {names} come from, has to be in exactly one of these: the \
+             licences that two-face lists, the file kept by hand, NO_NOTICE, \
+             NO_LICENCE_FOUND. In that order: {places:?}"
         );
         let is_theme = source.starts_with("themes/");
         known.extend(names.split(" | ").map(|name| (is_theme, name)));

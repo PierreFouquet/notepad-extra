@@ -48,7 +48,7 @@ syntaxes/02_Extra/Kotlin: Kotlin
 syntaxes/02_Extra/LESS: Less
 syntaxes/02_Extra/LLVM: LLVM
 syntaxes/02_Extra/Lean: Lean 4
-syntaxes/02_Extra/LiveScript: LiveScript
+syntaxes/02_Extra/LiveScript.sublime-syntax: LiveScript
 syntaxes/02_Extra/Manpage.sublime-syntax: Manpage
 syntaxes/02_Extra/MediaWiki: MediaWiki | MediawikerPanel
 syntaxes/02_Extra/MemInfo.sublime-syntax: MemInfo

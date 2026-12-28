@@ -76,7 +76,6 @@ Which code from others the project uses, under which conditions, and how that is
 ## Out of scope
 
 - How the distributions package the crates for themselves.
-- How the portable `.exe` shows the licence texts (#204).
 
 ## Acceptance
 

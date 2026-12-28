@@ -256,10 +256,10 @@ render_texts() (
   cat <<'EOF'
 Licences of what is built into Notepad Extra
 
-Notepad Extra itself is GPL-3.0-or-later, and its licence comes with it. It contains the
-work of others, listed here with their notices and licence texts. Where one of them
-offers a choice of licences, Notepad Extra takes a permissive one. The texts of the other
-choices are here too where a crate ships them.
+Notepad Extra itself is GPL-3.0-or-later. It contains the work of others, listed here with
+their notices and licence texts. Where one of them offers a choice of licences, Notepad
+Extra takes a permissive one. The texts of the other choices are here too where a crate
+ships them.
 
 This file is for Linux, Windows and macOS, so parts of it are not in every build. It goes
 by whole crates, and the app does not use every part of each, for example most of the

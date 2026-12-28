@@ -21,11 +21,23 @@ What several of them use is in a shared file.
 
 In the core:
 
-- `app.rs` keeps `State`, `Message`, `Effect`, `update` and `apply`, what several groups use (such as
-  `rewrite` and `title_effect`), and the tests that send every kind of message.
+- `app.rs` keeps `State`, `Message`, `Effect`, `update` and `apply`, and the tests that send every kind
+  of message. It also keeps what belongs to no single group: a new tab and the choice of a tab, typing,
+  undo and redo, and the functions that several groups use, such as `rewrite` and `title_effect`.
 - The groups are modules in `app/`, private to `app`, so they see the private fields of `State`:
-  `find_bar.rs` (find, replace and go to line), `saving.rs`, `closing.rs` (tabs and quitting),
-  `outside_changes.rs` (changes by other programs) and `text_operations.rs`.
+
+  | Module | Messages |
+  | --- | --- |
+  | `find_bar.rs` | find, replace and go to line: `Find…`, `Replace…`, `GoToLine` |
+  | `text_operations.rs` | `TextOperation` |
+  | `settings.rs` | zoom, word wrap, line numbers, theme and fonts |
+  | `language_and_encoding.rs` | `SetLanguage`, `SetEncoding` |
+  | `about.rs` | `AboutOpened`, `AboutClosed`, `OpenUrl` |
+  | `opening.rs` | `OpenRequested`, `OpenPathChosen`, `FileLoaded`, `FileReloaded`, `ReopenAs`, `LicencesOpened` |
+  | `saving.rs` | `Save…`, `FileSaved`, `OverwriteConfirmed` |
+  | `closing.rs` | `TabClosed`, `TabCloseDiscard`, `TabCloseSave`, `Quit…` |
+  | `outside_changes.rs` | `DiskChanged`, `ReloadFromDisk`, `KeepMine` |
+
 - `app/test_support.rs` holds the helpers that the tests of several of them use.
 - `apply` has one short line for each message of a group, which calls one function of its module.
 

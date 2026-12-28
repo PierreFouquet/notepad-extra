@@ -387,7 +387,8 @@ fn a_workflow_that_runs_on_pull_requests_has_no_schedule() {
 
 /// What users download has to come from the machines on which pull requests test the
 /// packages (#275, ADR-0182). For each system this compares every machine that the two
-/// build jobs name, and their time limits. Each name has to say a version (#564, ADR-0282).
+/// build jobs name, and their time limits. No job of the two workflows may run on a Mac or a
+/// Windows whose name GitHub moves by itself (#564, ADR-0282).
 #[test]
 fn both_workflows_build_on_the_same_machines() {
     let workflows = repository().join(".github/workflows");
@@ -421,15 +422,18 @@ fn both_workflows_build_on_the_same_machines() {
             2,
             "{file}, {job}: one machine for each chip, not {machines:?}"
         );
-        for machine in &machines {
-            assert!(
-                machine.contains(|c: char| c.is_ascii_digit()),
-                "{file}, {job}: GitHub moves {machine} to another system by itself"
-            );
-        }
         assert!(time_limit.is_some(), "{file}, {job}: no time limit");
         (machines, time_limit)
     };
+    for file in ["release.yml", "packaging.yml"] {
+        let yaml = without_comments(&std::fs::read_to_string(workflows.join(file)).unwrap());
+        for moving in ["macos-latest", "windows-latest"] {
+            assert!(
+                !yaml.contains(moving),
+                "{file}: GitHub moves {moving} to another system by itself"
+            );
+        }
+    }
     for (released, tested) in [
         ("publish-linux", "linux-build"),
         ("publish-macos", "macos-build"),

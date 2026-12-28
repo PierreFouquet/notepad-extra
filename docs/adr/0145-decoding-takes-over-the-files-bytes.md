@@ -19,6 +19,6 @@ they are valid UTF-8, the same memory becomes the text. A BOM is removed in plac
 ## Consequences
 
 - Other encodings have to be converted, so they still need a second buffer.
-- No decoder only borrows the bytes. A caller that still needs them passes a copy.
+- Tests and fuzz targets that still need the bytes pass a copy.
 - Code that also needs the raw bytes, for instance to recognise a change on disk (ADR-0044), has to
   use them before decoding.

@@ -141,6 +141,12 @@ The shell draws the state and carries out the effects (ADR-0004). Its tests open
   `Shell::update`. So a test fails if a button is missing or does the wrong thing. A click on **New**
   opens a second tab, a click on **About** opens the panel. These tests run on all systems (ADR-0110).
 
+Two random tests in `mod tests` save real files in a temporary folder while another program changes them:
+`no_content_of_another_program_is_lost_in_any_order` with one open file, and
+`no_text_is_lost_with_new_tabs_and_late_file_pickers` with new tabs that are saved (#600). No test opens the
+file picker of `Save As…`: in a test it picks nothing, and a test that plays it sends `Message::SavePicked`
+itself.
+
 Both draw in the font that the app brings, because `Shell::new` loads it in a test and makes it iced's default
 font. A test that needs only an editor makes one with `content_of`, which does the same. If it then puts the
 editor into a `Simulator` and sets no font, the text is in Fira Sans, which `iced_test` brings. Letters that

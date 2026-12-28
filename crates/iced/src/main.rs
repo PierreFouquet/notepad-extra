@@ -5771,6 +5771,36 @@ mod tests {
     }
 
     #[test]
+    fn each_limit_is_reached_at_its_number_and_not_one_before() {
+        // The numbers of the spec are written out here, so that a limit that moves by
+        // one is noticed.
+        let asks = |text: &str| large_file_scan(text).is_some();
+        assert!(!asks(&"x\n".repeat(49_999)));
+        assert!(asks(&"x\n".repeat(50_000)));
+        assert!(!asks(&"a".repeat(499_999)));
+        assert!(asks(&"a".repeat(500_000)));
+
+        // 40,000 short lines, filled up to one byte less than 8 MiB.
+        let mut text = format!("{}\n", "a".repeat(199)).repeat(40_000);
+        text.push_str(&"b".repeat(8 * 1024 * 1024 - 1 - text.len()));
+        assert!(!asks(&text));
+        text.push('b');
+        assert!(asks(&text));
+        let pending = PendingLoad {
+            id: 0,
+            file: FileToRead::opening("/tmp/wide.csv"),
+            scan: large_file_scan(&text),
+            disk: DiskMeta {
+                modified: None,
+                len: 0,
+                hash: 0,
+            },
+        };
+        let prompt = load_prompt(&pending, false, 0);
+        assert!(prompt.starts_with("\u{201c}wide.csv\u{201d} is 8.0 MiB."));
+    }
+
+    #[test]
     fn an_ordinary_file_opens_without_asking() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(file_read(

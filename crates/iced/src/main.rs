@@ -438,6 +438,8 @@ enum Message {
     /// which need not be the active one.
     OverwriteChoiceMade {
         id: TabId,
+        /// The file that the question was about, which another one can have replaced since.
+        path: PathBuf,
         choice: OverwriteChoice,
     },
 
@@ -678,8 +680,8 @@ struct PendingLoad {
 #[derive(Debug, Clone)]
 struct PendingOverwrite {
     id: TabId,
-    title: String,
-    path: Option<PathBuf>,
+    /// The file that the question is about, and that "Overwrite" writes.
+    path: PathBuf,
     /// What the file at `path` looked like when the question came up, once the app has seen
     /// it. The answer is only about that version (ADR-0271).
     look: Option<Look>,
@@ -1211,7 +1213,7 @@ impl Shell {
                         // If another tab asks about this file, the answer covers this save too.
                         for question in &mut self.questions {
                             if let Question::Overwrite(other) = question
-                                && other.path.as_ref() == Some(&path)
+                                && other.path == path
                             {
                                 other.look = Some(disk.look());
                             }
@@ -1259,7 +1261,7 @@ impl Shell {
                 // A question about overwriting is about the file as it is seen first.
                 for question in &mut self.questions {
                     if let Question::Overwrite(save) = question
-                        && let Some(look) = save.path.as_ref().and_then(|path| looks.get(path))
+                        && let Some(look) = looks.get(&save.path)
                     {
                         save.look.get_or_insert(*look);
                     }
@@ -1354,14 +1356,20 @@ impl Shell {
             }
             // The stale-save bar. A cancel has to reach the core, as from the save
             // dialog, so that a close or a quit that waited for this save is called off
-            // (#207). A click may come after the bar has moved on to another file, and
-            // then it counts for nothing (ADR-0007).
-            Message::OverwriteChoiceMade { id, choice } => {
-                let Some(PendingOverwrite { look, .. }) = self.take_overwrite(id) else {
+            // (#207). A click may come after the bar has moved on to a question about another
+            // tab, or about another file of the same one (#609), and then it counts for
+            // nothing (ADR-0007).
+            Message::OverwriteChoiceMade { id, path, choice } => {
+                let asked = |q: &Question| matches!(q, Question::Overwrite(save) if save.id == id && save.path == path);
+                let Some(Question::Overwrite(PendingOverwrite { look, .. })) =
+                    self.take_question(asked)
+                else {
                     return Task::none();
                 };
                 let answer = match choice {
-                    OverwriteChoice::Overwrite => core::Message::OverwriteConfirmed { id, look },
+                    OverwriteChoice::Overwrite => {
+                        core::Message::OverwriteConfirmed { id, path, look }
+                    }
                     OverwriteChoice::SaveAs => core::Message::SaveAsRequested { id },
                     OverwriteChoice::Cancel => core::Message::SaveAbandoned {
                         id,
@@ -2151,13 +2159,14 @@ impl Shell {
             }
             // Ask before writing over a file, with a bar in the window (see
             // [`PendingOverwrite`]).
-            Effect::ConfirmOverwrite { id, title } => {
-                let doc = self.core.docs.iter().find(|d| d.id == id);
-                let path = doc.and_then(|doc| doc.path.clone());
-                let look = look_at_file(path.clone());
+            Effect::ConfirmOverwrite { id, path } => {
+                // One that is open for this tab can be about the file that it had before.
+                self.questions.retain(|question| {
+                    !matches!(question, Question::Overwrite(old) if old.id == id && old.path != path)
+                });
+                let look = look_at_file(Some(path.clone()));
                 let question = PendingOverwrite {
                     id,
-                    title,
                     path,
                     look: None,
                 };
@@ -3125,8 +3134,10 @@ impl Shell {
         let t = self.tokens();
         let id = pending.id;
         // Read when the bar is drawn, because the file can also change while it is open.
+        // What the tab knows is about its own file, which can be another one (#538).
         let doc = self.core.docs.iter().find(|doc| doc.id == id);
-        let name = format!("\u{201c}{}\u{201d}", pending.title);
+        let doc = doc.filter(|doc| doc.path.as_ref() == Some(&pending.path));
+        let name = format!("\u{201c}{}\u{201d}", core::text::basename(&pending.path));
         let prompt = match doc {
             Some(doc) if doc.lossy() && !doc.disk_status.save_asks() => {
                 format!("Parts of {name} could not be read. Overwrite it and lose them?")
@@ -3137,7 +3148,12 @@ impl Shell {
             ),
             _ => format!("{name} changed on disk since you opened it. Overwrite it?"),
         };
-        let answer = move |choice| Message::OverwriteChoiceMade { id, choice };
+        let path = pending.path.clone();
+        let answer = move |choice| Message::OverwriteChoiceMade {
+            id,
+            path: path.clone(),
+            choice,
+        };
         let bar = container(
             row![
                 text(prompt).font(ui),
@@ -3157,8 +3173,9 @@ impl Shell {
         )
         .padding(10)
         .style(theme::card(t));
-        // What the words depend on.
+        // What the words depend on. The path is the file that "Overwrite" writes.
         let says = doc.map(|doc| (doc.lossy(), doc.disk_status.save_asks()));
+        let says = (&pending.path, says);
         pause((id, says), bar)
     }
 
@@ -9310,7 +9327,18 @@ mod tests {
     /// Answers the overwrite question that is open now.
     fn answer_overwrite(shell: &mut Shell, choice: OverwriteChoice) -> Task<Message> {
         let id = overwrite_question(shell).expect("an open question");
-        shell.update(Message::OverwriteChoiceMade { id, choice })
+        shell.update(overwrite_click(shell, id, choice))
+    }
+
+    /// What a click on the question about overwriting for tab `id` sends. Without one, it is a
+    /// click that counts for nothing.
+    pub(crate) fn overwrite_click(shell: &Shell, id: TabId, choice: OverwriteChoice) -> Message {
+        let path = shell.questions.iter().find_map(|question| match question {
+            Question::Overwrite(save) if save.id == id => Some(save.path.clone()),
+            _ => None,
+        });
+        let path = path.unwrap_or_default();
+        Message::OverwriteChoiceMade { id, path, choice }
     }
 
     fn offers_reload(shell: &Shell) -> bool {
@@ -9513,6 +9541,7 @@ mod tests {
         assert_eq!(overwrite_question(&shell), Some(second));
         let task = shell.update(Message::OverwriteChoiceMade {
             id: first,
+            path: path_of(&shell, first),
             choice: OverwriteChoice::Overwrite,
         });
         assert_eq!(task.units(), 0, "nothing is written");
@@ -9690,8 +9719,7 @@ mod tests {
         shell.ask(
             Question::Overwrite(PendingOverwrite {
                 id: id + 100,
-                title: "closed.txt".into(),
-                path: None,
+                path: PathBuf::from("/tmp/closed.txt"),
                 look: None,
             }),
             false,
@@ -9892,6 +9920,29 @@ mod tests {
         assert_eq!(overwrite_question(&shell), Some(id));
         written(&mut shell, id);
         assert_eq!(overwrite_question(&shell), None);
+    }
+
+    #[test]
+    fn the_bar_speaks_of_the_file_that_overwrite_writes() {
+        // The tab's own file has bytes that could not be read, and the question is about
+        // the one that it is on its way to (#538).
+        let (mut shell, _) = Shell::new();
+        let id = open_unreadable(&mut shell, "/tmp/old.txt");
+        let pick = |shell: &mut Shell, id, path: &str| {
+            let path = Some(PathBuf::from(path));
+            let _ = shell.update(Message::SavePicked { id, path });
+        };
+        pick(&mut shell, id, "/tmp/new.txt");
+        let _ = shell.update(Message::Core(core::Message::NewTab));
+        let _ = shell.update(Message::Edit(paste("second")));
+        let other = shell.core.active_doc().id;
+        pick(&mut shell, other, "/tmp/new.txt");
+        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        assert!(shows(
+            &shell,
+            "\u{201c}new.txt\u{201d} changed on disk since you opened it. Overwrite it?"
+        ));
     }
 
     #[test]
@@ -10269,6 +10320,246 @@ mod tests {
         let (mut shell, _) = Shell::new();
         open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "hello");
         (shell, path, dir)
+    }
+
+    /// The user types `text` in a new tab and picks `path` for it. Returns the tab, and
+    /// what the app hears of the write, if it has not to wait.
+    fn save_new_tab_as(shell: &mut Shell, path: &Path, text: &str) -> (TabId, Vec<Message>) {
+        let _ = shell.update(Message::Core(core::Message::NewTab));
+        let _ = shell.update(Message::Edit(paste(text)));
+        let id = shell.core.active_doc().id;
+        let path = Some(path.to_path_buf());
+        (id, finish(shell.update(Message::SavePicked { id, path })))
+    }
+
+    /// The app hears of `running`, and of all that follows from it.
+    fn hear_all(shell: &mut Shell, mut running: Vec<Message>) {
+        while let Some(message) = running.pop() {
+            running.extend(finish(shell.update(message)));
+        }
+    }
+
+    /// The saves in `running` were not done after all, and left no file.
+    fn fail(mut running: Vec<Message>) -> Vec<Message> {
+        for message in &mut running {
+            if let Message::Saved { path, result, .. } = message {
+                let _ = std::fs::remove_file(path);
+                *result = Err(NotSaved::Failed("disk full".into()));
+            }
+        }
+        running
+    }
+
+    /// While the save `running` of the tab at `index` to `path` has not been heard of, a new
+    /// tab saves there too, and Ctrl+S in the first one asks. Returns the look at the file.
+    fn ask_behind_a_second_tab(shell: &mut Shell, index: usize, path: &Path) -> Vec<Message> {
+        let (_, waiting) = save_new_tab_as(shell, path, "second");
+        assert!(waiting.is_empty(), "it waits for the first one");
+        let _ = shell.update(Message::TabSelected(index));
+        let id = shell.core.active_doc().id;
+        let look = finish(shell.update(Message::Core(core::Message::SaveRequested)));
+        assert_eq!(overwrite_question(shell), Some(id));
+        look
+    }
+
+    #[test]
+    fn overwrite_asked_while_save_as_is_running_is_about_the_new_file() {
+        // Regression (#609): the question took the tab's file, and a new tab has none while its
+        // "Save As" is running. So nobody looked at the new file, and "Overwrite" wrote over
+        // what another program had put there since the question came up.
+        let (mut shell, _, dir) = open_a_real_file();
+        let path = dir.path().join("b.txt");
+        let (first, running) = save_new_tab_as(&mut shell, &path, "one");
+        let look = ask_behind_a_second_tab(&mut shell, 1, &path);
+        deliver(&mut shell, look);
+        hear_all(&mut shell, running); // both saves end
+        // As long as the first text, so that the app reads it when the watch reports it (#309).
+        write_with_time(&path, "two", std::time::UNIX_EPOCH);
+        check_file(&mut shell, &path);
+        let written = finish(answer_overwrite(&mut shell, OverwriteChoice::Overwrite));
+        hear_all(&mut shell, written);
+        assert_eq!(std::fs::read_to_string(&path).expect("b.txt"), "two");
+        assert_eq!(overwrite_question(&shell), Some(first), "it asks again");
+    }
+
+    #[test]
+    fn overwrite_writes_the_file_of_the_question_and_not_the_one_the_tab_has() {
+        // The tab's own file is not the one in the question, because its "Save As" has not
+        // been heard of yet (#538).
+        let (mut shell, _, dir) = open_a_real_file();
+        let id = shell.core.active_doc().id;
+        let old = path_of(&shell, id);
+        let before = std::fs::read_to_string(&old).expect("the old file");
+        let path = dir.path().join("b.txt");
+        let _ = shell.update(Message::Edit(paste("mine ")));
+        let text = shell.core.active_doc().content().to_string();
+        let picked = Some(path.clone());
+        let mut running = finish(shell.update(Message::SavePicked { id, path: picked }));
+        let look = ask_behind_a_second_tab(&mut shell, 0, &path);
+        deliver(&mut shell, look);
+        running.extend(finish(answer_overwrite(
+            &mut shell,
+            OverwriteChoice::Overwrite,
+        )));
+        hear_all(&mut shell, running);
+        assert_eq!(std::fs::read_to_string(&old).expect("the old file"), before);
+        assert_eq!(std::fs::read_to_string(&path).expect("b.txt"), text);
+    }
+
+    #[test]
+    fn a_click_on_the_question_about_another_file_of_the_tab_does_nothing() {
+        // Regression (#609): the answer named only the tab, so a click on the question about
+        // `b.txt` answered the one about `a.txt` that had just taken its place, and wrote over
+        // another program's text.
+        let (mut shell, a, dir) = open_a_real_file();
+        let b = dir.path().join("b.txt");
+        let _ = shell.update(Message::Edit(paste("mine ")));
+        let id = shell.core.active_doc().id;
+        let picked = Some(b.clone());
+        let mut running = finish(shell.update(Message::SavePicked { id, path: picked }));
+        let look = ask_behind_a_second_tab(&mut shell, 0, &b);
+        deliver(&mut shell, look);
+        // The "Save As" fails after all, and the question about b.txt stays.
+        running = fail(running);
+        hear_all(&mut shell, running);
+        let click = overwrite_click(&shell, id, OverwriteChoice::Overwrite);
+        write_with_time(&a, "theirs", std::time::UNIX_EPOCH);
+        let _ = shell.update(Message::TabSelected(0));
+        // The save finds the other text, and the question about a.txt takes the old one's place.
+        let held_back = finish(shell.update(Message::Core(core::Message::SaveRequested)));
+        let mut late: Vec<_> = held_back
+            .into_iter()
+            .flat_map(|message| finish(shell.update(message)))
+            .collect();
+        assert_eq!(overwrite_question(&shell), Some(id));
+        late.extend(finish(shell.update(click)));
+        hear_all(&mut shell, late);
+        assert_eq!(std::fs::read_to_string(&a).expect("a.txt"), "theirs");
+        let is_about_a = |q: &Question| matches!(q, Question::Overwrite(save) if save.path == a);
+        assert!(shell.questions.iter().any(is_about_a), "it is not answered");
+    }
+
+    #[test]
+    fn overwrite_leaves_another_file_alone_that_has_changed_since_the_question() {
+        // The question is about b.txt, and the tab is at its own file again, because the
+        // "Save As" has failed (#538). All that the app knows of b.txt is how it looked.
+        let (mut shell, _, dir) = open_a_real_file();
+        let b = dir.path().join("b.txt");
+        let _ = shell.update(Message::Edit(paste("mine ")));
+        let id = shell.core.active_doc().id;
+        let picked = Some(b.clone());
+        let running = finish(shell.update(Message::SavePicked { id, path: picked }));
+        let look = ask_behind_a_second_tab(&mut shell, 0, &b);
+        deliver(&mut shell, look);
+        hear_all(&mut shell, fail(running)); // the second tab writes b.txt
+        write_with_time(&b, "theirs", std::time::UNIX_EPOCH);
+        let written = finish(answer_overwrite(&mut shell, OverwriteChoice::Overwrite));
+        hear_all(&mut shell, written);
+        assert_eq!(std::fs::read_to_string(&b).expect("b.txt"), "theirs");
+        let error = shell.error.as_deref().expect("a message");
+        assert!(error.contains("another program has changed"), "{error}");
+    }
+
+    #[test]
+    fn overwrite_asks_again_about_another_file_that_the_app_has_not_looked_at() {
+        // Both saves fail, and the look at b.txt has not come back (#538). The click comes
+        // before or after the second one fails, and another program writes b.txt.
+        for clicks_early in [false, true] {
+            let (mut shell, _, dir) = open_a_real_file();
+            let b = dir.path().join("b.txt");
+            let _ = shell.update(Message::Edit(paste("mine ")));
+            let text = shell.core.active_doc().content().to_string();
+            let id = shell.core.active_doc().id;
+            let picked = Some(b.clone());
+            let running = finish(shell.update(Message::SavePicked { id, path: picked }));
+            let (_, waiting) = save_new_tab_as(&mut shell, &b, "second");
+            assert!(waiting.is_empty());
+            let _ = shell.update(Message::TabSelected(0));
+            let _late = finish(shell.update(Message::Core(core::Message::SaveRequested)));
+            let second = fail(running).into_iter();
+            let second: Vec<_> = second
+                .flat_map(|message| finish(shell.update(message)))
+                .collect();
+            let mut click = || finish(answer_overwrite(&mut shell, OverwriteChoice::Overwrite));
+            let early = clicks_early.then(&mut click);
+            let second = fail(second);
+            write_with_time(&b, "theirs", std::time::UNIX_EPOCH);
+            let look = early.unwrap_or_else(click);
+            hear_all(&mut shell, second);
+            hear_all(&mut shell, look);
+            assert_eq!(std::fs::read_to_string(&b).expect("b.txt"), "theirs");
+            assert_eq!(overwrite_question(&shell), Some(id), "it asks again");
+            if clicks_early {
+                continue; // that look is older than the text of the other program (#628)
+            }
+            let written = finish(answer_overwrite(&mut shell, OverwriteChoice::Overwrite));
+            hear_all(&mut shell, written);
+            assert_eq!(std::fs::read_to_string(&b).expect("b.txt"), text);
+        }
+    }
+
+    #[test]
+    fn overwrite_after_only_the_apps_own_saves_asks_once_for_a_tab_with_a_file() {
+        // The tab has another file while its "Save As" is running (#609). A question about
+        // that one did not learn what the app itself then wrote to the new file.
+        let (mut shell, _, dir) = open_a_real_file();
+        let path = dir.path().join("b.txt");
+        let _ = shell.update(Message::Edit(paste("mine ")));
+        let id = shell.core.active_doc().id;
+        let picked = Some(path.clone());
+        let running = finish(shell.update(Message::SavePicked { id, path: picked }));
+        let look = ask_behind_a_second_tab(&mut shell, 0, &path);
+        deliver(&mut shell, look);
+        hear_all(&mut shell, running);
+        let written = finish(answer_overwrite(&mut shell, OverwriteChoice::Overwrite));
+        hear_all(&mut shell, written);
+        assert_eq!(overwrite_question(&shell), None, "it does not ask again");
+        assert_eq!(std::fs::read_to_string(&path).expect("b.txt"), "mine hello");
+    }
+
+    #[test]
+    fn a_question_about_the_old_file_makes_way_for_one_about_the_new_file() {
+        // The app asks about a.txt while the picker of "Save As" is still open, and then
+        // about b.txt, which was picked. The first question stayed and took the answer (#609).
+        // With the look at its file it asked once more than needed. Without it, "Overwrite"
+        // wrote over what another program had put in b.txt.
+        for other_writes in [false, true] {
+            let (mut shell, a, dir) = open_a_real_file();
+            let path = dir.path().join("b.txt");
+            let id = shell.core.active_doc().id;
+            let _ = shell.update(Message::Edit(paste("mine ")));
+            let _ = shell.update(Message::SaveAs); // the picker is open from here on
+            write_with_time(&a, "changed", std::time::UNIX_EPOCH);
+            check_file(&mut shell, &a);
+            let look = finish(shell.update(Message::Core(core::Message::SaveRequested)));
+            assert_eq!(overwrite_question(&shell), Some(id));
+            if !other_writes {
+                deliver(&mut shell, look); // else the drive has not answered yet
+            }
+            let picked = Some(path.clone());
+            let running = finish(shell.update(Message::SavePicked { id, path: picked }));
+            let look = ask_behind_a_second_tab(&mut shell, 0, &path);
+            deliver(&mut shell, look);
+            hear_all(&mut shell, running);
+            if other_writes {
+                // As long as the text of the first save, so that the app reads it (#309).
+                write_with_time(&path, "their hello", std::time::UNIX_EPOCH);
+                check_file(&mut shell, &path);
+            }
+            let written = finish(answer_overwrite(&mut shell, OverwriteChoice::Overwrite));
+            hear_all(&mut shell, written);
+            let (text, asked) = if other_writes {
+                ("their hello", Some(id))
+            } else {
+                ("mine hello", None)
+            };
+            assert_eq!(std::fs::read_to_string(&path).expect("b.txt"), text);
+            assert_eq!(
+                overwrite_question(&shell),
+                asked,
+                "other_writes: {other_writes}"
+            );
+        }
     }
 
     #[test]
@@ -10857,8 +11148,8 @@ mod tests {
             assert_eq!(shell.error, None);
 
             let choice = OverwriteChoice::Overwrite;
-            let has_ended =
-                update_and_finish(&mut shell, Message::OverwriteChoiceMade { id, choice });
+            let click = overwrite_click(&shell, id, choice);
+            let has_ended = update_and_finish(&mut shell, click);
             assert_eq!(text_in(&path).as_deref(), Some("mine, hello"), "{act}");
             assert_eq!(has_ended, start == "Save all", "{act}");
             let is_open = shell.core.docs.iter().any(|doc| doc.id == id);
@@ -10872,7 +11163,11 @@ mod tests {
             let (mut shell, path, _dir) = open_a_real_file();
             let id = shell.core.active_doc().id;
             let choice = OverwriteChoice::Overwrite;
-            let overwrite = || Message::OverwriteChoiceMade { id, choice };
+            let overwrite = || Message::OverwriteChoiceMade {
+                id,
+                path: path.clone(),
+                choice,
+            };
             let _ = shell.update(Message::Edit(paste("mine, ")));
             // A log grows, and the app does not read it again for each new line (#309). After
             // "Keep mine", one question is enough all the same.
@@ -11041,7 +11336,8 @@ mod tests {
                 let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
             }
             let (id, choice) = (first, OverwriteChoice::Overwrite);
-            update_and_finish(&mut shell, Message::OverwriteChoiceMade { id, choice });
+            let click = overwrite_click(&shell, id, choice);
+            update_and_finish(&mut shell, click);
             assert_eq!(overwrite_question(&shell), None);
             assert_eq!(text_in(&path).as_deref(), Some("hello"));
         }
@@ -11067,7 +11363,8 @@ mod tests {
             }
             let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
             let choice = OverwriteChoice::Overwrite;
-            update_and_finish(&mut shell, Message::OverwriteChoiceMade { id, choice });
+            let click = overwrite_click(&shell, id, choice);
+            update_and_finish(&mut shell, click);
             let (question, text) = match changes_again {
                 true => (Some(id), "their newest text"),
                 false => (None, "mine, hello"),
@@ -11103,7 +11400,7 @@ mod tests {
             }
             assert_eq!(overwrite_question(&shell), Some(id));
             let choice = OverwriteChoice::Overwrite;
-            let overwrite = Message::OverwriteChoiceMade { id, choice };
+            let overwrite = overwrite_click(&shell, id, choice);
             assert!(!update_and_finish(&mut shell, overwrite.clone()));
             assert_eq!(text_in(&path).as_deref(), Some("their newer text"));
             assert_eq!(overwrite_question(&shell), Some(id), "a new version");
@@ -11146,7 +11443,8 @@ mod tests {
         deliver(&mut shell, slow);
         assert_eq!(text_in(&other).as_deref(), Some("another"));
         let choice = OverwriteChoice::Overwrite;
-        update_and_finish(&mut shell, Message::OverwriteChoiceMade { id, choice });
+        let click = overwrite_click(&shell, id, choice);
+        update_and_finish(&mut shell, click);
         assert_eq!(overwrite_question(&shell), None, "one answer is enough");
         assert_eq!(text_in(&path).as_deref(), Some("mine, hello"));
     }
@@ -11333,11 +11631,13 @@ mod tests {
                     15 if !is_loading => file.send(Message::Core(core::Message::SaveRequested), false),
                     16 if !is_loading && overwrite_question(&file.shell).is_some() => {
                         let choice = OverwriteChoice::Overwrite;
-                        file.send(Message::OverwriteChoiceMade { id, choice }, true);
+                        let click = overwrite_click(&file.shell, id, choice);
+                        file.send(click, true);
                     }
                     17 => {
                         let choice = OverwriteChoice::Cancel;
-                        file.send(Message::OverwriteChoiceMade { id, choice }, false);
+                        let click = overwrite_click(&file.shell, id, choice);
+                        file.send(click, false);
                     }
                     18 | 19 if !is_saving && file.on_disk().is_some() => {
                         file.send(Message::Core(core::Message::ReloadFromDisk { id }), false);
@@ -11777,7 +12077,9 @@ mod tests {
                     format!("reopen {}", name(&load.file.path))
                 }
                 Question::Load(load) => format!("load {}", name(&load.file.path)),
-                Question::Overwrite(save) => format!("overwrite {}", save.title),
+                Question::Overwrite(save) => {
+                    format!("overwrite {}", core::text::basename(&save.path))
+                }
             };
             shell.questions.iter().map(in_short).collect()
         }
@@ -11814,6 +12116,7 @@ mod tests {
                 },
                 Question::Overwrite(save) => Message::OverwriteChoiceMade {
                     id: save.id,
+                    path: save.path.clone(),
                     choice: match answer {
                         Answer::Yes => OverwriteChoice::Overwrite,
                         Answer::No | Answer::Cancel => OverwriteChoice::Cancel,
@@ -12206,7 +12509,7 @@ mod tests {
                             QuitChoice::Cancel => self.quits = false,
                         }
                     }
-                    Message::OverwriteChoiceMade { id, choice } => {
+                    Message::OverwriteChoiceMade { id, choice, .. } => {
                         is_answer = true;
                         if let OverwriteChoice::Cancel = choice {
                             self.may_stay_open(*id);
@@ -12281,7 +12584,7 @@ mod tests {
                     if let Question::Overwrite(save) = question {
                         let id = save.id;
                         let is_covered = core.is_unsaved(id) || core.is_being_saved(id);
-                        prop_assert!(is_covered, "{} can close after {sent}", save.title);
+                        prop_assert!(is_covered, "{:?} can close after {sent}", save.path);
                     }
                 }
                 // The other way round, no tab waits for a question that is not there. There is no
@@ -12575,9 +12878,9 @@ mod tests {
             /// Who may write over a file once, whatever is in it: the tab that has picked it,
             /// because the system's picker asks about that.
             picks: HashSet<(TabId, PathBuf)>,
-            /// The tabs that got "Overwrite", after which they may write over what other tabs
-            /// have saved. One tab can get it for two files before it has written the first.
-            overwrites: HashSet<TabId>,
+            /// The tabs that got "Overwrite" for a file, after which they may write over what
+            /// other tabs have saved there, once.
+            overwrites: HashSet<(TabId, PathBuf)>,
         }
 
         impl World {
@@ -12645,9 +12948,16 @@ mod tests {
                     | Message::Core(core::Message::QuitRequested)
                     | Message::Core(core::Message::SaveRequested)
                     | Message::SaveAs => self.discarded_all.clear(),
-                    Message::OverwriteChoiceMade { id, choice } => match choice {
+                    Message::OverwriteChoiceMade { id, choice, .. } => match choice {
                         OverwriteChoice::Overwrite => {
-                            self.overwrites.insert(*id);
+                            let asked = |question: &Question| match question {
+                                Question::Overwrite(save) if save.id == *id => {
+                                    Some((*id, save.path.clone()))
+                                }
+                                _ => None,
+                            };
+                            self.overwrites
+                                .extend(self.shell.questions.iter().find_map(asked));
                             self.discarded_all.clear();
                             let texts = self.asked_about.get(id).into_iter().flatten();
                             self.agreed.extend(texts.cloned());
@@ -12715,13 +13025,14 @@ mod tests {
                         continue;
                     };
                     let is_picked = self.picks.remove(&(*id, path.clone()));
+                    let is_overwrite = self.overwrites.remove(&(*id, path.clone()));
                     let Some(old) = before.2.get(path) else {
                         continue;
                     };
                     let new = &files[path];
                     let is_gone = |p: &char| !new.contains(*p) && !self.undone.contains(p);
                     let gone = Vec::from_iter(pieces(old).filter(is_gone));
-                    let is_agreed = is_picked || gone.is_empty() || self.overwrites.contains(id);
+                    let is_agreed = is_picked || gone.is_empty() || is_overwrite;
                     prop_assert!(is_agreed, "{gone:?} is overwritten after {sent}");
                     let is_other = old.starts_with("other ") && old != new;
                     let is_agreed = is_picked || self.agreed.contains(old);
@@ -12786,8 +13097,9 @@ mod tests {
                     Step::Quit => Message::Core(core::Message::QuitRequested),
                     Step::Answer(button) => match self.shell.questions.front() {
                         Some(Question::Overwrite(save)) if button == 3 => {
-                            let (id, choice) = (save.id, OverwriteChoice::SaveAs);
-                            Message::OverwriteChoiceMade { id, choice }
+                            let (id, path) = (save.id, save.path.clone());
+                            let choice = OverwriteChoice::SaveAs;
+                            Message::OverwriteChoiceMade { id, path, choice }
                         }
                         Some(_) => {
                             let by = match button {
@@ -12810,29 +13122,6 @@ mod tests {
                     }
                     Step::OtherProgramWrites(file) => {
                         let path = self.dir.path().join(FILES[file]);
-                        // Left out, #609: it writes to another file while the app asks and has
-                        // not looked at a file for that question. A question that came up before
-                        // the tab had a file never gets that look, and then "Overwrite" writes
-                        // over what has come since.
-                        let is_unseen = |question: &Question| match question {
-                            Question::Overwrite(save) => {
-                                save.look.is_none() && save.path.as_ref() != Some(&path)
-                            }
-                            _ => false,
-                        };
-                        // Left out, #608: it writes between a save and the news of that save. A
-                        // save that waits for the first one to a new file does not look at it,
-                        // and writes over what is there. This leaves out more than that, because
-                        // a tab that has the file already does look.
-                        let is_saved = |message: &Message| match message {
-                            Message::Saved { path: saved, .. } => *saved == path,
-                            _ => false,
-                        };
-                        if self.shell.questions.iter().any(is_unseen)
-                            || self.results.iter().any(is_saved)
-                        {
-                            return Ok(());
-                        }
                         // A time of its own, however coarse the clock of the drive is.
                         let time = std::time::Duration::from_secs(n as u64);
                         write_with_time(&path, &format!("other {n}"), std::time::UNIX_EPOCH + time);
@@ -12853,9 +13142,14 @@ mod tests {
             /// app. That has to work.
             fn finish(&mut self) -> Result<(), TestCaseError> {
                 for n in 0..200 {
+                    // "Overwrite" about a file that the app has not looked at yet asks again
+                    // (#538), so the user waits for what is on its way.
+                    let waits = matches!(self.shell.questions.front(),
+                        Some(Question::Overwrite(save)) if save.look.is_none())
+                        && !self.results.is_empty();
                     let next = if self.has_quit {
                         return Ok(());
-                    } else if !self.shell.questions.is_empty() {
+                    } else if !waits && !self.shell.questions.is_empty() {
                         answer(&self.shell, Answer::Yes)
                     } else if let Some(id) = self.pickers.pop() {
                         let path = Some(self.dir.path().join(format!("{n}.txt")));
@@ -12901,6 +13195,7 @@ mod tests {
                 let both = [new_file(file), new_file(file)].concat();
                 [both, vec![SelectTab(1), Save]].concat()
             };
+            let elsewhere = vec![Type, SaveAs, Pick(0, Some(2))];
             // Another program changes the file of a tab, and the app asks. It hears of the save
             // and of the look at the file that follows it first. Then the file changes again.
             let heard = [Hear(0), Hear(0), OtherProgramWrites(1)];
@@ -12913,6 +13208,8 @@ mod tests {
                 // The first save fails while the app asks.
                 Just([two_saves(2), vec![Hear(0)]].concat()),
                 Just(two_saves(1)),
+                // The same, but the first tab has a file, and keeps it when its save fails.
+                Just([elsewhere, new_file(2).to_vec(), vec![SelectTab(0), Save]].concat()),
                 Just(changed),
                 Just(quits),
             ];
@@ -14508,8 +14805,7 @@ mod ui_tests {
         shell.ask(
             Question::Overwrite(PendingOverwrite {
                 id,
-                title: "note.txt".into(),
-                path: None,
+                path: PathBuf::from("/tmp/note.txt"),
                 look: None,
             }),
             false,
@@ -14524,6 +14820,7 @@ mod ui_tests {
                 [Message::OverwriteChoiceMade {
                     id: named,
                     choice: OverwriteChoice::SaveAs,
+                    ..
                 }] if named == id
             ),
             "not the message for the active tab, got {messages:?}"
@@ -14744,8 +15041,7 @@ mod ui_tests {
         shell.ask(
             Question::Overwrite(PendingOverwrite {
                 id,
-                title: "a file with quite a long name, as they often are.txt".into(),
-                path: None,
+                path: PathBuf::from("/tmp/a file with quite a long name, as they often are.txt"),
                 look: None,
             }),
             false,

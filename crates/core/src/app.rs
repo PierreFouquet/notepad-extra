@@ -896,32 +896,6 @@ mod tests {
     }
 
     #[test]
-    fn a_save_of_the_blank_tab_does_not_reach_the_file_that_took_its_place() {
-        let mut s = State::default();
-        let blank = s.active_doc().id;
-        update(&mut s, Message::SaveRequested);
-        load(&mut s, "/tmp/a.txt", "a");
-        assert_eq!(
-            save_as(&mut s, blank, "/tmp/note.txt"),
-            [],
-            "nothing is written"
-        );
-        assert_eq!(s.docs.len(), 1);
-        assert_eq!(s.active_doc().title(), "a.txt");
-
-        // If the empty text is being written when the file comes, the blank tab stays.
-        let mut s = State::default();
-        let blank = s.active_doc().id;
-        let save = save_as(&mut s, blank, "/tmp/note.txt");
-        load(&mut s, "/tmp/a.txt", "a");
-        update(&mut s, write_done(&save));
-        let tabs: Vec<_> = (s.docs.iter())
-            .map(|d| (d.title().into_owned(), d.content()))
-            .collect();
-        assert_eq!(tabs, [("note.txt".into(), ""), ("a.txt".into(), "a")]);
-    }
-
-    #[test]
     fn an_edit_makes_a_clean_document_unsaved() {
         let mut s = State::default();
         assert_eq!(update(&mut s, Message::Edited("a".into())), []);
@@ -1629,26 +1603,20 @@ mod tests {
 
     #[test]
     fn every_core_rewrite_of_the_same_random_messages_is_announced() {
-        // The coverage check runs the random test with one case only (ADR-0105).
-        use proptest::strategy::ValueTree;
-        let mut runner = proptest::test_runner::TestRunner::deterministic();
-        let strategy = prop::collection::vec(arb_message(), 0..80);
-        for _ in 0..60 {
-            let seq = strategy.new_tree(&mut runner).unwrap().current();
-            check_the_announced_edits(seq.clone()).unwrap_or_else(|e| panic!("{e} after {seq:?}"));
-        }
+        check_the_same_rows(
+            60,
+            prop::collection::vec(arb_message(), 0..80),
+            check_the_announced_edits,
+        );
     }
 
     #[test]
     fn the_find_bar_is_right_after_the_same_random_messages_as_every_time() {
-        // The coverage check runs the random test with one case only (ADR-0105).
-        use proptest::strategy::ValueTree;
-        let mut runner = proptest::test_runner::TestRunner::deterministic();
-        let strategy = prop::collection::vec(arb_find_message(), 0..80);
-        for _ in 0..60 {
-            let seq = strategy.new_tree(&mut runner).unwrap().current();
-            check_the_find_bar(seq.clone()).unwrap_or_else(|e| panic!("{e} after {seq:?}"));
-        }
+        check_the_same_rows(
+            60,
+            prop::collection::vec(arb_find_message(), 0..80),
+            check_the_find_bar,
+        );
     }
 
     #[test]
@@ -2090,14 +2058,11 @@ mod tests {
 
     #[test]
     fn cached_totals_match_a_recount_after_the_same_random_steps_as_every_time() {
-        // The coverage check runs the random test with one case only (ADR-0105).
-        use proptest::strategy::ValueTree;
-        let mut runner = proptest::test_runner::TestRunner::deterministic();
-        let strategy = prop::collection::vec(arb_rewrite(), 0..40);
-        for _ in 0..60 {
-            let steps = strategy.new_tree(&mut runner).unwrap().current();
-            check_the_totals(steps.clone()).unwrap_or_else(|e| panic!("{e} after {steps:?}"));
-        }
+        check_the_same_rows(
+            60,
+            prop::collection::vec(arb_rewrite(), 0..40),
+            check_the_totals,
+        );
     }
 
     proptest! {

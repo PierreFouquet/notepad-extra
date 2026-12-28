@@ -357,6 +357,32 @@ mod tests {
     }
 
     #[test]
+    fn a_save_of_the_blank_tab_does_not_reach_the_file_that_took_its_place() {
+        let mut s = State::default();
+        let blank = s.active_doc().id;
+        update(&mut s, Message::SaveRequested);
+        load(&mut s, "/tmp/a.txt", "a");
+        assert_eq!(
+            save_as(&mut s, blank, "/tmp/note.txt"),
+            [],
+            "nothing is written"
+        );
+        assert_eq!(s.docs.len(), 1);
+        assert_eq!(s.active_doc().title(), "a.txt");
+
+        // If the empty text is being written when the file comes, the blank tab stays.
+        let mut s = State::default();
+        let blank = s.active_doc().id;
+        let save = save_as(&mut s, blank, "/tmp/note.txt");
+        load(&mut s, "/tmp/a.txt", "a");
+        update(&mut s, write_done(&save));
+        let tabs: Vec<_> = (s.docs.iter())
+            .map(|d| (d.title().into_owned(), d.content()))
+            .collect();
+        assert_eq!(tabs, [("note.txt".into(), ""), ("a.txt".into(), "a")]);
+    }
+
+    #[test]
     fn a_blank_tab_whose_encoding_was_picked_does_not_count_as_untouched() {
         // The other tests of `is_pristine_blank` use a tab that nobody has touched.
         // There all three of its conditions hold, so an `||` in place of the `&&`

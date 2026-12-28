@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-12-27
 Issue: #204
-Governs: crates/iced/build.rs, crates/iced/src/licences.rs
+Governs: crates/core/src/app/opening.rs, crates/iced/build.rs, crates/iced/src/licences.rs
 
 ## Context
 

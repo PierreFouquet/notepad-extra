@@ -100,7 +100,7 @@ belongs to its file, so switching away and back changes nothing.
 - Start, new and opened files: `app::tests::starts_with_one_blank_untitled_tab`,
   `tests::new_tab_adds_and_focuses_a_blank_buffer`, `ui_tests::clicking_new_opens_a_second_tab`,
   `app::opening::tests::opening_into_an_untouched_blank_tab_reuses_it`,
-  `app::tests::a_save_of_the_blank_tab_does_not_reach_the_file_that_took_its_place`,
+  `app::opening::tests::a_save_of_the_blank_tab_does_not_reach_the_file_that_took_its_place`,
   `app::opening::tests::opening_after_edit_adds_a_tab`,
   `app::opening::tests::dropping_many_files_reuses_the_blank_once_then_appends`,
   `app::opening::tests::a_blank_tab_whose_encoding_was_picked_does_not_count_as_untouched`.

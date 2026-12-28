@@ -3,6 +3,8 @@
 
 use super::saving::file_of;
 use super::*;
+use proptest::strategy::{Strategy, ValueTree};
+use proptest::test_runner::{TestCaseError, TestRunner};
 
 /// The file at `path` was read and holds `content`, as UTF-8 and without a byte that
 /// could not be read. `disk` is its fingerprint.
@@ -342,4 +344,18 @@ pub(super) fn writes(fx: &[Effect]) -> Vec<(&str, &str)> {
 pub(super) fn type_and_save(state: &mut State, text: &str) -> Vec<Effect> {
     update(state, Message::Edited(text.into()));
     update(state, Message::SaveRequested)
+}
+
+/// Runs the `check` of a random test on `count` random rows, which are the same every time. The
+/// coverage check runs the random tests with one case only (ADR-0105).
+pub(super) fn check_the_same_rows<Row: Clone + std::fmt::Debug>(
+    count: usize,
+    rows: impl Strategy<Value = Row>,
+    check: impl Fn(Row) -> Result<(), TestCaseError>,
+) {
+    let mut runner = TestRunner::deterministic();
+    for _ in 0..count {
+        let row = rows.new_tree(&mut runner).unwrap().current();
+        check(row.clone()).unwrap_or_else(|e| panic!("{e} after {row:?}"));
+    }
 }

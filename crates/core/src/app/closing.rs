@@ -2424,12 +2424,6 @@ mod tests {
 
     #[test]
     fn no_text_is_lost_in_the_same_random_saves_as_every_time() {
-        // The coverage check runs the test above with one case only (ADR-0105).
-        use proptest::strategy::ValueTree;
-        let mut runner = proptest::test_runner::TestRunner::deterministic();
-        for _ in 0..2000 {
-            let steps = steps().new_tree(&mut runner).unwrap().current();
-            play(&steps).unwrap_or_else(|e| panic!("{e} after {steps:?}"));
-        }
+        check_the_same_rows(2000, steps(), |steps| play(&steps));
     }
 }

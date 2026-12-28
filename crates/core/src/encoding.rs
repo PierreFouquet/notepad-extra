@@ -1564,9 +1564,9 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
             }
         }
 
-        /// The decoders that take the bytes over, the ones that borrow them and the
-        /// simple ones all give the same text, encoding and error, for any bytes
-        /// and every encoding in the list. Many of the random bytes start with a BOM, or
+        /// The app's decoders, which take the bytes over, and the simple ones, which
+        /// borrow them, give the same text, encoding and error, for any bytes and
+        /// every encoding in the list. Many of the random bytes start with a BOM, or
         /// are UTF-8 that may be cut off, so that every branch is reached often.
         #[test]
         fn owned_and_borrowed_decoders_agree(

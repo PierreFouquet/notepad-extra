@@ -381,7 +381,7 @@ impl Document {
         self.content = text;
         self.eol = eol;
         self.encoding = encoding;
-        self.history = History::new(); // the loaded text is the saved one
+        self.history = History::new();
         self.disk_status = DiskStatus::InSync;
         self.disk = disk;
         self.revision += 1;

@@ -139,9 +139,9 @@ fn common_suffix(a: &[u8], b: &[u8]) -> usize {
 /// How many undo steps are kept. After that the oldest ones are dropped (ADR-0124).
 const MAX_UNDO: usize = 500;
 
-/// One undo step: an [`Edit`] and a number that is never used again. The saved
-/// state is remembered by this number. It stays the same when more typing joins the
-/// step, and every new step gets a new one.
+/// One undo step: an [`Edit`] and a number that is never used again. The shell
+/// remembers its replacements by it ([`crate::Document::next_steps`]). It stays the
+/// same when more typing joins the step, and every new step gets a new one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Entry {
     edit: Edit,
@@ -912,9 +912,8 @@ mod tests {
 
     #[test]
     fn coalescing_appends_in_place_and_keeps_the_step_id() {
-        // More typing makes the step longer but does not replace it: the number
-        // stays, so the shell still knows the step, and only the new letter is
-        // added.
+        // More typing makes the step longer but does not replace it: a step keeps
+        // its number, and only the new letter is added.
         let mut h = History::new();
         let mut c = String::new();
         type_into(&mut h, &mut c, "a");

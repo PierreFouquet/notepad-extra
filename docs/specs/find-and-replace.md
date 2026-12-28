@@ -174,6 +174,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `app::find_bar::tests::case_sensitivity_toggle_changes_match_count`,
   `app::find_bar::tests::whole_word_toggle_restricts_matches`,
   `app::find_bar::tests::regex_toggle_enables_pattern_matching`,
+  `app::find_bar::tests::a_changed_search_option_selects_the_first_match`,
   `tests::toggling_a_search_option_reaches_the_core`.
 - Errors and limits: `app::find_bar::tests::invalid_regex_surfaces_error_without_panicking`,
   `find::tests::huge_pattern_hits_the_size_limit_gracefully`,

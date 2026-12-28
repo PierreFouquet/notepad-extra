@@ -768,6 +768,15 @@ mod tests {
     }
 
     #[test]
+    fn a_changed_search_option_selects_the_first_match() {
+        let mut s = State::default();
+        update(&mut s, Message::Edited("Foo foo".into()));
+        find_for(&mut s, "foo");
+        let toggle = Message::FindOptionToggled(FindOption::CaseSensitive);
+        assert_eq!(reveal(&update(&mut s, toggle)), Some((4, 7)));
+    }
+
+    #[test]
     fn whole_word_toggle_restricts_matches() {
         let mut s = State::default();
         update(&mut s, Message::Edited("cat category cat".into()));

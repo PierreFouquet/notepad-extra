@@ -13,13 +13,7 @@
 //! * whether the text is the same as the saved one ([`Document::dirty`]). A second
 //!   copy of the text is kept only while the two differ (ADR-0020).
 //!
-//! The text changes only through the methods of `Document`. A load counts
-//! everything once. An edit, undo, redo or replace gives one changed place, an
-//! [`Edit`], and only the lines it touches are counted again.
-//!
-//! Words can be counted line by line because no word contains a line break (UAX
-//! #29, rules WB3, WB3a and WB3b). So the words of a text are the words of its
-//! lines added up, and an edit only changes the counts of the lines it touches.
+//! The text changes only through the methods of `Document`.
 
 use crate::app::{DiskMeta, DiskStatus, Expected, Look, TabId};
 use crate::encoding::FileEncoding;
@@ -32,9 +26,9 @@ use unicode_segmentation::UnicodeSegmentation;
 
 /// One open document.
 ///
-/// The text is private. Read it with [`Document::content`], and change it only
-/// through [`Document::load`], [`Document::commit`], [`Document::undo`] and
-/// [`Document::redo`], which update everything that depends on it (ADR-0018).
+/// The text is private. Read it with [`Document::content`]. Only methods of
+/// `Document` change it, and they update everything that depends on it (ADR-0018).
+/// From outside the core, that happens through [`crate::update`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Document {
     pub id: TabId,
@@ -382,7 +376,7 @@ impl Document {
 
     /// Take `text` as the new content and as the saved text: a file is opened,
     /// reloaded after a change by another program, or reopened in another encoding.
-    /// This counts everything once and empties the history. `text` is moved and not
+    /// It empties the history and costs O(length of `text`). `text` is moved and not
     /// copied, and a clean document keeps no second copy (ADR-0020). The caller
     /// sets the path and the language, because a reload keeps them and a load does
     /// not.
@@ -427,10 +421,11 @@ impl Document {
     }
 
     /// The file now holds `text` in this `encoding`, so they are the saved ones. The
-    /// "•" goes if the document has not changed since [`Document::text_to_save`]. If
-    /// it has, `text` is moved here to compare with (#163). The copy of the older text
-    /// is dropped (ADR-0020).
+    /// "•" goes if the document has not changed since [`Document::text_to_save`].
+    /// `text` is taken by value, so it is not copied (#163).
     pub(crate) fn mark_saved(&mut self, text: String, encoding: FileEncoding) {
+        // The document may have changed during the save, so keep `text` to compare
+        // with (#163). `refresh_dirty` drops it again if it has not (ADR-0020).
         self.saved = Baseline {
             text: Some(text),
             encoding,
@@ -446,8 +441,7 @@ impl Document {
     /// `false`, and records nothing, if the text is the same, as after a mere move of the
     /// caret.
     ///
-    /// [`crate::History::diff_as_typed`] finds the one place that changed, and only the
-    /// lines there are counted again. `new_content` is moved and not copied (#126).
+    /// `new_content` is moved and not copied (#126).
     pub(crate) fn commit(&mut self, new_content: String) -> bool {
         let Some(edit) = self.history.diff_as_typed(&self.content, &new_content) else {
             return false;
@@ -494,7 +488,8 @@ impl Document {
     /// * line starts: those in the removed text go, those in the new text come in,
     ///   and all later ones move by the difference in length;
     /// * words: the touched lines are counted before and after. That is enough,
-    ///   because no word reaches over a line break (see the top of this file);
+    ///   because no word contains a line break (UAX #29, rules WB3, WB3a and WB3b):
+    ///   the words of a text are the words of its lines added up;
     /// * unsaved or not: worked out again, see [`Document::refresh_dirty`].
     ///
     /// The cost depends on the edit, the lines it touches and the number of lines

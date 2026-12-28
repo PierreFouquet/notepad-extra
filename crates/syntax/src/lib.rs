@@ -30,10 +30,11 @@ pub const PLAIN_TEXT: &str = "Plain Text";
 /// All languages, over 200, from the larger set of **`two-face`** (ADR-0063).
 /// Loaded once.
 ///
-/// It has to be the **`_no_newlines`** variant. iced's editor (cosmic-text) gives
-/// the highlighter each line *without* its `\n`, and this variant is made for that.
+/// Highlight each line *without* its `\n`: this set is made for that.
 pub fn syntax_set() -> &'static SyntaxSet {
     static SET: OnceLock<SyntaxSet> = OnceLock::new();
+    // It has to be the `_no_newlines` variant: iced's editor (cosmic-text) gives the
+    // highlighter each line without its `\n`.
     SET.get_or_init(two_face::syntax::extra_no_newlines)
 }
 
@@ -61,9 +62,6 @@ fn embedded_themes() -> &'static EmbeddedLazyThemeSet {
 ///
 /// * [`ThemeMode::Light`]: **InspiredGitHub**, the colours of GitHub's light theme.
 /// * [`ThemeMode::Dark`]: **Monokai Extended**.
-///
-/// The theme belongs to the built-in set ([`embedded_themes`]), which lives as long
-/// as the program, so the shell's highlighter can simply keep the reference.
 pub fn highlight_theme(mode: ThemeMode) -> &'static Theme {
     let name = match mode {
         ThemeMode::Light => EmbeddedThemeName::InspiredGithub,
@@ -95,7 +93,9 @@ const EXT_ALIASES: &[(&str, &str)] = &[
 /// The returned `&'static str` belongs to the [`syntax_set`], so it is cheap to
 /// keep on a document and to compare.
 ///
-/// Each step is one lookup in the [`Index`] (ADR-0154).
+/// The first lookup loads the languages, if nothing has yet, and builds an index of
+/// them, which takes a few milliseconds. After that, the cost does not depend on how
+/// many there are (ADR-0154).
 pub fn detect(path: &str) -> &'static str {
     let index = index();
     let name = basename(path);
@@ -194,7 +194,9 @@ fn basename(path: &str) -> &str {
 /// name picked in the list, becomes the same `&'static str` that [`detect`]
 /// returns, so the two can be compared and kept in the same way.
 ///
-/// One lookup (ADR-0154), with the same result as syntect's `find_syntax_by_name`.
+/// The first lookup loads the languages, if nothing has yet, and builds an index of
+/// them, which takes a few milliseconds. After that, the cost does not depend on how
+/// many there are (ADR-0154).
 pub fn canonical(name: &str) -> Option<&'static str> {
     if name == PLAIN_TEXT {
         return Some(PLAIN_TEXT);

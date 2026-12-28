@@ -136,8 +136,7 @@ impl Matcher {
             if !lf_cr.holds(found) {
                 return Some(found);
             }
-            // A `\r` follows, so this is inside the text and a character boundary.
-            from = found.start + 1;
+            from = resume_after(text, found);
         }
     }
 
@@ -282,48 +281,36 @@ impl Replacer for Expander<'_> {
 /// the editor reads a file, and `\r\n` goes first: in `\r\n\r\n` there is no `\n\r`.
 struct LfCr<'a> {
     text: &'a [u8],
-    /// The last `\n` that was looked at, and whether a `\r` behind it ends the same line.
-    known: Option<(usize, bool)>,
+    /// Where the last ending that was looked at begins, or the text.
+    ending: usize,
 }
 
 impl<'a> LfCr<'a> {
     fn new(text: &'a str) -> Self {
         LfCr {
             text: text.as_bytes(),
-            known: None,
+            ending: 0,
         }
     }
 
-    /// Whether `m` is empty and inside such an ending. Asked with matches from first to
-    /// last, all calls together walk through the text at most once.
+    /// Whether `m` is empty and inside such an ending. It has to be asked with matches from
+    /// first to last. Then all calls together walk through the text at most once.
     fn holds(&mut self, m: Match) -> bool {
-        let at = m.start;
-        if !m.is_empty() || self.text.get(at) != Some(&b'\r') {
+        let Some(lf) = m.start.checked_sub(1) else {
             return false;
-        }
-        if at == 0 || self.text[at - 1] != b'\n' {
+        };
+        if !m.is_empty() || !self.text[lf..].starts_with(b"\n\r") {
             return false;
         }
         // Where `\n` and `\r` take turns, they pair up from the first of them. So it
         // depends on whether that one is a `\n`.
-        let lf = at - 1;
         let mut first = lf;
-        let answer = loop {
-            if let Some((known, answer)) = self.known
-                && known == first
-            {
-                break answer;
-            }
-            let pair = first
-                .checked_sub(1)
-                .map(|i| (self.text[i], self.text[first]));
-            if !matches!(pair, Some((b'\r', b'\n') | (b'\n', b'\r'))) {
-                break self.text[first] == b'\n';
-            }
+        while first > self.ending && matches!(&self.text[first - 1..=first], b"\r\n" | b"\n\r") {
             first -= 1;
-        };
-        self.known = Some((lf, answer));
-        answer
+        }
+        let inside = self.text[first] == b'\n';
+        self.ending = if inside { lf } else { lf - 1 };
+        inside
     }
 }
 
@@ -734,11 +721,13 @@ mod tests {
         // The file of the issue has one empty line, the last.
         assert_eq!(empty_lines("one\n\rtwo\n\r"), [10]);
         // Two endings have an empty line between them, and `\r\n` goes first.
-        assert_eq!(empty_lines("\r\n\r\n"), [0, 2, 4]);
-        // Twice `\n\r`. The editor has an empty line at 2 too. The engine takes the `\r` and
-        // the `\n` around that place for one ending, and finds nothing there.
+        assert_eq!(empty_lines("\r\n\r\n\r\n"), [0, 2, 4, 6]);
+        // Twice `\n\r`, which no opened file holds, because opening turns `\r\n` into `\n`.
+        // The editor has an empty line at 2 too. The engine takes the `\r` and the `\n` around
+        // that place for one ending, and finds nothing there.
         assert_eq!(empty_lines("\n\r\n\r"), [0, 4]);
-        // `\n\r`, then `\n`. Here too the engine does not see the empty line between them.
+        // `\n\r`, then `\n`, as after Enter at the start of a line. Here too the engine does
+        // not see the empty line between them.
         assert!(empty_lines("a\n\r\nb").is_empty());
         // `\r\n`, then `\r`.
         assert_eq!(empty_lines("a\r\n\rb"), [3]);

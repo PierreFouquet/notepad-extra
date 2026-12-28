@@ -633,10 +633,12 @@ mod tests {
             ]),
             replacement in "[x; \n\r]{0,3}",
         ) {
-            // Next to a `\n\r`, the new text can change which endings belong together.
+            // A `\n\r` can fall apart, or a new one appear, if the replacement brings in an
+            // ending, or if the text has a `\r` that is not part of one.
             let mut text = text;
-            while text.contains("\n\r") {
-                text = text.replace("\n\r", "\n");
+            let other_cr = text.replace("\n\r", "").contains('\r');
+            if text.contains("\n\r") && (other_cr || replacement.contains(['\n', '\r'])) {
+                text = text.replace('\r', "");
             }
             let mut all = regex_replace(&text, query, &replacement);
             let presses = all.find.count;
@@ -839,6 +841,19 @@ mod tests {
         update(&mut s, Message::Undo);
         update(&mut s, Message::ReplaceAll { selection: (0, 0) });
         assert_eq!(s.active_doc().content(), "one\n\rtwo\n\rX");
+    }
+
+    #[test]
+    fn a_regex_finds_each_empty_line_of_an_opened_file_with_lf_cr() {
+        let mut s = State::default();
+        load(&mut s, "/tmp/old.txt", "one\n\r\n\r\n\rtwo\n\r");
+        update(&mut s, Message::FindOptionToggled(FindOption::Regex));
+        find_for(&mut s, "^$");
+        // Two between the words, and the last line.
+        assert_eq!(s.find.count, 3);
+        update(&mut s, Message::ReplaceTextChanged("X".into()));
+        update(&mut s, Message::ReplaceAll { selection: (0, 0) });
+        assert_eq!(s.active_doc().content(), "one\nX\nX\n\rtwo\n\rX");
     }
 
     #[test]

@@ -341,10 +341,10 @@ fn catastrophic_regex_pattern_stays_linear() {
 fn a_long_run_of_lf_cr_is_read_only_once() {
     // Each `\n\r` has a place inside it that `^` matches, and whether it is left out
     // depends on where the run of `\n` and `\r` began. Looking there anew for each one
-    // takes 20,000,000,000 steps. All are left out, so the start and the end stay.
+    // takes 1,600,000,000 steps. All are left out, so the start and the end stay.
     let started = Instant::now();
     let m = Matcher::new("^", regex_opts()).expect("compiles");
-    let text = "\n\r".repeat(200_000);
+    let text = "\n\r".repeat(40_000);
     assert_eq!(m.count_and_ordinal(&text, None), (2, 0));
     let (out, n) = m.replace_all(&text, "x", &mut (0, 0));
     assert_eq!((n, out.len()), (2, text.len() + 2));

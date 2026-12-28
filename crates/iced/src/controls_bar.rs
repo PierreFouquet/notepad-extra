@@ -283,6 +283,10 @@ mod tests {
             "lists real languages"
         );
         assert!(!is_group_header("Rust"), "a language is not a header");
+        assert!(
+            opts.iter().all(|o| o.to_string() == o.name),
+            "the list has the names alone"
+        );
     }
 
     // ---- The font pickers (#61) ----
@@ -321,15 +325,16 @@ mod ui_tests {
     use crate::test_support::{file_read, read_as};
     use iced_test::Simulator;
 
-    /// Choosing the language that is already detected, with the mouse, gets to the core
-    /// as a choice (#251).
+    /// The open list marks the detected language, and a click on it chooses it (#251). The
+    /// pointer does not move here, so iced picks the entry that is marked, wherever in the
+    /// list the click is.
     #[test]
     fn a_click_on_the_detected_language_chooses_it() {
         let (shell, _) = Shell::new();
         let mut ui = Simulator::new(shell.language_picker(shell.chrome()));
-        // The list opens below the picker: "Auto-detect" first, then "Plain Text".
         ui.point_at(iced::Point::new(20.0, 10.0));
         let _ = ui.simulate(iced_test::simulator::click());
+        // The list opens below the picker.
         ui.point_at(iced::Point::new(20.0, 60.0));
         let _ = ui.simulate(iced_test::simulator::click());
         let messages: Vec<_> = ui.into_messages().collect();

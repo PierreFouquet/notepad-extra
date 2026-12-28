@@ -461,6 +461,7 @@ bash scripts/editor-marks.sh --self-test      # that script's own test, offline
 bash scripts/os-floors.sh --self-test         # the floor check's own tests, offline (needs jq)
 bash packaging/smoke-matrix.sh --self-test    # every supported system leads to its CI jobs (needs jq)
 bash packaging/try-again.sh --self-test       # images and installs have three tries, each with a time limit
+bash packaging/appimage/fetch.sh --self-test  # no AppImage source with a wrong sum or a file missing from its list (ADR-0279)
 bash scripts/restart-unstarted-jobs.sh --self-test   # which runs restart-unstarted.yml may restart (needs jq)
 bash scripts/planning-docs.sh --check         # decision pointers, statuses, personas, design list and indexes (--write regenerates the indexes)
 bash scripts/planning-docs.sh --self-test     # that check's own tests, offline

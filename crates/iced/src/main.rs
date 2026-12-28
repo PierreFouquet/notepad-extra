@@ -79,7 +79,7 @@ use prefs_file::PrefsFile;
 
 // When a file is large enough to ask before it opens (#102).
 mod large_file;
-use large_file::LargeFile;
+use large_file::why_large;
 
 // The licences of the libraries in the app, which build.rs compresses (ADR-0277).
 mod licences;
@@ -822,8 +822,8 @@ struct PendingLoad {
     /// answer for two files. A later one comes too early for the next file ([`pause`]).
     id: u64,
     file: FileToRead,
-    /// Why it is large, for the prompt. `None` if the file is not large.
-    large: Option<LargeFile>,
+    /// What is large about it, for the prompt. `None` if the file is not large.
+    large: Option<String>,
     /// The file as it was read, to tell whether it is opened again (#410).
     disk: DiskMeta,
 }
@@ -1002,12 +1002,11 @@ fn load_prompt(pending: &PendingLoad, loses_edits: bool, waiting: usize) -> Stri
         || path.display().to_string(),
         |n| n.to_string_lossy().into_owned(),
     );
-    let Some(large) = pending.large else {
+    let Some(reason) = &pending.large else {
         return format!(
             "\u{201c}{name}\u{201d} has unsaved changes. Loading it again will lose them."
         );
     };
-    let reason = large.reason();
     let cost = if pending.file.tab.is_none() {
         "Opening it may take a while and, for the largest files, use several GB of memory."
     } else {
@@ -2168,7 +2167,7 @@ impl Shell {
         // opened keep their order (#148). The text is dropped, and `LoadConfirmed` reads the
         // file again (#210).
         if !agreed {
-            let large = LargeFile::measure(&content);
+            let large = why_large(&content);
             // Only "Reopen as…" decodes strictly. The bar with "Reload" has already said
             // that there are unsaved edits.
             let reopened = matches!(file.decode, core::Decode::Strict(_));
@@ -5713,7 +5712,7 @@ mod tests {
             Question::Load(PendingLoad {
                 id: 0,
                 file: FileToRead::opening("/tmp/huge.log"),
-                large: LargeFile::measure(&many_lines()),
+                large: why_large(&many_lines()),
                 disk: DiskMeta {
                     modified: None,
                     len: 0,
@@ -5866,7 +5865,7 @@ mod tests {
         let pending = PendingLoad {
             id: 0,
             file: FileToRead::opening("/tmp/huge.log"),
-            large: LargeFile::measure(&many_lines()),
+            large: why_large(&many_lines()),
             disk: DiskMeta {
                 modified: None,
                 len: 0,
@@ -5894,7 +5893,7 @@ mod tests {
                 tab: Some(1),
                 ..FileToRead::opening("/tmp/huge.log")
             },
-            large: LargeFile::measure(&many_lines()),
+            large: why_large(&many_lines()),
             disk: DiskMeta {
                 modified: None,
                 len: 0,
@@ -9379,7 +9378,7 @@ mod tests {
                 Question::Load(PendingLoad {
                     id,
                     file: FileToRead::opening(dir.path().join(name)),
-                    large: LargeFile::measure(&many_lines()),
+                    large: why_large(&many_lines()),
                     disk: DiskMeta {
                         modified: None,
                         len: 0,

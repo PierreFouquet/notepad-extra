@@ -11,86 +11,65 @@ const LARGE_FILE_BYTES: usize = 8 * 1024 * 1024;
 /// then shapes it again, and `Document::splice` counts its words again.
 const LARGE_FILE_LINE_BYTES: usize = 500_000;
 
-/// What [`LargeFile::measure`] found in a text that is over one of the limits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct LargeFile {
-    /// The size of the decoded text.
-    bytes: usize,
-    /// The lines the editor will show.
-    lines: usize,
-    /// A line is over the limit, but only for the core: lone `\r`s join lines that are
-    /// short in the editor (#148).
-    cr_joined: bool,
-}
-
-impl LargeFile {
-    /// Measure a decoded text, whose line endings need not be unified yet. `None` if the
-    /// file is below all the limits of ADR-0048 and opens at once. It goes through the
-    /// lines once and allocates nothing.
-    pub(crate) fn measure(content: &str) -> Option<Self> {
-        let mut lines = 0usize;
-        // The longest line of the core, which ends lines only at `\n`, and of the
-        // editor, which ends them at a lone `\r` too (#148). `str::lines` leaves out the
-        // `\r` of a `\r\n`, so neither counts it.
-        let mut longest = 0usize;
-        let mut longest_shown = 0usize;
-        if content.contains('\r') {
-            for line in content.lines() {
-                longest = longest.max(line.len());
-                for shown in line.split('\r') {
-                    lines += 1;
-                    longest_shown = longest_shown.max(shown.len());
-                }
-            }
-            // A lone `\r` at the very end finishes the last line, as a `\n` would. It
-            // does not start another one, so take back the empty piece that `split` gave.
-            if content.ends_with('\r') {
-                lines -= 1;
-            }
-        } else {
-            // Text without a `\r`, the usual case. One look at the whole text tells, and
-            // then each line does not have to be searched again.
-            for line in content.lines() {
+/// What is large about a file, in words that follow its name: the number of lines with
+/// the size, or only the size, or a very long line. If the line is long only because the
+/// line endings are lone `\r`s, that is said too, whichever limit the file is over (#148).
+/// `None` if the file is below all the limits and opens at once.
+///
+/// `content` is the decoded text, whose line endings need not be unified yet.
+pub fn why_large(content: &str) -> Option<String> {
+    let mut lines = 0usize;
+    // The longest line of the core, which ends lines only at `\n`, and of the editor,
+    // which ends them at a lone `\r` too (#148). `str::lines` leaves out the `\r` of a
+    // `\r\n`, so neither counts it.
+    let mut longest = 0usize;
+    let mut longest_shown = 0usize;
+    if content.contains('\r') {
+        for line in content.lines() {
+            longest = longest.max(line.len());
+            for shown in line.split('\r') {
                 lines += 1;
-                longest = longest.max(line.len());
+                longest_shown = longest_shown.max(shown.len());
             }
-            longest_shown = longest;
         }
-        let long_line = longest >= LARGE_FILE_LINE_BYTES;
-        (lines >= LARGE_FILE_LINES || long_line || content.len() >= LARGE_FILE_BYTES).then_some(
-            Self {
-                bytes: content.len(),
-                lines,
-                cr_joined: long_line && longest_shown < LARGE_FILE_LINE_BYTES,
-            },
-        )
+        // A lone `\r` at the very end finishes the last line, as a `\n` would. It does
+        // not start another one, so take back the empty piece that `split` gave.
+        if content.ends_with('\r') {
+            lines -= 1;
+        }
+    } else {
+        // Text without a `\r`, the usual case. One look at the whole text tells, and then
+        // each line does not have to be searched again.
+        for line in content.lines() {
+            lines += 1;
+            longest = longest.max(line.len());
+        }
+        longest_shown = longest;
     }
 
-    /// What is large about the file, in words that follow its name: the number of lines
-    /// with the size, or only the size, or a very long line. If the line is long only
-    /// because the line endings are lone `\r`s, that is said too, whichever limit the
-    /// file is over (#148).
-    pub(crate) fn reason(self) -> String {
-        // In MiB, like the limit `LARGE_FILE_BYTES`.
-        let size = format!("{:.1} MiB", self.bytes as f64 / (1024.0 * 1024.0));
-        let scale = if self.lines >= LARGE_FILE_LINES {
-            Some(format!("has {} lines ({size})", self.lines))
-        } else if self.bytes >= LARGE_FILE_BYTES {
-            Some(format!("is {size}"))
-        } else {
-            None
-        };
-        // On screen this is many short lines. Only the core has one long one.
-        const CR: &str =
-            "uses classic Mac OS (CR) line endings, which are edited as one very long line";
-        match (scale, self.cr_joined) {
-            (Some(scale), false) => scale,
-            (Some(scale), true) => format!("{scale} and {CR}"),
-            (None, true) => CR.to_string(),
-            // "has 1 lines" would mislead.
-            (None, false) => "has a very long line".to_string(),
-        }
+    // In MiB, like the limit `LARGE_FILE_BYTES`.
+    let size = || format!("{:.1} MiB", content.len() as f64 / (1024.0 * 1024.0));
+    let scale = if lines >= LARGE_FILE_LINES {
+        Some(format!("has {lines} lines ({})", size()))
+    } else if content.len() >= LARGE_FILE_BYTES {
+        Some(format!("is {}", size()))
+    } else {
+        None
+    };
+    if longest < LARGE_FILE_LINE_BYTES {
+        return scale;
     }
+    let long_on_screen = longest_shown >= LARGE_FILE_LINE_BYTES;
+    // On screen this is many short lines. Only the core has one long one.
+    const CR: &str =
+        "uses classic Mac OS (CR) line endings, which are edited as one very long line";
+    Some(match (scale, long_on_screen) {
+        (Some(scale), true) => scale,
+        (Some(scale), false) => format!("{scale} and {CR}"),
+        // "has 1 lines" would mislead.
+        (None, true) => "has a very long line".to_string(),
+        (None, false) => CR.to_string(),
+    })
 }
 
 #[cfg(test)]
@@ -112,40 +91,31 @@ pub(crate) mod tests {
         format!("{}\n", "a".repeat(line_bytes - 1)).repeat(lines)
     }
 
-    /// What `measure` returns for `text` if it is large and has `lines` lines, none of
-    /// them long only because of `\r`.
-    fn scan(text: &str, lines: usize) -> LargeFile {
-        LargeFile {
-            bytes: text.len(),
-            lines,
-            cr_joined: false,
-        }
+    /// What `why_large` says about a text of `lines` lines and 0.1 MiB.
+    fn many(lines: usize) -> Option<String> {
+        Some(format!("has {lines} lines (0.1 MiB)"))
     }
 
     #[test]
     fn a_file_just_under_every_threshold_is_not_gated() {
         // First a text that is below all three limits: one line too few, almost the
         // full size, and no long line. Then each limit is reached on its own. So if one
-        // is missing or compares the wrong way, its case fails. (This only calls the
-        // scan. Really shaping 50,000 lines in a debug build would take tens of
+        // is missing or compares the wrong way, its case fails. (This only measures the
+        // text. Really shaping 50,000 lines in a debug build would take tens of
         // seconds.)
         let under_lines = LARGE_FILE_LINES - 1;
         let line_bytes = (LARGE_FILE_BYTES - 1) / under_lines; // 167 → 8.35 MB total
         let under = lines_of(under_lines, line_bytes);
         assert!(under.len() < LARGE_FILE_BYTES);
         assert_eq!(under.lines().count(), under_lines);
-        assert_eq!(
-            LargeFile::measure(&under),
-            None,
-            "just under all three: opens"
-        );
+        assert_eq!(why_large(&under), None, "just under all three: opens");
 
         // One line more reaches the limit for the lines.
         let one_more_line = format!("{under}z\n");
         assert!(one_more_line.len() < LARGE_FILE_BYTES);
         assert_eq!(
-            LargeFile::measure(&one_more_line),
-            Some(scan(&one_more_line, LARGE_FILE_LINES))
+            why_large(&one_more_line).as_deref(),
+            Some("has 50000 lines (8.0 MiB)")
         );
 
         // The missing bytes on the last line, which is still short, and as many lines
@@ -155,10 +125,7 @@ pub(crate) mod tests {
         let heavier = format!("{}{}\n", &under[..under.len() - 1], "b".repeat(pad));
         assert_eq!(heavier.len(), LARGE_FILE_BYTES);
         assert_eq!(heavier.lines().count(), under_lines);
-        assert_eq!(
-            LargeFile::measure(&heavier),
-            Some(scan(&heavier, under_lines))
-        );
+        assert_eq!(why_large(&heavier).as_deref(), Some("is 8.0 MiB"));
 
         // One line as long as the limit for a single line, in place of the last 3,000
         // short ones. That is fewer lines and fewer bytes than `under`, so only this
@@ -171,8 +138,8 @@ pub(crate) mod tests {
         assert!(stretched.len() < under.len());
         assert_eq!(stretched.lines().count(), under_lines - 2_999);
         assert_eq!(
-            LargeFile::measure(&stretched),
-            Some(scan(&stretched, under_lines - 2_999))
+            why_large(&stretched).as_deref(),
+            Some("has a very long line")
         );
     }
 
@@ -180,7 +147,7 @@ pub(crate) mod tests {
     fn each_limit_is_reached_at_its_number_and_not_one_before() {
         // The numbers of the spec are written out here, so that a limit that moves by
         // one is noticed.
-        let asks = |text: &str| LargeFile::measure(text).is_some();
+        let asks = |text: &str| why_large(text).is_some();
         assert!(!asks(&"x\n".repeat(49_999)));
         assert!(asks(&"x\n".repeat(50_000)));
         assert!(!asks(&"a".repeat(499_999)));
@@ -192,8 +159,7 @@ pub(crate) mod tests {
         assert!(!asks(&text));
         text.push('b');
         assert!(asks(&text));
-        let reason = LargeFile::measure(&text).map(LargeFile::reason);
-        assert_eq!(reason.as_deref(), Some("is 8.0 MiB"));
+        assert_eq!(why_large(&text).as_deref(), Some("is 8.0 MiB"));
     }
 
     #[test]
@@ -206,18 +172,18 @@ pub(crate) mod tests {
             let line = format!("x{ending}");
             let ended = line.repeat(LARGE_FILE_LINES);
             assert_eq!(
-                LargeFile::measure(&ended),
-                Some(scan(&ended, LARGE_FILE_LINES)),
+                why_large(&ended),
+                many(LARGE_FILE_LINES),
                 "{ending:?}: a final line ending does not start another line"
             );
             let open = format!("{}x", line.repeat(LARGE_FILE_LINES - 1));
             assert_eq!(
-                LargeFile::measure(&open),
-                Some(scan(&open, LARGE_FILE_LINES)),
+                why_large(&open),
+                many(LARGE_FILE_LINES),
                 "{ending:?}: an unterminated last line counts"
             );
             assert_eq!(
-                LargeFile::measure(&line.repeat(LARGE_FILE_LINES - 1)),
+                why_large(&line.repeat(LARGE_FILE_LINES - 1)),
                 None,
                 "{ending:?}: one line under the gate"
             );
@@ -226,14 +192,8 @@ pub(crate) mod tests {
         // line.
         let pair = "x\r\r\n";
         let pairs = pair.repeat(LARGE_FILE_LINES / 2);
-        assert_eq!(
-            LargeFile::measure(&pairs),
-            Some(scan(&pairs, LARGE_FILE_LINES))
-        );
-        assert_eq!(
-            LargeFile::measure(&pair.repeat(LARGE_FILE_LINES / 2 - 1)),
-            None
-        );
+        assert_eq!(why_large(&pairs), many(LARGE_FILE_LINES));
+        assert_eq!(why_large(&pair.repeat(LARGE_FILE_LINES / 2 - 1)), None);
     }
 
     #[test]
@@ -242,19 +202,18 @@ pub(crate) mod tests {
         // Two lines that are short on screen, but one long line for the core, because
         // of the lone `\r`.
         assert_eq!(
-            LargeFile::measure(&format!("{half}\r{half}")),
-            Some(LargeFile {
-                bytes: LARGE_FILE_LINE_BYTES + 1,
-                lines: 2,
-                cr_joined: true,
-            })
+            why_large(&format!("{half}\r{half}")),
+            Some(
+                "uses classic Mac OS (CR) line endings, which are edited as one very long line"
+                    .into()
+            )
         );
         // A line that is long on screen as well stays "a very long line", even if there
         // are lone `\r`s elsewhere in the file.
         let long = "c".repeat(LARGE_FILE_LINE_BYTES);
-        for (start, lines) in [("a\rb\n", 3), ("a\r", 2)] {
+        for start in ["a\rb\n", "a\r"] {
             let text = format!("{start}{long}");
-            assert_eq!(LargeFile::measure(&text), Some(scan(&text, lines)));
+            assert_eq!(why_large(&text).as_deref(), Some("has a very long line"));
         }
     }
 }

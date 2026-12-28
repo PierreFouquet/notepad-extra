@@ -116,14 +116,15 @@ that nobody sits in front of a frozen window and wonders why.
 - When it asks: `tests::opening_a_many_line_file_asks_before_loading`,
   `tests::opening_a_many_megabyte_file_asks_before_loading`,
   `tests::opening_one_enormous_line_asks_before_loading`,
-  `tests::a_file_just_under_every_threshold_is_not_gated`,
+  `large_file::tests::a_file_just_under_every_threshold_is_not_gated`,
+  `large_file::tests::each_limit_is_reached_at_its_number_and_not_one_before`,
   `tests::an_ordinary_file_opens_without_asking`,
-  `tests::line_endings_count_the_lines_the_editor_shows`,
+  `large_file::tests::line_endings_count_the_lines_the_editor_shows`,
   `tests::reading_an_open_file_again_asks_first_if_it_is_large`.
 - What it says: `tests::a_cr_only_file_reports_its_real_line_count`,
   `tests::a_cr_joined_long_line_stays_gated_and_says_why`,
   `tests::a_cr_joined_file_over_the_size_gate_still_warns_about_the_long_line`,
-  `tests::only_lone_crs_that_make_the_long_line_change_the_phrasing`,
+  `large_file::tests::only_lone_crs_that_make_the_long_line_change_the_phrasing`,
   `tests::the_prompt_says_how_many_more_large_files_are_waiting`,
   `tests::the_prompt_fits_a_file_that_is_already_open`,
   `ui_tests::the_question_about_another_tab_warns_about_its_edits_and_hides_no_announcement`.

@@ -106,3 +106,4 @@ the libraries in the app, and leads to the project's pages.
 | #460 | Closing the window while the panel is open closes the panel too, so the question about unsaved changes is in front | accepted |
 | #204 | A button `Third-party licenses` in the panel opens the licence texts of the libraries in the app in a new tab (ADR-0277) | accepted |
 | #616 | What the core does with the About panel and its links is in a file of its own, `crates/core/src/app/about.rs`, with its tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |
+| #616 | The About panel is in a file of its own, `crates/iced/src/about.rs`, with its tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |

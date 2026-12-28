@@ -194,14 +194,14 @@ How files are opened and saved. The app changes nothing in them that the user di
 ## Acceptance
 
 - Opening: `app::tests::open_requested_only_asks_the_shell_for_a_path`,
-  `tests::cancelling_the_open_dialog_leaves_everything_untouched`,
-  `tests::on_window_event_maps_each_drag_phase`, `tests::the_drop_overlay_tracks_the_drag_phases`,
-  `tests::dropping_files_opens_a_tab_each`, `tests::forty_files_dropped_one_after_the_other_all_open`,
-  `tests::opening_a_file_does_not_hold_up_the_window`,
-  `tests::dropping_a_binary_file_opens_it`.
+  `opening::tests::cancelling_the_open_dialog_leaves_everything_untouched`,
+  `tests::on_window_event_maps_each_drag_phase`, `opening::tests::the_drop_overlay_tracks_the_drag_phases`,
+  `opening::tests::dropping_files_opens_a_tab_each`, `opening::tests::forty_files_dropped_one_after_the_other_all_open`,
+  `opening::tests::opening_a_file_does_not_hold_up_the_window`,
+  `opening::tests::dropping_a_binary_file_opens_it`.
 - What cannot be opened: `io::tests::read_file_bytes_still_errors_on_io_failure`,
-  `tests::dropping_a_directory_is_skipped_not_opened`,
-  `tests::a_failed_read_shows_an_error_without_touching_docs`.
+  `opening::tests::dropping_a_directory_is_skipped_not_opened`,
+  `opening::tests::a_failed_read_shows_an_error_without_touching_docs`.
 - Saving: `app::tests::save_without_path_asks_for_one_then_writes`,
   `app::tests::save_as_asks_for_a_path_for_the_named_tab_even_when_titled`,
   `app::tests::file_saved_clears_dirty_and_updates_language`,

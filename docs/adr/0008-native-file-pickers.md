@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-07-04
 Issue: #25, #43, #131
-Governs: crates/iced/Cargo.toml, crates/iced/src/main.rs
+Governs: crates/iced/Cargo.toml, crates/iced/src/main.rs, crates/iced/src/opening.rs
 
 ## Context
 

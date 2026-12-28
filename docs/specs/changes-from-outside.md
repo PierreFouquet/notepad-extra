@@ -300,7 +300,7 @@ decision to the user.
   `tests::a_reload_puts_the_caret_at_the_start`,
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
   `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,
-  `tests::a_file_that_arrives_after_its_tab_was_saved_under_another_name_is_ignored`,
+  `opening::tests::a_file_that_arrives_after_its_tab_was_saved_under_another_name_is_ignored`,
   `ui_tests::cancelling_the_reload_of_a_large_file_keeps_the_text_and_the_announcement`,
   `ui_tests::the_question_about_another_tab_warns_about_its_edits_and_hides_no_announcement`,
   `ui_tests::load_anyway_for_a_deleted_file_shows_the_error_and_the_announcement`,
@@ -338,9 +338,9 @@ decision to the user.
   `app::tests::a_growing_log_in_an_old_encoding_keeps_it_wherever_it_was_cut_off`,
   `encoding::tests::owned_and_borrowed_decoders_agree`,
   `stress::a_reload_that_keeps_the_encoding_does_not_guess_it`,
-  `tests::a_file_saved_in_another_encoding_by_another_program_survives_reload_and_save`,
-  `tests::a_reload_after_an_encoding_was_chosen_but_not_saved_shows_the_file`,
-  `tests::a_reload_keeps_the_encoding_the_file_was_reopened_in`.
+  `opening::tests::a_file_saved_in_another_encoding_by_another_program_survives_reload_and_save`,
+  `opening::tests::a_reload_after_an_encoding_was_chosen_but_not_saved_shows_the_file`,
+  `opening::tests::a_reload_keeps_the_encoding_the_file_was_reopened_in`.
 - The user and another program change one file, in random orders:
   `tests::no_content_of_another_program_is_lost_in_any_order`.
 - Saving over a change: `app::tests::a_save_asks_before_it_overwrites_a_changed_file`,

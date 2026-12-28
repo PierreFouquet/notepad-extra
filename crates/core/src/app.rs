@@ -4072,6 +4072,18 @@ mod tests {
     }
 
     #[test]
+    fn find_next_with_a_query_that_cannot_be_searched_for_leaves_no_count() {
+        // The query changes while the bar is closed, so nothing has counted again.
+        let mut s = State::default();
+        update(&mut s, Message::Edited("a a".into()));
+        find_for(&mut s, "a");
+        update(&mut s, Message::FindClosed);
+        update(&mut s, Message::FindQueryChanged(String::new()));
+        assert_eq!(find_next(&mut s), []);
+        assert_eq!((s.find.count, s.find.ordinal), (0, 0));
+    }
+
+    #[test]
     fn invalid_regex_surfaces_error_without_panicking() {
         let mut s = State::default();
         update(&mut s, Message::Edited("hello".into()));
@@ -4397,6 +4409,9 @@ mod tests {
     #[test]
     fn a_change_of_the_text_reaches_the_editor_the_title_and_the_search() {
         use crate::textops::TextOp;
+        /// The count, where the highlighted match starts and its number.
+        type Readout = (usize, Option<usize>, usize);
+
         // What the shell is told, and what the find bar says then.
         fn check(s: &mut State, message: Message, effects: &[Effect], readout: Readout) {
             let what = format!("{message:?}");
@@ -4405,8 +4420,6 @@ mod tests {
             let current = find.current.map(|hit| hit.start);
             assert_eq!((find.count, current, find.ordinal), readout, "{what}");
         }
-        /// The count, where the highlighted match starts and its number.
-        type Readout = (usize, Option<usize>, usize);
 
         let mut s = State::default();
         load(&mut s, "/t/a.txt", "a b\na");
@@ -4681,6 +4694,10 @@ mod tests {
         assert_eq!(s.find.count, 2);
         assert!(s.find.current.is_none(), "opening must not select a match");
         assert!(reveal(&fx).is_none(), "opening must not move the caret");
+        // Nor a match that Find Next highlighted while the bar was closed.
+        update(&mut s, Message::FindClosed);
+        update(&mut s, Message::FindNext { selection: (0, 0) });
+        assert_eq!(update(&mut s, Message::FindOpened), []);
     }
 
     #[test]
@@ -9262,6 +9279,48 @@ mod tests {
                         prop_assert_eq!(&replayed, doc.content());
                     }
                 }
+            }
+        }
+
+        /// Whatever messages come, the find bar and the title say afterwards what is true
+        /// for the active document. So a new command that changes the text cannot forget
+        /// them (#165, #263).
+        #[test]
+        fn the_find_bar_and_the_title_are_right_after_any_message(
+            seq in prop::collection::vec(prop_oneof![
+                4 => arb_message(),
+                1 => r"[a-c \r\n]{0,12}".prop_map(Message::Edited),
+                1 => "[a-c]{1,2}".prop_map(Message::FindQueryChanged),
+                1 => "[a-c]{0,3}".prop_map(Message::ReplaceTextChanged),
+                1 => Just(Message::FindOpened),
+            ], 0..80),
+        ) {
+            let mut s = State::default();
+            let mut shown = ("Untitled".to_string(), false);
+            for m in seq {
+                // The shell never sends these while the bar is closed.
+                let needs_bar = matches!(m, Message::FindQueryChanged(_) | Message::FindOptionToggled(_));
+                if needs_bar && !s.find.open {
+                    continue;
+                }
+                let what = format!("{m:?}");
+                for effect in update(&mut s, m) {
+                    if let Effect::SetTitle { title, dirty } = effect {
+                        shown = (title, dirty);
+                    }
+                }
+                let (doc, find) = (s.active_doc(), &s.find);
+                let title = (doc.title().into_owned(), doc.dirty());
+                prop_assert_eq!(&shown, &title, "after {}", what);
+                if !find.open {
+                    continue;
+                }
+                let matcher = Matcher::new(&find.query, find.options);
+                let all: Vec<_> =
+                    matcher.map_or(vec![], |m| m.matches(doc.content()).collect());
+                let number = |hit| all.iter().position(|m| *m == hit).map_or(0, |i| i + 1);
+                let ordinal = find.current.map_or(0, number);
+                prop_assert_eq!((find.count, find.ordinal), (all.len(), ordinal), "after {}", what);
             }
         }
 

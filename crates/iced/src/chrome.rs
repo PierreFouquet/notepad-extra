@@ -160,7 +160,7 @@ mod tests {
     }
 
     /// The test above and those of the window only see the controls that they build. This one
-    /// sees all the others.
+    /// also sees those that no test builds.
     #[test]
     fn only_this_file_makes_a_control_that_needs_the_font() {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -168,12 +168,17 @@ mod tests {
         for entry in std::fs::read_dir(src).expect("the sources") {
             let path = entry.expect("a file").path();
             let name = path.file_name().expect("a name").to_string_lossy();
-            if name == "chrome.rs" {
+            // An editor puts files with a dot in front beside the one that is open in it.
+            if name == "chrome.rs" || name.starts_with('.') {
                 continue;
             }
             let source = std::fs::read_to_string(&path).expect("a source file");
             read += 1;
-            assert_eq!(bare_controls(&source), Vec::<String>::new(), "{name}");
+            assert_eq!(
+                bare_controls(&source),
+                Vec::<String>::new(),
+                "{name}: take it from `Chrome`, and put a `pick_list` right into its `dropdown`"
+            );
         }
         assert!(read > 10, "only {read} files");
     }
@@ -184,7 +189,10 @@ mod tests {
             "button(\"Save\")",
             "iced::widget::button(name)",
             "iced::widget::Text::new(name)",
+            "Button::new(name)",
             "TextInput::new(\"Find\", q)",
+            "PickList::new(a, b, c)",
+            "text!(\"{n} lines\")",
             "row![text(\"a\")]",
             "widget::text(a)",
             "let f = text_input(\"Find\", q);",
@@ -206,28 +214,20 @@ mod tests {
             "chrome.dropdown(\n    pick_list(a, b, c),\n)",
             "a_text(label); set_text(label)",
             "#[cfg(test)]\nmod tests {\n    text(a)\n}",
-            "#[cfg(test)]\npub(crate) mod tests {\n    text(a)\n}",
+            "#[cfg(test)]\npub(crate) mod ui_tests {\n    text(a)\n}",
         ] {
             assert_eq!(bare_controls(fine), Vec::<String>::new(), "{fine}");
         }
     }
 
-    /// What is above the first test module of `source`.
-    fn above_the_tests(source: &str) -> &str {
-        let starts_tests = |at: &usize| {
-            let next = source[*at..].lines().nth(1).unwrap_or_default();
-            next.contains("mod ") && next.ends_with('{')
-        };
-        let mut marks = source.match_indices("#[cfg(test)]\n").map(|(at, _)| at);
-        &source[..marks.find(starts_tests).unwrap_or(source.len())]
-    }
-
-    /// The calls in `source`, above its tests, that make a text, a button, a field or a dropdown
-    /// without [`Chrome`]. A string that stands in a row or a container as it is, such as
-    /// `row!["Name"]`, is not among them. The test of the window sees those.
+    /// The calls in `source`, above its first test module, that make a text, a button, a field
+    /// or a dropdown without [`Chrome`]. A string that stands in a row or a container as it is,
+    /// such as `row!["Name"]`, is not among them. The test of the window sees those in the parts
+    /// that it builds.
     fn bare_controls(source: &str) -> Vec<String> {
-        let code: String = above_the_tests(source)
+        let code: String = source
             .lines()
+            .take_while(|line| !line.ends_with("tests {"))
             .filter(|line| !line.trim_start().starts_with("//"))
             .collect::<Vec<_>>()
             .join("\n");
@@ -235,6 +235,7 @@ mod tests {
         let mut found = Vec::new();
         for call in [
             "text(",
+            "text!(",
             "button(",
             "text_input(",
             "pick_list(",

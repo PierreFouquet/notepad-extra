@@ -14717,7 +14717,8 @@ mod ui_tests {
         let type_a_letter =
             || Message::Edit(text_editor::Action::Edit(text_editor::Edit::Insert('!')));
         let open_a_file = || file_read("/tmp/note.txt", read_as(b"hello"));
-        // Each part of the window that is not always there.
+        let always = texts(&Shell::new().0).len();
+        // The parts of the window that are not always there.
         for (state, open) in [
             (
                 "find",
@@ -14756,6 +14757,10 @@ mod ui_tests {
                 send([open_a_file()], s);
                 send([checked(s, Some(changed)), type_a_letter()], s);
             }),
+            ("changed file without edits", &|s| {
+                send([open_a_file()], s);
+                send([checked(s, Some(changed))], s);
+            }),
             ("deleted file", &|s| {
                 send([open_a_file()], s);
                 send([checked(s, None)], s);
@@ -14766,7 +14771,7 @@ mod ui_tests {
             let normal = texts(&shell);
             let _ = shell.update(Message::Core(core::Message::SetUiFont(wide.into())));
             let broad = texts(&shell);
-            assert!(normal.len() > 10, "{state}: {normal:?}");
+            assert!(normal.len() > always, "{state} is not shown: {normal:?}");
             assert_eq!(normal.len(), broad.len(), "{state}");
             for ((text, size), (_, other)) in normal.iter().zip(&broad) {
                 assert_ne!(size, other, "{state}: {text:?} is not in the picked font");

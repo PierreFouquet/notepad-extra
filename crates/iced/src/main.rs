@@ -3673,6 +3673,11 @@ mod ui_tests {
             ("Aa", "[Core(FindOptionToggled(CaseSensitive))]"),
             ("W", "[Core(FindOptionToggled(WholeWord))]"),
             (".*", "[Core(FindOptionToggled(Regex))]"),
+            ("Prev", "[FindPrev]"),
+            ("Next", "[FindNext]"),
+            ("Replace", "[ReplaceOne]"),
+            ("All", "[ReplaceAll]"),
+            ("Go", "[GoToSubmit]"),
         ] {
             assert_eq!(on(&shell, label), message, "{label}");
         }

@@ -84,6 +84,7 @@ the libraries in the app, and leads to the project's pages.
   `keyboard::tests::the_question_about_quitting_is_not_behind_the_about_panel`.
 - A click outside the panel: `keyboard::tests::a_click_beside_the_about_panel_only_closes_it`.
 - The version: `about::tests::about_version_is_resolved_from_the_workspace_version`,
+  `about::ui_tests::clicking_about_opens_the_centred_modal`,
   `packaging::shipped_metadata_matches_the_crate_version`.
 - The links: `app::about::tests::open_url_emits_an_effect_only_for_a_safe_https_link`,
   `app::about::tests::open_url_drops_unsafe_links_in_the_core`, `io::tests::safe_url_accepts_https_only`,
@@ -106,4 +107,4 @@ the libraries in the app, and leads to the project's pages.
 | #460 | Closing the window while the panel is open closes the panel too, so the question about unsaved changes is in front | accepted |
 | #204 | A button `Third-party licenses` in the panel opens the licence texts of the libraries in the app in a new tab (ADR-0277) | accepted |
 | #616 | What the core does with the About panel and its links is in a file of its own, `crates/core/src/app/about.rs`, with its tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |
-| #616 | The About panel is in a file of its own, `crates/iced/src/about.rs`, with its tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |
+| #616 | The About panel is in a file of its own, `crates/iced/src/about.rs`, with its tests (ADR-0280). The app does the same as before. The tests move with the code. One is new and one checks more, because no test noticed if the panel did not show the version, or named another licence than the packages do | accepted |

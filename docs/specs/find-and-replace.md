@@ -179,6 +179,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `app::find_bar::tests::a_changed_search_option_selects_the_first_match`,
   `find_bar::tests::toggling_a_search_option_reaches_the_core`.
 - Errors and limits: `app::find_bar::tests::invalid_regex_shows_an_error_without_panicking`,
+  `find_bar::ui_tests::the_find_bar_says_what_is_wrong_with_a_regular_expression`,
   `find::tests::huge_pattern_hits_the_size_limit_gracefully`,
   `stress::catastrophic_regex_pattern_stays_linear`.
 - Replacing: `app::find_bar::tests::replace_next_replaces_moves_on_and_marks_the_tab_unsaved`,
@@ -226,6 +227,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `find_bar::tests::go_to_line_scrolls_back_to_the_line_of_the_caret`,
   `tests::line_numbers_follow_the_editor_where_the_text_alone_does_not_tell`,
   `find_bar::tests::non_numeric_go_to_input_is_ignored`.
+- The buttons, and Enter in each field: `ui_tests::each_button_and_list_sends_the_message_for_its_command`,
+  `find_bar::ui_tests::enter_in_a_field_does_what_the_field_is_for`.
 - No test: F3 with the bar closed searches for the last search text.
 - No test: the wording of the count, and the selected match being drawn while the cursor is in the
   find bar.
@@ -254,4 +257,4 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 | #530 | With the button still down after a double-click in a field, a key that changes the text there no longer makes the app close at the next move of the pointer. Such a key ends the selecting with the pointer, as letting go of the button does | accepted |
 | #544 | After a tap on a field with a finger, what is typed goes only into that field and not into the text too | accepted |
 | #605 | In a file with old Mac line endings, `Go` scrolls back to the line also if the caret is already in it, as it does with other line endings | accepted |
-| #616 | What the app does with the bar for find, replace and go to line is in a file of its own, `crates/iced/src/find_bar.rs`, with its tests (ADR-0280). The app does the same as before. The tests move with the code. One is new and one checks more, because no test noticed if a key for a field did nothing right after the bar was closed, or if the text after the last `Replace` counted as selected by the user | accepted |
+| #616 | What the app does with the bar for find, replace and go to line is in a file of its own, `crates/iced/src/find_bar.rs`, with its tests (ADR-0280). The app does the same as before. The tests move with the code. Three are new and two check more, because no test noticed if a key for a field did nothing right after the bar was closed, if the text after the last `Replace` counted as selected by the user, if a button or Enter in a field did something else, or if the bar did not say what is wrong with a regular expression | accepted |

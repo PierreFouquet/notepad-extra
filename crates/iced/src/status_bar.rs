@@ -277,7 +277,7 @@ mod tests {
 #[cfg(test)]
 mod ui_tests {
     use super::*;
-    use crate::test_support::{paste, ui::*};
+    use crate::test_support::{file_read, paste, read_as, ui::*};
     use crate::text_editor;
     use iced_test::simulator;
 
@@ -300,6 +300,20 @@ mod ui_tests {
         assert!(!shows(&shell), "nothing is selected");
         let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
         assert!(shows(&shell), "the whole text is selected");
+    }
+
+    /// All numbers are different, so that one in the place of another is noticed.
+    #[test]
+    fn the_status_bar_shows_each_value_in_its_place() {
+        let (mut shell, _) = Shell::new();
+        let text = "one two\r\nthree\r\n\r\nx y";
+        let _ = shell.update(file_read("/tmp/a.txt", read_as(text)));
+        let _ = shell.update(Message::GoToInputChanged("2".into()));
+        let _ = shell.update(Message::GoToSubmit);
+        let mut ui = simulator(shell.view());
+        for value in ["Ln 2, Col 1", "18 chars", "5 words", "4 lines", "CRLF"] {
+            assert!(ui.find(value).is_ok(), "{value}");
+        }
     }
 
     #[test]

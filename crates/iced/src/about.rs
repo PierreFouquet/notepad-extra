@@ -132,6 +132,11 @@ mod tests {
     }
 
     #[test]
+    fn the_licence_in_the_panel_is_that_of_the_crate() {
+        assert_eq!(LICENSE, env!("CARGO_PKG_LICENSE"));
+    }
+
+    #[test]
     fn about_version_is_resolved_from_the_workspace_version() {
         // `build.rs` puts the version of `[workspace.package]` into the app when it is
         // built, so the About panel needs no network.
@@ -267,6 +272,8 @@ mod ui_tests {
             ui.find("Homepage").is_ok(),
             "the About modal should be visible once open"
         );
+        let version = concat!("Notepad Extra ", env!("NOTEPAD_EXTRA_VERSION"));
+        assert!(ui.find(version).is_ok(), "the name and the version");
     }
 
     /// So that the version can be pointed at, and a click that misses a button does no harm.

@@ -930,4 +930,36 @@ mod ui_tests {
         let unique: HashSet<_> = ids.iter().cloned().collect();
         assert_eq!(unique.len(), ids.len(), "find-bar ids must be distinct");
     }
+
+    /// Enter in a field does the same as the button for it.
+    #[test]
+    fn enter_in_a_field_does_what_the_field_is_for() {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::OpenFind(FindField::Find));
+        for (field, message) in [
+            (FindField::Find, "[FindNext]"),
+            (FindField::Replace, "[ReplaceOne]"),
+            (FindField::GoTo, "[GoToSubmit]"),
+        ] {
+            let mut ui = simulator(shell.view());
+            let field = iced_test::selector::id(field.id());
+            let place = ui.find(field).expect("the field").bounds().center();
+            click_at(&mut ui, place);
+            let _ = ui.tap_key(iced::keyboard::key::Named::Enter);
+            assert_eq!(format!("{:?}", sent(ui)), message);
+        }
+    }
+
+    #[test]
+    fn the_find_bar_says_what_is_wrong_with_a_regular_expression() {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::OpenFind(FindField::Find));
+        let _ = shell.update(Message::Core(core::Message::FindOptionToggled(
+            FindOption::Regex,
+        )));
+        let _ = shell.update(Message::FindQueryChanged("(".into()));
+        let error = shell.core.find.error.clone().expect("an error");
+        let shown = format!("\u{26a0} {error}");
+        assert!(simulator(shell.view()).find(shown.as_str()).is_ok());
+    }
 }

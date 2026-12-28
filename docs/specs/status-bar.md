@@ -91,10 +91,11 @@ file is stored. An error is shown there too.
   `status_bar::tests::a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not`,
   `status_bar::tests::dismissing_the_error_restores_the_status_row_without_touching_the_doc`.
 - After the start: `status_bar::ui_tests::the_status_bar_is_right_immediately_after_the_start`.
+- Each value in its place: `status_bar::ui_tests::the_status_bar_shows_each_value_in_its_place`.
 - In a narrow window: `status_bar::ui_tests::the_status_bar_has_two_rows_in_a_narrow_window`.
 - Half a second before the `×` works: `pause::tests::no_button_does_anything_before_the_pause_is_over`,
   `pause::tests::an_error_in_the_place_of_another_one_has_a_new_pause`.
-- No test: the wording of the bar.
+- No test: the order of the values in the row.
 - First contact: `evals/status-bar.md`.
 
 ## Changes
@@ -104,4 +105,4 @@ file is stored. An error is shown there too.
 | #157 | Written down as it is today | accepted |
 | #155 | In text with single carriage returns, the status bar and `Go to line:` count the lines that the editor shows | accepted |
 | #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). That is so for the `×` of an error too | accepted |
-| #616 | The row at the bottom of the window is in a file of its own, `crates/iced/src/status_bar.rs`, with its tests (ADR-0280). The app does the same as before. The tests move with the code. Two are new, because no test noticed if the row did not wrap in a narrow window (ADR-0056), or if it did not show how much is selected | accepted |
+| #616 | The row at the bottom of the window is in a file of its own, `crates/iced/src/status_bar.rs`, with its tests (ADR-0280). The app does the same as before. The tests move with the code. Three are new, because no test noticed if the row did not wrap in a narrow window (ADR-0056), if it did not show how much is selected, or if it showed one value in the place of another | accepted |

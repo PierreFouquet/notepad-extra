@@ -6,10 +6,13 @@
 //! [`save`].
 //!
 //! Closing tabs and quitting are in [`closing`]. What happens when another program changes a file
-//! is in [`outside_changes`](super::outside_changes).
+//! is in [`outside_changes`].
 
+#[cfg(doc)]
+use super::Message;
 use super::closing::{self, close_or_ask};
-use super::{DiskMeta, DiskStatus, Document, Effect, Expected, Look, Message, State, TabId, apply};
+use super::outside_changes;
+use super::{DiskMeta, DiskStatus, Document, Effect, Expected, Look, State, TabId};
 use crate::encoding::FileEncoding;
 use crate::text::EndOfLine;
 use std::path::{Path, PathBuf};
@@ -103,7 +106,7 @@ pub(super) fn save_done(
         let same_file = |d: &&Document| d.id != id && d.path.as_ref() == Some(&path);
         let others = state.docs.iter().filter(same_file).map(|d| d.id);
         for id in others.collect::<Vec<_>>() {
-            apply(state, Message::DiskChanged { id, meta: Ok(disk) });
+            outside_changes::note(state, id, Ok(disk));
         }
     }
     let mut question = None;
@@ -199,7 +202,7 @@ pub(super) fn save_held_back(
     let is_its_file = |d: &&Document| d.id == id && d.path.as_ref() == Some(&path);
     let mut fx = vec![];
     if state.docs.iter().any(|d| is_its_file(&d)) {
-        fx = apply(state, Message::DiskChanged { id, meta: found });
+        fx = outside_changes::note(state, id, found);
     }
     let is_newer = |save: &Save| save.id == Some(id) && save.path == path;
     if state.docs.iter().any(|d| is_its_file(&d) && d.lossy())
@@ -431,7 +434,6 @@ fn next_write(state: &mut State, path: &Path) -> Option<Effect> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::read_again;
     use super::super::test_support::*;
     use super::super::*;
     use super::*;
@@ -841,7 +843,7 @@ mod tests {
         type Way = fn(&mut State, TabId) -> Vec<Effect>;
         let ways: [Way; 2] = [
             |s, id| update(s, Message::TabCloseDiscard(id)),
-            |s, id| read_again(s, id, false),
+            |s, id| loaded_again(s, id, false),
         ];
         let ends: [fn(&[Effect]) -> Message; 2] =
             [write_failed, |save| held_back(save, Ok(meta(2, 9)))];
@@ -989,7 +991,7 @@ mod tests {
         let id = s.active_doc().id;
         let save = type_and_save(&mut s, "first");
         type_and_save(&mut s, "second");
-        read_again(&mut s, id, true);
+        loaded_again(&mut s, id, true);
         update(&mut s, held_back(&save, Ok(meta(2, 9))));
         let texts: Vec<_> = s.docs.iter().map(Document::content).collect();
         assert_eq!(texts, ["read again", "second"]);
@@ -1258,9 +1260,9 @@ mod tests {
                 "{step}"
             );
         }
-        read_again(&mut s, id, true);
+        loaded_again(&mut s, id, true);
         assert_eq!(asked(&update(&mut s, Message::SaveRequested)), [id]);
-        read_again(&mut s, id, false);
+        loaded_again(&mut s, id, false);
         assert_eq!(written(&update(&mut s, Message::SaveRequested)), [id]);
     }
 

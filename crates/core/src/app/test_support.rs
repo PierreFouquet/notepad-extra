@@ -1,5 +1,5 @@
-//! What the tests of `app` and of its modules share: messages that the shell would send
-//! and what the effects say.
+//! What the tests of `app` and of its modules share: messages that the shell would send,
+//! what the user does, tabs that are in a certain state, and what the effects say.
 
 use super::saving::file_of;
 use super::*;
@@ -301,7 +301,7 @@ pub(super) fn load_lossy(state: &mut State, path: &str) -> Vec<Effect> {
 }
 
 /// The file of document `id` was read again.
-pub(super) fn read_again(state: &mut State, id: TabId, lossy: bool) -> Vec<Effect> {
+pub(super) fn loaded_again(state: &mut State, id: TabId, lossy: bool) -> Vec<Effect> {
     update(
         state,
         Message::FileReloaded {

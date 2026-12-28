@@ -151,7 +151,6 @@ fn show_new_document(state: &mut State, doc: Document) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::read_again;
     use super::super::test_support::*;
     use super::super::{DiskStatus, update};
     use super::*;
@@ -178,6 +177,15 @@ mod tests {
         assert_eq!(s.active_doc().title(), "hello.rs");
         assert_eq!(s.active_doc().language(), "Rust");
         assert!(!s.active_doc().dirty());
+    }
+
+    #[test]
+    fn the_fingerprint_of_a_loaded_file_is_kept() {
+        let mut s = State::default();
+        let m = meta(7, 3);
+        load_with_meta(&mut s, "/t/a.txt", "abc", m);
+        assert_eq!(s.active_doc().disk_meta(), Some(&m));
+        assert_eq!(s.active_doc().disk_status, DiskStatus::InSync);
     }
 
     #[test]
@@ -523,10 +531,10 @@ mod tests {
         // The message names the file that was read, also if another tab is active.
         let id = s.active_doc().id;
         assert!(errors(&load(&mut s, "/t/fine.txt", "fine")).is_empty());
-        let fx = read_again(&mut s, id, true);
+        let fx = loaded_again(&mut s, id, true);
         assert_eq!(errors(&fx).len(), 1);
         assert!(errors(&fx)[0].starts_with("Parts of \u{201c}old.txt\u{201d} could not be read "));
-        assert!(errors(&read_again(&mut s, id, false)).is_empty());
+        assert!(errors(&loaded_again(&mut s, id, false)).is_empty());
     }
 
     const LICENCES: &str = "Licences\nof others\n";

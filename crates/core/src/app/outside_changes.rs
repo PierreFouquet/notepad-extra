@@ -2,9 +2,10 @@
 //! "Keep mine". [`apply`](super::apply) hands each of their messages to one function here. A change
 //! only marks the tab and never changes its text (ADR-0043).
 //!
-//! `DiskStatus` and `DiskMeta`, which saving reads too, are in `app`. The question before a save
-//! writes over a changed file is part of saving, and what a file that was read again does to its
-//! tab is in the `opening` module.
+//! A save reports a change here too: to the other tabs with its file, and to its own tab if the file
+//! was not the expected one. The question about overwriting that file is in
+//! [`saving`](super::saving). [`opening`](super::opening) puts the text that "Reload" has read into
+//! the tab. `DiskStatus` and `DiskMeta`, which saving reads too, are in `app`.
 
 #[cfg(doc)]
 use super::Message;
@@ -87,15 +88,6 @@ mod tests {
     use std::io::ErrorKind;
     use std::path::PathBuf;
     use std::time::SystemTime;
-
-    #[test]
-    fn the_fingerprint_of_a_loaded_file_is_kept() {
-        let mut s = State::default();
-        let m = meta(7, 3);
-        load_with_meta(&mut s, "/t/a.txt", "abc", m);
-        assert_eq!(s.active_doc().disk_meta(), Some(&m));
-        assert_eq!(s.active_doc().disk_status, DiskStatus::InSync);
-    }
 
     #[test]
     fn external_change_while_clean_marks_modified_without_touching_the_buffer() {

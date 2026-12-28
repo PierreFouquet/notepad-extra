@@ -195,7 +195,7 @@ pub(crate) mod tests {
             assert_eq!(
                 why_large(&line.repeat(LARGE_FILE_LINES - 1)),
                 None,
-                "{ending:?}: one line under the gate"
+                "{ending:?}: one line under the limit"
             );
         }
         // A lone `\r` right before a `\r\n` ends a line too: first "x", then an empty

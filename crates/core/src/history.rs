@@ -599,7 +599,7 @@ mod tests {
                 removed: "é".into(),
                 inserted: "©".into()
             }),
-            "a suffix matching only mid-char must not shrink the span"
+            "bytes that match only inside a character stay part of the change"
         );
 
         // 'é' (C3 A9) and 'è' (C3 A8) in a longer text. The shared end "aa" must
@@ -612,7 +612,7 @@ mod tests {
                 removed: "é".into(),
                 inserted: "è".into()
             }),
-            "a genuine char-aligned suffix is preserved"
+            "whole characters at the end stay out of the change"
         );
     }
 
@@ -873,7 +873,7 @@ mod tests {
         undo(&mut h, &mut c); // back to "a", redo has "ab"
         assert_eq!(c, "a");
         type_into(&mut h, &mut c, "aX"); // type something else
-        assert!(!redo(&mut h, &mut c), "redo future must be gone");
+        assert!(!redo(&mut h, &mut c), "there must be nothing left to redo");
         assert_eq!(c, "aX");
     }
 
@@ -932,7 +932,7 @@ mod tests {
             let next = format!("{c}{i}\n");
             type_into(&mut h, &mut c, &next);
         }
-        assert_eq!(h.undo_depth(), MAX_UNDO, "history is bounded");
+        assert_eq!(h.undo_depth(), MAX_UNDO, "the number of steps has a limit");
         // The oldest steps were dropped. Undoing everything goes back MAX_UNDO
         // steps and stops there, before it reaches the start of the session.
         let mut undone = 0;
@@ -941,6 +941,10 @@ mod tests {
         }
         assert_eq!(undone, MAX_UNDO);
         assert!(c.starts_with("0\n") && c.ends_with("199\n"), "{c:?}");
-        assert_eq!(c.lines().count(), 200, "the 200 evicted steps stay applied");
+        assert_eq!(
+            c.lines().count(),
+            200,
+            "the 200 steps that were dropped stay applied"
+        );
     }
 }

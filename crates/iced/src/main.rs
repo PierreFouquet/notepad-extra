@@ -4043,7 +4043,7 @@ mod tests {
         assert_eq!(shell.core.active_doc().content(), "# ok");
         assert!(
             shell.error.is_some(),
-            "the failed read is surfaced in the status bar"
+            "the status bar shows that a file could not be read"
         );
     }
 
@@ -4089,7 +4089,7 @@ mod tests {
         assert_eq!(shell.core.active_doc().title(), "Untitled");
         assert!(
             shell.error.is_none(),
-            "launcher tokens must not raise an error banner, got: {:?}",
+            "what a launcher adds must not show an error, got: {:?}",
             shell.error
         );
     }
@@ -4159,7 +4159,7 @@ mod tests {
         assert_eq!(shell.active_editor().text().trim_end(), "");
         assert!(
             !shell.core.active_doc().dirty(),
-            "empty again == saved baseline"
+            "empty again, as it counts as saved"
         );
         assert!(
             !shell.title().starts_with('\u{2022}'),
@@ -4188,7 +4188,7 @@ mod tests {
         assert_eq!(shell.active_editor().text().trim_end(), "hello");
         assert!(
             !shell.core.active_doc().dirty(),
-            "back at the saved baseline, content={:?}",
+            "back at the saved text, content={:?}",
             shell.core.active_doc().content(),
         );
         assert!(
@@ -4861,7 +4861,7 @@ mod tests {
         // nothing asks.
         let _ = shell.update(Message::Core(core::Message::NewTab));
         let _ = shell.update(close_tab(&shell, 1));
-        assert_eq!(shell.core.active, 0, "focus falls back to the survivor");
+        assert_eq!(shell.core.active, 0, "the tab that stays is active");
         assert!(shell.asks_to_close().is_none());
 
         // The caret of the other tab has not moved.
@@ -5043,7 +5043,7 @@ mod tests {
         let pending = *shell
             .asks_to_load()
             .first()
-            .expect("a many-line file arms the confirm bar");
+            .expect("a file with many lines is asked about");
         assert_eq!(
             load_prompt(pending, false, 0),
             "\u{201c}huge.log\u{201d} has 50000 lines (0.1 MiB). Opening it may take a while \
@@ -5065,7 +5065,7 @@ mod tests {
         let pending = *shell
             .asks_to_load()
             .first()
-            .expect("a many-megabyte file arms the confirm bar");
+            .expect("a file of many megabytes is asked about");
         assert_eq!(
             load_prompt(pending, false, 0),
             "\u{201c}wide.csv\u{201d} is 9.8 MiB. Opening it may take a while and, for the \
@@ -5087,7 +5087,7 @@ mod tests {
         let pending = *shell
             .asks_to_load()
             .first()
-            .expect("an enormous single line arms the confirm bar");
+            .expect("a file with one very long line is asked about");
         assert_eq!(
             load_prompt(pending, false, 0),
             "\u{201c}oneline.txt\u{201d} has a very long line. Opening it may take a while \
@@ -5299,7 +5299,10 @@ mod tests {
         let mac = "abcdefghijk\r".repeat(50_000);
         assert_eq!(mac.len(), 600_000);
         let _ = shell.update(file_read("/tmp/mac.txt", read_as(mac)));
-        let pending = *shell.asks_to_load().first().expect("gated");
+        let pending = *shell
+            .asks_to_load()
+            .first()
+            .expect("the app asks before it opens the file");
         assert_eq!(
             load_prompt(pending, false, 0),
             "\u{201c}mac.txt\u{201d} has 50000 lines (0.6 MiB) and uses classic Mac OS (CR) \
@@ -5319,7 +5322,10 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let mac = "abcdefghijk\r".repeat(45_000);
         let _ = shell.update(file_read("/tmp/mac.txt", read_as(mac)));
-        let pending = *shell.asks_to_load().first().expect("gated");
+        let pending = *shell
+            .asks_to_load()
+            .first()
+            .expect("the app asks before it opens the file");
         assert_eq!(
             load_prompt(pending, false, 0),
             "\u{201c}mac.txt\u{201d} uses classic Mac OS (CR) line endings, which are edited \
@@ -5414,7 +5420,10 @@ mod tests {
             "/tmp/mac.txt",
             read_as(format!("{}\r", "a".repeat(199)).repeat(42_000)),
         ));
-        let pending = *shell.asks_to_load().first().expect("gated");
+        let pending = *shell
+            .asks_to_load()
+            .first()
+            .expect("the app asks before it opens the file");
         assert_eq!(
             load_prompt(pending, false, 0),
             "\u{201c}mac.txt\u{201d} is 8.0 MiB and uses classic Mac OS (CR) line endings, \
@@ -7542,7 +7551,7 @@ mod tests {
         let _ = shell.update(Message::Core(core::Message::ToggleWordWrap));
         assert_ne!(
             shell.repaint_nudge, after_open,
-            "every painting update must count, not just language changes"
+            "every update that redraws must count, not only a change of language"
         );
         let after_toggle = shell.repaint_nudge;
 
@@ -7573,7 +7582,7 @@ mod tests {
         assert_eq!(
             (shell.status().column, shell.status().language),
             (4, "Python"),
-            "a painting update refreshes the readouts"
+            "an update that redraws refreshes the readouts"
         );
     }
 
@@ -8353,7 +8362,7 @@ mod tests {
         assert_ne!(shell.repaint_nudge, before);
         // A few more frames after the scroll do the same: while the counter is not 0,
         // `subscription` sends a `ScrollSettle` with each frame.
-        assert!(shell.scroll_settle > 0, "scroll arms the settle window");
+        assert!(shell.scroll_settle > 0, "a scroll starts the extra redraws");
         // Each of them counts up the nudge again, and `scroll_settle` down. At 0 the app
         // only redraws when something happens.
         let mut guard = 0;
@@ -8362,10 +8371,10 @@ mod tests {
             let _ = shell.update(Message::ScrollSettle);
             assert_ne!(
                 shell.repaint_nudge, prev,
-                "each settle tick forces a repaint"
+                "each tick after a scroll redraws the window"
             );
             guard += 1;
-            assert!(guard < 10, "settle window must drain, not loop forever");
+            assert!(guard < 10, "the extra redraws must end");
         }
     }
 
@@ -8768,7 +8777,10 @@ mod tests {
         drop_file(&mut shell, dir.path());
         assert_eq!(shell.core.docs.len(), 1, "still just the blank tab");
         assert_eq!(shell.core.active_doc().title(), "Untitled");
-        assert!(shell.error.is_some(), "the skip is surfaced");
+        assert!(
+            shell.error.is_some(),
+            "an error says that the folder was not opened"
+        );
     }
 
     #[test]
@@ -9214,7 +9226,7 @@ mod tests {
         let _ = shell.update(Message::Core(core::Message::SaveRequested));
         assert!(
             shell.asks_to_overwrite().is_some(),
-            "a stale save arms the overwrite bar rather than writing"
+            "the file has changed, so the save shows the overwrite bar and writes nothing"
         );
         assert!(!offers_reload(&shell), "one card about the file is enough");
         // Cancel does not write. The text and the file stay as they are.
@@ -13468,7 +13480,7 @@ mod ui_tests {
         ui.click("\u{00d7}").expect("an in-tab close glyph");
         send(ui.into_messages(), &mut shell);
 
-        assert_eq!(shell.core.docs.len(), 1, "the close glyph closed a tab");
+        assert_eq!(shell.core.docs.len(), 1, "the close button closed a tab");
     }
 
     #[test]
@@ -13503,7 +13515,7 @@ mod ui_tests {
         for field in [FindField::Find, FindField::Replace, FindField::GoTo] {
             assert!(
                 ui.find(iced_test::selector::id(field.id())).is_ok(),
-                "no widget carries {field:?}'s id — its accelerator cannot focus it"
+                "no widget carries {field:?}'s id — its shortcut cannot focus it"
             );
         }
     }
@@ -14311,7 +14323,7 @@ mod ui_tests {
         let _ = shell.update(file_read("/tmp/huge.log", read_as(big)));
         assert!(
             !shell.asks_to_load().is_empty(),
-            "the big file armed the bar"
+            "the big file brought up the question"
         );
 
         let mut ui = after_the_pause(simulator(shell.view()));
@@ -14345,7 +14357,7 @@ mod ui_tests {
         let _ = shell.update(file_read(path, read_as(long)));
         assert!(
             !shell.asks_to_load().is_empty(),
-            "the long line armed the bar"
+            "the long line brought up the question"
         );
 
         let mut ui = after_the_pause(simulator(shell.view()));

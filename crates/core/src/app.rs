@@ -2012,13 +2012,13 @@ mod tests {
         let mut s = State::default();
         assert!(
             s.active_doc().is_pristine_blank(),
-            "a fresh tab is pristine"
+            "a new tab counts as untouched"
         );
 
         update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
         assert!(
             s.active_doc().dirty(),
-            "picking an encoding dirties the tab"
+            "picking an encoding marks the tab unsaved"
         );
         assert!(
             s.active_doc().content().is_empty(),
@@ -2026,7 +2026,7 @@ mod tests {
         );
         assert!(
             !s.active_doc().is_pristine_blank(),
-            "a tab the user has touched must not count as a throwaway blank"
+            "a blank tab that the user has changed must not be used for the file"
         );
 
         // So opening a file adds a tab, and the picked encoding is not lost.
@@ -2050,11 +2050,11 @@ mod tests {
 
         close_tab(&mut s, 0); // remove one before active
         assert_eq!(s.docs.len(), 3);
-        assert_eq!(s.active, 1, "focus shifts left with the closed tab");
+        assert_eq!(s.active, 1, "the number of the active tab goes down by one");
         assert_eq!(
             s.active_doc().id,
             focused,
-            "the same document keeps focus, not its neighbour"
+            "the same document stays active, not the one next to it"
         );
     }
 
@@ -2188,7 +2188,7 @@ mod tests {
         let mut s = State::default();
         load(&mut s, "/t/a.txt", "plain");
         let fx = update(&mut s, Message::ReopenAs("Not An Encoding".into()));
-        assert!(fx.is_empty(), "an unknown label is a no-op");
+        assert!(fx.is_empty(), "an unknown label does nothing");
     }
 
     #[test]
@@ -2235,10 +2235,7 @@ mod tests {
         assert_eq!(s.active_doc().content(), "x\ny\nz"); // kept with LF
         assert_eq!(s.active_doc().eol, EndOfLine::Crlf); // detected again
         assert_eq!(s.active_doc().encoding, enc("Windows-1252"));
-        assert!(
-            !s.active_doc().dirty(),
-            "a reload is a fresh clean baseline"
-        );
+        assert!(!s.active_doc().dirty(), "a reloaded text counts as saved");
         assert_eq!(
             s.active_doc().title(),
             "win.txt",
@@ -2391,7 +2388,7 @@ mod tests {
         assert_eq!(s.docs.len(), 2);
         assert_eq!(s.pending_close, [id]);
         saved(&mut s, id, "/t/close.txt");
-        assert_eq!(s.docs.len(), 1, "the write landed → the tab closed");
+        assert_eq!(s.docs.len(), 1, "the file is written, so the tab closed");
         assert!(s.pending_close.is_empty());
         assert_eq!(s.active_doc().content(), "other"); // doc 1 remains
     }
@@ -2697,12 +2694,12 @@ mod tests {
         // One write is done, but the other document is not saved yet, so the app
         // stays open.
         let fx0 = saved(&mut s, id0, "/t/a.txt");
-        assert!(!has_quit(&fx0), "one save still outstanding");
+        assert!(!has_quit(&fx0), "one save has not ended yet");
         assert_eq!(s.pending_quit, Some(vec![id1]));
 
         // After the last write the list is empty and the app quits.
         let fx1 = saved(&mut s, id1, "/t/b.txt");
-        assert!(has_quit(&fx1), "every save landed → quit");
+        assert!(has_quit(&fx1), "every save is done, so the app quits");
         assert_eq!(s.pending_quit, None);
     }
 
@@ -2728,7 +2725,7 @@ mod tests {
         assert_eq!(
             s.pending_quit,
             Some(vec![id]),
-            "still pending until it lands"
+            "it waits until the file is written"
         );
         let done = saved(&mut s, id, "/t/s.txt");
         assert!(has_quit(&done));
@@ -3142,7 +3139,7 @@ mod tests {
         );
         assert!(
             fx.is_empty(),
-            "marking is pure state — the bar is derived in view"
+            "only the state is marked, and `view` makes the bar from it"
         );
         assert_eq!(s.active_doc().disk_status, DiskStatus::Modified(meta(2, 4)));
         assert_eq!(s.active_doc().disk_meta(), Some(&meta(2, 4)));
@@ -3212,7 +3209,7 @@ mod tests {
         assert_eq!(
             s.active_doc().disk_meta(),
             Some(&touched),
-            "the baseline mtime is refreshed so we don't re-hash next time"
+            "the new time is kept, so the file is not read again next time"
         );
     }
 
@@ -3288,10 +3285,7 @@ mod tests {
         assert_eq!(s.active_doc().content(), "new from disk");
         assert_eq!(s.active_doc().disk_status, DiskStatus::InSync);
         assert_eq!(s.active_doc().disk_meta(), Some(&meta(2, 3)));
-        assert!(
-            !s.active_doc().dirty(),
-            "a reload is a fresh clean baseline"
-        );
+        assert!(!s.active_doc().dirty(), "a reloaded text counts as saved");
     }
 
     /// Read `file`, whose bytes are `bytes`, and report it, as the shell does.
@@ -3758,7 +3752,7 @@ mod tests {
                 id,
                 path: "/t/a.txt".into(),
             }],
-            "a stale save warns instead of writing straight over the newer copy"
+            "the file has changed, so the save asks and does not write over it"
         );
 
         // After the user has agreed, the file is written, also when another tab is active.
@@ -7091,7 +7085,7 @@ mod tests {
         let fx = update(&mut s, Message::SaveRequested);
         assert!(
             matches!(fx.as_slice(), [Effect::WriteFile { .. }]),
-            "an in-sync save must not prompt: {fx:?}"
+            "the file has not changed, so the save must not ask: {fx:?}"
         );
     }
 
@@ -7112,7 +7106,7 @@ mod tests {
         );
         assert!(
             matches!(fx.as_slice(), [Effect::WriteFile { .. }]),
-            "Save-As writes to the new path without a stale-save prompt: {fx:?}"
+            "Save As writes the new file without asking about the old one: {fx:?}"
         );
     }
 
@@ -7154,8 +7148,16 @@ mod tests {
         let id = s.active_doc().id;
         assert_eq!(s.active_doc().disk_meta(), None);
         update(&mut s, disk_changed(id, Ok(meta(4, 3))));
-        assert_eq!(s.active_doc().disk_status, DiskStatus::InSync, "no alarm");
-        assert_eq!(s.active_doc().disk_meta(), Some(&meta(4, 3)), "adopted");
+        assert_eq!(
+            s.active_doc().disk_status,
+            DiskStatus::InSync,
+            "nothing is announced"
+        );
+        assert_eq!(
+            s.active_doc().disk_meta(),
+            Some(&meta(4, 3)),
+            "what was seen is kept"
+        );
 
         // From now on, a different fingerprint is a change.
         update(&mut s, disk_changed(id, Ok(meta(5, 3))));
@@ -8044,7 +8046,7 @@ mod tests {
                     doc.assert_derived_data_matches_recount();
                     // `dirty()` against this test's record of the saved text,
                     let expected = unsaved(doc, &saved, &running, &waiting);
-                    prop_assert_eq!(doc.dirty(), expected, "dirty flag drifted");
+                    prop_assert_eq!(doc.dirty(), expected, "the dirty flag is wrong");
                     // and the public methods against a full count of the text.
                     let text = doc.content();
                     prop_assert_eq!(doc.char_count(), text.chars().count());

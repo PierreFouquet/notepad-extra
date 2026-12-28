@@ -409,7 +409,7 @@ mod tests {
         assert!(s.preferences().word_wrap);
         assert!(
             !s.preferences().show_line_numbers,
-            "the off gutter must be restored too"
+            "line numbers that were off must stay off"
         );
         assert_eq!(
             s.preferences().editor_font,

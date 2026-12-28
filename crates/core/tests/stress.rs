@@ -287,7 +287,7 @@ fn save_all_quit_across_many_tabs_exits_exactly_once() {
     assert_eq!(
         last.iter().filter(|e| matches!(e, Effect::Quit)).count(),
         1,
-        "the last save landing exits once and only once"
+        "the app quits once, when the last save is done"
     );
 }
 
@@ -537,7 +537,7 @@ fn status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame() {
         // Looked at in each frame, because all of them could take hours.
         assert!(
             started.elapsed() < Duration::from_secs(5),
-            "only {frame} of 100_000 frames in 5 s: status() or dirty() reads the whole text again \
+            "only {frame} of 100_000 calls in 5 s: status() or dirty() reads the whole text again \
              (#126)"
         );
     }

@@ -249,7 +249,7 @@ pub(crate) mod tests {
         for c in ["c", "v", "x", "a", "1"] {
             assert!(
                 on_key(ch(c), cmd()).is_none(),
-                "Ctrl+{c} is not a shell accelerator"
+                "Ctrl+{c} is not a shortcut of the app"
             );
         }
         // A named key that is no shortcut gives nothing either.

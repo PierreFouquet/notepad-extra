@@ -152,7 +152,7 @@ mod tests {
         assert_eq!(
             s.active_doc().language(),
             "Python",
-            "editing must not clobber it"
+            "editing must not replace the chosen language"
         );
 
         let id = s.active_doc().id;
@@ -165,7 +165,7 @@ mod tests {
         assert_eq!(
             s.active_doc().language(),
             "Python",
-            "saving must not clobber it"
+            "saving must not replace the chosen language"
         );
     }
 
@@ -225,7 +225,7 @@ mod tests {
         saved(&mut s, id, "/t/doc.txt");
         assert!(
             !s.active_doc().dirty(),
-            "saving records the converted encoding as the new baseline"
+            "after the save, the new encoding counts as the saved one"
         );
         assert_eq!(s.active_doc().encoding, enc("Windows-1252"));
     }
@@ -257,7 +257,7 @@ mod tests {
         load(&mut s, "/t/a.txt", "x");
         update(&mut s, Message::SetEncoding("Windows-1252".into()));
         let fx = update(&mut s, Message::SetEncoding("Not An Encoding".into()));
-        assert!(fx.is_empty(), "an unknown label is a no-op");
+        assert!(fx.is_empty(), "an unknown label does nothing");
         assert_eq!(s.active_doc().encoding, enc("Windows-1252"));
     }
 }

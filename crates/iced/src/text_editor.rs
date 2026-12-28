@@ -3054,7 +3054,7 @@ mod tests {
                 .iter()
                 .position(|l| l.contains(anchor))
                 .unwrap_or_else(|| {
-                    panic!("divergence anchor vanished (moved/renamed?): {anchor:?}")
+                    panic!("the line to look for is gone (moved or renamed?): {anchor:?}")
                 });
             let nearest = (0..idx).rev().find_map(|j| marker_issue(lines[j]));
             assert_eq!(
@@ -3088,7 +3088,7 @@ mod tests {
         ] {
             assert!(
                 issues.contains(&expected),
-                "no NOTEPAD-EXTRA(#{expected}) marker remains — a documented divergence lost its tag",
+                "no NOTEPAD-EXTRA(#{expected}) marker is left, although this issue changed the widget",
             );
         }
     }
@@ -3590,7 +3590,10 @@ mod tests {
             visible_width < 1024.0,
             "only short lines are visible now ({visible_width})"
         );
-        assert_eq!(second, first, "the no-wrap width never ratchets down");
+        assert_eq!(
+            second, first,
+            "without wrapping the editor never gets narrower again"
+        );
 
         // With wrapping, the lines have to fit into the window.
         lay_out(&content, Wrapping::Word);
@@ -3629,7 +3632,7 @@ mod tests {
         let ratcheted = content.0.borrow().editor.bounds().width;
         assert!(
             ratcheted > 1024.0,
-            "the long LTR line must ratchet the width past the window ({ratcheted})"
+            "the long left-to-right line must make the editor wider than the window ({ratcheted})"
         );
 
         // Scroll until the long line is gone and the Hebrew line is on screen.
@@ -3646,7 +3649,7 @@ mod tests {
         );
         assert!(
             bounds.width <= 1024.0,
-            "with RTL text on screen the width falls back to the visible extent, got {bounds:?}"
+            "with right-to-left text on screen the width is the visible one again, got {bounds:?}"
         );
         for run in rtl_runs {
             for glyph in run.glyphs {

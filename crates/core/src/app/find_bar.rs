@@ -827,7 +827,10 @@ mod tests {
         update(&mut s, Message::ReplaceTextChanged("XYZ".into()));
         let fx = replace_next(&mut s);
         assert_eq!(s.active_doc().content(), "XYZ");
-        assert!(s.active_doc().dirty(), "replacing dirties a clean doc");
+        assert!(
+            s.active_doc().dirty(),
+            "replacing marks a saved document unsaved"
+        );
         assert_eq!(s.find.current, None); // nothing left to find
         assert_eq!(reveal(&fx), Some((0, 3))); // falls back to the replacement
     }
@@ -841,7 +844,10 @@ mod tests {
         find_for(&mut s, "zzz");
         let fx = replace_next(&mut s);
         assert_eq!(s.active_doc().content(), "hello");
-        assert!(!s.active_doc().dirty(), "a no-match replace must not dirty");
+        assert!(
+            !s.active_doc().dirty(),
+            "a replace without a match must not mark the document unsaved"
+        );
         assert!(fx.is_empty());
     }
 
@@ -858,7 +864,7 @@ mod tests {
         assert_eq!(s.active_doc().content(), "a");
         assert!(
             !s.active_doc().dirty(),
-            "an identity replace must not dirty"
+            "replacing text with itself must not mark the document unsaved"
         );
         assert!(reveal(&fx).is_some());
         assert!(
@@ -961,7 +967,7 @@ mod tests {
         assert_eq!(s.active_doc().content(), "hello");
         assert!(
             !s.active_doc().dirty(),
-            "a no-match replace-all must not dirty"
+            "Replace All without a match must not mark the document unsaved"
         );
         assert!(fx.is_empty());
     }
@@ -1140,8 +1146,14 @@ mod tests {
         assert!(s.find.open);
         assert_eq!(s.find.query, "foo");
         assert_eq!(s.find.count, 2);
-        assert!(s.find.current.is_none(), "seeding must not select a match");
-        assert!(reveal(&fx).is_none(), "seeding must not move the caret");
+        assert!(
+            s.find.current.is_none(),
+            "taking the query from the selection must not select a match"
+        );
+        assert!(
+            reveal(&fx).is_none(),
+            "taking the query from the selection must not move the caret"
+        );
         // Find Next then goes on from the selected text.
         update(&mut s, Message::FindNext { selection: (0, 3) });
         assert_eq!(s.find.current, Some(Match { start: 8, end: 11 }));

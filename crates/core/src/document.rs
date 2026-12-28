@@ -566,12 +566,12 @@ impl Document {
         assert_eq!(
             self.totals,
             Totals::of(&self.content),
-            "chars/words/CRs drifted"
+            "the count of chars, words or CRs is wrong"
         );
         assert_eq!(
             self.line_starts,
             line_starts(&self.content),
-            "line index drifted"
+            "the line index is wrong"
         );
         assert_eq!(self.line_count(), find::line_count(&self.content));
         assert_ne!(
@@ -750,7 +750,7 @@ mod tests {
         assert!(d.undo().is_some());
         assert_eq!(d.content(), "ab\ncd");
         assert!(!d.dirty());
-        assert!(d.undo().is_none(), "the stack is drained");
+        assert!(d.undo().is_none(), "there is nothing left to undo");
         d.assert_derived_data_matches_recount();
     }
 
@@ -970,7 +970,7 @@ mod tests {
         let (text, encoding, _) = read.unwrap();
         assert!(
             text.capacity() > text.len(),
-            "the decode leaves slack to trim"
+            "the decoded text has spare memory to give back"
         );
         let mut d = Document::blank(1);
         d.load(text, EndOfLine::Lf, encoding, false, None);
@@ -980,7 +980,7 @@ mod tests {
             .saved
             .text
             .as_ref()
-            .expect("dirty, so the baseline is held");
+            .expect("the document is unsaved, so it keeps the saved text");
         assert_eq!(saved, "café");
         assert_eq!(saved.capacity(), saved.len());
     }
@@ -1070,7 +1070,11 @@ mod tests {
         d.path = Some(PathBuf::from("/deep/path/to/notes.txt"));
         assert_eq!(d.title(), "notes.txt");
         d.path = Some(PathBuf::from("dir/"));
-        assert_eq!(d.title(), "Untitled", "an empty basename falls back");
+        assert_eq!(
+            d.title(),
+            "Untitled",
+            "a path without a file name gives \"Untitled\""
+        );
         d.manual_lang = Some("Rust");
         assert_eq!(d.language(), "Rust");
     }

@@ -48,6 +48,9 @@ The AppImage build makes the archive before it builds anything else, also in the
 pull request. Without it there is no AppImage. `release.yml` uploads an AppImage only after the
 archive, and never deletes an archive that is already on the release page.
 
+The package checks keep the AppImages that they build for 90 days, and they can be downloaded from
+the page of the run. So `packaging.yml` uploads the archive there too, for each chip.
+
 Releases 0.1.1 to 0.6.1 stay as they are, with their AppImages and without this source.
 
 Some code of GCC is in the program and not in the archive: a little start-up code (`crtstuff.c`), and

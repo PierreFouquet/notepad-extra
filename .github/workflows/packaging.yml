@@ -105,6 +105,7 @@ jobs:
       # Isolated as in release.yml (ADR-0090). When it fails, the .deb and .rpm are still
       # tested, and every AppImage check fails because there is no AppImage.
       - name: build the AppImage
+        id: appimage
         continue-on-error: true
         run: bash packaging/build-linux.sh appimage
       - uses: actions/upload-artifact@v7
@@ -114,6 +115,13 @@ jobs:
             target/debian/*.deb
             target/generate-rpm/*.rpm
             target/appimage/*.AppImage.tar.gz
+          if-no-files-found: error
+      # Whoever downloads the AppImage of a run finds its source there too (ADR-0279).
+      - if: steps.appimage.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-${{ matrix.arch }}-appimage-source
+          path: target/appimage/source-of-appimage-*.tar
           if-no-files-found: error
 
   linux-smoke:

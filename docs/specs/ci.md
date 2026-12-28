@@ -123,3 +123,4 @@ cover.
 | #576 | A run in which a job got no machine is also restarted if GitHub's list of runs lacks it. That no longer counts as a newer run | accepted |
 | #559 | An `apt-get update` or download on a runner that gets no answer is stopped after a few minutes and tried again, up to three times. The same day the maintainer set the two long limits, for the download on a runner and the install in a container, to 20 minutes ("Perhaps 20 mins would work better?") | accepted |
 | #617 | A job that froze on a Mac may be started again without asking, once for a run, and the PR says so | accepted |
+| #296 | The names of the jobs and steps say in plain words what they do. The jobs do the same as before. No test: only GitHub shows the names | accepted |

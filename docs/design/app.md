@@ -93,7 +93,7 @@ Each is a function in `theme.rs`. Styles are written there and nowhere else.
 | Red button | `danger` | An answer that loses something |
 | Switch | `toggle` | Something that is on or off. It looks like a main button while on |
 | Joined buttons | `segment`, `segment_group` | A few steps of one setting, such as zoom |
-| Dropdown | `picker`, `picker_menu` | Choosing one of many. Also a list of actions, if its label says so |
+| Dropdown | `picker`, `picker_menu` | Choosing one of many. Also a list of actions, if its label says so. A value that the app worked out itself has `(detected)` behind it, as in `Rust (detected)`; the entries of the list do not |
 | Text field | `input` | Typing. The outline turns `accent` while it is focused |
 | Editor | `editor` | The text of the active file, with its line numbers |
 | Tab | `tab_top`, `tab_body`, `tab_label`, `tab_close` | An open file, and nothing else |

@@ -300,8 +300,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Messages: `tests::a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not`,
   `tests::dismissing_the_error_restores_the_status_row_without_touching_the_doc`,
   `io::tests::write_file_bytes_reports_an_error_when_the_write_itself_fails`.
-- Keys: `tests::command_char_accelerators_map_to_their_intents`,
-  `tests::shift_variants_select_the_secondary_intent`.
+- Keys: `shortcuts::tests::command_char_accelerators_map_to_their_intents`,
+  `shortcuts::tests::shift_variants_select_the_secondary_intent`.
 - A failed save: `app::tests::after_a_save_that_failed_no_text_counts_as_saved`,
   `tests::a_write_that_panics_has_failed`.
 - A text that comes back:

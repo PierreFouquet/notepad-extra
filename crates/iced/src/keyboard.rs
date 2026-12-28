@@ -6,8 +6,9 @@
 //! back. Why not a `focus` after each message: ADR-0226. It also keeps a key pressed with
 //! Ctrl or Alt from typing (ADR-0227).
 
+use crate::shortcuts::on_key;
 use crate::text_editor::{Binding, KeyPress, Status};
-use crate::{Message, on_key, on_window_event};
+use crate::{Message, on_window_event};
 use iced::advanced::widget::operation::{Focusable, focusable::focus};
 use iced::advanced::widget::{Id, Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Overlay, Shell, Widget, clipboard};

@@ -117,7 +117,7 @@ fn window_settings() -> iced::window::Settings {
         icon: window_icon(),
         // Closing the window must not lose unsaved tabs (#69). With this off, a request
         // to close arrives as `window::Event::CloseRequested`, which becomes
-        // `Message::QuitRequested`. The shell closes the window itself, with
+        // `core::Message::QuitRequested`. The shell closes the window itself, with
         // `request_exit`, once the core says it is safe. The setting has to be here,
         // inside the `Settings` for `.window(..)`. That call replaces all settings, so
         // an `.exit_on_close_request` before it would have no effect.
@@ -192,7 +192,7 @@ static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 /// were dropped. Hovering and dropping are reported **once per file**, so several files
 /// send several messages.
 ///
-/// A [`Message::QuitRequested`] does not close the window yet, because
+/// A [`core::Message::QuitRequested`] does not close the window yet, because
 /// [`window_settings`] sets `exit_on_close_request` to `false`. The core first looks
 /// for unsaved changes.
 fn on_window_event(event: &iced::Event) -> Option<Message> {
@@ -204,7 +204,7 @@ fn on_window_event(event: &iced::Event) -> Option<Message> {
         Event::FileHovered(_) => Some(Message::FilesHovered),
         Event::FilesHoveredLeft => Some(Message::FilesHoveredLeft),
         Event::FileDropped(path) => Some(Message::FileDropped(path.clone())),
-        Event::CloseRequested => Some(Message::QuitRequested),
+        Event::CloseRequested => Some(Message::Core(core::Message::QuitRequested)),
         // The tab strip needs the width to know which tabs fit (#70).
         Event::Resized(size) => Some(Message::WindowResized(size.width)),
         _ => None,
@@ -261,8 +261,8 @@ fn on_key(
         .into_iter()
         .find(|field| at == Some(&field.id()));
     Some(match (message, field) {
-        (Message::Undo, Some(field)) => Message::UndoIn(field),
-        (Message::Redo, Some(field)) => Message::RedoIn(field),
+        (Message::Core(core::Message::Undo), Some(field)) => Message::UndoIn(field),
+        (Message::Core(core::Message::Redo), Some(field)) => Message::RedoIn(field),
         (Message::OpenFind(to), Some(_)) => Message::GoToField(to),
         (message, _) => message,
     })
@@ -291,29 +291,29 @@ fn command_shortcut(
         return None;
     }
     match key.to_latin(physical_key)?.to_ascii_lowercase() {
-        'n' => Some(Message::NewTab),
-        'o' => Some(Message::Open),
+        'n' => Some(Message::Core(core::Message::NewTab)),
+        'o' => Some(Message::Core(core::Message::OpenRequested)),
         's' => Some(if modifiers.shift() {
             Message::SaveAs
         } else {
-            Message::Save
+            Message::Core(core::Message::SaveRequested)
         }),
         'z' => Some(if modifiers.shift() {
-            Message::Redo
+            Message::Core(core::Message::Redo)
         } else {
-            Message::Undo
+            Message::Core(core::Message::Undo)
         }),
-        'y' => Some(Message::Redo),
+        'y' => Some(Message::Core(core::Message::Redo)),
         'f' => Some(Message::OpenFind(FindField::Find)),
         'h' => Some(Message::OpenFind(FindField::Replace)),
         'g' => Some(Message::OpenFind(FindField::GoTo)),
-        '=' | '+' => Some(Message::ZoomIn),
-        '-' | '_' => Some(Message::ZoomOut),
-        '0' => Some(Message::ZoomReset),
+        '=' | '+' => Some(Message::Core(core::Message::ZoomIn)),
+        '-' | '_' => Some(Message::Core(core::Message::ZoomOut)),
+        '0' => Some(Message::Core(core::Message::ZoomReset)),
         // Quit, after asking about unsaved changes (#69). macOS needs this one: its ⌘Q
         // can end the app without a `CloseRequested` event for the window. On Linux and
         // Windows it does the same as ✕.
-        'q' => Some(Message::QuitRequested),
+        'q' => Some(Message::Core(core::Message::QuitRequested)),
         _ => None,
     }
 }
@@ -432,23 +432,16 @@ fn window_icon() -> Option<iced::window::Icon> {
 /// reports, and the results of the effects that the core asked for.
 #[derive(Debug, Clone)]
 enum Message {
-    NewTab,
-    Open,
-    Save,
+    /// What only the core has to carry out, such as `Undo` (#259). A message of the shell's
+    /// own is for what the shell does something about.
+    Core(core::Message),
     SaveAs,
-    Undo,
-    Redo,
     TabSelected(usize),
-    TabClosed(TabId),
     /// The user answered the close-with-unsaved prompt for document `id` (#31).
     CloseChoiceMade {
         id: TabId,
         choice: CloseChoice,
     },
-    /// Somebody asked to close the window or quit the app: ✕, `Alt+F4`, `Ctrl+Q` /
-    /// `Cmd+Q` (#69). If nothing is unsaved, the core lets the app close at once.
-    /// Otherwise a bar asks first.
-    QuitRequested,
     /// The user answered the quit-with-unsaved prompt (#69).
     QuitChoiceMade(QuitChoice),
     /// The `text_editor` widget reported an action (typing, moving the caret, …).
@@ -519,12 +512,9 @@ enum Message {
         base: Option<DiskMeta>,
         meta: Result<DiskMeta, Look>,
     },
-    /// "Reload" on the bar for a file that changed on disk (#51): load the file of
-    /// this document again and lose its unsaved edits.
-    ReloadChangedFile(TabId),
-    /// "Keep mine" or "Keep in editor" on the same bar (#51), which was about this status:
-    /// keep the text of this document and close the bar. How long that holds:
-    /// [`core::Message::KeepMine`].
+    /// "Keep mine" or "Keep in editor" on the bar for a file that changed on disk or is
+    /// gone (#51), which was about this status: keep the text of this document and close
+    /// the bar. How long that holds: [`core::Message::KeepMine`].
     KeepMyChanges(TabId, DiskStatus),
     /// "Save As…" on the same bar: save this document under another name. The toolbar and
     /// Ctrl+Shift+S send [`Message::SaveAs`], which is about the active tab.
@@ -599,8 +589,6 @@ enum Message {
     /// Put the caret in this field of the open bar and select what is in it. The same keys
     /// send this if the caret is in a field already.
     GoToField(FindField),
-    /// Close the find / replace bar.
-    CloseFind,
     /// The search pattern input changed.
     FindQueryChanged(String),
     /// The replacement input changed.
@@ -615,40 +603,11 @@ enum Message {
     /// Replace the current match / all matches.
     ReplaceOne,
     ReplaceAll,
-    /// Flip a search option (case / whole-word / regex).
-    ToggleOption(FindOption),
     /// The text of the go-to-line field changed. Only the shell knows it until it is
     /// submitted.
     GoToInputChanged(String),
     /// Jump to the line typed in the go-to input.
     GoToSubmit,
-
-    // ---- Editor zoom / font size (#35) ----
-    /// Make the text in the editor larger, smaller or normal again. Sent by the zoom
-    /// buttons in the toolbar and by Ctrl with = / + / - / _ / 0 (#39).
-    ZoomIn,
-    ZoomOut,
-    ZoomReset,
-
-    // ---- Word wrap (#34) ----
-    /// Turn word wrap on or off. This is a button in the toolbar and has no shortcut.
-    ToggleWordWrap,
-
-    // ---- Line numbers (#41) ----
-    /// Show or hide the line numbers. Toolbar only, like [`Message::ToggleWordWrap`].
-    ToggleLineNumbers,
-
-    // ---- Light / Dark theme (#36) ----
-    /// Switch between the light and the dark theme. Toolbar only, like
-    /// [`Message::ToggleWordWrap`].
-    ToggleTheme,
-
-    // ---- Font family selection (#61) ----
-    /// The editor font picker chose a family, the built-in one or an installed one.
-    SetEditorFont(String),
-    /// The UI font picker chose a family. The interface shows it at once, because
-    /// `view` sets the font on each widget, and it is saved right away.
-    SetUiFont(String),
 
     // ---- Language selection (#32) ----
     /// The language picker chose an entry. [`AUTO_DETECT_LABEL`] gives up the user's
@@ -669,19 +628,6 @@ enum Message {
         shift: bool,
     },
 
-    // ---- Character encoding selection (#50/#59/#103) ----
-    /// The encoding picker in the status bar chose a label. That always *converts*
-    /// ([`core::Message::SetEncoding`]): the tab counts as changed, and the next save
-    /// writes the new encoding, unless characters would be lost. The file is not read
-    /// again (ADR-0038). The core ignores a label it does not know.
-    SetEncoding(String),
-    /// The "Reopen as…" picker chose a label: read the active tab's file again in that
-    /// encoding, because the detected one was wrong. The bytes have to be valid in it
-    /// ([`core::Message::ReopenAs`]). If the tab has unsaved changes, a question comes
-    /// before they are lost (#212). The core ignores this for a tab without a file, and a
-    /// label it does not know.
-    ReopenAs(String),
-
     // ---- Preferences persistence (#38) ----
     /// A preferences write finished. The result is ignored, also a failure
     /// (ADR-0051).
@@ -690,14 +636,9 @@ enum Message {
     // ---- About dialog + external links (#40) ----
     /// Show or hide the About panel.
     ToggleAbout,
-    /// Close the About panel.
-    CloseAbout,
     /// Show the licences of the libraries in the app, which closes the About panel
     /// (ADR-0277).
     OpenLicences,
-    /// Open a link from the About panel in the user's browser. The core checks the URL
-    /// first, and only then asks the shell to open it (see `core::Message::OpenUrl`).
-    OpenLink(String),
     /// An external-link open finished. The result is ignored, also a failure
     /// (ADR-0170).
     LinkOpened,
@@ -1519,9 +1460,7 @@ impl Shell {
 
     fn dispatch(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::NewTab => self.apply_core(core::Message::NewTab),
-            Message::Open => self.apply_core(core::Message::OpenRequested),
-            Message::Save => self.apply_core(core::Message::SaveRequested),
+            Message::Core(message) => self.apply_core(message),
             Message::SaveAs => self.dispatch(Message::SaveTabAs(self.core.active_doc().id)),
             Message::SaveTabAs(id) => {
                 // The file picker takes the place of a question about overwriting this
@@ -1530,19 +1469,12 @@ impl Shell {
                 self.take_overwrite(id);
                 self.apply_core(core::Message::SaveAsRequested { id })
             }
-            // Undo and redo change the text in the core. It returns the exact edit
-            // (`Effect::ApplyEdit`), and the shell makes the same edit in the buffer
-            // (#137). The toolbar sends these, and Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y
-            // (#39), unless the caret is in a field of the find bar (#224).
-            Message::Undo => self.apply_core(core::Message::Undo),
-            Message::Redo => self.apply_core(core::Message::Redo),
             Message::TabSelected(i) => {
                 // The tab may have been chosen in the overflow menu, so close that. The
                 // tab is now the active one and so has a place on the strip (#70).
                 self.tabs_menu_open = false;
                 self.apply_core(core::Message::TabSelected(i))
             }
-            Message::TabClosed(id) => self.apply_core(core::Message::TabClosed(id)),
             Message::CloseChoiceMade { id, choice } => {
                 // The bar may be about another tab by now. That question stays.
                 self.take_question(|q| matches!(q, Question::Close(tab) if *tab == id));
@@ -1553,10 +1485,8 @@ impl Shell {
                 }
             }
 
-            // Quitting (#69). If nothing is unsaved, the core lets the app close at
-            // once. Otherwise it sends `ConfirmQuit`, the shell shows the quit bar, and
-            // the answer goes back to the core.
-            Message::QuitRequested => self.apply_core(core::Message::QuitRequested),
+            // The answer to the quit bar (#69), which the shell shows for the core's
+            // `ConfirmQuit`.
             Message::QuitChoiceMade(choice) => {
                 self.take_question(|q| matches!(q, Question::Quit(_)));
                 match choice {
@@ -1829,11 +1759,9 @@ impl Shell {
                     told
                 }
             }
-            // "Reload" on the disk-changed bar: lose the edits and take the file from
-            // disk.
-            Message::ReloadChangedFile(id) => self.apply_core(core::Message::ReloadFromDisk { id }),
-            // "Keep mine" or "Keep in editor" on the same bar: keep the text and close the
-            // bar. If the bar says something else by now, nobody has read that, and it stays.
+            // "Keep mine" or "Keep in editor" on the disk-changed bar: keep the text and
+            // close the bar. If the bar says something else by now, nobody has read that,
+            // and it stays.
             Message::KeepMyChanges(id, said) => {
                 let said = (id, discriminant(&said));
                 let mut docs = self.core.docs.iter();
@@ -1999,13 +1927,16 @@ impl Shell {
             // caret at the end, so it comes before the selection.
             Message::GoToField(field) => iced::widget::operation::focus(field.id())
                 .chain(iced::widget::operation::select_all(field.id())),
-            Message::CloseFind => self.apply_core(core::Message::FindClosed),
             Message::FindQueryChanged(q) => self.typed_into(FindField::Find, q),
             Message::ReplaceQueryChanged(r) => self.typed_into(FindField::Replace, r),
             Message::GoToInputChanged(s) => self.typed_into(FindField::GoTo, s),
             // These are for the document right after a replacement.
-            Message::UndoIn(_) if self.next_is_replacement()[0] => self.dispatch(Message::Undo),
-            Message::RedoIn(_) if self.next_is_replacement()[1] => self.dispatch(Message::Redo),
+            Message::UndoIn(_) if self.next_is_replacement()[0] => {
+                self.apply_core(core::Message::Undo)
+            }
+            Message::RedoIn(_) if self.next_is_replacement()[1] => {
+                self.apply_core(core::Message::Redo)
+            }
             Message::UndoIn(field) => self.step_in(field, core::History::undo),
             Message::RedoIn(field) => self.step_in(field, core::History::redo),
             Message::FindNext => {
@@ -2028,9 +1959,6 @@ impl Shell {
                 let selection = self.selection();
                 self.replace(core::Message::ReplaceAll { selection })
             }
-            Message::ToggleOption(option) => {
-                self.apply_core(core::Message::FindOptionToggled(option))
-            }
             Message::GoToSubmit => match self.goto_input.trim().parse::<usize>() {
                 // Only the editor knows the lines of text with a `\r` (ADR-0223).
                 Ok(line) if self.core.active_doc().has_cr() => {
@@ -2045,17 +1973,6 @@ impl Shell {
                 Ok(line) => self.apply_core(core::Message::GoToLine(line)),
                 Err(_) => Task::none(), // not a number: do nothing
             },
-
-            Message::ZoomIn => self.apply_core(core::Message::ZoomIn),
-            Message::ZoomOut => self.apply_core(core::Message::ZoomOut),
-            Message::ZoomReset => self.apply_core(core::Message::ZoomReset),
-            Message::ToggleWordWrap => self.apply_core(core::Message::ToggleWordWrap),
-            Message::ToggleLineNumbers => self.apply_core(core::Message::ToggleLineNumbers),
-            // The editor colours the text again after this, because the `theme` in the
-            // highlighter's `Settings` has changed (#36).
-            Message::ToggleTheme => self.apply_core(core::Message::ToggleTheme),
-            Message::SetEditorFont(family) => self.apply_core(core::Message::SetEditorFont(family)),
-            Message::SetUiFont(family) => self.apply_core(core::Message::SetUiFont(family)),
 
             // The language picker (#32). "Auto-detect" gives up the user's own choice,
             // a group heading does nothing, and any other label sets that language. It
@@ -2095,15 +2012,6 @@ impl Shell {
                 }
             }
 
-            // The encoding picker (#50, #59, #103) always *converts* (ADR-0038): the
-            // tab counts as changed, and the next save writes the new encoding, unless
-            // characters would be lost. The core ignores a label it does not know.
-            Message::SetEncoding(label) => self.apply_core(core::Message::SetEncoding(label)),
-            // "Reopen as…" (#50, ADR-0038): read the file again in the chosen encoding,
-            // because the detected one was wrong. Its bytes have to be valid in it. The
-            // core does nothing for a tab without a file.
-            Message::ReopenAs(label) => self.apply_core(core::Message::ReopenAs(label)),
-
             // The settings have been written (#38), or could not be (ADR-0051). If they
             // changed meanwhile, write the newest ones now (#96, ADR-0052).
             Message::PreferencesSaved => {
@@ -2123,13 +2031,9 @@ impl Shell {
                 };
                 self.apply_core(msg)
             }
-            Message::CloseAbout => self.apply_core(core::Message::AboutClosed),
             Message::OpenLicences => {
                 self.apply_core(core::Message::LicencesOpened(licences::text()))
             }
-            // The core decides whether the URL is safe to open. If not, it returns no
-            // effect, so the system never gets to see it.
-            Message::OpenLink(url) => self.apply_core(core::Message::OpenUrl(url)),
             // The link has been opened, or could not be. Either way there is nothing to
             // do (see `Message::LinkOpened`).
             Message::LinkOpened => Task::none(),
@@ -2880,9 +2784,13 @@ impl Shell {
         let right = border::right(theme::SEGMENT_CORNER);
         container(
             row![
-                seg("A\u{2212}".to_owned(), Message::ZoomOut, left),
-                seg(size, Message::ZoomReset, 0.into()),
-                seg("A+".to_owned(), Message::ZoomIn, right),
+                seg(
+                    "A\u{2212}".to_owned(),
+                    Message::Core(core::Message::ZoomOut),
+                    left
+                ),
+                seg(size, Message::Core(core::Message::ZoomReset), 0.into()),
+                seg("A+".to_owned(), Message::Core(core::Message::ZoomIn), right),
             ]
             .spacing(0),
         )
@@ -2927,7 +2835,7 @@ impl Shell {
                     .on_press(Message::TabSelected(i)),
                 button(text("\u{00d7}").font(ui))
                     .style(theme::tab_close(t))
-                    .on_press(Message::TabClosed(id)),
+                    .on_press(Message::Core(core::Message::TabClosed(id))),
             ]
             .spacing(2)
             .align_y(iced::Alignment::Center)
@@ -3038,7 +2946,9 @@ impl Shell {
                         .on_press(Message::TabSelected(i)),
                     button(text("\u{00d7}").font(ui))
                         .style(theme::tab_close(t))
-                        .on_press(Message::TabClosed(self.core.docs[i].id)),
+                        .on_press(Message::Core(core::Message::TabClosed(
+                            self.core.docs[i].id
+                        ))),
                 ]
                 .spacing(4)
                 .align_y(iced::Alignment::Center),
@@ -3107,13 +3017,38 @@ impl Shell {
         // placeholder.
         let picker_w = textop_widest_label() as f32 * GLYPH_W + PICKER_CHROME;
         let edit_items: Vec<(f32, Element<'_, Message>)> = vec![
-            (bw(3), tb("New").on_press(Message::NewTab).into()),
-            (bw(4), tb("Open").on_press(Message::Open).into()),
-            (bw(4), tb("Save").on_press(Message::Save).into()),
+            (
+                bw(3),
+                tb("New")
+                    .on_press(Message::Core(core::Message::NewTab))
+                    .into(),
+            ),
+            (
+                bw(4),
+                tb("Open")
+                    .on_press(Message::Core(core::Message::OpenRequested))
+                    .into(),
+            ),
+            (
+                bw(4),
+                tb("Save")
+                    .on_press(Message::Core(core::Message::SaveRequested))
+                    .into(),
+            ),
             (bw(7), gh("Save As").on_press(Message::SaveAs).into()),
             (SEP_W, sep().into()),
-            (bw(4), tb("Undo").on_press(Message::Undo).into()),
-            (bw(4), tb("Redo").on_press(Message::Redo).into()),
+            (
+                bw(4),
+                tb("Undo")
+                    .on_press(Message::Core(core::Message::Undo))
+                    .into(),
+            ),
+            (
+                bw(4),
+                tb("Redo")
+                    .on_press(Message::Core(core::Message::Redo))
+                    .into(),
+            ),
             (
                 // Find (#33), in the accent colour while the find bar is open.
                 bw(4),
@@ -3143,7 +3078,7 @@ impl Shell {
                 bw(4),
                 button(text("Wrap").font(ui))
                     .style(theme::toggle(t, self.core.preferences().word_wrap))
-                    .on_press(Message::ToggleWordWrap)
+                    .on_press(Message::Core(core::Message::ToggleWordWrap))
                     .into(),
             ),
             (
@@ -3151,13 +3086,15 @@ impl Shell {
                 bw(1),
                 button(text("#").font(ui))
                     .style(theme::toggle(t, self.core.preferences().show_line_numbers))
-                    .on_press(Message::ToggleLineNumbers)
+                    .on_press(Message::Core(core::Message::ToggleLineNumbers))
                     .into(),
             ),
             (
                 // The theme button (#36), named after the theme it switches *to*.
                 bw(theme_label.chars().count()),
-                gh(theme_label).on_press(Message::ToggleTheme).into(),
+                gh(theme_label)
+                    .on_press(Message::Core(core::Message::ToggleTheme))
+                    .into(),
             ),
             (
                 // The About panel (#40), in the accent colour while it is open.
@@ -3309,13 +3246,17 @@ impl Shell {
                     mode,
                     text(s.eol).font(ui),
                     dropdown(
-                        pick_list(encoding_options(), Some(&s.encoding), Message::SetEncoding),
+                        pick_list(encoding_options(), Some(&s.encoding), |label| {
+                            Message::Core(core::Message::SetEncoding(label))
+                        }),
                         ui,
                         t,
                     ),
                     dropdown(
-                        pick_list(encoding_options(), None::<String>, Message::ReopenAs)
-                            .placeholder("Reopen as…"),
+                        pick_list(encoding_options(), None::<String>, |label| Message::Core(
+                            core::Message::ReopenAs(label)
+                        ))
+                        .placeholder("Reopen as…"),
                         ui,
                         t,
                     ),
@@ -3365,7 +3306,7 @@ impl Shell {
                 pick_list(
                     families,
                     Some(self.core.preferences().editor_font.clone()),
-                    Message::SetEditorFont,
+                    |family| Message::Core(core::Message::SetEditorFont(family)),
                 )
                 // A fixed width, so that a font with a long name does not make the
                 // picker wider and crowd the bar.
@@ -3382,7 +3323,7 @@ impl Shell {
                 pick_list(
                     families,
                     Some(self.core.preferences().ui_font.clone()),
-                    Message::SetUiFont,
+                    |family| Message::Core(core::Message::SetUiFont(family)),
                 )
                 .width(Length::Fixed(200.0)),
                 ui,
@@ -3498,8 +3439,8 @@ impl Shell {
                         .height(Fill)
                         .style(theme::bar(t.overlay)),
                 )
-                .on_press(Message::CloseAbout)
-                .on_right_press(Message::CloseAbout)
+                .on_press(Message::Core(core::Message::AboutClosed))
+                .on_right_press(Message::Core(core::Message::AboutClosed))
                 .interaction(iced::mouse::Interaction::Idle)
                 .into(),
             );
@@ -3679,7 +3620,7 @@ impl Shell {
                 .font(ui),
                 button(text("Reload").font(ui))
                     .style(theme::danger(t))
-                    .on_press(Message::ReloadChangedFile(id)),
+                    .on_press(Message::Core(core::Message::ReloadFromDisk { id })),
                 button(text("Keep mine").font(ui))
                     .style(theme::accent(t))
                     .on_press(Message::KeepMyChanges(id, doc.disk_status)),
@@ -3692,7 +3633,7 @@ impl Shell {
                 text(format!("\u{201c}{name}\u{201d} changed on disk.")).font(ui),
                 button(text("Reload").font(ui))
                     .style(theme::accent(t))
-                    .on_press(Message::ReloadChangedFile(id)),
+                    .on_press(Message::Core(core::Message::ReloadFromDisk { id })),
                 button(text("Keep mine").font(ui))
                     .style(theme::ghost(t))
                     .on_press(Message::KeepMyChanges(id, doc.disk_status)),
@@ -3804,10 +3745,9 @@ impl Shell {
     /// The About panel (#40): the name and version of the app, its licence, the licences
     /// of its libraries and the links of the project. The version is
     /// `NOTEPAD_EXTRA_VERSION`, which `build.rs` takes from `[workspace.package]`, so it
-    /// needs no network. A link sends
-    /// [`Message::OpenLink`]. The core checks the URL, and only then asks the shell to
-    /// give it to the system's browser ([`core::io::open_external`]). The app itself
-    /// never uses the network.
+    /// needs no network. A link sends [`core::Message::OpenUrl`]. The core checks the
+    /// URL, and only then asks the shell to give it to the system's browser
+    /// ([`core::io::open_external`]). The app itself never uses the network.
     ///
     /// This is a panel in the window, not a native dialog (ADR-0007).
     fn about_panel(&self) -> Element<'_, Message> {
@@ -3821,19 +3761,25 @@ impl Shell {
                 row![
                     button(text("Homepage").font(ui))
                         .style(theme::ghost(t))
-                        .on_press(Message::OpenLink(HOMEPAGE_URL.to_string())),
+                        .on_press(Message::Core(core::Message::OpenUrl(
+                            HOMEPAGE_URL.to_string()
+                        ))),
                     button(text("License").font(ui))
                         .style(theme::ghost(t))
-                        .on_press(Message::OpenLink(LICENSE_URL.to_string())),
+                        .on_press(Message::Core(core::Message::OpenUrl(
+                            LICENSE_URL.to_string()
+                        ))),
                     button(text("Third-party licenses").font(ui))
                         .style(theme::ghost(t))
                         .on_press(Message::OpenLicences),
                     button(text("Report an issue").font(ui))
                         .style(theme::ghost(t))
-                        .on_press(Message::OpenLink(ISSUES_URL.to_string())),
+                        .on_press(Message::Core(core::Message::OpenUrl(
+                            ISSUES_URL.to_string()
+                        ))),
                     button(text("Close").font(ui))
                         .style(theme::accent(t))
-                        .on_press(Message::CloseAbout),
+                        .on_press(Message::Core(core::Message::AboutClosed)),
                 ]
                 .spacing(8)
                 .wrap(),
@@ -3893,7 +3839,7 @@ impl Shell {
             text(readout).font(ui),
             button(text("\u{00d7}").font(ui))
                 .style(theme::ghost(t))
-                .on_press(Message::CloseFind),
+                .on_press(Message::Core(core::Message::FindClosed)),
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center);
@@ -3991,7 +3937,7 @@ fn option_button<'a>(
 ) -> iced::widget::Button<'a, Message> {
     button(text(label).font(font))
         .style(theme::toggle(t, active))
-        .on_press(Message::ToggleOption(option))
+        .on_press(Message::Core(core::Message::FindOptionToggled(option)))
 }
 
 // ---- Language picker (#32) ------------------------------------------------
@@ -4561,7 +4507,7 @@ mod tests {
 
     /// What a click on the `×` of the tab at `index` sends.
     pub(super) fn close_tab(shell: &Shell, index: usize) -> Message {
-        Message::TabClosed(shell.core.docs[index].id)
+        Message::Core(core::Message::TabClosed(shell.core.docs[index].id))
     }
 
     /// Do the work that `task` has in the background, such as writing a file, and return
@@ -4849,12 +4795,12 @@ mod tests {
         // ways.
         let _ = shell.update(Message::Edit(paste("!")));
         assert!(shell.title.starts_with("\u{2022} "));
-        let _ = shell.update(Message::Undo);
+        let _ = shell.update(Message::Core(core::Message::Undo));
         assert!(!shell.core.active_doc().dirty());
         assert_eq!(shell.title, "new.py — Notepad Extra");
 
         // It always names the active tab.
-        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Core(core::Message::NewTab));
         assert_eq!(shell.title, "Untitled — Notepad Extra");
         let _ = shell.update(Message::TabSelected(0));
         assert_eq!(shell.title, "new.py — Notepad Extra");
@@ -4974,7 +4920,7 @@ mod tests {
     #[test]
     fn new_tab_adds_and_focuses_a_blank_buffer() {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Core(core::Message::NewTab));
         assert_eq!(shell.core.docs.len(), 2);
         assert_eq!(shell.core.active, 1);
         assert_eq!(shell.active_editor().text().trim_end(), "");
@@ -5019,7 +4965,7 @@ mod tests {
         // which it is.
         let (mut shell, _) = Shell::new();
         open_file(&mut shell, "/tmp/clean.txt", "clean");
-        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Core(core::Message::NewTab));
         let _ = shell.update(Message::Edit(paste("x")));
         let split = shell.tab_split();
         assert_eq!(split.names.len(), 2);
@@ -5278,7 +5224,7 @@ mod tests {
     fn switching_tabs_swaps_the_editor_buffer() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(file_read("/tmp/a.txt", read_as("aaa")));
-        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Core(core::Message::NewTab));
         let _ = shell.update(Message::Edit(paste("bbb")));
         assert_eq!(shell.active_editor().text().trim_end(), "bbb");
         // Back to the first tab: the editor must show its content, not "bbb".
@@ -5294,7 +5240,7 @@ mod tests {
         // again. In the app, a new tab and a reload leave a buffer missing.
         let (mut shell, _) = Shell::new();
         let first = shell.core.active_doc().id;
-        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Core(core::Message::NewTab));
         let second = shell.core.active_doc().id;
         let ids = |shell: &Shell| {
             let mut ids: Vec<TabId> = shell.editors.keys().copied().collect();
@@ -5303,15 +5249,15 @@ mod tests {
         };
         assert_eq!(ids(&shell), vec![first, second]);
 
-        // A buffer without a document is removed with the next message. `CloseFind`
+        // A buffer without a document is removed with the next message. `FindClosed`
         // changes nothing in the core here, but it goes through all of `apply_core`.
         shell.editors.insert(u64::MAX, content_of("ghost"));
-        let _ = shell.update(Message::CloseFind);
+        let _ = shell.update(Message::Core(core::Message::FindClosed));
         assert_eq!(ids(&shell), vec![first, second], "an orphan is pruned");
 
         // A missing buffer is made again from the document's text.
         shell.editors.remove(&first);
-        let _ = shell.update(Message::CloseFind);
+        let _ = shell.update(Message::Core(core::Message::FindClosed));
         assert_eq!(
             ids(&shell),
             vec![first, second],
@@ -5322,7 +5268,7 @@ mod tests {
         // missing. Comparing only the numbers would not notice that.
         let stray = shell.editors.remove(&first).expect("recreated above");
         shell.editors.insert(u64::MAX, stray);
-        let _ = shell.update(Message::CloseFind);
+        let _ = shell.update(Message::Core(core::Message::FindClosed));
         assert_eq!(
             ids(&shell),
             vec![first, second],
@@ -5346,7 +5292,7 @@ mod tests {
         assert_eq!((parked.position.line, parked.position.column), (2, 5));
 
         // Go to a second tab and type there, so that its caret is somewhere else.
-        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Core(core::Message::NewTab));
         let _ = shell.update(Message::Edit(paste("elsewhere")));
 
         // Back in tab 0, the caret is exactly where it was, and not at (0, 0).
@@ -5439,9 +5385,9 @@ mod tests {
         let (mut shell, path, _dir) = open_a_real_file();
         let id = shell.core.active_doc().id;
         let _ = shell.update(Message::Edit(paste("two ")));
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         let _ = shell.update(Message::Edit(paste("three ")));
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         // The first write fails, and the second one really runs.
         let failed = file_saved(
             id,
@@ -5479,9 +5425,9 @@ mod tests {
         assert!(made.expect("mkfifo").success());
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, pipe.to_str().unwrap(), "one");
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         let _ = shell.update(Message::Edit(paste("two ")));
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         let first = file_saved(id, pipe.clone(), "one", Ok(changed_meta()));
         // This starts the second write, together with other work.
         let mut work = into_stream(shell.update(first)).expect("a file to write");
@@ -5529,11 +5475,11 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("hello")));
         assert_eq!(shell.active_editor().text().trim_end(), "hello");
 
-        let _ = shell.update(Message::Undo);
+        let _ = shell.update(Message::Core(core::Message::Undo));
         assert_eq!(shell.active_editor().text().trim_end(), "");
         assert!(!shell.core.active_doc().dirty());
 
-        let _ = shell.update(Message::Redo);
+        let _ = shell.update(Message::Core(core::Message::Redo));
         assert_eq!(shell.active_editor().text().trim_end(), "hello");
         assert!(shell.core.active_doc().dirty());
     }
@@ -5551,7 +5497,7 @@ mod tests {
 
         // Undo removes "edit". The caret goes to the place where it was, the start of
         // line 2, and never to the top of the document.
-        let _ = shell.update(Message::Undo);
+        let _ = shell.update(Message::Core(core::Message::Undo));
         assert_eq!(shell.active_editor().text().trim_end(), "top");
         let undo = shell.active_editor().cursor();
         assert_eq!(
@@ -5561,7 +5507,7 @@ mod tests {
         );
 
         // Redo brings it back, and the caret goes to the end of it.
-        let _ = shell.update(Message::Redo);
+        let _ = shell.update(Message::Core(core::Message::Redo));
         assert_eq!(shell.active_editor().text().trim_end(), "top\nedit");
         let redo = shell.active_editor().cursor();
         assert_eq!(
@@ -5574,8 +5520,8 @@ mod tests {
     #[test]
     fn undo_with_nothing_to_undo_is_harmless() {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Undo);
-        let _ = shell.update(Message::Redo);
+        let _ = shell.update(Message::Core(core::Message::Undo));
+        let _ = shell.update(Message::Core(core::Message::Redo));
         assert_eq!(shell.active_editor().text().trim_end(), "");
         assert!(!shell.core.active_doc().dirty());
         assert_eq!(shell.core.docs.len(), 1);
@@ -5598,7 +5544,7 @@ mod tests {
     fn closing_a_clean_tab_removes_it_without_asking() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(file_read("/tmp/a.txt", read_as("aaa"))); // doc 0, clean
-        let _ = shell.update(Message::NewTab); // doc 1, pristine blank, active
+        let _ = shell.update(Message::Core(core::Message::NewTab)); // doc 1, pristine blank, active
         let _ = shell.update(close_tab(&shell, 0)); // close the clean loaded tab
         assert_eq!(shell.core.docs.len(), 1);
         assert!(shell.asks_to_close().is_none());
@@ -5616,7 +5562,7 @@ mod tests {
 
         // A new blank tab becomes active and is closed again. It is untouched, so
         // nothing asks.
-        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Core(core::Message::NewTab));
         let _ = shell.update(close_tab(&shell, 1));
         assert_eq!(shell.core.active, 0, "focus falls back to the survivor");
         assert!(shell.asks_to_close().is_none());
@@ -5656,21 +5602,21 @@ mod tests {
         let asks_about = |shell: &Shell| shell.asks_to_close();
         // Undo in another tab does not count, and neither do its changes.
         let _ = shell.update(close_tab(&shell, 0));
-        let _ = shell.update(Message::Undo);
+        let _ = shell.update(Message::Core(core::Message::Undo));
         assert_eq!(asks_about(&shell), Some(first));
-        let _ = shell.update(Message::Redo);
+        let _ = shell.update(Message::Core(core::Message::Redo));
         let _ = shell.update(Message::TabSelected(0));
-        let _ = shell.update(Message::Undo);
+        let _ = shell.update(Message::Core(core::Message::Undo));
         assert_eq!(asks_about(&shell), None);
         // It does not come back with the changes, and no tab has closed.
-        let _ = shell.update(Message::Redo);
+        let _ = shell.update(Message::Core(core::Message::Redo));
         assert_eq!(asks_about(&shell), None);
         assert!(is_open(&shell, first) && is_open(&shell, second));
 
         // Ctrl+S leaves nothing to save either.
         let _ = shell.update(close_tab(&shell, 0));
         assert_eq!(asks_about(&shell), Some(first));
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         written(&mut shell, first);
         assert_eq!(asks_about(&shell), None);
         assert!(is_open(&shell, first));
@@ -5680,7 +5626,7 @@ mod tests {
     fn discarding_via_the_shell_removes_the_tab_and_resyncs_the_editor() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(file_read("/tmp/keep.txt", read_as("keep"))); // doc 0, clean
-        let _ = shell.update(Message::NewTab); // doc 1, active
+        let _ = shell.update(Message::Core(core::Message::NewTab)); // doc 1, active
         let _ = shell.update(Message::Edit(paste("throwaway"))); // doc 1 dirty
         let id = shell.core.active_doc().id;
         let _ = shell.update(close_tab(&shell, 1)); // asks
@@ -5700,7 +5646,7 @@ mod tests {
     fn saving_via_the_shell_closes_the_tab_after_the_write_lands() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(file_read("/tmp/doc.txt", read_as("orig"))); // doc 0, clean, titled
-        let _ = shell.update(Message::NewTab); // doc 1 (blank), active
+        let _ = shell.update(Message::Core(core::Message::NewTab)); // doc 1 (blank), active
         let _ = shell.update(Message::Edit(paste("second"))); // doc 1 content
         let _ = shell.update(Message::TabSelected(0)); // focus doc 0
         let _ = shell.update(Message::Edit(paste("edited"))); // doc 0 dirty
@@ -5729,7 +5675,7 @@ mod tests {
             id,
             choice: CloseChoice::Save,
         }); // → save picker
-        let _ = shell.update(Message::NewTab); // another tab is active
+        let _ = shell.update(Message::Core(core::Message::NewTab)); // another tab is active
         let _ = shell.update(Message::SavePicked { id, path: None }); // user cancels
         assert_eq!(shell.core.docs[0].id, id); // still open
         // A later save of the same tab must not close it by surprise.
@@ -5745,7 +5691,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("first")));
         let id = shell.core.active_doc().id;
-        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Core(core::Message::NewTab));
         let _ = shell.update(Message::Edit(paste("second")));
 
         // The first tab waits for its save to close. A folder cannot be written, so the
@@ -6362,16 +6308,16 @@ mod tests {
         let close = iced::Event::Window(iced::window::Event::CloseRequested);
         assert!(matches!(
             on_window_event(&close),
-            Some(Message::QuitRequested)
+            Some(Message::Core(core::Message::QuitRequested))
         ));
         // Ctrl/⌘+Q, whether the key arrives as "q" or as "Q".
         assert!(matches!(
             on_key(ch("q"), cmd()),
-            Some(Message::QuitRequested)
+            Some(Message::Core(core::Message::QuitRequested))
         ));
         assert!(matches!(
             on_key(ch("Q"), cmd()),
-            Some(Message::QuitRequested)
+            Some(Message::Core(core::Message::QuitRequested))
         ));
         // A plain "q" is just typing.
         assert!(on_key(ch("q"), Modifiers::empty()).is_none());
@@ -6383,7 +6329,7 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("unsaved")));
         assert!(shell.core.active_doc().dirty());
         assert!(
-            !update_and_finish(&mut shell, Message::QuitRequested),
+            !update_and_finish(&mut shell, Message::Core(core::Message::QuitRequested)),
             "the app stays open"
         );
         // The quit bar shows, with the number of unsaved documents.
@@ -6398,7 +6344,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         assert!(!shell.core.active_doc().dirty());
         assert!(
-            update_and_finish(&mut shell, Message::QuitRequested),
+            update_and_finish(&mut shell, Message::Core(core::Message::QuitRequested)),
             "the app exits"
         );
         assert!(
@@ -6413,9 +6359,9 @@ mod tests {
     fn the_quit_bar_counts_every_unsaved_document() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("one"))); // doc 0 dirty
-        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Core(core::Message::NewTab));
         let _ = shell.update(Message::Edit(paste("two"))); // doc 1 dirty
-        let _ = shell.update(Message::QuitRequested);
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
         let both = shell.core.docs.iter().map(|doc| doc.id).collect();
         assert_eq!(shell.asks_to_quit(), Some(both));
         let _ = shell.view();
@@ -6425,7 +6371,7 @@ mod tests {
     fn cancelling_quit_keeps_the_app_and_clears_the_prompt() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("stay")));
-        let _ = shell.update(Message::QuitRequested);
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
         assert!(shell.asks_to_quit().is_some());
         let cancel = Message::QuitChoiceMade(QuitChoice::Cancel);
         assert!(!update_and_finish(&mut shell, cancel), "the app stays open");
@@ -6439,7 +6385,7 @@ mod tests {
     fn discarding_all_on_quit_exits() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("throwaway")));
-        let _ = shell.update(Message::QuitRequested);
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
         assert!(shell.asks_to_quit().is_some());
         let counted = shell.core.unsaved();
         let discard_all = Message::QuitChoiceMade(QuitChoice::DiscardAll { counted });
@@ -6470,7 +6416,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("scratch"))); // untitled, dirty
         let id = shell.core.active_doc().id;
-        let _ = shell.update(Message::QuitRequested);
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
         let _ = shell.update(Message::QuitChoiceMade(QuitChoice::SaveAll)); // → save picker
         let cancel = Message::SavePicked { id, path: None };
         assert!(!update_and_finish(&mut shell, cancel), "the app stays open");
@@ -6604,7 +6550,9 @@ mod tests {
     fn next_and_prev_get_past_a_match_inside_a_two_byte_ending() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste_exactly("a\r\nb")));
-        let _ = shell.update(Message::ToggleOption(core::FindOption::Regex));
+        let _ = shell.update(Message::Core(core::Message::FindOptionToggled(
+            core::FindOption::Regex,
+        )));
         let _ = shell.update(Message::FindQueryChanged("x*".into()));
         for (step, want) in [
             (Message::FindNext, [4, 0, 1, 2, 3]),
@@ -6799,7 +6747,9 @@ mod tests {
         let _ = shell.update(Message::ToggleFind);
         let _ = shell.update(Message::FindQueryChanged("foo".into()));
         assert_eq!(shell.core.find.count, 2); // case-insensitive
-        let _ = shell.update(Message::ToggleOption(FindOption::CaseSensitive));
+        let _ = shell.update(Message::Core(core::Message::FindOptionToggled(
+            FindOption::CaseSensitive,
+        )));
         assert_eq!(shell.core.find.count, 1);
     }
 
@@ -6866,7 +6816,9 @@ mod tests {
             // Ctrl+H goes by the same rule as Ctrl+F (#508).
             for field in [FindField::Find, FindField::Replace] {
                 let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");
-                let _ = shell.update(Message::ToggleOption(FindOption::Regex));
+                let _ = shell.update(Message::Core(core::Message::FindOptionToggled(
+                    FindOption::Regex,
+                )));
                 let on_the_match = shell.active_editor().cursor();
                 for action in &actions {
                     let _ = shell.update(Message::Edit(action.clone()));
@@ -6890,9 +6842,11 @@ mod tests {
         ] {
             for field in [FindField::Find, FindField::Replace] {
                 let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");
-                let _ = shell.update(Message::ToggleOption(FindOption::Regex));
+                let _ = shell.update(Message::Core(core::Message::FindOptionToggled(
+                    FindOption::Regex,
+                )));
                 let _ = shell.update(Message::FindNext);
-                let _ = shell.update(Message::NewTab);
+                let _ = shell.update(Message::Core(core::Message::NewTab));
                 for message in &in_the_other_tab {
                     let _ = shell.update(message.clone());
                 }
@@ -6922,8 +6876,10 @@ mod tests {
         ] {
             for by_the_user in [false, true] {
                 let mut shell = shell_to_replace("\tcat dog cow dug", "d.g", "X");
-                let _ = shell.update(Message::ToggleOption(FindOption::Regex));
-                let _ = shell.update(Message::NewTab);
+                let _ = shell.update(Message::Core(core::Message::FindOptionToggled(
+                    FindOption::Regex,
+                )));
+                let _ = shell.update(Message::Core(core::Message::NewTab));
                 let _ = shell.update(Message::FindQueryChanged(query.into()));
                 let _ = shell.update(Message::TabSelected(0));
                 if by_the_user {
@@ -6950,7 +6906,9 @@ mod tests {
 
         // The next match is selected by the search again.
         let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");
-        let _ = shell.update(Message::ToggleOption(FindOption::Regex));
+        let _ = shell.update(Message::Core(core::Message::FindOptionToggled(
+            FindOption::Regex,
+        )));
         let _ = shell.update(Message::Edit(Action::SelectWord));
         let _ = shell.update(Message::FindNext);
         assert_eq!(open(&mut shell, FindField::Find), "d.g");
@@ -7154,7 +7112,10 @@ mod tests {
         assert_eq!(shell.core.active_doc().content(), "é");
         // The two bytes of the "é" in UTF-8 are two characters in Windows-1252. The app
         // reads the file again and replaces the text.
-        update_and_finish(&mut shell, Message::ReopenAs("Windows-1252".into()));
+        update_and_finish(
+            &mut shell,
+            Message::Core(core::Message::ReopenAs("Windows-1252".into())),
+        );
         assert_eq!(shell.core.active_doc().content(), "Ã©");
         assert_eq!(shell.active_editor().text(), "Ã©");
         assert_eq!(shell.status().encoding, "Windows-1252");
@@ -7290,7 +7251,7 @@ mod tests {
                 (caret_after, None),
                 "{query:?} in {text:?}"
             );
-            let _ = shell.update(Message::Undo);
+            let _ = shell.update(Message::Core(core::Message::Undo));
             assert_eq!(shell.core.active_doc().content(), text);
             assert_eq!(shell.active_editor().text(), text);
         }
@@ -7602,7 +7563,9 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("a\n\rb")));
         assert_eq!(shell.active_editor().line_count(), 2);
-        let _ = shell.update(Message::ToggleOption(core::FindOption::Regex));
+        let _ = shell.update(Message::Core(core::Message::FindOptionToggled(
+            core::FindOption::Regex,
+        )));
         let _ = shell.update(Message::FindQueryChanged("^".into()));
         let _ = shell.update(Message::FindNext);
         assert_eq!(caret_of(shell.active_editor()), ((0, 0), None));
@@ -7662,11 +7625,11 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("\n")));
         let _ = shell.update(Message::Edit(paste(" ")));
-        let _ = shell.update(Message::Undo);
+        let _ = shell.update(Message::Core(core::Message::Undo));
         let _ = shell.update(Message::FindQueryChanged("\n".into()));
         let _ = shell.update(Message::ReplaceQueryChanged("\n".into()));
         let _ = shell.update(Message::ReplaceOne);
-        let _ = shell.update(Message::Redo);
+        let _ = shell.update(Message::Core(core::Message::Redo));
         assert_eq!(shell.core.active_doc().content(), "\n ");
         assert_eq!(shell.active_editor().text(), "\n ");
     }
@@ -7708,8 +7671,8 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("edited ")));
         let rounds = (0..10).map(|_| {
             let started = std::time::Instant::now();
-            let _ = shell.update(Message::Undo);
-            let _ = shell.update(Message::Redo);
+            let _ = shell.update(Message::Core(core::Message::Undo));
+            let _ = shell.update(Message::Core(core::Message::Redo));
             started.elapsed()
         });
         let fastest = rounds.min().expect("ten rounds");
@@ -7824,8 +7787,8 @@ mod tests {
                 Op::Enter => vec![Message::Edit(text_editor::Action::Edit(
                     text_editor::Edit::Enter,
                 ))],
-                Op::Undo => vec![Message::Undo],
-                Op::Redo => vec![Message::Redo],
+                Op::Undo => vec![Message::Core(core::Message::Undo)],
+                Op::Redo => vec![Message::Core(core::Message::Redo)],
                 Op::ReplaceAll(q, r) => vec![
                     Message::FindQueryChanged(q),
                     Message::ReplaceQueryChanged(r),
@@ -7969,7 +7932,7 @@ mod tests {
                         }
                         TabOp::Close(tab) => {
                             let id = pick(tab).id;
-                            let _ = shell.update(Message::TabClosed(id));
+                            let _ = shell.update(Message::Core(core::Message::TabClosed(id)));
                             let choice = CloseChoice::Discard;
                             let _ = shell.update(Message::CloseChoiceMade { id, choice });
                             None
@@ -8016,7 +7979,7 @@ mod tests {
         for disk in [true, false] {
             let (mut shell, _) = Shell::new();
             let a = open_file(&mut shell, "/tmp/a.txt", "old a");
-            let _ = shell.update(Message::NewTab);
+            let _ = shell.update(Message::Core(core::Message::NewTab));
             let _ = shell.update(Message::Edit(paste("bbb\nccc")));
             let b_caret = shell.active_editor().cursor().position;
             assert_eq!((b_caret.line, b_caret.column), (1, 3));
@@ -8065,7 +8028,7 @@ mod tests {
         // is built for it or in place of another.
         let (mut shell, _) = Shell::new();
         let a = open_file(&mut shell, "/tmp/a.txt", "a");
-        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Core(core::Message::NewTab));
         let _ = shell.update(Message::Edit(paste("b")));
         let _ = shell.update(close_tab(&shell, 0));
         assert_eq!(shell.core.docs.len(), 1);
@@ -8089,7 +8052,7 @@ mod tests {
     fn asking_to_load_again(path: &str, disk: bool) -> (Shell, TabId) {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, path, "small");
-        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Core(core::Message::NewTab));
         let big = "a".repeat(LARGE_FILE_LINE_BYTES);
         let _ = shell.update(reload_result(id, path, &big, disk));
         (shell, id)
@@ -8177,7 +8140,7 @@ mod tests {
         let other = open_file(&mut shell, "/tmp/other.txt", "other");
         let _ = shell.update(Message::TabSelected(0));
         checked(&mut shell, id, Some(changed_meta()));
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         assert_eq!(shell.asks_to_overwrite(), Some(id));
 
         let _ = shell.update(reload_result(other, "/tmp/other.txt", "newer", true));
@@ -8240,7 +8203,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("cafe.txt");
         let mut shell = edited_file(&path, b"caf\xe9");
-        let reopen = Message::ReopenAs("ISO-8859-2".to_string());
+        let reopen = Message::Core(core::Message::ReopenAs("ISO-8859-2".to_string()));
         update_and_finish(&mut shell, reopen.clone());
         assert_eq!(shell.core.active_doc().content(), "mine café");
         let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
@@ -8251,7 +8214,7 @@ mod tests {
 
         // This time a yes, from another tab. It loads what is in the file by then.
         update_and_finish(&mut shell, reopen);
-        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Core(core::Message::NewTab));
         std::fs::write(&path, b"\xe9t\xe9").expect("change the file");
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
         assert!(shell.asks_to_load().is_empty(), "nothing asks again");
@@ -8268,19 +8231,22 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("cafe.txt");
         let mut shell = edited_file(&path, b"caf\xe9");
-        let reopen = Message::ReopenAs("ISO-8859-2".to_string());
+        let reopen = Message::Core(core::Message::ReopenAs("ISO-8859-2".to_string()));
         update_and_finish(&mut shell, reopen.clone());
         assert_eq!(queued(&shell), [path.as_path()]);
-        assert!(!update_and_finish(&mut shell, Message::Undo));
+        assert!(!update_and_finish(
+            &mut shell,
+            Message::Core(core::Message::Undo)
+        ));
         assert!(shell.asks_to_load().is_empty());
         assert_eq!(shell.active_editor().text(), "café");
         assert_eq!(shell.status().encoding, "Windows-1252");
 
         // A large file is asked about in any case.
-        let _ = shell.update(Message::Redo);
+        let _ = shell.update(Message::Core(core::Message::Redo));
         std::fs::write(&path, "a".repeat(LARGE_FILE_LINE_BYTES)).expect("change the file");
         update_and_finish(&mut shell, reopen);
-        let _ = shell.update(Message::Undo);
+        let _ = shell.update(Message::Core(core::Message::Undo));
         assert_eq!(queued(&shell), [path.as_path()]);
     }
 
@@ -8292,8 +8258,13 @@ mod tests {
         std::fs::write(&path, "abc").expect("write the file");
         let (mut shell, _) = Shell::new();
         drop_file(&mut shell, &path);
-        let _ = shell.update(Message::SetEncoding("UTF-16 LE".to_string()));
-        update_and_finish(&mut shell, Message::ReopenAs("Windows-1252".to_string()));
+        let _ = shell.update(Message::Core(core::Message::SetEncoding(
+            "UTF-16 LE".to_string(),
+        )));
+        update_and_finish(
+            &mut shell,
+            Message::Core(core::Message::ReopenAs("Windows-1252".to_string())),
+        );
         assert_eq!(shell.status().encoding, "UTF-16 LE");
         assert_eq!(queued(&shell), [path.as_path()]);
     }
@@ -8305,7 +8276,10 @@ mod tests {
         std::fs::write(&path, "theirs").expect("change the file");
         update_and_finish(&mut shell, watched(&path));
         let _ = shell.update(keep(&shell));
-        update_and_finish(&mut shell, Message::ReopenAs("Windows-1252".to_string()));
+        update_and_finish(
+            &mut shell,
+            Message::Core(core::Message::ReopenAs("Windows-1252".to_string())),
+        );
         assert_eq!(shell.core.active_doc().content(), "hello");
         assert_eq!(queued(&shell), [path.as_path()]);
     }
@@ -8315,7 +8289,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("cafe.txt");
         let mut shell = edited_file(&path, b"caf\xe9");
-        let reopen = Message::ReopenAs("UTF-8".to_string());
+        let reopen = Message::Core(core::Message::ReopenAs("UTF-8".to_string()));
         update_and_finish(&mut shell, reopen.clone());
         assert!(shell.asks_to_load().is_empty());
         assert!(shell.error.is_some(), "the refusal is shown");
@@ -8337,7 +8311,10 @@ mod tests {
         let path = dir.path().join("grown.txt");
         let mut shell = edited_file(&path, b"small");
         std::fs::write(&path, "a".repeat(LARGE_FILE_LINE_BYTES)).expect("change the file");
-        update_and_finish(&mut shell, Message::ReopenAs("UTF-8".to_string()));
+        update_and_finish(
+            &mut shell,
+            Message::Core(core::Message::ReopenAs("UTF-8".to_string())),
+        );
         assert_eq!(queued(&shell), [path.as_path()]);
         assert!(
             shell.asks_to_load()[0].scan.is_some(),
@@ -8360,7 +8337,10 @@ mod tests {
         ));
         // The second pick takes the place of the first.
         for encoding in ["ISO-8859-2", "ISO-8859-15"] {
-            update_and_finish(&mut shell, Message::ReopenAs(encoding.to_string()));
+            update_and_finish(
+                &mut shell,
+                Message::Core(core::Message::ReopenAs(encoding.to_string())),
+            );
             assert_eq!(queued(&shell), [&path, Path::new("/tmp/many.log")]);
         }
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
@@ -8403,7 +8383,9 @@ mod tests {
         let (mut shell, _) = Shell::new();
         // The blank tab has no file. Choosing an encoding *converts* it all the same:
         // the encoding is noted for the next save, and the tab counts as changed.
-        let _ = shell.update(Message::SetEncoding("UTF-16 LE".to_string()));
+        let _ = shell.update(Message::Core(core::Message::SetEncoding(
+            "UTF-16 LE".to_string(),
+        )));
         assert_eq!(shell.status().encoding, "UTF-16 LE");
         assert!(
             shell.core.active_doc().dirty(),
@@ -8414,8 +8396,12 @@ mod tests {
     #[test]
     fn set_encoding_with_an_unknown_label_is_ignored() {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::SetEncoding("UTF-16 LE".to_string()));
-        let _ = shell.update(Message::SetEncoding("nonsense".to_string()));
+        let _ = shell.update(Message::Core(core::Message::SetEncoding(
+            "UTF-16 LE".to_string(),
+        )));
+        let _ = shell.update(Message::Core(core::Message::SetEncoding(
+            "nonsense".to_string(),
+        )));
         assert_eq!(shell.status().encoding, "UTF-16 LE");
     }
 
@@ -8486,7 +8472,7 @@ mod tests {
         let after_open = shell.repaint_nudge;
 
         // So does a message that has nothing to do with the file or its language.
-        let _ = shell.update(Message::ToggleWordWrap);
+        let _ = shell.update(Message::Core(core::Message::ToggleWordWrap));
         assert_ne!(
             shell.repaint_nudge, after_open,
             "every painting update must count, not just language changes"
@@ -8542,7 +8528,7 @@ mod tests {
                 assert!((0.0..1.0 / 255.0).contains(&off), "{off} off");
                 assert_eq!((now.r, now.g), (plain.r, plain.g));
             }
-            let _ = shell.update(Message::ToggleTheme);
+            let _ = shell.update(Message::Core(core::Message::ToggleTheme));
         }
     }
 
@@ -8628,9 +8614,9 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("keep me")));
         let base = shell.core.preferences().font_size;
 
-        let _ = shell.update(Message::ZoomIn);
+        let _ = shell.update(Message::Core(core::Message::ZoomIn));
         assert_eq!(shell.core.preferences().font_size, base + 1);
-        let _ = shell.update(Message::ZoomReset);
+        let _ = shell.update(Message::Core(core::Message::ZoomReset));
         assert_eq!(
             shell.core.preferences().font_size,
             core::State::DEFAULT_FONT_SIZE
@@ -8649,9 +8635,9 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("keep me")));
         assert!(!shell.core.preferences().word_wrap, "starts off");
 
-        let _ = shell.update(Message::ToggleWordWrap);
+        let _ = shell.update(Message::Core(core::Message::ToggleWordWrap));
         assert!(shell.core.preferences().word_wrap);
-        let _ = shell.update(Message::ToggleWordWrap);
+        let _ = shell.update(Message::Core(core::Message::ToggleWordWrap));
         assert!(!shell.core.preferences().word_wrap);
 
         // The text and the dirty flag are as before, and the view can be built with and
@@ -8659,7 +8645,7 @@ mod tests {
         assert_text_and_caret_kept(&shell);
         assert!(shell.core.active_doc().dirty());
         let _ = shell.view();
-        let _ = shell.update(Message::ToggleWordWrap);
+        let _ = shell.update(Message::Core(core::Message::ToggleWordWrap));
         let _ = shell.view();
     }
 
@@ -8673,10 +8659,10 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("keep me")));
         assert!(shell.core.preferences().show_line_numbers, "starts on");
 
-        let _ = shell.update(Message::ToggleLineNumbers);
+        let _ = shell.update(Message::Core(core::Message::ToggleLineNumbers));
         assert!(!shell.core.preferences().show_line_numbers);
         let _ = shell.view(); // the view without line numbers can be built
-        let _ = shell.update(Message::ToggleLineNumbers);
+        let _ = shell.update(Message::Core(core::Message::ToggleLineNumbers));
         assert!(shell.core.preferences().show_line_numbers);
         let _ = shell.view(); // the view with line numbers can be built
 
@@ -8714,7 +8700,7 @@ mod tests {
         );
         let _ = shell.view(); // the light view can be built
 
-        let _ = shell.update(Message::ToggleTheme);
+        let _ = shell.update(Message::Core(core::Message::ToggleTheme));
         assert_eq!(shell.core.preferences().theme, core::ThemeMode::Dark);
         let dark = shell.theme().palette();
         assert_eq!(
@@ -8733,7 +8719,7 @@ mod tests {
         assert_ne!(dark.background, light.background, "dark and light differ");
         let _ = shell.view(); // the dark view can be built
 
-        let _ = shell.update(Message::ToggleTheme);
+        let _ = shell.update(Message::Core(core::Message::ToggleTheme));
         assert_eq!(shell.core.preferences().theme, core::ThemeMode::Light);
         assert_eq!(shell.theme().palette().background, theme::LIGHT.app_bg);
 
@@ -8757,7 +8743,7 @@ mod tests {
             "two frames in light mode share one theme"
         );
 
-        let _ = shell.update(Message::ToggleTheme);
+        let _ = shell.update(Message::Core(core::Message::ToggleTheme));
         let dark = shell.theme();
         assert!(!same(&light, &dark), "dark mode is a different theme");
         assert_eq!(dark.palette().background, theme::DARK.app_bg);
@@ -8766,7 +8752,7 @@ mod tests {
             "two frames in dark mode share one theme"
         );
 
-        let _ = shell.update(Message::ToggleTheme);
+        let _ = shell.update(Message::Core(core::Message::ToggleTheme));
         assert!(
             same(&light, &shell.theme()),
             "toggling back reuses the light theme rather than rebuilding it"
@@ -8934,7 +8920,7 @@ mod tests {
 
         // Undo changes the text, and the shell makes the same edit in the buffer. The
         // total is as before, and there is no bracket any more.
-        let _ = shell.update(Message::Undo);
+        let _ = shell.update(Message::Core(core::Message::Undo));
         assert_eq!(
             shell.status().chars,
             after_paste.chars,
@@ -8953,7 +8939,7 @@ mod tests {
         let rust_tab = shell.status().clone();
         assert_eq!((rust_tab.lines, rust_tab.language), (3, "Rust"));
 
-        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Core(core::Message::NewTab));
         assert_eq!(
             (shell.status().lines, shell.status().language),
             (1, "Plain Text"),
@@ -9000,7 +8986,9 @@ mod tests {
             "Python",
             "a language change refreshes the readout"
         );
-        let _ = shell.update(Message::SetEncoding("UTF-16 LE".to_string()));
+        let _ = shell.update(Message::Core(core::Message::SetEncoding(
+            "UTF-16 LE".to_string(),
+        )));
         assert_eq!(
             shell.status().encoding,
             "UTF-16 LE",
@@ -9035,11 +9023,13 @@ mod tests {
 
         // Session 1: the user changes the zoom, the word wrap and the fonts.
         let (mut session1, _) = Shell::new();
-        let _ = session1.update(Message::ToggleWordWrap);
-        let _ = session1.update(Message::ZoomIn);
-        let _ = session1.update(Message::ZoomIn);
-        let _ = session1.update(Message::SetEditorFont("Fira Code".into()));
-        let _ = session1.update(Message::SetUiFont("Inter".into()));
+        let _ = session1.update(Message::Core(core::Message::ToggleWordWrap));
+        let _ = session1.update(Message::Core(core::Message::ZoomIn));
+        let _ = session1.update(Message::Core(core::Message::ZoomIn));
+        let _ = session1.update(Message::Core(core::Message::SetEditorFont(
+            "Fira Code".into(),
+        )));
+        let _ = session1.update(Message::Core(core::Message::SetUiFont("Inter".into())));
         let saved_size = session1.core.preferences().font_size;
         assert_ne!(
             saved_size,
@@ -9101,7 +9091,9 @@ mod tests {
         assert_eq!(shell.core.preferences().editor_font, fonts::BUNDLED_FAMILY);
         assert_eq!(shell.core.preferences().ui_font, fonts::BUNDLED_FAMILY);
 
-        let _ = shell.update(Message::SetEditorFont("Iosevka".into()));
+        let _ = shell.update(Message::Core(core::Message::SetEditorFont(
+            "Iosevka".into(),
+        )));
         assert_eq!(shell.core.preferences().editor_font, "Iosevka");
         assert_eq!(
             shell.core.preferences().ui_font,
@@ -9109,7 +9101,7 @@ mod tests {
             "UI font untouched by the editor picker"
         );
 
-        let _ = shell.update(Message::SetUiFont("Noto Sans".into()));
+        let _ = shell.update(Message::Core(core::Message::SetUiFont("Noto Sans".into())));
         assert_eq!(shell.core.preferences().ui_font, "Noto Sans");
         assert_eq!(
             shell.core.preferences().editor_font,
@@ -9161,7 +9153,7 @@ mod tests {
         // tab, no error, and the text is still there.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("in progress")));
-        let _ = shell.update(Message::Open); // would show the picker
+        let _ = shell.update(Message::Core(core::Message::OpenRequested)); // would show the picker
         let _ = shell.update(Message::OpenPicked(None)); // user cancels
         assert_eq!(shell.core.docs.len(), 1);
         assert!(shell.error.is_none());
@@ -9173,7 +9165,9 @@ mod tests {
     /// file afterwards.
     fn save(shell: &mut Shell, path: &Path) -> String {
         use iced_test::futures::futures::{StreamExt, executor::block_on};
-        let writing = iced_test::runtime::task::into_stream(shell.update(Message::Save));
+        let writing = iced_test::runtime::task::into_stream(
+            shell.update(Message::Core(core::Message::SaveRequested)),
+        );
         block_on(writing.expect("a save has work to do").count());
         std::fs::read_to_string(path).expect("the saved file")
     }
@@ -9217,9 +9211,9 @@ mod tests {
             assert_eq!(shell.active_editor().text(), text);
         };
         holds(&shell, "x\nyz");
-        let _ = shell.update(Message::Undo);
+        let _ = shell.update(Message::Core(core::Message::Undo));
         holds(&shell, "one\ntwo");
-        let _ = shell.update(Message::Redo);
+        let _ = shell.update(Message::Core(core::Message::Redo));
         holds(&shell, "x\nyz");
     }
 
@@ -9249,11 +9243,26 @@ mod tests {
     fn command_char_accelerators_map_to_their_intents() {
         // Each letter with Ctrl/Cmd gives the message that belongs to it (#39).
         // `on_key` sends it, whatever has the focus.
-        assert!(matches!(on_key(ch("n"), cmd()), Some(Message::NewTab)));
-        assert!(matches!(on_key(ch("o"), cmd()), Some(Message::Open)));
-        assert!(matches!(on_key(ch("s"), cmd()), Some(Message::Save)));
-        assert!(matches!(on_key(ch("z"), cmd()), Some(Message::Undo)));
-        assert!(matches!(on_key(ch("y"), cmd()), Some(Message::Redo)));
+        assert!(matches!(
+            on_key(ch("n"), cmd()),
+            Some(Message::Core(core::Message::NewTab))
+        ));
+        assert!(matches!(
+            on_key(ch("o"), cmd()),
+            Some(Message::Core(core::Message::OpenRequested))
+        ));
+        assert!(matches!(
+            on_key(ch("s"), cmd()),
+            Some(Message::Core(core::Message::SaveRequested))
+        ));
+        assert!(matches!(
+            on_key(ch("z"), cmd()),
+            Some(Message::Core(core::Message::Undo))
+        ));
+        assert!(matches!(
+            on_key(ch("y"), cmd()),
+            Some(Message::Core(core::Message::Redo))
+        ));
         // Find, Replace and Go to line open the same bar, but each puts the caret in
         // its own field (#128). So check the *field* as well. Otherwise nobody would
         // notice if all three went to the same one.
@@ -9281,7 +9290,7 @@ mod tests {
         ));
         assert!(matches!(
             on_key(ch("z"), cmd() | Modifiers::SHIFT),
-            Some(Message::Redo)
+            Some(Message::Core(core::Message::Redo))
         ));
         assert!(matches!(
             on_key(Key::Named(Named::F3), Modifiers::SHIFT),
@@ -9294,12 +9303,21 @@ mod tests {
         // Ctrl+= and Ctrl++ both zoom in, Ctrl+- and Ctrl+_ both zoom out, and Ctrl+0
         // goes back to the normal size. Each pair of characters is usually on one key.
         for c in ["=", "+"] {
-            assert!(matches!(on_key(ch(c), cmd()), Some(Message::ZoomIn)));
+            assert!(matches!(
+                on_key(ch(c), cmd()),
+                Some(Message::Core(core::Message::ZoomIn))
+            ));
         }
         for c in ["-", "_"] {
-            assert!(matches!(on_key(ch(c), cmd()), Some(Message::ZoomOut)));
+            assert!(matches!(
+                on_key(ch(c), cmd()),
+                Some(Message::Core(core::Message::ZoomOut))
+            ));
         }
-        assert!(matches!(on_key(ch("0"), cmd()), Some(Message::ZoomReset)));
+        assert!(matches!(
+            on_key(ch("0"), cmd()),
+            Some(Message::Core(core::Message::ZoomReset))
+        ));
     }
 
     #[test]
@@ -9323,7 +9341,10 @@ mod tests {
             on_key(ch("S"), cmd() | Modifiers::SHIFT),
             Some(Message::SaveAs)
         ));
-        assert!(matches!(on_key(ch("N"), cmd()), Some(Message::NewTab)));
+        assert!(matches!(
+            on_key(ch("N"), cmd()),
+            Some(Message::Core(core::Message::NewTab))
+        ));
     }
 
     #[test]
@@ -9374,7 +9395,7 @@ mod tests {
                 }
             }
         }
-        assert!(found.contains_key("QuitRequested"));
+        assert!(found.contains_key("Core(QuitRequested)"));
         let missing: Vec<_> = found.iter().filter(|(_, named)| !**named).collect();
         assert!(missing.is_empty(), "{missing:?}");
         for shortcut in ["F3", "Shift+F3", "Esc", "Tab", "Shift+Tab"] {
@@ -9401,11 +9422,11 @@ mod tests {
             assert_eq!(command_at(place, russian), wanted, "Russian {russian}");
             assert_eq!(command_at(place, greek), wanted, "Greek {greek}");
         }
-        assert_eq!(command_at(Code::KeyQ, "й"), "Some(QuitRequested)");
+        assert_eq!(command_at(Code::KeyQ, "й"), "Some(Core(QuitRequested))");
         // A Greek keyboard has a `;` there, and that counts as itself.
         assert_eq!(command_at(Code::KeyQ, ";"), "None");
         // A Thai keyboard has a letter in the place of the 0.
-        assert_eq!(command_at(Code::Digit0, "จ"), "Some(ZoomReset)");
+        assert_eq!(command_at(Code::Digit0, "จ"), "Some(Core(ZoomReset))");
         let place = Physical::Code(Code::KeyS);
         let (key, held) = (ch("ы"), cmd() | Modifiers::SHIFT);
         let save_as = super::on_key(None, &key, &key, place, held);
@@ -9415,15 +9436,15 @@ mod tests {
     #[test]
     fn a_latin_letter_or_a_sign_counts_wherever_its_key_is() {
         for (keyboard, place, c, wanted) in [
-            ("French", Code::KeyW, "z", "Some(Undo)"),
+            ("French", Code::KeyW, "z", "Some(Core(Undo))"),
             ("French", Code::KeyZ, "w", "None"),
-            ("French", Code::KeyA, "q", "Some(QuitRequested)"),
+            ("French", Code::KeyA, "q", "Some(Core(QuitRequested))"),
             ("French", Code::KeyQ, "a", "None"),
-            ("French", Code::Digit6, "-", "Some(ZoomOut)"),
+            ("French", Code::Digit6, "-", "Some(Core(ZoomOut))"),
             ("Dvorak", Code::KeyY, "f", "Some(OpenFind(Find))"),
             ("Dvorak", Code::KeyF, "u", "None"),
             ("Dvorak", Code::KeyQ, "'", "None"),
-            ("Turkish", Code::Equal, "-", "Some(ZoomOut)"),
+            ("Turkish", Code::Equal, "-", "Some(Core(ZoomOut))"),
             ("Turkish", Code::KeyI, "ı", "None"),
         ] {
             assert_eq!(command_at(place, c), wanted, "{keyboard} {c}");
@@ -9435,23 +9456,59 @@ mod tests {
     fn a_digit_or_sign_that_needs_shift_or_num_lock_counts_with_it() {
         let insert = || Key::Named(Named::Insert);
         for (keyboard, place, key, modified, wanted) in [
-            ("French", Code::Digit0, ch("à"), ch("0"), "Some(ZoomReset)"),
-            ("Czech", Code::Digit0, ch("é"), ch("0"), "Some(ZoomReset)"),
-            ("Hungarian", Code::Digit7, ch("7"), ch("="), "Some(ZoomIn)"),
-            ("Turkish", Code::Digit4, ch("4"), ch("+"), "Some(ZoomIn)"),
+            (
+                "French",
+                Code::Digit0,
+                ch("à"),
+                ch("0"),
+                "Some(Core(ZoomReset))",
+            ),
+            (
+                "Czech",
+                Code::Digit0,
+                ch("é"),
+                ch("0"),
+                "Some(Core(ZoomReset))",
+            ),
+            (
+                "Hungarian",
+                Code::Digit7,
+                ch("7"),
+                ch("="),
+                "Some(Core(ZoomIn))",
+            ),
+            (
+                "Turkish",
+                Code::Digit4,
+                ch("4"),
+                ch("+"),
+                "Some(Core(ZoomIn))",
+            ),
             (
                 "number pad",
                 Code::Numpad0,
                 insert(),
                 ch("0"),
-                "Some(ZoomReset)",
+                "Some(Core(ZoomReset))",
             ),
             // Without Shift or Num Lock it is not that character.
             ("French", Code::Digit0, ch("à"), ch("à"), "None"),
             ("number pad", Code::Numpad0, insert(), insert(), "None"),
             // If the key is a shortcut without Shift, that one counts.
-            ("French", Code::Digit6, ch("-"), ch("6"), "Some(ZoomOut)"),
-            ("German", Code::Digit0, ch("0"), ch("="), "Some(ZoomReset)"),
+            (
+                "French",
+                Code::Digit6,
+                ch("-"),
+                ch("6"),
+                "Some(Core(ZoomOut))",
+            ),
+            (
+                "German",
+                Code::Digit0,
+                ch("0"),
+                ch("="),
+                "Some(Core(ZoomReset))",
+            ),
             // The letters a, c, v and x with Shift are not for the table either.
             ("English", Code::KeyC, ch("c"), ch("C"), "None"),
         ] {
@@ -9685,7 +9742,7 @@ mod tests {
         assert!(shell.core.active_doc().dirty());
         assert_eq!(shell.active_editor().text().trim_end(), "new, old");
         assert_eq!(shell.active_editor().cursor(), caret, "the caret stays");
-        let _ = shell.update(Message::Undo);
+        let _ = shell.update(Message::Core(core::Message::Undo));
         assert_eq!(shell.core.active_doc().content(), "old");
     }
 
@@ -9711,7 +9768,7 @@ mod tests {
         drop_file(&mut shell, &path);
         let _ = shell.update(Message::Edit(paste("new, ")));
         let caret = shell.active_editor().cursor();
-        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Core(core::Message::NewTab));
         for other in others {
             let _ = shell.update(Message::TabSelected(1));
             drop_file(&mut shell, &dir.path().join(other));
@@ -9964,7 +10021,10 @@ mod tests {
         drop_file(&mut shell, &path);
         std::fs::write(&path, "a".repeat(LARGE_FILE_LINE_BYTES)).expect("change the file");
         let id = shell.core.active_doc().id;
-        update_and_finish(&mut shell, Message::ReloadChangedFile(id));
+        update_and_finish(
+            &mut shell,
+            Message::Core(core::Message::ReloadFromDisk { id }),
+        );
         assert_eq!(queued(&shell), [&path]);
 
         let other = dir.path().join("sub/../a.txt");
@@ -9975,7 +10035,10 @@ mod tests {
         // its tab again.
         let load = shell.asks_to_load()[1].id;
         let _ = shell.update(Message::LoadCancelled(load));
-        update_and_finish(&mut shell, Message::ReloadChangedFile(id));
+        update_and_finish(
+            &mut shell,
+            Message::Core(core::Message::ReloadFromDisk { id }),
+        );
         assert_eq!(queued(&shell), [&path, &other]);
     }
 
@@ -9984,7 +10047,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let gone = Path::new("/definitely/not/here.txt");
         let id = open_file(&mut shell, gone.to_str().expect("a UTF-8 path"), "text");
-        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Core(core::Message::NewTab));
         let _ = shell.update(Message::FileDropped(gone.to_path_buf()));
         assert_eq!(shell.core.active_doc().id, id, "its tab is the active one");
         assert_eq!(shell.error, None);
@@ -10047,7 +10110,7 @@ mod tests {
         // Close works too, and the view can be built with the panel open.
         let _ = shell.update(Message::ToggleAbout);
         let _ = shell.view();
-        let _ = shell.update(Message::CloseAbout);
+        let _ = shell.update(Message::Core(core::Message::AboutClosed));
         assert!(!shell.core.about_open());
     }
 
@@ -10058,10 +10121,12 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("body")));
         for url in [HOMEPAGE_URL, LICENSE_URL, ISSUES_URL] {
-            let task = shell.update(Message::OpenLink(url.to_string()));
+            let task = shell.update(Message::Core(core::Message::OpenUrl(url.to_string())));
             assert_eq!(task.units(), 1, "accepts {url}");
         }
-        let task = shell.update(Message::OpenLink("javascript:alert(1)".to_string()));
+        let task = shell.update(Message::Core(core::Message::OpenUrl(
+            "javascript:alert(1)".to_string(),
+        )));
         assert_eq!(task.units(), 0, "refuses an unsafe link");
         let _ = shell.update(Message::LinkOpened);
         assert_eq!(shell.core.docs.len(), 1);
@@ -10135,7 +10200,10 @@ mod tests {
             let latin = [b"caf\xe9 cr\xe8me", tail.as_bytes()].concat();
             std::fs::write(&path, &latin).expect("change the file");
             let id = shell.core.active_doc().id;
-            update_and_finish(&mut shell, Message::ReloadChangedFile(id));
+            update_and_finish(
+                &mut shell,
+                Message::Core(core::Message::ReloadFromDisk { id }),
+            );
             if !tail.is_empty() {
                 let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
             }
@@ -10143,7 +10211,7 @@ mod tests {
             assert_eq!(shell.status().encoding, "Windows-1252");
 
             let _ = shell.update(Message::Edit(paste("!")));
-            update_and_finish(&mut shell, Message::Save);
+            update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
             let saved = std::fs::read(&path).expect("read the file");
             assert!(saved == [b"!", latin.as_slice()].concat());
         }
@@ -10157,10 +10225,15 @@ mod tests {
         std::fs::write(&path, "abc").expect("write the file");
         let (mut shell, _) = Shell::new();
         drop_file(&mut shell, &path);
-        let _ = shell.update(Message::SetEncoding("UTF-16 LE".to_string()));
+        let _ = shell.update(Message::Core(core::Message::SetEncoding(
+            "UTF-16 LE".to_string(),
+        )));
         std::fs::write(&path, "abcd").expect("change the file");
         let id = shell.core.active_doc().id;
-        update_and_finish(&mut shell, Message::ReloadChangedFile(id));
+        update_and_finish(
+            &mut shell,
+            Message::Core(core::Message::ReloadFromDisk { id }),
+        );
         let doc = shell.core.active_doc();
         assert_eq!((doc.content(), doc.dirty()), ("abcd", false));
         assert_eq!(shell.status().encoding, "UTF-8");
@@ -10175,10 +10248,16 @@ mod tests {
         std::fs::write(&path, "plain").expect("write the file");
         let (mut shell, _) = Shell::new();
         drop_file(&mut shell, &path);
-        update_and_finish(&mut shell, Message::ReopenAs("ISO-8859-2".to_string()));
+        update_and_finish(
+            &mut shell,
+            Message::Core(core::Message::ReopenAs("ISO-8859-2".to_string())),
+        );
         std::fs::write(&path, "changed").expect("change the file");
         let id = shell.core.active_doc().id;
-        update_and_finish(&mut shell, Message::ReloadChangedFile(id));
+        update_and_finish(
+            &mut shell,
+            Message::Core(core::Message::ReloadFromDisk { id }),
+        );
         assert_eq!(shell.core.active_doc().content(), "changed");
         assert_eq!(shell.status().encoding, "ISO-8859-2");
     }
@@ -10226,7 +10305,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let first = open_file(&mut shell, name, "hello");
         let other = open_file(&mut shell, "/tmp/other.txt", "hello");
-        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Core(core::Message::NewTab));
         let second = shell.core.active_doc().id;
         let disk = shell.core.docs[0]
             .disk_meta()
@@ -10289,7 +10368,9 @@ mod tests {
     fn reload_is_for_the_file_that_the_bar_names() {
         // Regression (#393): the active tab lost its unsaved text.
         let second = answer_after_a_tab_switch(|shell| {
-            Message::ReloadChangedFile(shell.core.active_doc().id)
+            Message::Core(core::Message::ReloadFromDisk {
+                id: shell.core.active_doc().id,
+            })
         });
         assert_eq!(second.content(), "second.txt, changed");
         assert!(!second.disk_status.is_announced());
@@ -10366,9 +10447,11 @@ mod tests {
         update_and_finish(&mut shell, Message::FileDropped(path.clone()));
         let _ = shell.update(Message::Edit(paste("oh ")));
         // In this encoding the file has other bytes than the text in the app.
-        let _ = shell.update(Message::SetEncoding("UTF-16 LE".into()));
+        let _ = shell.update(Message::Core(core::Message::SetEncoding(
+            "UTF-16 LE".into(),
+        )));
         // The write is done, and the tab remembers the file as it is now...
-        update_and_finish(&mut shell, Message::Save);
+        update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
         let saved = watch::fingerprint(&path, &std::fs::read(&path).unwrap());
         assert_eq!(shell.core.active_doc().disk_meta(), Some(&saved));
         // ...and then the watcher reports our own write. That must change nothing and
@@ -10416,7 +10499,7 @@ mod tests {
         assert!(shell.core.active_doc().dirty());
         checked(&mut shell, id, Some(changed_meta()));
         // Ctrl+S now asks before it writes over the newer file.
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         assert!(
             shell.asks_to_overwrite().is_some(),
             "a stale save arms the overwrite bar rather than writing"
@@ -10532,12 +10615,12 @@ mod tests {
         let name = path.to_str().unwrap();
         let (mut shell, _) = Shell::new();
         let id = open_edited_and_changed(&mut shell, name);
-        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Core(core::Message::NewTab));
         let second = shell.core.active_doc().id;
         saved(&mut shell, second, name, changed_meta());
         let _ = shell.update(Message::TabSelected(0));
         assert!(offers_reload(&shell));
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         let _ = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
         assert!(!offers_reload(&shell));
         // Another tab with the file does hear of the change.
@@ -10563,7 +10646,7 @@ mod tests {
             let path = tempfile::tempdir().expect("tempdir").path().join("a.txt");
             let id = open_file(&mut shell, path.to_str().unwrap(), "one");
             let status = |shell: &Shell| shell.core.active_doc().disk_status;
-            let _ = shell.update(Message::Save);
+            let _ = shell.update(Message::Core(core::Message::SaveRequested));
             check_file(&mut shell, &path);
             assert_eq!(status(&shell), DiskStatus::InSync);
             let done = file_saved(id, path, "one", result);
@@ -10618,8 +10701,8 @@ mod tests {
         std::fs::write(&path, "from another program").expect("a file");
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, path.to_str().unwrap(), "one");
-        let _ = shell.update(Message::Save);
-        let _ = shell.update(Message::QuitRequested);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
         let task = shell.update(file_saved(id, path, "one", Ok(changed_meta())));
         let mut work = into_stream(task).expect("a window to close");
         assert!(matches!(block_on(work.next()), Some(Action::Window(_))));
@@ -10659,10 +10742,10 @@ mod tests {
         let [first, second] = ["/tmp/first.txt", "/tmp/second.txt"].map(|path| {
             let id = open_file(&mut shell, path, "hello");
             let _ = shell.update(Message::Edit(paste("!")));
-            let _ = shell.update(Message::Save);
+            let _ = shell.update(Message::Core(core::Message::SaveRequested));
             id
         });
-        let _ = shell.update(Message::QuitRequested);
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
         assert_eq!(shell.asks_to_quit(), Some(vec![first, second]));
         written(&mut shell, first);
         assert_eq!(shell.asks_to_quit(), Some(vec![second]));
@@ -10704,7 +10787,7 @@ mod tests {
         assert!(!close(&mut shell, first), "the second file is not saved");
         assert_eq!(overwrite_question(&shell), Some(second));
         // What is typed now is asked about after that.
-        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Core(core::Message::NewTab));
         let _ = shell.update(Message::Edit(paste("typed later")));
         assert!(!close(&mut shell, second));
         assert_eq!(overwrite_question(&shell), None);
@@ -10723,7 +10806,7 @@ mod tests {
         let id = open_edited_and_changed(&mut shell, "/tmp/note.txt");
         let choice = CloseChoice::Save;
         let _ = shell.update(Message::CloseChoiceMade { id, choice });
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         let _ = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
         written(&mut shell, id);
         assert!(!is_open(&shell, id));
@@ -10737,7 +10820,7 @@ mod tests {
         let id = open_file(&mut shell, "/tmp/note.txt", "hello");
         checked(&mut shell, id, Some(changed_meta()));
         let _ = shell.update(Message::SaveTabAs(id));
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         let _ = shell.update(Message::SavePicked { id, path: None });
         assert_eq!(overwrite_question(&shell), Some(id));
         assert!(shell.core.is_unsaved(id));
@@ -10759,7 +10842,7 @@ mod tests {
                 let _ = shell.update(Message::CloseChoiceMade { id, choice });
             }
             let _ = answer_overwrite(&mut shell, OverwriteChoice::SaveAs);
-            let _ = shell.update(Message::Save);
+            let _ = shell.update(Message::Core(core::Message::SaveRequested));
             let _ = shell.update(Message::SavePicked { id, path: None });
             assert!(!shell.core.closing_waits_for_save(), "quits: {quits}");
             assert_eq!(overwrite_question(&shell), Some(id));
@@ -10772,7 +10855,7 @@ mod tests {
         let [first, second] = ["/tmp/first.txt", "/tmp/second.txt"].map(|path| {
             let id = open_file(&mut shell, path, "hello");
             checked(&mut shell, id, Some(changed_meta()));
-            let _ = shell.update(Message::Save);
+            let _ = shell.update(Message::Core(core::Message::SaveRequested));
             id
         });
         let _ = shell.update(Message::SaveTabAs(second));
@@ -10790,8 +10873,8 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/a.txt", "mine");
         checked(&mut shell, id, Some(changed_meta()));
-        let _ = shell.update(Message::Save);
-        let _ = shell.update(Message::QuitRequested);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
         let mut ui = iced_test::simulator(shell.view());
         let says = "\u{201c}a.txt\u{201d} changed on disk, and you have unsaved edits.";
         assert!(ui.find(says).is_ok());
@@ -10805,7 +10888,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/note.txt", "hello");
         checked(&mut shell, id, Some(changed_meta()));
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         let _ = shell.update(reload_result(id, "/tmp/note.txt", "other", false));
         assert_eq!(shell.asks_to_load().len(), 1);
         assert_eq!(shell.core.active_doc().content(), "hello");
@@ -10818,7 +10901,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/a.txt", "old");
         let _ = shell.update(Message::Edit(paste("1")));
-        let _ = shell.update(Message::Save); // slow
+        let _ = shell.update(Message::Core(core::Message::SaveRequested)); // slow
         let _ = shell.update(Message::Edit(paste("2")));
         saved(&mut shell, id, "/tmp/b.txt", changed_meta());
         let theirs = DiskMeta {
@@ -10826,7 +10909,7 @@ mod tests {
             ..changed_meta()
         };
         checked(&mut shell, id, Some(theirs));
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         assert_eq!(overwrite_question(&shell), Some(id));
         let _ = shell.update(file_saved(id, "/tmp/a.txt", "1old", Ok(changed_meta())));
         assert_eq!(overwrite_question(&shell), Some(id));
@@ -10850,7 +10933,7 @@ mod tests {
     fn save_as_in_the_overwrite_question_is_about_the_file_it_names() {
         let (mut shell, _) = Shell::new();
         let id = open_edited_and_changed(&mut shell, "/tmp/note.txt");
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         open_file(&mut shell, "/tmp/active.txt", "another tab");
         // Save As in the toolbar is about the active tab, so the question stays.
         let _ = shell.update(Message::SaveAs);
@@ -10874,7 +10957,7 @@ mod tests {
     fn save_as_in_the_toolbar_takes_the_place_of_the_question_about_its_tab() {
         let (mut shell, _) = Shell::new();
         open_edited_and_changed(&mut shell, "/tmp/note.txt");
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         let task = shell.update(Message::SaveAs);
         assert_eq!(task.units(), 1, "the file picker opens");
         assert_eq!(overwrite_question(&shell), None);
@@ -10901,22 +10984,33 @@ mod tests {
              encoding is wrong, close this message and choose another one under \
              \u{201c}Reopen as\u{2026}\u{201d}."
         ));
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         assert!(shows(
             &shell,
             "Parts of \u{201c}old.txt\u{201d} could not be read. Overwrite it and lose them?"
         ));
         let task = answer_overwrite(&mut shell, OverwriteChoice::Cancel);
         assert_eq!(task.units(), 0, "nothing is written");
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         assert_eq!(overwrite_question(&shell), Some(id));
         let task = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
         assert_eq!(task.units(), 1, "the file is written");
         // One more save waits for the first one, and its answer holds for both (#353).
-        assert_eq!(shell.update(Message::Save).units(), 0);
+        assert_eq!(
+            shell
+                .update(Message::Core(core::Message::SaveRequested))
+                .units(),
+            0
+        );
         assert_eq!(overwrite_question(&shell), None);
         written(&mut shell, id);
-        assert_eq!(shell.update(Message::Save).units(), 1, "and again");
+        assert_eq!(
+            shell
+                .update(Message::Core(core::Message::SaveRequested))
+                .units(),
+            1,
+            "and again"
+        );
         assert_eq!(overwrite_question(&shell), None);
     }
 
@@ -10938,7 +11032,7 @@ mod tests {
         if kept {
             let _ = shell.update(keep(&shell));
         }
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         assert!(shows(
             &shell,
             "\u{201c}old.txt\u{201d} changed on disk since you opened it, and parts of it could \
@@ -10950,7 +11044,7 @@ mod tests {
         // Only the change on disk is left when all bytes could be read.
         let _ = shell.update(reload_result(id, "/tmp/old.txt", "ab", true));
         checked(&mut shell, id, Some(changed_meta()));
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         assert!(shows(
             &shell,
             "\u{201c}old.txt\u{201d} changed on disk since you opened it. Overwrite it?"
@@ -10995,7 +11089,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let other = open_file(&mut shell, "/tmp/other.txt", "other");
         let id = open_unreadable(&mut shell, "/tmp/old.txt");
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         for disk in [true, false] {
             let _ = shell.update(reload_result(other, "/tmp/other.txt", "other again", disk));
             assert_eq!(overwrite_question(&shell), Some(id), "disk = {disk}");
@@ -11006,7 +11100,7 @@ mod tests {
     fn a_refused_reopen_leaves_the_overwrite_question() {
         let (mut shell, _) = Shell::new();
         let id = open_unreadable(&mut shell, "/tmp/old.txt");
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         let strict = core::Decode::Strict(core::FileEncoding::default());
         let _ = shell.update(file_read_again(
             id,
@@ -11022,7 +11116,7 @@ mod tests {
     fn the_overwrite_question_says_what_is_true_of_its_own_file_and_not_of_the_active_tab() {
         let (mut shell, _) = Shell::new();
         open_unreadable(&mut shell, "/tmp/old.txt");
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         open_file(&mut shell, "/tmp/active.txt", "another tab");
         assert!(shows(
             &shell,
@@ -11040,13 +11134,13 @@ mod tests {
         let other = open_file(&mut shell, "/tmp/other.txt", "other");
         let _ = shell.update(Message::TabSelected(0));
         let _ = shell.update(Message::SaveAs);
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         let path = Some(PathBuf::from("/tmp/old.txt"));
         let _ = shell.update(Message::SavePicked { id, path });
         assert_eq!(overwrite_question(&shell), Some(id));
         // The save of another file has nothing to do with it.
         let _ = shell.update(Message::TabSelected(1));
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         written(&mut shell, other);
         assert_eq!(overwrite_question(&shell), Some(id));
         written(&mut shell, id);
@@ -11058,7 +11152,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let id = open_unreadable(&mut shell, "/tmp/old.txt");
         let _ = shell.update(Message::SaveAs);
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         let path = Some(PathBuf::from("/tmp/new.txt"));
         let _ = shell.update(Message::SavePicked { id, path });
         assert_eq!(overwrite_question(&shell), Some(id));
@@ -11211,14 +11305,19 @@ mod tests {
         let _ = shell.update(read(core::Decode::Keep(utf_8)));
         assert_eq!(shell.core.active_doc().content(), "\u{fc} caf\u{FFFD}");
         assert!(shell.error.is_some());
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         assert_eq!(overwrite_question(&shell), Some(id));
         // "Reopen as…" with an encoding that has all of the bytes ends it.
         let latin = core::FileEncoding::from_label("Windows-1252").unwrap();
         let _ = shell.update(read(core::Decode::Strict(latin)));
         assert_eq!(shell.core.active_doc().content(), "Ã¼ cafÃ");
         assert!(shell.error.is_none());
-        assert_eq!(shell.update(Message::Save).units(), 1);
+        assert_eq!(
+            shell
+                .update(Message::Core(core::Message::SaveRequested))
+                .units(),
+            1
+        );
         assert_eq!(overwrite_question(&shell), None);
     }
 
@@ -11228,7 +11327,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         open_file(&mut shell, "/tmp/note.txt", "hello");
         let _ = shell.update(Message::Edit(paste("!")));
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         assert!(
             shell.asks_to_overwrite().is_none(),
             "a normal save writes straight through"
@@ -11289,7 +11388,7 @@ mod tests {
         assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
 
         let _ = shell.update(Message::Edit(paste("!")));
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         assert!(shell.asks_to_overwrite().is_none(), "the save asks nothing");
     }
 
@@ -11341,7 +11440,7 @@ mod tests {
                 open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "hello");
                 // The tab has unsaved edits, and another one is selected.
                 let _ = shell.update(Message::Edit(paste("mine, ")));
-                let _ = shell.update(Message::NewTab);
+                let _ = shell.update(Message::Core(core::Message::NewTab));
 
                 if deleted {
                     std::fs::remove_file(&path).expect("delete the file");
@@ -11506,7 +11605,7 @@ mod tests {
         let _ = shell.update(keep(&shell));
         check_file(&mut shell, &path);
         assert!(!shell.core.active_doc().disk_status.is_announced());
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         assert!(shell.asks_to_overwrite().is_some());
     }
 
@@ -11762,7 +11861,7 @@ mod tests {
         check_file(&mut shell, &path);
 
         let id = shell.core.active_doc().id;
-        let reload = Message::ReloadChangedFile(id);
+        let reload = Message::Core(core::Message::ReloadFromDisk { id });
         let reloaded = finish(shell.update(reload));
         write_with_time(&path, "count 3", time(1120));
         let checked = start_check(&mut shell, &path);
@@ -11786,9 +11885,13 @@ mod tests {
         let loads: [(&str, Load); 3] = [
             ("opening", |_, path| Message::FileDropped(path.into())),
             ("Reload", |shell, _| {
-                Message::ReloadChangedFile(shell.core.active_doc().id)
+                Message::Core(core::Message::ReloadFromDisk {
+                    id: shell.core.active_doc().id,
+                })
             }),
-            ("Reopen as", |_, _| Message::ReopenAs("Windows-1252".into())),
+            ("Reopen as", |_, _| {
+                Message::Core(core::Message::ReopenAs("Windows-1252".into()))
+            }),
         ];
         for (what, load) in loads {
             // The watch reports the change before or after the app has the text.
@@ -11891,7 +11994,7 @@ mod tests {
                 assert!(!others.iter().any(announced), "only one after {what}");
                 let _ = shell.update(Message::TabSelected(0));
                 let _ = shell.update(Message::Edit(paste("mine, ")));
-                let _ = shell.update(Message::Save);
+                let _ = shell.update(Message::Core(core::Message::SaveRequested));
                 assert!(
                     shell.asks_to_overwrite().is_some(),
                     "a save asks after {what} (deleted: {deleted})"
@@ -11921,7 +12024,7 @@ mod tests {
         let (mut shell, path, dir) = open_a_real_file();
         let link = dir.path().join("link.txt");
         std::os::unix::fs::symlink(&path, &link).expect("symlink link.txt -> a.txt");
-        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Core(core::Message::NewTab));
         let _ = shell.update(Message::Edit(paste("second")));
         let id = shell.core.active_doc().id;
         let path = Some(link);
@@ -11966,17 +12069,19 @@ mod tests {
             }),
         ];
         let starts: [(&str, Start); 3] = [
-            ("Save", |_| vec![Message::Save]),
+            ("Save", |_| {
+                vec![Message::Core(core::Message::SaveRequested)]
+            }),
             ("closing the tab", |id| {
                 let choice = CloseChoice::Save;
                 vec![
-                    Message::TabClosed(id),
+                    Message::Core(core::Message::TabClosed(id)),
                     Message::CloseChoiceMade { id, choice },
                 ]
             }),
             ("Save all", |_| {
                 vec![
-                    Message::QuitRequested,
+                    Message::Core(core::Message::QuitRequested),
                     Message::QuitChoiceMade(QuitChoice::SaveAll),
                 ]
             }),
@@ -12028,7 +12133,7 @@ mod tests {
             check_file(&mut shell, &path);
             let _ = shell.update(keep(&shell));
             std::fs::write(&path, "line 1, line 2, line 3").expect("change the file");
-            update_and_finish(&mut shell, Message::Save);
+            update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
             assert_eq!(overwrite_question(&shell), Some(id));
             if grows_again {
                 // That happens while the user thinks about the answer.
@@ -12059,7 +12164,7 @@ mod tests {
                 // Nobody has said that this may be written over.
                 std::fs::write(&path, "their text").expect("write a new file");
             }
-            update_and_finish(&mut shell, Message::Save);
+            update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
             let (question, text) = match is_back {
                 true => (Some(id), "their text"),
                 false => (None, "hello"),
@@ -12075,7 +12180,7 @@ mod tests {
             let (mut shell, path, _dir) = open_a_real_file();
             let id = shell.core.active_doc().id;
             let _ = shell.update(Message::Edit(paste("mine, ")));
-            let save = shell.update(Message::Save);
+            let save = shell.update(Message::Core(core::Message::SaveRequested));
             let _ = shell.update(close_tab(&shell, 0));
             let choice = CloseChoice::Discard;
             let _ = shell.update(Message::CloseChoiceMade { id, choice });
@@ -12108,13 +12213,13 @@ mod tests {
         let (mut shell, path, _dir) = open_a_real_file();
         let id = shell.core.active_doc().id;
         let _ = shell.update(Message::Edit(paste("mine, ")));
-        let save = shell.update(Message::Save);
-        let _ = shell.update(Message::NewTab);
+        let save = shell.update(Message::Core(core::Message::SaveRequested));
+        let _ = shell.update(Message::Core(core::Message::NewTab));
         let _ = shell.update(Message::Edit(paste("another text")));
         let _ = shell.update(close_tab(&shell, 0));
         let choice = CloseChoice::Discard;
         let _ = shell.update(Message::CloseChoiceMade { id, choice });
-        let _ = shell.update(Message::QuitRequested);
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
         assert_eq!(shell.asks_to_quit().as_ref().map(Vec::len), Some(1));
         // The save ends while the user thinks about the answer.
         std::fs::write(&path, "their text").expect("change the file");
@@ -12130,8 +12235,8 @@ mod tests {
     fn the_question_about_quitting_never_speaks_of_no_document() {
         let (mut shell, _path, _dir) = open_a_real_file();
         let _ = shell.update(Message::Edit(paste("mine, ")));
-        let save = shell.update(Message::Save);
-        let _ = shell.update(Message::QuitRequested);
+        let save = shell.update(Message::Core(core::Message::SaveRequested));
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
         assert!(shell.asks_to_quit().is_some());
         // The save works while the question is open, and nothing is unsaved any more.
         for message in finish(save) {
@@ -12146,9 +12251,9 @@ mod tests {
         let (mut shell, path, _dir) = open_a_real_file();
         // One save after the other, and the second one has waited for the first.
         let _ = shell.update(Message::Edit(paste("1 ")));
-        let first = shell.update(Message::Save);
+        let first = shell.update(Message::Core(core::Message::SaveRequested));
         let _ = shell.update(Message::Edit(paste("2 ")));
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         for message in finish(first) {
             update_and_finish(&mut shell, message);
         }
@@ -12157,7 +12262,7 @@ mod tests {
         let rounded = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
         write_with_time(&path, "1 2 hello", rounded);
         let _ = shell.update(Message::Edit(paste("3 ")));
-        update_and_finish(&mut shell, Message::Save);
+        update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
         assert_eq!(overwrite_question(&shell), None);
         assert_eq!(text_in(&path).as_deref(), Some("1 2 3 hello"));
     }
@@ -12168,16 +12273,16 @@ mod tests {
         for waits in [false, true] {
             let (mut shell, path, _dir) = open_a_real_file();
             let first = shell.core.active_doc().id;
-            let _ = shell.update(Message::NewTab);
+            let _ = shell.update(Message::Core(core::Message::NewTab));
             let _ = shell.update(Message::Edit(paste("a second tab")));
             let id = shell.core.active_doc().id;
             let picked = Some(path.clone());
             update_and_finish(&mut shell, Message::SavePicked { id, path: picked });
             // It saves once more, and the first tab asks before that is done.
             let _ = shell.update(Message::Edit(paste("!")));
-            let slow = shell.update(Message::Save);
+            let slow = shell.update(Message::Core(core::Message::SaveRequested));
             let _ = shell.update(Message::TabSelected(0));
-            update_and_finish(&mut shell, Message::Save);
+            update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
             assert_eq!(overwrite_question(&shell), Some(first));
             if waits {
                 let _ = shell.update(file_read(
@@ -12209,7 +12314,7 @@ mod tests {
             // Nobody has reported this version yet.
             std::fs::write(&path, "their newer text").expect("change the file");
             // Another question comes before the app has looked at the file.
-            let look = shell.update(Message::Save);
+            let look = shell.update(Message::Core(core::Message::SaveRequested));
             let _ = shell.update(file_read(
                 "/tmp/a.log",
                 read_as("x\n".repeat(LARGE_FILE_LINES)),
@@ -12239,7 +12344,7 @@ mod tests {
             let id = shell.core.active_doc().id;
             let _ = shell.update(Message::Edit(paste("mine, ")));
             std::fs::write(&path, "their text").expect("change the file");
-            update_and_finish(&mut shell, Message::Save);
+            update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
             let other = dir.path().join("b.txt");
             std::fs::write(&other, "other").expect("make another file");
             drop_file(&mut shell, &other);
@@ -12272,7 +12377,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/old.txt", "text");
         let _ = shell.update(Message::Edit(paste("1 ")));
-        let _ = shell.update(Message::TabClosed(id));
+        let _ = shell.update(Message::Core(core::Message::TabClosed(id)));
         let path = Some("/tmp/new.txt".into());
         let _ = shell.update(Message::SavePicked { id, path });
         // Something is typed before the file is written.
@@ -12293,9 +12398,9 @@ mod tests {
         std::fs::write(&other, "other").expect("make another file");
         open_file(&mut shell, other.to_str().expect("a UTF-8 path"), "other");
         let _ = shell.update(Message::Edit(paste("an")));
-        let slow = finish(shell.update(Message::Save));
+        let slow = finish(shell.update(Message::Core(core::Message::SaveRequested)));
         let _ = shell.update(Message::TabSelected(0));
-        update_and_finish(&mut shell, Message::Save);
+        update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
         assert_eq!(overwrite_question(&shell), Some(id));
         deliver(&mut shell, slow);
         assert_eq!(text_in(&other).as_deref(), Some("another"));
@@ -12314,10 +12419,10 @@ mod tests {
         let first = shell.core.active_doc().id;
         open_file(&mut shell, name.to_str().expect("a UTF-8 path"), "hello");
         let _ = shell.update(Message::Edit(paste("mine, ")));
-        update_and_finish(&mut shell, Message::Save);
+        update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
         assert_eq!(text_in(&path).as_deref(), Some("mine, hello"));
         let _ = shell.update(Message::TabSelected(0));
-        update_and_finish(&mut shell, Message::Save);
+        update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
         assert_eq!(overwrite_question(&shell), Some(first));
         assert_eq!(text_in(&path).as_deref(), Some("mine, hello"));
     }
@@ -12353,7 +12458,10 @@ mod tests {
         /// file. That is about what was in it when the question came up. Nothing else may be
         /// lost, whether the watch has reported it or not (#211).
         fn send(&mut self, message: Message, agreed: bool) {
-            let can_ask = matches!(message, Message::Save | Message::Saved { .. });
+            let can_ask = matches!(
+                message,
+                Message::Core(core::Message::SaveRequested) | Message::Saved { .. }
+            );
             if let Message::FileRead { result, .. } = &message {
                 let (disk, bytes) = result.as_ref().expect("the bytes of the file");
                 self.known = String::from_utf8(bytes.clone()).expect("UTF-8");
@@ -12486,8 +12594,8 @@ mod tests {
                     12 => file.send(keep(&file.shell), false),
                     // Text that is typed or saved during a Reload can be lost (#323).
                     13 if !is_loading => file.send(Message::Edit(paste("mine ")), false),
-                    14 if !is_loading => file.send(Message::Undo, false),
-                    15 if !is_loading => file.send(Message::Save, false),
+                    14 if !is_loading => file.send(Message::Core(core::Message::Undo), false),
+                    15 if !is_loading => file.send(Message::Core(core::Message::SaveRequested), false),
                     16 if !is_loading && overwrite_question(&file.shell).is_some() => {
                         let choice = OverwriteChoice::Overwrite;
                         file.send(Message::OverwriteChoiceMade { id, choice }, true);
@@ -12497,7 +12605,7 @@ mod tests {
                         file.send(Message::OverwriteChoiceMade { id, choice }, false);
                     }
                     18 | 19 if !is_saving && file.on_disk().is_some() => {
-                        file.send(Message::ReloadChangedFile(id), false);
+                        file.send(Message::Core(core::Message::ReloadFromDisk { id }), false);
                     }
                     _ => {}
                 }
@@ -12507,16 +12615,16 @@ mod tests {
             match end {
                 0 => {
                     let choice = CloseChoice::Discard;
-                    file.send(Message::TabClosed(id), false);
+                    file.send(Message::Core(core::Message::TabClosed(id)), false);
                     file.send(Message::CloseChoiceMade { id, choice }, false);
                 }
                 1 if file.on_disk().is_some() => {
-                    file.send(Message::ReloadChangedFile(id), false);
+                    file.send(Message::Core(core::Message::ReloadFromDisk { id }), false);
                     file.hear(file.results.len() - 1);
                 }
                 _ => {
                     file.catch_up();
-                    file.send(Message::Save, false);
+                    file.send(Message::Core(core::Message::SaveRequested), false);
                     file.catch_up();
                 }
             }
@@ -12619,7 +12727,10 @@ mod tests {
                     "{content} (the app saw that the folder was gone: {seen})"
                 );
                 let id = shell.core.active_doc().id;
-                update_and_finish(&mut shell, Message::ReloadChangedFile(id));
+                update_and_finish(
+                    &mut shell,
+                    Message::Core(core::Message::ReloadFromDisk { id }),
+                );
             }
             std::fs::write(&path, "hello").expect("the old content again");
         }
@@ -12653,7 +12764,7 @@ mod tests {
         assert!(watch_until(&mut shell, &messages, || (), announced));
 
         let _ = shell.update(Message::Edit(paste("mine, ")));
-        let saved = finish(shell.update(Message::Save));
+        let saved = finish(shell.update(Message::Core(core::Message::SaveRequested)));
         deliver(&mut shell, saved);
         assert_eq!(overwrite_question(&shell), Some(id));
         let text = std::fs::read_to_string(&path).expect("read the file");
@@ -12696,7 +12807,8 @@ mod tests {
                 watch_until(&mut shell, &messages, || (), |now| now.is_announced()),
                 "{open} is another file now"
             );
-            let reloaded = finish(shell.update(Message::ReloadChangedFile(id)));
+            let reloaded =
+                finish(shell.update(Message::Core(core::Message::ReloadFromDisk { id })));
             deliver(&mut shell, reloaded);
             assert_eq!(shell.core.active_doc().content(), "two");
 
@@ -12777,7 +12889,7 @@ mod tests {
         for checked in [false, true] {
             let (mut shell, path, _dir) = open_a_real_file();
             let _ = shell.update(Message::Edit(paste("!")));
-            let saved = finish(shell.update(Message::Save));
+            let saved = finish(shell.update(Message::Core(core::Message::SaveRequested)));
             std::fs::write(&path, "!h").expect("the part that is written so far");
             let first = first_message_of_a_new_watch(&shell);
             std::fs::write(&path, "!hello").expect("the rest of it");
@@ -12805,7 +12917,7 @@ mod tests {
         let gone = first_message_of_a_new_watch(&shell);
         std::fs::write(&path, "hello").expect("make it again");
         let _ = shell.update(Message::Edit(paste("!")));
-        let saved = finish(shell.update(Message::Save));
+        let saved = finish(shell.update(Message::Core(core::Message::SaveRequested)));
         deliver(&mut shell, saved);
         let _ = shell.update(gone);
         check_file(&mut shell, &path);
@@ -12891,7 +13003,7 @@ mod tests {
         open_file(&mut shell, "/tmp/a.txt", "a");
         let before = Arc::clone(&shell.watched);
         let _ = shell.update(Message::Edit(paste("more")));
-        let _ = shell.update(Message::NewTab); // untitled: nothing new to watch
+        let _ = shell.update(Message::Core(core::Message::NewTab)); // untitled: nothing new to watch
         assert!(
             Arc::ptr_eq(&before, &shell.watched),
             "an edit and an untitled tab leave the watched set untouched: no rebuild"
@@ -13008,7 +13120,7 @@ mod tests {
         /// Tab `id` is closed with `Save`, and nothing asks about its file.
         fn closes_and_saves(shell: &mut Shell, id: TabId) {
             let choice = CloseChoice::Save;
-            let _ = shell.update(Message::TabClosed(id));
+            let _ = shell.update(Message::Core(core::Message::TabClosed(id)));
             let _ = shell.update(Message::CloseChoiceMade { id, choice });
         }
 
@@ -13016,13 +13128,16 @@ mod tests {
         fn what_the_user_asks_for_comes_first_and_the_open_question_comes_back() {
             let (mut shell, [a, b]) = with_changed_files(["a.txt", "b.txt"]);
             let steps = [
-                (Message::Save, "overwrite b.txt"),
-                (Message::TabClosed(a), "close a.txt"),
-                (Message::QuitRequested, "quit"),
+                (
+                    Message::Core(core::Message::SaveRequested),
+                    "overwrite b.txt",
+                ),
+                (Message::Core(core::Message::TabClosed(a)), "close a.txt"),
+                (Message::Core(core::Message::QuitRequested), "quit"),
                 (large("one.log"), "open one.log"),
                 (reopened(&shell, b), "reopen b.txt"),
                 (large("two.log"), "open two.log"),
-                (Message::TabClosed(b), "close b.txt"),
+                (Message::Core(core::Message::TabClosed(b)), "close b.txt"),
             ];
             let mut all = vec![];
             for (message, question) in steps {
@@ -13032,7 +13147,7 @@ mod tests {
             }
             // Each question is there once, although the user asks for the same again.
             for (message, question) in [
-                (Message::QuitRequested, "quit"),
+                (Message::Core(core::Message::QuitRequested), "quit"),
                 (large("one.log"), "open one.log"),
             ] {
                 let _ = shell.update(message);
@@ -13059,7 +13174,7 @@ mod tests {
         fn saving_another_changed_file_does_not_cancel_the_first_question() {
             let (mut shell, [first, _]) = with_changed_files(["first.txt", "second.txt"]);
             closes_and_saves(&mut shell, first);
-            let _ = shell.update(Message::Save);
+            let _ = shell.update(Message::Core(core::Message::SaveRequested));
             assert_eq!(
                 asked(&shell),
                 ["overwrite second.txt", "overwrite first.txt"]
@@ -13083,7 +13198,7 @@ mod tests {
             closes_and_saves(&mut shell, slow);
             select(&mut shell, slow);
             let _ = shell.update(Message::Edit(paste("typed later")));
-            let _ = shell.update(Message::TabClosed(other));
+            let _ = shell.update(Message::Core(core::Message::TabClosed(other)));
             written_as(&mut shell, slow, "!text");
             assert_eq!(asked(&shell), ["close other.txt", "close slow.txt"]);
             answers(&mut shell, Answer::No);
@@ -13093,7 +13208,7 @@ mod tests {
 
             // "Save all" goes on with the next changed file, and quitting asks once more.
             let (mut shell, [first, second]) = with_changed_files(["first.txt", "second.txt"]);
-            let _ = shell.update(Message::QuitRequested);
+            let _ = shell.update(Message::Core(core::Message::QuitRequested));
             answers(&mut shell, Answer::Yes);
             answers(&mut shell, Answer::Yes);
             let _ = shell.update(large("large.log"));
@@ -13120,8 +13235,8 @@ mod tests {
                 let _ = shell.update(Message::Edit(paste("!")));
                 id
             });
-            let _ = shell.update(Message::TabClosed(a));
-            let _ = shell.update(Message::Save);
+            let _ = shell.update(Message::Core(core::Message::TabClosed(a)));
+            let _ = shell.update(Message::Core(core::Message::SaveRequested));
             let _ = shell.update(file_saved(
                 b,
                 path_of(&shell, b),
@@ -13135,8 +13250,8 @@ mod tests {
         fn a_question_that_comes_up_again_by_itself_stays_where_it_is() {
             let (mut shell, [first, second]) = with_changed_files(["first.txt", "second.txt"]);
             let _ = shell.update(large("large.log"));
-            let _ = shell.update(Message::Save);
-            let _ = shell.update(Message::QuitRequested);
+            let _ = shell.update(Message::Core(core::Message::SaveRequested));
+            let _ = shell.update(Message::Core(core::Message::QuitRequested));
             answers(&mut shell, Answer::Yes);
             let all = [
                 "overwrite first.txt",
@@ -13172,9 +13287,9 @@ mod tests {
             ] {
                 let (mut shell, [id]) = with_changed_files(["a.txt"]);
                 for message in [
-                    Message::Save,
-                    Message::QuitRequested,
-                    Message::TabClosed(id),
+                    Message::Core(core::Message::SaveRequested),
+                    Message::Core(core::Message::QuitRequested),
+                    Message::Core(core::Message::TabClosed(id)),
                     reopened(&shell, id),
                     large("large.log"),
                 ] {
@@ -13189,13 +13304,13 @@ mod tests {
         #[test]
         fn a_question_about_closing_or_quitting_that_waits_goes_away_with_undo() {
             let (mut shell, [id]) = with_changed_files(["a.txt"]);
-            let _ = shell.update(Message::QuitRequested);
-            let _ = shell.update(Message::TabClosed(id));
+            let _ = shell.update(Message::Core(core::Message::QuitRequested));
+            let _ = shell.update(Message::Core(core::Message::TabClosed(id)));
             let _ = shell.update(reopened(&shell, id));
             let _ = shell.update(large("large.log"));
             assert_eq!(asked(&shell).len(), 4);
             select(&mut shell, id);
-            let _ = shell.update(Message::Undo);
+            let _ = shell.update(Message::Core(core::Message::Undo));
             assert_eq!(asked(&shell), ["open large.log"]);
         }
 
@@ -13203,9 +13318,9 @@ mod tests {
         fn undo_takes_no_question_away_while_the_app_asks_about_overwriting() {
             let (mut shell, [id]) = with_changed_files(["a.txt"]);
             for message in [
-                Message::Save,
-                Message::QuitRequested,
-                Message::TabClosed(id),
+                Message::Core(core::Message::SaveRequested),
+                Message::Core(core::Message::QuitRequested),
+                Message::Core(core::Message::TabClosed(id)),
                 reopened(&shell, id),
             ] {
                 let _ = shell.update(message);
@@ -13213,14 +13328,14 @@ mod tests {
             let all = ["reopen a.txt", "close a.txt", "quit", "overwrite a.txt"];
             assert_eq!(asked(&shell), all);
             select(&mut shell, id);
-            let _ = shell.update(Message::Undo);
+            let _ = shell.update(Message::Core(core::Message::Undo));
             assert_eq!(asked(&shell), all);
         }
 
         #[test]
         fn a_question_about_overwriting_hides_the_message_about_the_file_only_while_it_is_shown() {
             let (mut shell, _) = with_changed_files(["a.txt"]);
-            let _ = shell.update(Message::Save);
+            let _ = shell.update(Message::Core(core::Message::SaveRequested));
             assert!(!shell.announces_disk_change());
             let _ = shell.update(large("large.log"));
             assert_eq!(asked(&shell), ["open large.log", "overwrite a.txt"]);
@@ -13233,19 +13348,19 @@ mod tests {
             let _ = shell.update(Message::Edit(paste("text")));
             let id = shell.core.active_doc().id;
             let _ = shell.update(large("large.log"));
-            let _ = shell.update(Message::TabClosed(id));
+            let _ = shell.update(Message::Core(core::Message::TabClosed(id)));
             let _ = shell.update(Message::ContextMenuOpened);
             // Undo takes the changes back.
-            let _ = shell.update(Message::Undo);
+            let _ = shell.update(Message::Core(core::Message::Undo));
             assert_eq!(asked(&shell), ["open large.log"]);
             assert!(shell.context_menu.is_none());
 
             // The next one can be of the same kind.
             let (mut shell, [first, second]) = with_changed_files(["first.txt", "second.txt"]);
-            let _ = shell.update(Message::TabClosed(first));
-            let _ = shell.update(Message::TabClosed(second));
+            let _ = shell.update(Message::Core(core::Message::TabClosed(first)));
+            let _ = shell.update(Message::Core(core::Message::TabClosed(second)));
             let _ = shell.update(Message::ContextMenuOpened);
-            let _ = shell.update(Message::Undo);
+            let _ = shell.update(Message::Core(core::Message::Undo));
             assert_eq!(asked(&shell), ["close first.txt"]);
             assert!(shell.context_menu.is_none());
         }
@@ -13332,7 +13447,7 @@ mod tests {
                     message,
                     Message::Saved { result: Ok(_), .. }
                         | Message::Edit(_)
-                        | Message::Undo
+                        | Message::Core(core::Message::Undo)
                         | Message::TabSelected(_)
                         | Message::DiskEvent { .. }
                         | Message::DiskChangeObserved { .. }
@@ -13341,7 +13456,7 @@ mod tests {
                 // The tab whose file has been read or written.
                 let mut tab = None;
                 match &message {
-                    Message::TabClosed(id) => {
+                    Message::Core(core::Message::TabClosed(id)) => {
                         self.closing.insert(*id);
                     }
                     Message::CloseChoiceMade { id, choice } => {
@@ -13350,7 +13465,7 @@ mod tests {
                             self.closing.remove(id);
                         }
                     }
-                    Message::QuitRequested => self.quits = true,
+                    Message::Core(core::Message::QuitRequested) => self.quits = true,
                     Message::QuitChoiceMade(choice) => {
                         is_answer = true;
                         match choice {
@@ -13504,7 +13619,7 @@ mod tests {
                     && self.shell.asks_to_close() != Some(doc.id)
                 {
                     let (id, choice) = (doc.id, CloseChoice::Discard);
-                    self.send(Message::TabClosed(id))?;
+                    self.send(Message::Core(core::Message::TabClosed(id)))?;
                     self.send(Message::CloseChoiceMade { id, choice })?;
                 }
                 Ok(())
@@ -13540,19 +13655,19 @@ mod tests {
                 let message = match kind {
                     0..=3 => Message::TabSelected(file),
                     4..=7 if active.path.is_some() => Message::Edit(paste(&format!("{n} "))),
-                    8 => Message::Undo,
-                    9..=11 if active.path.is_some() => Message::Save,
+                    8 => Message::Core(core::Message::Undo),
+                    9..=11 if active.path.is_some() => Message::Core(core::Message::SaveRequested),
                     12..=14 => {
                         let question = format!("close {}", doc.title());
                         let asks = doc.dirty();
-                        self.send(Message::TabClosed(id))?;
+                        self.send(Message::Core(core::Message::TabClosed(id)))?;
                         let is_first = asked(&self.shell).first() == Some(&question);
                         prop_assert!(is_first || !asks, "{} is not asked", question);
                         return Ok(());
                     }
                     15 | 16 => {
                         let asks = !core.unsaved().is_empty();
-                        self.send(Message::QuitRequested)?;
+                        self.send(Message::Core(core::Message::QuitRequested))?;
                         prop_assert!(self.shell.asks_to_quit().is_some() || !asks);
                         return Ok(());
                     }
@@ -13583,8 +13698,12 @@ mod tests {
                         let text = "x\n".repeat(LARGE_FILE_LINES);
                         reload_result(id, path.to_str().unwrap(), &text, true)
                     }
-                    37 if active.path.is_some() => Message::ReopenAs("UTF-8".into()),
-                    38 if doc.disk_status.is_announced() => Message::ReloadChangedFile(id),
+                    37 if active.path.is_some() => {
+                        Message::Core(core::Message::ReopenAs("UTF-8".into()))
+                    }
+                    38 if doc.disk_status.is_announced() => {
+                        Message::Core(core::Message::ReloadFromDisk { id })
+                    }
                     39 => Message::FileDropped(path),
                     _ => return Ok(()),
                 };
@@ -13760,22 +13879,22 @@ mod ui_tests {
         };
         let size = format!("{} pt", shell.core.preferences().font_size);
         for (label, message) in [
-            ("New", "[NewTab]"),
-            ("Open", "[Open]"),
-            ("Save", "[Save]"),
-            ("Undo", "[Undo]"),
-            ("Redo", "[Redo]"),
-            ("A\u{2212}", "[ZoomOut]"),
-            (size.as_str(), "[ZoomReset]"),
-            ("A+", "[ZoomIn]"),
-            ("Wrap", "[ToggleWordWrap]"),
-            ("#", "[ToggleLineNumbers]"),
-            ("\u{263e} Dark", "[ToggleTheme]"),
+            ("New", "[Core(NewTab)]"),
+            ("Open", "[Core(OpenRequested)]"),
+            ("Save", "[Core(SaveRequested)]"),
+            ("Undo", "[Core(Undo)]"),
+            ("Redo", "[Core(Redo)]"),
+            ("A\u{2212}", "[Core(ZoomOut)]"),
+            (size.as_str(), "[Core(ZoomReset)]"),
+            ("A+", "[Core(ZoomIn)]"),
+            ("Wrap", "[Core(ToggleWordWrap)]"),
+            ("#", "[Core(ToggleLineNumbers)]"),
+            ("\u{263e} Dark", "[Core(ToggleTheme)]"),
         ] {
             assert_eq!(on(&shell, label), message, "{label}");
         }
         let id = shell.core.active_doc().id;
-        assert_eq!(on(&shell, "\u{00d7}"), format!("[TabClosed({id:?})]"));
+        assert_eq!(on(&shell, "\u{00d7}"), format!("[Core(TabClosed({id:?}))]"));
 
         // A choice in each list: the entry below it, or above it in the status bar.
         let mut ui = simulator(shell.view());
@@ -13786,10 +13905,10 @@ mod ui_tests {
         let ui_font = dropdown_at(&mut ui, "UI font:");
         drop(ui);
         for (list, below, message) in [
-            (editor_font, 40.0, "[SetEditorFont("),
-            (ui_font, 40.0, "[SetUiFont("),
-            (encoding, -40.0, "[SetEncoding("),
-            (reopen, -40.0, "[ReopenAs("),
+            (editor_font, 40.0, "[Core(SetEditorFont("),
+            (ui_font, 40.0, "[Core(SetUiFont("),
+            (encoding, -40.0, "[Core(SetEncoding("),
+            (reopen, -40.0, "[Core(ReopenAs("),
         ] {
             let mut ui = simulator(shell.view());
             click_at(&mut ui, list);
@@ -13800,9 +13919,9 @@ mod ui_tests {
 
         let _ = shell.update(Message::ToggleFind);
         for (label, message) in [
-            ("Aa", "[ToggleOption(CaseSensitive)]"),
-            ("W", "[ToggleOption(WholeWord)]"),
-            (".*", "[ToggleOption(Regex)]"),
+            ("Aa", "[Core(FindOptionToggled(CaseSensitive))]"),
+            ("W", "[Core(FindOptionToggled(WholeWord))]"),
+            (".*", "[Core(FindOptionToggled(Regex))]"),
         ] {
             assert_eq!(on(&shell, label), message, "{label}");
         }
@@ -13811,14 +13930,17 @@ mod ui_tests {
             let regex = ui.find(".*").expect(".*").bounds();
             Point::new(regex.x + regex.width + 24.0, regex.center_y())
         });
-        assert_eq!(close, "[CloseFind]");
+        assert_eq!(close, "[Core(FindClosed)]");
 
         let _ = shell.update(Message::ToggleAbout);
         for (label, message) in [
-            ("Homepage", format!("[OpenLink({HOMEPAGE_URL:?})]")),
-            ("License", format!("[OpenLink({LICENSE_URL:?})]")),
-            ("Report an issue", format!("[OpenLink({ISSUES_URL:?})]")),
-            ("Close", "[CloseAbout]".to_string()),
+            ("Homepage", format!("[Core(OpenUrl({HOMEPAGE_URL:?}))]")),
+            ("License", format!("[Core(OpenUrl({LICENSE_URL:?}))]")),
+            (
+                "Report an issue",
+                format!("[Core(OpenUrl({ISSUES_URL:?}))]"),
+            ),
+            ("Close", "[Core(AboutClosed)]".to_string()),
         ] {
             assert_eq!(on(&shell, label), message, "{label}");
         }
@@ -13835,18 +13957,18 @@ mod ui_tests {
     #[test]
     fn the_question_about_quitting_says_how_many_documents_are_unsaved_now() {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::NewTab);
+        let _ = shell.update(Message::Core(core::Message::NewTab));
         type_into(&mut shell, 1);
         let shows = |shell: &Shell, text: &str| simulator(shell.view()).find(text).is_ok();
-        let _ = shell.update(Message::QuitRequested);
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
         assert!(shows(&shell, "1 unsaved document."));
         type_into(&mut shell, 0);
         assert!(shows(&shell, "2 unsaved documents."));
-        let _ = shell.update(Message::Undo);
+        let _ = shell.update(Message::Core(core::Message::Undo));
         assert!(shows(&shell, "1 unsaved document."));
         // With the last one, the question goes away for good.
         let _ = shell.update(Message::TabSelected(1));
-        let _ = shell.update(Message::Undo);
+        let _ = shell.update(Message::Core(core::Message::Undo));
         assert!(!shows(&shell, "Discard all"));
         type_into(&mut shell, 1);
         assert!(!shows(&shell, "Discard all"));
@@ -13858,9 +13980,9 @@ mod ui_tests {
     fn discard_all_does_not_drop_what_the_question_had_not_counted() {
         for takes_back in [false, true] {
             let (mut shell, _) = Shell::new();
-            let _ = shell.update(Message::NewTab);
+            let _ = shell.update(Message::Core(core::Message::NewTab));
             type_into(&mut shell, 1);
-            let _ = shell.update(Message::QuitRequested);
+            let _ = shell.update(Message::Core(core::Message::QuitRequested));
             let click = |shell: &Shell| {
                 let mut ui = after_the_pause(simulator(shell.view()));
                 ui.click("Discard all").expect("Discard all");
@@ -13871,7 +13993,7 @@ mod ui_tests {
             type_into(&mut shell, 0);
             if takes_back {
                 let _ = shell.update(Message::TabSelected(1));
-                let _ = shell.update(Message::Undo);
+                let _ = shell.update(Message::Core(core::Message::Undo));
             }
             for message in messages {
                 assert!(!update_and_finish(&mut shell, message), "it asks again");
@@ -13917,7 +14039,7 @@ mod ui_tests {
         click(&mut shell, "\u{00d7}");
         assert!(shows(&shell, "\u{201c}a.txt\u{201d} has unsaved changes."));
         click(&mut shell, "Cancel");
-        let _ = shell.update(Message::QuitRequested);
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
         assert!(shows(&shell, "1 unsaved document."));
         click(&mut shell, "Cancel");
         assert!(shows(&shell, question));
@@ -13932,7 +14054,7 @@ mod ui_tests {
     #[test]
     fn clicking_the_in_tab_close_glyph_closes_a_clean_tab() {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::NewTab); // two clean tabs
+        let _ = shell.update(Message::Core(core::Message::NewTab)); // two clean tabs
         assert_eq!(shell.core.docs.len(), 2);
 
         let mut ui = simulator(shell.view());
@@ -14110,7 +14232,7 @@ mod ui_tests {
         click_at(&mut ui, Point::new(close.x + close.width + 40.0, close.y));
         let messages = sent(ui);
         assert!(
-            matches!(messages[..], [Message::CloseAbout]),
+            matches!(messages[..], [Message::Core(core::Message::AboutClosed)]),
             "a click beside the panel: {messages:?}"
         );
     }
@@ -14251,7 +14373,7 @@ mod ui_tests {
                     click_at(&mut ui, new);
                     let messages = sent(ui);
                     let expected = match messages[..] {
-                        [Message::NewTab] => what != "the text",
+                        [Message::Core(core::Message::NewTab)] => what != "the text",
                         [] => what == "the text",
                         _ => false,
                     };
@@ -14443,7 +14565,10 @@ mod ui_tests {
         for (open, close) in [
             (Message::ContextMenuOpened, Message::MenusDismissed),
             (Message::ToggleTabsMenu, Message::MenusDismissed),
-            (Message::ToggleAbout, Message::CloseAbout),
+            (
+                Message::ToggleAbout,
+                Message::Core(core::Message::AboutClosed),
+            ),
         ] {
             let _ = shell.update(open.clone());
             let messages = sent_by_the_wheel(&shell);
@@ -14456,7 +14581,7 @@ mod ui_tests {
     fn the_wheel_scrolls_a_long_list_of_tabs() {
         let mut shell = shell_with_ten_files();
         for _ in 0..10 {
-            let _ = shell.update(Message::NewTab);
+            let _ = shell.update(Message::Core(core::Message::NewTab));
         }
         let hidden = shell.tab_split().overflow[0];
         let _ = shell.update(Message::ToggleTabsMenu);
@@ -14516,7 +14641,7 @@ mod ui_tests {
         // before the window does.
         let messages = after_a_click_at(Point::new(1024.0 - 8.0 - 20.0, entry.center_y()));
         assert!(
-            matches!(messages[..], [Message::TabClosed(tab)] if tab == shell.core.docs[hidden].id),
+            matches!(messages[..], [Message::Core(core::Message::TabClosed(tab))] if tab == shell.core.docs[hidden].id),
             "{messages:?}"
         );
     }
@@ -14625,9 +14750,9 @@ mod ui_tests {
             let _ = shell.update(keep(&shell));
             for (what, message) in [
                 ("closing a tab", close_tab(&shell, unsaved)),
-                ("quitting", Message::QuitRequested),
+                ("quitting", Message::Core(core::Message::QuitRequested)),
                 ("another program", checked(&shell, Some(changed))),
-                ("overwriting", Message::Save),
+                ("overwriting", Message::Core(core::Message::SaveRequested)),
                 (
                     "a large file",
                     read(read_as("x\n".repeat(LARGE_FILE_LINES))),
@@ -14660,7 +14785,10 @@ mod ui_tests {
         let mut ui = simulator(shell.view());
         let _ = ui.click("New").expect("New");
         let messages = sent(ui);
-        assert!(matches!(messages[..], [Message::NewTab]), "{messages:?}");
+        assert!(
+            matches!(messages[..], [Message::Core(core::Message::NewTab)]),
+            "{messages:?}"
+        );
     }
 
     /// iced forgets the state of a widget that gets another place in the tree of widgets.
@@ -14924,7 +15052,7 @@ mod ui_tests {
                 click_at(&mut ui, entry);
                 assert!(
                     ui.into_messages()
-                        .any(|m| matches!(m, Message::ReopenAs(_))),
+                        .any(|m| matches!(m, Message::Core(core::Message::ReopenAs(_)))),
                     "there is an entry at {entry:?}"
                 );
                 let mut ui = after_the_pause(window());
@@ -14981,7 +15109,7 @@ mod ui_tests {
             assert!(simulator(shell.view()).find("Reload").is_err());
         }
 
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         assert!(shell.asks_to_overwrite().is_some(), "the save asks");
     }
 
@@ -15001,7 +15129,7 @@ mod ui_tests {
         let _ = shell.update(checked(&shell, None));
         assert!(simulator(shell.view()).find("Keep in editor").is_err());
 
-        let _ = shell.update(Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
         assert!(shell.asks_to_overwrite().is_none(), "the save asks nothing");
     }
 
@@ -15023,7 +15151,7 @@ mod ui_tests {
         for tab in [0, 1] {
             let _ = shell.update(Message::TabSelected(tab));
             let id = shell.core.docs[tab].id;
-            let reload = || Message::ReloadChangedFile(id);
+            let reload = || Message::Core(core::Message::ReloadFromDisk { id });
             let save_as = ("Save As\u{2026}", Message::SaveTabAs(id));
 
             let changed = DiskMeta {
@@ -15175,7 +15303,7 @@ mod ui_tests {
         std::fs::write(path, "theirs").expect("change the file");
         let theirs = watch::fingerprint(path, b"theirs");
         let _ = shell.update(checked(&shell, Some(theirs)));
-        update_and_finish(&mut shell, Message::Save);
+        update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
         assert_eq!(std::fs::read_to_string(path).unwrap(), "theirs");
         shell
     }
@@ -15304,7 +15432,7 @@ mod ui_tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("note.txt");
         let mut shell = shell_with_an_unsaved_file(&path);
-        let _ = shell.update(Message::QuitRequested);
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
 
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Save all").expect("the Save all button");
@@ -15319,7 +15447,7 @@ mod ui_tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("note.txt");
         let mut shell = shell_with_an_unsaved_file(&path);
-        let _ = shell.update(Message::QuitRequested);
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
 
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Cancel").expect("the Cancel button");
@@ -15354,8 +15482,10 @@ mod ui_tests {
         // Windows-1252 has no way to write a Cyrillic letter.
         let typed = text_editor::Edit::Insert('\u{44b}');
         let _ = shell.update(Message::Edit(text_editor::Action::Edit(typed)));
-        let _ = shell.update(Message::SetEncoding("Windows-1252".to_string()));
-        update_and_finish(&mut shell, Message::Save);
+        let _ = shell.update(Message::Core(core::Message::SetEncoding(
+            "Windows-1252".to_string(),
+        )));
+        update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
 
         let error = format!("Error: {}", shell.error.as_ref().expect("an error"));
         assert!(simulator(shell.view()).find(error.as_str()).is_ok());

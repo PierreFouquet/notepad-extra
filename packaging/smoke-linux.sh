@@ -55,8 +55,12 @@ fail() {
   echo "FAILED: $1" >&2
   if [ -s "${2:-}" ]; then
     echo "--- the end of $(basename "$2"):" >&2
-    { grep -vE "$WAYLAND_LINES" "$2" || true; } | tail -n 20 >&2
+    end_of_log <"$2" >&2
   fi
+  # To tell a late start from an app that hangs, and a busy machine from both. Before
+  # version 1.26, libwayland writes the clock's microseconds modulo 2^32.
+  echo "--- now it is $(date -u +%T), or $(($(date +%s%6N) % 4294967296 / 1000)) for an older" \
+    "libwayland; load: $(cut -d ' ' -f 1-3 /proc/loadavg)" >&2
   exit 1
 }
 

@@ -128,3 +128,4 @@ GitHub in the [spec for releases](releases.md).
 | #205 | The test of the `.dmg` mounts and unmounts the image with `diskutil`, because macOS 27 deprecates `hdiutil` | accepted |
 | #591 | A failed Linux package test also prints the lines of the Wayland protocol, which say how far the app got | accepted |
 | #559 | A download or an install in a package test that hangs is stopped after some minutes and counts as a failed try, on every Linux system ("Yes"). A try may take 20 minutes, for the image and for an install, and 5 in the checks with a desktop | accepted |
+| #564 | The `.dmg` for Apple's own chips is built on `macos-26`, and every package is built on a machine named by its version. A test fails if a build job, or any Mac or Windows job in `packaging.yml` or `release.yml`, is on a name that can move by itself | accepted |

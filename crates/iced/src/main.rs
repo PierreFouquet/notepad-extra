@@ -586,8 +586,8 @@ enum Message {
     ToggleFind,
     /// Open the find and replace bar, and then [`Message::GoToField`] (#39, #128).
     /// Ctrl+F, Ctrl+H and Ctrl+G all send this (ADR-0164). If the bar is open already, a
-    /// second Ctrl+F does not close it, but takes over newly selected text (#231). The
-    /// other two only move the caret.
+    /// second Ctrl+F does not close it, but takes over newly selected text (#231), and so
+    /// does Ctrl+H (#508). Ctrl+G only moves the caret.
     OpenFind(FindField),
     /// Put the caret in this field of the open bar and select what is in it. The same keys
     /// send this if the caret is in a field already.
@@ -1225,10 +1225,10 @@ struct Shell {
     /// their tab, and the numbers of their undo steps. They were made one after the
     /// other, and nothing else has changed that text or a field since.
     replaced: Option<(TabId, RangeInclusive<u64>)>,
-    /// Whether a word was double-clicked, and since then nothing was clicked and no match was
-    /// selected (#231). A word and a match are selected in the same way, but only the word
-    /// becomes the new search text.
-    word_clicked: bool,
+    /// The tabs in which the search has selected what is selected: a match, or what `Replace`
+    /// has put in (#231, #541). That is not taken over as the new search text. An id is not
+    /// used again, so one of a closed tab may stay.
+    search_selected: HashSet<TabId>,
     /// The questions that wait for an answer. [`Shell::view`] shows the first one, and
     /// [`Shell::ask`] says where a new one goes (ADR-0275).
     questions: VecDeque<Question>,
@@ -1362,7 +1362,7 @@ impl Shell {
                 goto_input: String::new(),
                 field_history: Default::default(),
                 replaced: None,
-                word_clicked: false,
+                search_selected: HashSet::new(),
                 questions: VecDeque::new(),
                 next_load_id: 0,
                 drag_hover: false,
@@ -1592,10 +1592,9 @@ impl Shell {
                 // Moving the caret or selecting must not reach the core. Only a real
                 // edit changes the text, and perhaps the dirty flag.
                 let is_edit = action.is_edit();
-                match action {
-                    text_editor::Action::SelectWord => self.word_clicked = true,
-                    text_editor::Action::Click(_) => self.word_clicked = false,
-                    _ => {}
+                // Any other action makes what is selected the user's own.
+                if !matches!(action, text_editor::Action::Scroll { .. }) {
+                    self.search_selected.remove(&self.core.active_doc().id);
                 }
                 self.active_editor_mut().perform(action);
                 if is_edit {
@@ -1993,10 +1992,10 @@ impl Shell {
             Message::OpenFind(field) => {
                 let open = if !self.core.find.open {
                     self.open_find()
-                } else if field == FindField::Find
+                } else if field != FindField::GoTo
                     && let Some(text) = self.selected_in_a_line()
                     // The text of a match must not replace a regular expression.
-                    && (self.word_clicked || self.selected_match().is_none())
+                    && !self.search_selected.contains(&self.core.active_doc().id)
                 {
                     // A step of its own, so that Undo in the field brings the old text back.
                     if let Some(edit) = core::diff(self.field_text(FindField::Find), &text) {
@@ -2674,6 +2673,7 @@ impl Shell {
     /// Replace one match or all, as `message` says, and add the step to
     /// [`Shell::replaced`].
     fn replace(&mut self, message: core::Message) -> Task<Message> {
+        let one = matches!(message, core::Message::ReplaceNext { .. });
         let [before, _] = self.core.active_doc().next_steps();
         // `apply_core` clears `replaced`, because the new step is not in it yet.
         let row = self.replaced.clone();
@@ -2685,6 +2685,11 @@ impl Shell {
         {
             let first = row.map_or(step, |(_, steps)| *steps.start());
             self.replaced = Some((doc.id, first..=step));
+            // After the last match, what `Replace` has put in stays selected. It is no
+            // match, but the user has not selected it (#547).
+            if one {
+                self.search_selected.insert(doc.id);
+            }
         }
         task
     }
@@ -2786,7 +2791,11 @@ impl Shell {
                 let cursor = self.cursor_at(start, end);
                 self.active_editor_mut().move_to(cursor);
                 self.active_editor().show_caret();
-                self.word_clicked = false;
+                // Without a match, only what was selected before can still be selected, after
+                // `All` or a text operation. So the note stays as it is.
+                if self.core.find.current == Some(core::find::Match { start, end }) {
+                    self.search_selected.insert(self.core.active_doc().id);
+                }
                 Task::none()
             }
             Effect::ShowError(message) => {
@@ -6859,38 +6868,111 @@ mod tests {
     /// A double-click on the match that is selected selects it once more. That is what the
     /// user wants to search for now, also instead of a regular expression (#231, #307).
     #[test]
-    fn ctrl_f_takes_over_a_double_click_on_the_match_and_not_the_match_alone() {
+    fn ctrl_f_and_ctrl_h_take_over_a_double_click_on_the_match_and_not_the_match_alone() {
         use text_editor::Action;
         let click = || Action::Click(iced::Point::ORIGIN);
-        let ctrl_f = |shell: &mut Shell| {
-            let _ = shell.update(Message::OpenFind(FindField::Find));
+        let open = |shell: &mut Shell, field| {
+            let _ = shell.update(Message::OpenFind(field));
             shell.core.find.query.clone()
         };
         for (actions, query) in [
             (vec![], "d.g"),
             (vec![click(), Action::SelectWord], "dog"),
             (vec![Action::SelectWord, Action::Scroll { lines: 1 }], "dog"),
-            // After the click somewhere else, the match is selected by dragging.
-            (vec![Action::SelectWord, click()], "d.g"),
+            // After the click somewhere else, the user selects the match again, by dragging.
+            (vec![click()], "dog"),
         ] {
-            let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");
-            let _ = shell.update(Message::ToggleOption(FindOption::Regex));
-            let on_the_match = shell.active_editor().cursor();
-            for action in &actions {
-                let _ = shell.update(Message::Edit(action.clone()));
+            // Ctrl+H goes by the same rule as Ctrl+F (#508).
+            for field in [FindField::Find, FindField::Replace] {
+                let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");
+                let _ = shell.update(Message::ToggleOption(FindOption::Regex));
+                let on_the_match = shell.active_editor().cursor();
+                for action in &actions {
+                    let _ = shell.update(Message::Edit(action.clone()));
+                }
+                shell.active_editor_mut().move_to(on_the_match);
+                let selected = shell.active_editor().selection();
+                assert_eq!(selected.as_deref(), Some("dog"), "{actions:?}");
+                assert_eq!(
+                    open(&mut shell, field),
+                    query,
+                    "{field:?} after {actions:?}"
+                );
             }
-            shell.active_editor_mut().move_to(on_the_match);
-            let selected = shell.active_editor().selection();
-            assert_eq!(selected.as_deref(), Some("dog"), "{actions:?}");
-            assert_eq!(ctrl_f(&mut shell), query, "after {actions:?}");
         }
+
+        // It still is after another tab, whatever was clicked or searched for there.
+        for (in_the_other_tab, query) in [
+            (vec![], "d.g"),
+            (vec![Message::Edit(Action::SelectWord)], "d.g"),
+            (vec![Message::FindQueryChanged("c.w".into())], "c.w"),
+        ] {
+            for field in [FindField::Find, FindField::Replace] {
+                let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");
+                let _ = shell.update(Message::ToggleOption(FindOption::Regex));
+                let _ = shell.update(Message::FindNext);
+                let _ = shell.update(Message::NewTab);
+                for message in &in_the_other_tab {
+                    let _ = shell.update(message.clone());
+                }
+                let _ = shell.update(Message::TabSelected(0));
+                let selected = shell.active_editor().selection();
+                assert_eq!(selected.as_deref(), Some("dug"));
+                let _ = shell.update(Message::Edit(Action::Scroll { lines: 1 }));
+                assert_eq!(
+                    open(&mut shell, field),
+                    query,
+                    "{field:?} after {in_the_other_tab:?}"
+                );
+                // What is double-clicked now is taken over again.
+                let _ = shell.update(Message::Edit(Action::SelectWord));
+                let selected = shell.active_editor().selection();
+                assert_eq!(Some(open(&mut shell, field)), selected);
+            }
+        }
+
+        // A text operation and `All` keep something selected, but the user has not selected it.
+        let unindent = || Message::TabKeyPressed { shift: true };
+        let upper = || Message::SelectTextOp("UPPERCASE".into());
+        for (message, query, still) in [
+            (unindent(), "d.g", "dog"),
+            (upper(), "d.g", "DOG"),
+            (Message::ReplaceAll, "c.w", "dog"),
+        ] {
+            for by_the_user in [false, true] {
+                let mut shell = shell_to_replace("\tcat dog cow dug", "d.g", "X");
+                let _ = shell.update(Message::ToggleOption(FindOption::Regex));
+                let _ = shell.update(Message::NewTab);
+                let _ = shell.update(Message::FindQueryChanged(query.into()));
+                let _ = shell.update(Message::TabSelected(0));
+                if by_the_user {
+                    let _ = shell.update(Message::Edit(Action::SelectWord));
+                }
+                let _ = shell.update(message.clone());
+                let selected = shell.active_editor().selection();
+                assert_eq!(selected.as_deref(), Some(still), "{message:?}");
+                let want = if by_the_user { still } else { query };
+                assert_eq!(open(&mut shell, FindField::Find), want, "{message:?}");
+            }
+        }
+
+        // After the last match, the new text is selected (#547). The user has not selected it,
+        // until they double-click it.
+        let mut shell = shell_to_replace("one cat two", "cat", "cow");
+        let _ = shell.update(Message::ReplaceOne);
+        let selected = shell.active_editor().selection();
+        assert_eq!(selected.as_deref(), Some("cow"));
+        assert_eq!(open(&mut shell, FindField::Replace), "cat");
+        let _ = shell.update(Message::Edit(Action::SelectWord));
+        let taken = shell.active_editor().selection();
+        assert_eq!(Some(open(&mut shell, FindField::Find)), taken);
 
         // The next match is selected by the search again.
         let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");
         let _ = shell.update(Message::ToggleOption(FindOption::Regex));
         let _ = shell.update(Message::Edit(Action::SelectWord));
         let _ = shell.update(Message::FindNext);
-        assert_eq!(ctrl_f(&mut shell), "d.g");
+        assert_eq!(open(&mut shell, FindField::Find), "d.g");
     }
 
     /// `Next`, `Prev`, `Replace`, Ctrl+F and a text operation go by all that is selected after
@@ -10139,6 +10221,42 @@ mod tests {
             ),
         ] {
             assert!(text.contains(expected), "{what}: no {expected}");
+        }
+    }
+
+    /// The package tests take an app for crashed by what it wrote to stderr. Each of them
+    /// has to look for what the app writes (#276). The two for Linux share one file.
+    #[test]
+    fn the_package_tests_look_for_what_the_app_writes_when_it_fails() {
+        let pattern = format!("panicked at|^{}", crate::failure::PREFIX);
+        for (script, text, expected) in [
+            (
+                "smoke-common.sh",
+                include_str!("../../../packaging/smoke-common.sh"),
+                format!("\nCRASH='{pattern}'\n"),
+            ),
+            (
+                "smoke-linux.sh",
+                include_str!("../../../packaging/smoke-linux.sh"),
+                r#"grep -qE "$CRASH" "$WORK/app.log""#.into(),
+            ),
+            (
+                "smoke-desktop.sh",
+                include_str!("../../../packaging/smoke-desktop.sh"),
+                r#"grep -qE "$CRASH" "$HOME/app.log""#.into(),
+            ),
+            (
+                "smoke-macos.sh",
+                include_str!("../../../packaging/smoke-macos.sh"),
+                format!(r#"grep -qE '{pattern}' "$WORK/stderr""#),
+            ),
+            (
+                "smoke-windows.ps1",
+                include_str!("../../../packaging/smoke-windows.ps1"),
+                format!(r#"Select-String "{pattern}""#),
+            ),
+        ] {
+            assert!(text.contains(&expected), "{script}: no {expected:?}");
         }
     }
 
@@ -15723,6 +15841,179 @@ mod ui_tests {
         }
         assert!(shell.asks_to_overwrite().is_none());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "ours");
+    }
+
+    // ---- Buttons, messages and window sizes (#442) ----
+
+    /// A shell with an unsaved edit in the file at `path`, which holds `hello`.
+    fn shell_with_an_unsaved_file(path: &Path) -> Shell {
+        std::fs::write(path, "hello").expect("seed file");
+        let (mut shell, _) = Shell::new();
+        update_and_finish(&mut shell, Message::FileDropped(path.to_path_buf()));
+        let typed = text_editor::Edit::Insert('x');
+        let _ = shell.update(Message::Edit(text_editor::Action::Edit(typed)));
+        shell
+    }
+
+    #[test]
+    fn save_in_the_question_about_closing_writes_the_file_and_closes_the_tab() {
+        use iced_test::selector::Candidate;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.txt");
+        let mut shell = shell_with_an_unsaved_file(&path);
+        let _ = shell.update(close_tab(&shell, 0));
+
+        let mut ui = after_the_pause(simulator(shell.view()));
+        // The toolbar has a `Save` too. It comes first, so the last one is in the question.
+        let mut save = Point::ORIGIN;
+        let _ = ui.find(|found: Candidate<'_>| {
+            if let Candidate::Text {
+                content, bounds, ..
+            } = found
+                && content == "Save"
+            {
+                save = bounds.center();
+            }
+            None::<()>
+        });
+        click_at(&mut ui, save);
+        for message in sent(ui) {
+            update_and_finish(&mut shell, message);
+        }
+
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "xhello");
+        assert_eq!(
+            shell.core.active_doc().title(),
+            "Untitled",
+            "the tab closed"
+        );
+    }
+
+    #[test]
+    fn cancel_in_the_question_about_closing_keeps_the_tab_and_its_text() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.txt");
+        let mut shell = shell_with_an_unsaved_file(&path);
+        let _ = shell.update(close_tab(&shell, 0));
+
+        let mut ui = after_the_pause(simulator(shell.view()));
+        ui.click("Cancel").expect("the Cancel button");
+        for message in ui.into_messages() {
+            update_and_finish(&mut shell, message);
+        }
+
+        assert!(shell.asks_to_close().is_none(), "the question is gone");
+        assert_eq!(shell.core.active_doc().content(), "xhello");
+        assert!(shell.core.active_doc().dirty());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello");
+    }
+
+    #[test]
+    fn save_all_in_the_question_about_quitting_writes_the_file_and_quits() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.txt");
+        let mut shell = shell_with_an_unsaved_file(&path);
+        let _ = shell.update(Message::QuitRequested);
+
+        let mut ui = after_the_pause(simulator(shell.view()));
+        ui.click("Save all").expect("the Save all button");
+        let mut ended = false;
+        for message in ui.into_messages() {
+            ended |= update_and_finish(&mut shell, message);
+        }
+
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "xhello");
+        assert!(ended, "the app quit");
+    }
+
+    #[test]
+    fn cancel_in_the_question_about_quitting_keeps_the_app_and_the_text() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.txt");
+        let mut shell = shell_with_an_unsaved_file(&path);
+        let _ = shell.update(Message::QuitRequested);
+
+        let mut ui = after_the_pause(simulator(shell.view()));
+        ui.click("Cancel").expect("the Cancel button");
+        let mut ended = false;
+        for message in ui.into_messages() {
+            ended |= update_and_finish(&mut shell, message);
+        }
+
+        assert!(!ended, "the app goes on");
+        assert!(shell.asks_to_quit().is_none(), "the question is gone");
+        assert_eq!(shell.core.active_doc().content(), "xhello");
+        assert!(shell.core.active_doc().dirty());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello");
+    }
+
+    #[test]
+    fn save_in_the_toolbar_writes_the_file_and_leaves_the_caret() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.txt");
+        let mut shell = shell_with_an_unsaved_file(&path);
+
+        let mut ui = simulator(shell.view());
+        ui.click("Save").expect("the Save toolbar button");
+        for message in ui.into_messages() {
+            update_and_finish(&mut shell, message);
+        }
+
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "xhello");
+        assert_eq!(shell.status().column, 2, "the caret is still behind the x");
+    }
+
+    #[test]
+    fn a_save_that_the_encoding_refuses_says_so_in_the_window() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.txt");
+        let mut shell = shell_with_an_unsaved_file(&path);
+        // Windows-1252 has no way to write a Cyrillic letter.
+        let typed = text_editor::Edit::Insert('\u{44b}');
+        let _ = shell.update(Message::Edit(text_editor::Action::Edit(typed)));
+        let _ = shell.update(Message::SetEncoding("Windows-1252".to_string()));
+        update_and_finish(&mut shell, Message::Save);
+
+        let error = format!("Error: {}", shell.error.as_ref().expect("an error"));
+        assert!(simulator(shell.view()).find(error.as_str()).is_ok());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello");
+    }
+
+    #[test]
+    fn the_tabs_follow_the_size_of_the_window_and_more_lists_the_others() {
+        let mut shell = shell_with_ten_files();
+        let shows = |shell: &Shell, label: &str| {
+            let size = iced::Size::new(shell.window_width, 768.0);
+            let mut ui = Simulator::with_size(iced::Settings::default(), size, shell.view());
+            ui.find(label).is_ok()
+        };
+        assert!(!shows(&shell, "file-7.txt"), "at first there is no room");
+        let _ = shell.update(Message::WindowResized(4000.0));
+        assert!(shows(&shell, "file-7.txt"), "a wide window has every tab");
+
+        let _ = shell.update(Message::WindowResized(600.0));
+        assert!(!shows(&shell, "file-2.txt"), "a narrow one does not");
+
+        let more = format!("\u{25be} {} more", shell.tab_split().overflow.len());
+        let size = iced::Size::new(600.0, 768.0);
+        let mut ui = Simulator::with_size(iced::Settings::default(), size, shell.view());
+        ui.click(more.as_str()).expect("the button");
+        for message in ui.into_messages() {
+            let _ = shell.update(message);
+        }
+        assert!(shows(&shell, "file-2.txt"), "the menu lists it");
+    }
+
+    #[test]
+    fn the_status_bar_is_right_immediately_after_the_start() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.rs");
+        std::fs::write(&path, "fn a() {}\n// b\n").expect("write the file");
+        let (shell, _) = Shell::boot_with(core::Preferences::default(), vec![path]);
+        let mut ui = simulator(shell.view());
+        assert!(ui.find("3 lines").is_ok(), "the lines of the file");
+        assert!(ui.find("Rust").is_ok(), "and its language");
     }
 
     /// The zoom buttons start inside the outline around them, and the ones at its ends

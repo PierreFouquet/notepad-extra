@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-12-24
 Issue: #183, #190
-Governs: .github/workflows/packaging.yml, packaging/smoke-linux.sh, packaging/smoke-desktop.sh, packaging/smoke-windows.ps1, packaging/smoke-macos.sh, packaging/wayland-window.sh
+Governs: .github/workflows/packaging.yml, packaging/smoke-linux.sh, packaging/smoke-desktop.sh, packaging/smoke-windows.ps1, packaging/smoke-macos.sh, packaging/wayland-window.sh, packaging/smoke-common.sh
 
 ## Context
 

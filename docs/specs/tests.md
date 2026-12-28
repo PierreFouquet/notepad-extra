@@ -72,7 +72,8 @@ A change has every kind that applies to it (ADR-0103):
 - Time limits: `status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame`,
   `undo_and_redo_between_unsaved_states_copy_nothing`,
   `typing_at_the_top_of_a_200k_line_document_diffs_at_memory_speed`,
-  `undo_redo_on_a_large_document_does_not_rebuild_the_buffer`.
+  `undo_redo_on_a_large_document_does_not_rebuild_the_buffer`,
+  `catastrophic_regex_pattern_stays_linear`.
 - Every kind of message is among the random ones that the contract names:
   `the_random_message_stream_reaches_every_kind_of_message`,
   `the_fuzz_target_makes_every_kind_of_message`.
@@ -117,3 +118,4 @@ A change has every kind that applies to it (ADR-0103):
 | #512 | macOS can merge the change that a test of the file watch makes with what the test wrote before the watch began. The test no longer fails when that happens | accepted |
 | #504 | The window tests use only the fonts that the app brings, so they also pass on a computer without fonts | accepted |
 | #570 | The time limit for a line of characters that no font has is a multiple of the time that the same line takes with one font on the same machine, so it does not fail on a slow one | accepted |
+| #442 | The buttons, messages and window sizes that the issue names each have a test that fails when they break, with a real click where a button is meant. Older tests that have never been seen to fail are tried by breaking the app: one that notices nothing gets a real check or goes | accepted |

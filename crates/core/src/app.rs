@@ -2795,6 +2795,15 @@ mod tests {
     }
 
     #[test]
+    fn a_language_chosen_in_the_untouched_tab_is_dropped_when_a_file_takes_its_place() {
+        let mut s = State::default();
+        update(&mut s, Message::SetLanguage(Some("Python".into())));
+        load(&mut s, "/tmp/main.rs", "code");
+        assert_eq!(s.docs.len(), 1);
+        assert_eq!(s.active_doc().language(), "Rust");
+    }
+
+    #[test]
     fn plain_text_override_disables_highlighting() {
         let mut s = State::default();
         load(&mut s, "/tmp/main.rs", "code");

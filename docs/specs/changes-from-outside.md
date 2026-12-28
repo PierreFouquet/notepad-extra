@@ -379,6 +379,7 @@ decision to the user.
   `tests::a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question`.
 - Saving over a change when closing or quitting: see [unsaved changes](unsaved-changes.md).
 - The question: `tests::one_question_names_both_reasons_not_to_overwrite_a_file`.
+- Reading a file is no change: `watch::tests::reading_a_file_is_not_a_change`.
 - No test: the wording of most announcements.
 - No test: the look at all open files comes after the new watch has started, and not before. Otherwise a
   change between the two would be missed.

@@ -971,6 +971,154 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_large_file_that_is_opened_twice_gets_one_tab() {
+        // A file can still be asked about twice, for example if a link is pointed at
+        // another file that waits. What was read before a question says nothing about the
+        // file as it is after the answer. Taking it for that hid a change by another
+        // program, and the next save overwrote it (#209).
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "old").expect("seed the file");
+        std::fs::create_dir(dir.path().join("sub")).expect("a folder");
+        let (mut shell, _) = Shell::new();
+        for (id, name) in (0..).zip(["a.txt", "a.txt", "sub/../a.txt"]) {
+            shell.ask(
+                Question::Load(PendingLoad {
+                    id,
+                    file: FileToRead::opening(dir.path().join(name)),
+                    large: why_large(&many_lines()),
+                    disk: DiskMeta {
+                        modified: None,
+                        len: 0,
+                        hash: 0,
+                    },
+                }),
+                true,
+            );
+        }
+        let _ = shell.update(Message::LoadConfirmed(0));
+        let _ = shell.update(Message::Edit(paste("mine, ")));
+        let caret = shell.active_editor().cursor();
+
+        std::fs::write(&path, "from another program").expect("change the file");
+        update_and_finish(&mut shell, Message::LoadConfirmed(1));
+        assert_eq!(shell.core.docs.len(), 1, "one tab for the file");
+        let doc = shell.core.active_doc();
+        assert_eq!(doc.content(), "mine, old");
+        assert!(
+            matches!(doc.disk_status, DiskStatus::Modified(_)),
+            "the tab has to say that the file changed, not {:?}",
+            doc.disk_status
+        );
+        assert_eq!(shell.active_editor().cursor(), caret, "the caret stays");
+
+        // Now the tab knows the file as it is, and the last question is from before that.
+        let _ = shell.update(keep(&shell));
+        update_and_finish(&mut shell, Message::LoadConfirmed(2));
+        assert_eq!(shell.core.docs.len(), 1, "it is open by another path");
+        let doc = shell.core.active_doc();
+        assert_eq!(doc.content(), "mine, old");
+        assert!(!doc.disk_status.is_announced(), "no change since then");
+    }
+
+    #[test]
+    fn a_large_file_that_is_opened_again_before_the_answer_is_asked_about_once() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(dir.path().join("sub")).expect("a folder");
+        let (mut shell, _) = Shell::new();
+        let wide = ask_about_long_line(&mut shell, dir.path(), "wide.txt");
+
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("wide.txt", dir.path().join("link.txt")).expect("a link");
+        let others = [
+            "wide.txt",
+            "wide.txt",
+            "./wide.txt",
+            "sub/../wide.txt",
+            #[cfg(unix)]
+            "link.txt",
+        ];
+        for other in others {
+            drop_file(&mut shell, &dir.path().join(other));
+            assert_eq!(queued(&shell), [&wide], "{other}");
+        }
+
+        // Another large file has its own question, and is asked about once too.
+        let second = ask_about_long_line(&mut shell, dir.path(), "second.txt");
+        drop_file(&mut shell, &second);
+        drop_file(&mut shell, &wide);
+        assert_eq!(queued(&shell), [&wide, &second]);
+
+        // After a "Cancel", opening the file asks again.
+        let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
+        drop_file(&mut shell, &wide);
+        assert_eq!(queued(&shell), [&second, &wide]);
+    }
+
+    #[test]
+    fn a_waiting_file_that_measured_differently_is_not_looked_up() {
+        // The disk is asked for real paths on the window's thread, and a network drive
+        // may not answer, so only a waiting file with the same fingerprint is looked up.
+        // Here the file has changed in between, to another text of the same size, which
+        // shows it: it is asked about twice.
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(dir.path().join("sub")).expect("a folder");
+        let (mut shell, _) = Shell::new();
+        let wide = ask_about_long_line(&mut shell, dir.path(), "wide.txt");
+        std::fs::write(&wide, long_line("b")).expect("change the file");
+
+        // By the very same path the disk is not needed.
+        drop_file(&mut shell, &wide);
+        assert_eq!(queued(&shell), [&wide]);
+        let other = dir.path().join("sub/../wide.txt");
+        drop_file(&mut shell, &other);
+        assert_eq!(queued(&shell), [&wide, &other]);
+    }
+
+    #[test]
+    fn two_large_files_that_are_gone_are_still_two() {
+        // Neither has a real path any more, and that does not make them one file.
+        let (mut shell, _) = Shell::new();
+        for path in ["/nowhere/a.txt", "/nowhere/b.txt"] {
+            let _ = shell.update(file_read(path, read_as(long_line("a"))));
+        }
+        assert_eq!(shell.asks_to_load().len(), 2);
+    }
+
+    #[test]
+    fn a_question_about_loading_again_does_not_stand_for_opening_the_file() {
+        // By another path a changed file is not found in its tab (ADR-0221). The
+        // question to load that tab again opens nothing, so opening asks its own.
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(dir.path().join("sub")).expect("a folder");
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "old").expect("seed the file");
+        let (mut shell, _) = Shell::new();
+        drop_file(&mut shell, &path);
+        std::fs::write(&path, long_line("a")).expect("change the file");
+        let id = shell.core.active_doc().id;
+        update_and_finish(
+            &mut shell,
+            Message::Core(core::Message::ReloadFromDisk { id }),
+        );
+        assert_eq!(queued(&shell), [&path]);
+
+        let other = dir.path().join("sub/../a.txt");
+        drop_file(&mut shell, &other);
+        assert_eq!(queued(&shell), [&other, &path]);
+
+        // The other way round, the question about opening it does not stand for loading
+        // its tab again.
+        let load = shell.asks_to_load()[1].id;
+        let _ = shell.update(Message::LoadCancelled(load));
+        update_and_finish(
+            &mut shell,
+            Message::Core(core::Message::ReloadFromDisk { id }),
+        );
+        assert_eq!(queued(&shell), [&path, &other]);
+    }
+
     // ---- Quitting and closing the window (#69) ----
 
     #[test]

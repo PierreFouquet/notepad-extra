@@ -109,7 +109,7 @@ belongs to its file, so switching away and back changes nothing.
   `opening::tests::opening_a_file_that_is_open_goes_to_its_tab`,
   `opening::tests::opening_a_file_that_is_open_checks_it_on_the_disk`,
   `opening::tests::a_file_that_is_open_by_another_path_is_found_too`,
-  `tests::a_large_file_that_is_opened_twice_gets_one_tab`,
+  `questions::tests::a_large_file_that_is_opened_twice_gets_one_tab`,
   `opening::tests::a_file_that_is_open_but_can_no_longer_be_read_goes_to_its_tab_too`,
   `opening::tests::boot_opens_a_file_that_is_named_twice_once`,
   `app::opening::tests::opening_a_file_whose_tab_waits_to_close_keeps_the_tab`,

@@ -156,7 +156,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `document::tests::undo_and_redo_apply_in_place_and_track_the_dirty_flag`,
   `tests::reverting_a_new_doc_to_empty_clears_the_dirty_dot`,
   `tests::reverting_a_saved_doc_to_its_baseline_clears_the_dirty_dot`,
-  `app::tests::set_encoding_on_a_clean_titled_tab_converts_and_dirties`,
+  `app::language_and_encoding::tests::set_encoding_on_a_clean_titled_tab_converts_and_dirties`,
   `document::tests::mark_saved_adopts_the_text_and_encoding_as_the_baseline`.
 - Changes during a save: `app::tests::an_edit_during_a_save_stays_unsaved_until_it_is_undone`,
   `app::tests::an_encoding_chosen_during_a_save_stays_unsaved`,

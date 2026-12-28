@@ -132,6 +132,7 @@ impl DiskStatus {
 pub use crate::document::Document;
 
 mod find_bar;
+mod language_and_encoding;
 mod settings;
 mod text_operations;
 use find_bar::resync_find_after_doc_change;
@@ -1094,39 +1095,9 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
         Message::SetEditorFont(name) => settings::set_editor_font(state, name),
         Message::SetUiFont(name) => settings::set_ui_font(state, name),
 
-        // ---- Language selection (#32) ----
-        // The language the user picks for the *active* document. `None` goes back
-        // to the detected one. `Some(name)` has to be a known language, and
-        // `canonical` gives the same `&'static str` for it that detection does.
-        // Only the label in the status bar and the highlighting depend on this, so
-        // there is no effect to return. Each document keeps its own choice, so it
-        // is still there after a tab switch.
-        Message::SetLanguage(choice) => {
-            let doc = &mut state.docs[state.active];
-            doc.manual_lang = match choice {
-                None => None,
-                // Ignore an unknown name, which the picker never sends. It must not
-                // switch back to auto-detect.
-                Some(name) => notepad_syntax::canonical(&name).or(doc.manual_lang),
-            };
-            vec![]
-        }
-
-        // ---- Character encoding selection (#50/#59/#103) ----
-        // The picker in the status bar always *converts*. This sets the encoding
-        // for the next save, and the tab counts as unsaved while its file has
-        // another one. The save fails if the encoding has no way to write one of
-        // the characters. The file is not read, and an unknown label is ignored, as
-        // in `SetLanguage`.
-        Message::SetEncoding(label) => {
-            let Some(encoding) = FileEncoding::from_label(&label) else {
-                return vec![];
-            };
-            let doc = &mut state.docs[state.active];
-            doc.encoding = encoding;
-            doc.revision += 1;
-            title_effect(state)
-        }
+        // ---- Language and encoding of a tab (#32, #50) ----
+        Message::SetLanguage(choice) => language_and_encoding::set_language(state, choice),
+        Message::SetEncoding(label) => language_and_encoding::set_encoding(state, label),
 
         // "Reopen as…": read the active file again and decode it strictly with the
         // chosen encoding, to correct a wrongly detected one. Bytes that are not
@@ -2207,125 +2178,7 @@ mod tests {
         assert_eq!(s.active_doc().title(), "caf\u{FFFD}.py");
     }
 
-    // ---- Language selection (#32) -----------------------------------------
-
-    #[test]
-    fn set_language_overrides_detection_without_losing_it() {
-        let mut s = State::default();
-        load(&mut s, "/tmp/main.rs", "fn main() {}\n");
-        assert_eq!(s.active_doc().language(), "Rust"); // auto-detected
-
-        let fx = update(&mut s, Message::SetLanguage(Some("Python".into())));
-        assert!(fx.is_empty(), "language change has no side effect");
-        assert_eq!(
-            s.active_doc().language(),
-            "Python",
-            "override takes precedence"
-        );
-        assert_eq!(
-            s.active_doc().detected_lang,
-            "Rust",
-            "detection is preserved"
-        );
-    }
-
-    #[test]
-    fn set_language_none_reverts_to_auto_detect() {
-        let mut s = State::default();
-        load(&mut s, "/tmp/main.rs", "code");
-        update(&mut s, Message::SetLanguage(Some("Python".into())));
-        update(&mut s, Message::SetLanguage(None));
-        assert_eq!(s.active_doc().language(), "Rust");
-        assert_eq!(s.active_doc().manual_lang, None);
-    }
-
-    #[test]
-    fn a_language_chosen_in_the_untouched_tab_is_dropped_when_a_file_takes_its_place() {
-        let mut s = State::default();
-        update(&mut s, Message::SetLanguage(Some("Python".into())));
-        load(&mut s, "/tmp/main.rs", "code");
-        assert_eq!(s.docs.len(), 1);
-        assert_eq!(s.active_doc().language(), "Rust");
-    }
-
-    #[test]
-    fn plain_text_override_disables_highlighting() {
-        let mut s = State::default();
-        load(&mut s, "/tmp/main.rs", "code");
-        update(&mut s, Message::SetLanguage(Some("Plain Text".into())));
-        assert_eq!(s.active_doc().language(), "Plain Text");
-    }
-
-    #[test]
-    fn unknown_language_leaves_the_current_choice_untouched() {
-        let mut s = State::default();
-        load(&mut s, "/tmp/main.rs", "code");
-        update(&mut s, Message::SetLanguage(Some("Python".into())));
-        // A name that does not exist (the picker never sends one) must not undo the
-        // user's choice.
-        update(
-            &mut s,
-            Message::SetLanguage(Some("Definitely Not A Lang".into())),
-        );
-        assert_eq!(s.active_doc().language(), "Python");
-    }
-
-    #[test]
-    fn language_override_is_per_tab_and_restored_on_switch() {
-        let mut s = State::default();
-        load(&mut s, "/tmp/main.rs", "code"); // tab 0: Rust (reuses blank)
-        update(&mut s, Message::NewTab); // tab 1: blank, now active
-        update(&mut s, Message::SetLanguage(Some("Python".into())));
-        assert_eq!(s.active_doc().language(), "Python");
-
-        update(&mut s, Message::TabSelected(0));
-        assert_eq!(s.active_doc().language(), "Rust", "tab 0 is unaffected");
-        update(&mut s, Message::TabSelected(1));
-        assert_eq!(
-            s.active_doc().language(),
-            "Python",
-            "tab 1's choice is restored"
-        );
-    }
-
-    #[test]
-    fn manual_override_survives_edits_and_save_as() {
-        let mut s = State::default();
-        load(&mut s, "/tmp/main.rs", "code");
-        update(&mut s, Message::SetLanguage(Some("Python".into())));
-
-        update(&mut s, Message::Edited("edited".into()));
-        assert_eq!(
-            s.active_doc().language(),
-            "Python",
-            "editing must not clobber it"
-        );
-
-        let id = s.active_doc().id;
-        saved(&mut s, id, "/tmp/notes.md");
-        assert_eq!(
-            s.active_doc().detected_lang,
-            "Markdown",
-            "re-detected on save"
-        );
-        assert_eq!(
-            s.active_doc().language(),
-            "Python",
-            "saving must not clobber it"
-        );
-    }
-
     // ---- Character encoding selection (#50/#59/#103) ----------------------
-
-    /// The `FileEncoding` with this label in the list.
-    fn enc(label: &str) -> FileEncoding {
-        FileEncoding::from_label(label).expect("known encoding label")
-    }
-
-    /// The first `WriteFile` among the effects, if there is one.
-    fn write_file(fx: &[Effect]) -> Option<&Effect> {
-        fx.iter().find(|e| matches!(e, Effect::WriteFile { .. }))
-    }
 
     #[test]
     fn file_loaded_stores_the_detected_encoding_as_the_clean_baseline() {
@@ -2342,58 +2195,6 @@ mod tests {
         );
         assert_eq!(s.active_doc().encoding, enc("Windows-1252"));
         assert!(!s.active_doc().dirty(), "a freshly loaded file is clean");
-    }
-
-    #[test]
-    fn set_encoding_on_a_clean_titled_tab_converts_and_dirties() {
-        // The picker always converts, even in a clean tab that has a file: it sets
-        // the encoding for the next save and the tab becomes unsaved. The file is
-        // not read again. A wrongly detected encoding is corrected with `ReopenAs`,
-        // tested below.
-        let mut s = State::default();
-        load(&mut s, "/t/mojibake.txt", "text"); // clean, has a path
-        let fx = update(&mut s, Message::SetEncoding("Windows-1252".into()));
-        assert!(
-            matches!(fx.as_slice(), [Effect::SetTitle { .. }]),
-            "a convert only retitles, never reads the file: {fx:?}"
-        );
-        assert_eq!(s.active_doc().encoding, enc("Windows-1252"));
-        assert!(
-            s.active_doc().dirty(),
-            "changing the save encoding marks the tab dirty"
-        );
-    }
-
-    #[test]
-    fn set_encoding_on_a_dirty_tab_converts_and_threads_into_the_next_save() {
-        let mut s = State::default();
-        load(&mut s, "/t/doc.txt", "héllo");
-        update(&mut s, Message::Edited("héllo!".into())); // now dirty
-        let fx = update(&mut s, Message::SetEncoding("Windows-1252".into()));
-        // Converting sets the encoding without opening the file again, and the tab
-        // stays unsaved.
-        assert_eq!(s.active_doc().encoding, enc("Windows-1252"));
-        assert!(s.active_doc().dirty());
-        assert!(
-            matches!(fx.as_slice(), [Effect::SetTitle { .. }]),
-            "a convert only retitles, never reopens: {fx:?}"
-        );
-        // The next save uses the new encoding.
-        let save = update(&mut s, Message::SaveRequested);
-        match write_file(&save) {
-            Some(Effect::WriteFile { encoding, .. }) => assert_eq!(*encoding, enc("Windows-1252")),
-            other => panic!("expected WriteFile with the new encoding, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn set_encoding_on_an_untitled_buffer_converts() {
-        let mut s = State::default();
-        update(&mut s, Message::Edited("scratch".into())); // untitled, dirty
-        update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
-        // An untitled tab converts too. Only `ReopenAs` needs a file.
-        assert_eq!(s.active_doc().encoding, enc("UTF-16 LE"));
-        assert!(s.active_doc().dirty());
     }
 
     #[test]
@@ -2498,53 +2299,6 @@ mod tests {
         // one would remove something else.
         assert_eq!(update(&mut s, Message::Undo), []);
         assert_eq!(s.active_doc().content(), "x\ny\nz");
-    }
-
-    #[test]
-    fn convert_then_save_clears_the_dirty_marker() {
-        let mut s = State::default();
-        load(&mut s, "/t/doc.txt", "content");
-        update(&mut s, Message::Edited("content!".into())); // dirty
-        update(&mut s, Message::SetEncoding("Windows-1252".into())); // convert
-        let id = s.active_doc().id;
-        assert!(s.active_doc().dirty());
-        saved(&mut s, id, "/t/doc.txt");
-        assert!(
-            !s.active_doc().dirty(),
-            "saving records the converted encoding as the new baseline"
-        );
-        assert_eq!(s.active_doc().encoding, enc("Windows-1252"));
-    }
-
-    #[test]
-    fn a_convert_leaves_the_eol_untouched() {
-        // The encoding and the line endings have nothing to do with each other.
-        // Converting must not change the line endings that the file is saved with
-        // (#29).
-        let mut s = State::default();
-        load(&mut s, "/t/crlf.txt", "a\r\nb\r\n");
-        assert_eq!(s.active_doc().eol, EndOfLine::Crlf);
-        update(&mut s, Message::Edited("a\nb\nc".into())); // dirty, still CRLF source
-        update(&mut s, Message::SetEncoding("Windows-1252".into()));
-        assert_eq!(s.active_doc().eol, EndOfLine::Crlf, "EOL is unchanged");
-        let save = update(&mut s, Message::SaveRequested);
-        match write_file(&save) {
-            Some(Effect::WriteFile { eol, encoding, .. }) => {
-                assert_eq!(*eol, EndOfLine::Crlf, "CRLF is restored on save");
-                assert_eq!(*encoding, enc("Windows-1252"));
-            }
-            other => panic!("expected WriteFile, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn unknown_encoding_label_is_ignored() {
-        let mut s = State::default();
-        load(&mut s, "/t/a.txt", "x");
-        update(&mut s, Message::SetEncoding("Windows-1252".into()));
-        let fx = update(&mut s, Message::SetEncoding("Not An Encoding".into()));
-        assert!(fx.is_empty(), "an unknown label is a no-op");
-        assert_eq!(s.active_doc().encoding, enc("Windows-1252"));
     }
 
     #[test]

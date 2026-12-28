@@ -207,7 +207,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Saving: `app::tests::save_without_path_asks_for_one_then_writes`,
   `app::tests::save_as_asks_for_a_path_for_the_named_tab_even_when_titled`,
   `app::tests::file_saved_clears_dirty_and_updates_language`,
-  `app::tests::manual_override_survives_edits_and_save_as`,
+  `app::language_and_encoding::tests::manual_override_survives_edits_and_save_as`,
   `app::tests::an_in_sync_save_writes_directly_without_a_prompt`,
   `io::tests::write_file_bytes_roundtrips_and_creates_dirs`,
   `io::tests::saving_over_a_file_leaves_only_the_new_text`.

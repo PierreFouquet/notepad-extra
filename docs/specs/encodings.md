@@ -203,11 +203,11 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `tests::a_reload_can_find_bytes_that_the_tab_could_not_have_before`. For an open question that goes
   away, see [changes from outside](changes-from-outside.md).
 - The list: `encoding::tests::options_match_table`.
-- Saving: `app::tests::set_encoding_on_a_clean_titled_tab_converts_and_dirties`,
-  `app::tests::set_encoding_on_a_dirty_tab_converts_and_threads_into_the_next_save`,
-  `app::tests::set_encoding_on_an_untitled_buffer_converts`,
-  `app::tests::convert_then_save_clears_the_dirty_marker`,
-  `app::tests::a_convert_leaves_the_eol_untouched`,
+- Saving: `app::language_and_encoding::tests::set_encoding_on_a_clean_titled_tab_converts_and_dirties`,
+  `app::language_and_encoding::tests::set_encoding_on_a_dirty_tab_converts_and_threads_into_the_next_save`,
+  `app::language_and_encoding::tests::set_encoding_on_an_untitled_buffer_converts`,
+  `app::language_and_encoding::tests::convert_then_save_clears_the_dirty_marker`,
+  `app::language_and_encoding::tests::a_convert_leaves_the_eol_untouched`,
   `encoding::tests::utf8_bom_flag_controls_the_signature`,
   `encoding::tests::windows_1252_round_trips_via_forced_decode`,
   `encoding::tests::iso_8859_variants_round_trip`, `encoding::tests::shift_jis_and_gbk_round_trip`.

@@ -122,7 +122,7 @@ belongs to its file, so switching away and back changes nothing.
   `app::tests::a_file_whose_name_is_not_utf_8_gets_its_language`.
 - What a tab keeps: `tests::switching_tabs_swaps_the_editor_buffer`,
   `tests::switching_tabs_restores_the_caret`,
-  `app::tests::language_override_is_per_tab_and_restored_on_switch`,
+  `app::language_and_encoding::tests::language_override_is_per_tab_and_restored_on_switch`,
   `app::find_bar::tests::switching_tabs_repoints_find_at_the_new_document`.
 - Closing: `ui_tests::clicking_the_in_tab_close_glyph_closes_a_clean_tab`,
   `app::tests::closing_a_clean_tab_needs_no_confirmation`,

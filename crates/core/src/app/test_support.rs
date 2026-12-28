@@ -85,3 +85,13 @@ pub(super) fn asked(fx: &[Effect]) -> Vec<TabId> {
         })
         .collect()
 }
+
+/// The `FileEncoding` with this label in the list.
+pub(super) fn enc(label: &str) -> FileEncoding {
+    FileEncoding::from_label(label).expect("known encoding label")
+}
+
+/// The first `WriteFile` among the effects, if there is one.
+pub(super) fn write_file(fx: &[Effect]) -> Option<&Effect> {
+    fx.iter().find(|e| matches!(e, Effect::WriteFile { .. }))
+}

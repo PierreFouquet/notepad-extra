@@ -127,4 +127,4 @@ GitHub in the [spec for releases](releases.md).
 | #276 | The two Linux package tests take the window title, the pattern for a crash and the filter for Wayland lines from one file that both read, and a test fails if one of the four package tests no longer looks for what the app writes | accepted |
 | #205 | The test of the `.dmg` mounts and unmounts the image with `diskutil`, because macOS 27 deprecates `hdiutil` | accepted |
 | #591 | A failed Linux package test also prints the lines of the Wayland protocol, which say how far the app got | accepted |
-| #559 | A download or an install in a package test that hangs is stopped after some minutes and counts as a failed try, on every Linux system ("Yes"). A try of an install may take 20 minutes, with a desktop 5 | accepted |
+| #559 | A download or an install in a package test that hangs is stopped after some minutes and counts as a failed try, on every Linux system ("Yes"). A try may take 20 minutes, for the image and for an install, and 5 in the checks with a desktop | accepted |

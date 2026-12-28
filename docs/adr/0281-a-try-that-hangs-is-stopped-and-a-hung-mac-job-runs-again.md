@@ -32,19 +32,20 @@ stopped and counts as failed.
 
 | What | Pauses | Limit of a try |
 | --- | --- | --- |
-| download of a system's image | 15 s, 1 min | 5 min |
+| image of a package check (`linux-smoke`) | 15 s, 1 min | 20 min |
+| image of a desktop check | 15 s, 1 min | 5 min |
 | index and download of the runner's packages | 15 s, 1 min | 20 min |
 | install in a container of a package test | 1 min, 4 min | 20 min |
 | install in a container with a desktop | 1 min, 4 min | 5 min |
 
-The image of a package check (`linux-smoke`) has 20 minutes: a healthy download of Silverblue once took over 5.
-
 The maintainer decided on 28 December 2026 that the limit also covers the downloads and installs for
-the other Linux systems ("Yes"), and set the two long limits ("Perhaps 20 mins would work better?").
+the other Linux systems ("Yes"), set the two long limits ("Perhaps 20 mins would work better?"), and
+agreed to 20 minutes for the image of a package check.
 
 The longest healthy ones seen were 3 minutes for the index and 32 and a half for the download on a
-runner when Ubuntu's mirror was slow, under 3 minutes for most images, 7 and a half for an install in
-a container and at least 3 and a half for a desktop.
+runner when Ubuntu's mirror was slow, 5 minutes and 9 seconds for the image of Silverblue and under 3
+minutes for most others, 7 and a half for an install in a container and at least 3 and a half for a
+desktop.
 
 One healthy download on a runner took 32 minutes and 26 seconds, longer than a try. It still ends
 well: the try is stopped at 20 minutes and the next one goes on where it was, so the whole fits into

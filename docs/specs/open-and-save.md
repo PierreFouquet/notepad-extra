@@ -280,6 +280,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `app::tests::after_save_as_the_tab_belongs_to_the_new_file_whichever_save_ends_last`,
   `app::tests::two_tabs_with_one_file_never_write_it_at_once`,
   `app::tests::what_was_saved_gets_to_the_file_even_if_the_tab_is_loaded_again`,
+  `app::tests::a_save_that_has_waited_expects_what_the_one_before_has_written`,
   `app::tests::a_save_that_has_waited_is_tried_even_if_the_one_before_fails`,
   `app::tests::overwrite_is_for_the_new_file_while_save_as_is_on_its_way`,
   `app::tests::a_file_does_not_open_in_a_blank_tab_that_is_being_saved`,

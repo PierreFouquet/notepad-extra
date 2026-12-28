@@ -74,7 +74,7 @@ window use.
   `fonts::tests::resolve_maps_a_name_to_that_family`,
   `fonts::tests::resolve_trims_and_defaults_empty_to_the_bundled_family`.
 - `Iced-Icons`: `fonts::tests::the_font_for_iceds_symbols_is_not_offered`,
-  `tests::saved_settings_with_the_font_for_iceds_symbols_get_the_built_in_one`.
+  `prefs_file::tests::saved_settings_with_the_font_for_iceds_symbols_get_the_built_in_one`.
 - Remembering: `tests::preferences_persist_across_a_simulated_restart`.
 - No test: which font is shown when the remembered one is missing.
 - No test: `UI font:` leaves the editor alone on screen, and the size leaves the toolbar alone.

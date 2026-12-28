@@ -2864,6 +2864,133 @@ mod tests {
         assert_eq!(gone.len(), 2);
     }
 
+    /// What [`every_core_rewrite_is_announced_as_the_exact_edit`] checks for one row of messages.
+    fn check_the_announced_edits(seq: Vec<Message>) -> Result<(), TestCaseError> {
+        let mut s = State::default();
+        for m in seq {
+            let before: Vec<(TabId, String)> = s
+                .docs
+                .iter()
+                .map(|d| (d.id, d.content().to_string()))
+                .collect();
+            let typed = matches!(m, Message::Edited(_));
+            let reloaded = match m {
+                Message::FileReloaded { id, .. } if before.iter().any(|(d, _)| *d == id) => {
+                    Some(id)
+                }
+                _ => None,
+            };
+            let fx = update(&mut s, m);
+            let edits = applied_edits(&fx);
+            let replaced: Vec<TabId> = fx
+                .iter()
+                .filter_map(|e| match e {
+                    Effect::TextReplaced { id } => Some(*id),
+                    _ => None,
+                })
+                .collect();
+            prop_assert_eq!(
+                replaced,
+                Vec::from_iter(reloaded),
+                "the announced new texts"
+            );
+            if let Some(id) = reloaded {
+                prop_assert_eq!(fx.first(), Some(&Effect::TextReplaced { id }));
+            }
+            if let Some(first_reveal) = fx
+                .iter()
+                .position(|e| matches!(e, Effect::RevealRange { .. }))
+            {
+                let edit_after_reveal = fx[first_reveal..]
+                    .iter()
+                    .any(|e| matches!(e, Effect::ApplyEdit { .. }));
+                prop_assert!(!edit_after_reveal, "an edit after a reveal");
+            }
+            for (id, old) in &before {
+                let Some(doc) = s.docs.iter().find(|d| d.id == *id) else {
+                    continue;
+                };
+                let mine: Vec<_> = edits.iter().filter(|(e, _)| e == id).collect();
+                if doc.content() == old || reloaded == Some(*id) {
+                    prop_assert!(mine.is_empty(), "an edit that the shell must not make");
+                } else if !typed {
+                    prop_assert_eq!(mine.len(), 1, "a rewrite with no edit for the shell");
+                    prop_assert!(reveal(&fx).is_some(), "an edit with no place for the caret");
+                    let mut replayed = old.clone();
+                    mine[0].1.apply(&mut replayed);
+                    prop_assert_eq!(&replayed, doc.content());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// What [`the_find_bar_is_right_after_any_message`] checks for one row of messages.
+    fn check_the_find_bar(seq: Vec<Message>) -> Result<(), TestCaseError> {
+        let mut s = State::default();
+        for m in seq {
+            let what = format!("{m:?}");
+            update(&mut s, m);
+            let (doc, find) = (s.active_doc(), &s.find);
+            if !find.open {
+                continue;
+            }
+            let matcher = Matcher::new(&find.query, find.options);
+            if let Some(hit) = find.current {
+                let found = matcher
+                    .as_ref()
+                    .map(|m| m.find_from(doc.content(), hit.start));
+                prop_assert_eq!(found, Ok(Some(hit)), "after {}", what);
+            }
+            let all: Vec<_> = matcher.map_or(vec![], |m| m.matches(doc.content()).collect());
+            let number = |hit| all.iter().position(|m| *m == hit).map_or(0, |i| i + 1);
+            let ordinal = find.current.map_or(0, number);
+            prop_assert_eq!(
+                (find.count, find.ordinal),
+                (all.len(), ordinal),
+                "after {}",
+                what
+            );
+        }
+        Ok(())
+    }
+
+    /// The messages for [`the_find_bar_is_right_after_any_message`]: any, and often ones that
+    /// change the text or the search.
+    fn arb_find_message() -> impl Strategy<Value = Message> {
+        prop_oneof![
+            4 => arb_message(),
+            1 => r"[a-c \r\n]{0,12}".prop_map(Message::Edited),
+            1 => "[a-c]{1,2}".prop_map(Message::FindQueryChanged),
+            1 => "[a-c]{0,3}".prop_map(Message::ReplaceTextChanged),
+            1 => Just(Message::FindOpened),
+        ]
+    }
+
+    #[test]
+    fn every_core_rewrite_of_the_same_random_messages_is_announced() {
+        // The coverage check runs the random test with one case only (ADR-0105).
+        use proptest::strategy::ValueTree;
+        let mut runner = proptest::test_runner::TestRunner::deterministic();
+        let strategy = prop::collection::vec(arb_message(), 0..80);
+        for _ in 0..500 {
+            let seq = strategy.new_tree(&mut runner).unwrap().current();
+            check_the_announced_edits(seq).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_find_bar_is_right_after_the_same_random_messages_as_every_time() {
+        // The coverage check runs the random test with one case only (ADR-0105).
+        use proptest::strategy::ValueTree;
+        let mut runner = proptest::test_runner::TestRunner::deterministic();
+        let strategy = prop::collection::vec(arb_find_message(), 0..80);
+        for _ in 0..500 {
+            let seq = strategy.new_tree(&mut runner).unwrap().current();
+            check_the_find_bar(seq).unwrap();
+        }
+    }
+
     #[test]
     fn the_fuzz_target_makes_every_kind_of_message() {
         // The fuzz crate is only built on its own (ADR-0106) and makes its messages by
@@ -2890,81 +3017,14 @@ mod tests {
         /// document whose text did not change must get no edit.
         #[test]
         fn every_core_rewrite_is_announced_as_the_exact_edit(seq in prop::collection::vec(arb_message(), 0..80)) {
-            let mut s = State::default();
-            for m in seq {
-                let before: Vec<(TabId, String)> =
-                    s.docs.iter().map(|d| (d.id, d.content().to_string())).collect();
-                let typed = matches!(m, Message::Edited(_));
-                let reloaded = match m {
-                    Message::FileReloaded { id, .. } if before.iter().any(|(d, _)| *d == id) => Some(id),
-                    _ => None,
-                };
-                let fx = update(&mut s, m);
-                let edits = applied_edits(&fx);
-                let replaced: Vec<TabId> = fx
-                    .iter()
-                    .filter_map(|e| match e {
-                        Effect::TextReplaced { id } => Some(*id),
-                        _ => None,
-                    })
-                    .collect();
-                prop_assert_eq!(replaced, Vec::from_iter(reloaded), "the announced new texts");
-                if let Some(id) = reloaded {
-                    prop_assert_eq!(fx.first(), Some(&Effect::TextReplaced { id }));
-                }
-                if let Some(first_reveal) = fx.iter().position(|e| matches!(e, Effect::RevealRange { .. })) {
-                    let edit_after_reveal = fx[first_reveal..]
-                        .iter()
-                        .any(|e| matches!(e, Effect::ApplyEdit { .. }));
-                    prop_assert!(!edit_after_reveal, "an edit after a reveal");
-                }
-                for (id, old) in &before {
-                    let Some(doc) = s.docs.iter().find(|d| d.id == *id) else { continue };
-                    let mine: Vec<_> = edits.iter().filter(|(e, _)| e == id).collect();
-                    if doc.content() == old || reloaded == Some(*id) {
-                        prop_assert!(mine.is_empty(), "an edit that the shell must not make");
-                    } else if !typed {
-                        prop_assert_eq!(mine.len(), 1, "a rewrite with no edit for the shell");
-                        prop_assert!(reveal(&fx).is_some(), "an edit with no place for the caret");
-                        let mut replayed = old.clone();
-                        mine[0].1.apply(&mut replayed);
-                        prop_assert_eq!(&replayed, doc.content());
-                    }
-                }
-            }
+            check_the_announced_edits(seq)?;
         }
 
         /// Whatever messages come, the find bar says afterwards what is true for the active
         /// document. So a new command that changes the text cannot forget it (#165, #263).
         #[test]
-        fn the_find_bar_is_right_after_any_message(
-            seq in prop::collection::vec(prop_oneof![
-                4 => arb_message(),
-                1 => r"[a-c \r\n]{0,12}".prop_map(Message::Edited),
-                1 => "[a-c]{1,2}".prop_map(Message::FindQueryChanged),
-                1 => "[a-c]{0,3}".prop_map(Message::ReplaceTextChanged),
-                1 => Just(Message::FindOpened),
-            ], 0..80),
-        ) {
-            let mut s = State::default();
-            for m in seq {
-                let what = format!("{m:?}");
-                update(&mut s, m);
-                let (doc, find) = (s.active_doc(), &s.find);
-                if !find.open {
-                    continue;
-                }
-                let matcher = Matcher::new(&find.query, find.options);
-                if let Some(hit) = find.current {
-                    let found = matcher.as_ref().map(|m| m.find_from(doc.content(), hit.start));
-                    prop_assert_eq!(found, Ok(Some(hit)), "after {}", what);
-                }
-                let all: Vec<_> =
-                    matcher.map_or(vec![], |m| m.matches(doc.content()).collect());
-                let number = |hit| all.iter().position(|m| *m == hit).map_or(0, |i| i + 1);
-                let ordinal = find.current.map_or(0, number);
-                prop_assert_eq!((find.count, find.ordinal), (all.len(), ordinal), "after {}", what);
-            }
+        fn the_find_bar_is_right_after_any_message(seq in prop::collection::vec(arb_find_message(), 0..80)) {
+            check_the_find_bar(seq)?;
         }
 
         /// Whatever messages come, there is always a document, `active` is always

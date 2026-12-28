@@ -5980,47 +5980,90 @@ mod tests {
         assert_eq!(shell.core.find.current.map(|m| m.start), Some(8));
     }
 
-    /// `Next` scrolls back to a match that is still selected, if it is the only one (#284).
-    #[test]
-    fn find_next_scrolls_back_to_the_only_match() {
-        use iced_test::runtime::user_interface::{Cache, UserInterface};
-        let (mut shell, _) = Shell::new();
-        let text = format!("needle\n{}", "short\n".repeat(200));
-        let _ = shell.update(Message::Edit(paste(&text)));
-        let _ = shell.update(Message::ToggleFind);
-        let _ = shell.update(Message::FindQueryChanged("needle".into()));
+    /// Draws `view` again and again and keeps the state of the widgets from one frame to
+    /// the next, as in the app.
+    struct Frames {
+        cache: iced_test::runtime::user_interface::Cache,
+        renderer: iced::Renderer,
+    }
 
-        // The state of the widgets is kept from one frame to the next, as in the app.
-        let mut cache = Cache::default();
-        let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, iced::Pixels(16.0));
-        let mut next_frame = |shell: &Shell| {
+    impl Frames {
+        fn new() -> Self {
+            Frames {
+                cache: Default::default(),
+                renderer: iced::Renderer::new(iced::Font::DEFAULT, iced::Pixels(16.0)),
+            }
+        }
+
+        fn next(&mut self, shell: &Shell) {
             let window = iced::Size::new(1024.0, 768.0);
-            let built = std::mem::take(&mut cache);
-            let mut ui = UserInterface::build(shell.view(), window, built, &mut renderer);
+            let cache = std::mem::take(&mut self.cache);
+            let mut ui = iced_test::runtime::UserInterface::build(
+                shell.view(),
+                window,
+                cache,
+                &mut self.renderer,
+            );
             let now = std::time::Instant::now();
             let _ = ui.update(
                 &[iced::Event::Window(iced::window::Event::RedrawRequested(
                     now,
                 ))],
                 iced::mouse::Cursor::Unavailable,
-                &mut renderer,
+                &mut self.renderer,
                 &mut iced::advanced::clipboard::Null,
                 &mut Vec::new(),
             );
-            cache = ui.into_cache();
-        };
-        next_frame(&shell);
+            self.cache = ui.into_cache();
+        }
+
+        /// The first line of the active tab that is on the screen. The caret moves there.
+        fn first_line(&mut self, shell: &mut Shell) -> usize {
+            self.next(shell);
+            let top = text_editor::Action::Click(Point::new(5.0, 5.0));
+            shell.active_editor_mut().perform(top);
+            shell.active_editor().cursor().position.line
+        }
+    }
+
+    /// `Next` scrolls back to a match that is still selected, if it is the only one (#284).
+    #[test]
+    fn find_next_scrolls_back_to_the_only_match() {
+        let (mut shell, _) = Shell::new();
+        let text = format!("needle\n{}", "short\n".repeat(200));
+        let _ = shell.update(Message::Edit(paste(&text)));
+        let _ = shell.update(Message::ToggleFind);
+        let _ = shell.update(Message::FindQueryChanged("needle".into()));
+
+        let mut frames = Frames::new();
+        frames.next(&shell);
         let scroll = text_editor::Action::Scroll { lines: 100 };
         let _ = shell.update(Message::Edit(scroll));
-        next_frame(&shell);
+        frames.next(&shell);
         let _ = shell.update(Message::FindNext);
-        next_frame(&shell);
+        assert_eq!(frames.first_line(&mut shell), 0);
+    }
 
-        // A click at the top of the view puts the caret into the first line that is there.
-        shell
-            .active_editor_mut()
-            .perform(text_editor::Action::Click(Point::new(5.0, 5.0)));
-        assert_eq!(shell.active_editor().cursor().position.line, 0);
+    /// `Go` scrolls back to the line that the caret is in, whatever ends the lines (#605).
+    #[test]
+    fn go_to_line_scrolls_back_to_the_line_of_the_caret() {
+        for ending in ["\n", "\r"] {
+            let (mut shell, _) = Shell::new();
+            open_file(
+                &mut shell,
+                "/tmp/lines.txt",
+                &format!("short{ending}").repeat(200),
+            );
+            let mut frames = Frames::new();
+            frames.next(&shell);
+            let scroll = text_editor::Action::Scroll { lines: 100 };
+            let _ = shell.update(Message::Edit(scroll));
+            frames.next(&shell);
+            assert_eq!(shell.active_editor().cursor().position.line, 0);
+            let _ = shell.update(Message::GoToInputChanged("1".into()));
+            let _ = shell.update(Message::GoToSubmit);
+            assert_eq!(frames.first_line(&mut shell), 0, "{ending:?}");
+        }
     }
 
     /// A field of the find bar makes the same steps as the text (#426).

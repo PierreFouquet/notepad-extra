@@ -31,6 +31,8 @@ cover.
 - A check may read the repository and nothing else. Writing needs a right that the job names
   (ADR-0207).
 - Every job has a time limit.
+- An install with apt on a runner has three tries for what needs a server, each with a time limit
+  (ADR-0281).
 
 ### The checks on every PR
 
@@ -71,8 +73,9 @@ cover.
   if a newer run has taken its place. If its PR has a newer commit, no job starts to look at it,
   except for a PR from a fork.
 - The workflow gives up on a run after 20 restarts, or when GitHub does not answer for ten minutes.
-- If a package check still fails only because a server outside failed, no workflow starts it again.
-  AGENTS.md §2 rule 6 says when it may be started again by hand (ADR-0240).
+- If a package check still fails only because a server outside failed, or a job froze on a Mac, no
+  workflow starts it again. AGENTS.md §2 rule 6 says when it may be started again by hand
+  (ADR-0281).
 
 ## Out of scope
 
@@ -95,7 +98,9 @@ cover.
   `declared_os_floors_match_the_support_floors_file`.
 - Restarting: `scripts/restart-unstarted-jobs.sh --self-test`. It also compares the condition of the
   job in `restart-unstarted.yml` with the expected text.
-- No test: a package check is started again only when AGENTS.md allows it. If one was, the PR says so.
+- No test: a job is started again only when AGENTS.md allows it. If one was, the PR says so.
+- A try that hangs is stopped, and no workflow asks a server with apt by itself:
+  `packaging/try-again.sh --self-test`.
 - The same build machines and time limits in `release.yml` and `packaging.yml`:
   `both_workflows_build_on_the_same_machines`.
 - No schedule on PRs: `a_workflow_that_runs_on_pull_requests_has_no_schedule`.

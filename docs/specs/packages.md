@@ -76,7 +76,8 @@ GitHub in the [spec for releases](releases.md).
   version, and uninstalled.
 - A failed AppImage does not hide the result of the `.deb` and `.rpm` (ADR-0090).
 - The download of a system's image and the install are each tried up to three times, because their
-  servers can fail for a moment. The test itself is never tried again (ADR-0240).
+  servers can fail for a moment. A try that hangs is stopped at a time limit. The test itself is
+  never tried again (ADR-0281).
 
 ## Out of scope
 

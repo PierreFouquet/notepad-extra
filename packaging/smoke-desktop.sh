@@ -155,7 +155,8 @@ if in_container test -e /usr/bin/apt-get; then
     sway) packages="sway" ;;
     *) echo "unknown desktop '$DESKTOP'" >&2; exit 2 ;;
   esac
-  install="apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+  # A try that was stopped can leave dpkg half done.
+  install="dpkg --configure -a && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     dbus procps libglib2.0-bin libcap2-bin libgl1-mesa-dri xvfb x11-utils $packages /target/debian/$package"
 else
   package="$(built "$HERE"/../target/generate-rpm/*.rpm)"
@@ -169,7 +170,8 @@ else
 fi
 
 # `--refresh`, because dnf would otherwise keep the index it has for the next try (#200).
-"$HERE/try-again.sh" 60 docker exec "$CONTAINER" sh -c "$install" ||
+# The limit is inside the container, because stopping `exec` leaves its command running.
+"$HERE/try-again.sh" 60 360 docker exec "$CONTAINER" timeout -k 30 300 sh -c "$install" ||
   { echo "FAILED: $DESKTOP and the package did not install in $IMAGE" >&2; exit 1; }
 in_container sh -c '
   set -e

@@ -6,6 +6,8 @@
 
 use super::*;
 use crate::large_file::tests::long_line;
+use std::io::ErrorKind;
+use std::path::Path;
 
 impl Shell {
     /// The tab that the window asks about closing.
@@ -515,6 +517,7 @@ pub(crate) mod ui {
     use super::{GONE, file_read, read_as, update_and_finish};
     use iced::window;
     use iced_test::Simulator;
+    use std::path::Path;
     use std::time::{Duration, Instant};
 
     /// The same window after its questions were on the screen for long enough to be answered
@@ -617,5 +620,20 @@ pub(crate) mod ui {
         let typed = text_editor::Edit::Insert('x');
         let _ = shell.update(Message::Edit(text_editor::Action::Edit(typed)));
         shell
+    }
+
+    /// A shell with a tab whose file, the one at `path`, has changed on disk, so that
+    /// `view` shows the disk-changed bar with real buttons.
+    pub(crate) fn shell_with_disk_change(path: &str) -> (Shell, TabId) {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(file_read(path, read_as(b"hello")));
+        let changed = DiskMeta {
+            modified: None,
+            len: 9,
+            hash: 9,
+        };
+        let _ = shell.update(checked(&shell, Some(changed)));
+        let id = shell.core.active_doc().id;
+        (shell, id)
     }
 }

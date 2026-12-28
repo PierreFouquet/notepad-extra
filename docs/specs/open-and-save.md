@@ -220,7 +220,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::a_save_into_a_file_gives_its_time_from_before_the_wait_for_the_drive` (not on Windows),
   `io::tests::replacing::a_save_that_swaps_gives_the_time_of_the_new_file_from_before_the_swap`
   and `tests::a_save_remembers_the_time_of_what_it_wrote_and_not_of_the_file_now_at_its_path` (both
-  only on Linux), `tests::our_own_save_is_not_mistaken_for_an_external_change`.
+  only on Linux), `outside_changes::tests::our_own_save_is_not_mistaken_for_an_external_change`.
 - What a save keeps:
   `io::tests::replacing::a_new_file_with_the_old_permissions_takes_the_place_of_the_old_one`,
   `io::tests::replacing::a_link_stays_and_the_file_behind_it_is_replaced`,

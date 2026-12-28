@@ -96,6 +96,8 @@ GitHub in the [spec for releases](releases.md).
   engine, and no condition in it switches a download off.
 - What counts as a crash: `the_package_tests_look_for_what_the_app_writes_when_it_fails`, and
   `an_error_return_is_written_to_stderr_and_reported_even_if_that_is_closed`.
+- What a failed test on Linux prints of a log: `a_failed_package_test_shows_how_far_the_app_got`.
+- No test: the time and the load that `smoke-linux.sh` prints when it fails.
 - No test: the message for a Wayland display that is gone. The app panics right after it, and the
   package tests find that too.
 - Libraries: `both_linux_packages_declare_every_library_opened_at_runtime`.
@@ -123,3 +125,4 @@ GitHub in the [spec for releases](releases.md).
 | #204 | Every package but the portable `.exe` carries the licence texts of what is built into the app | accepted |
 | #276 | The two Linux package tests take the window title, the pattern for a crash and the filter for Wayland lines from one file that both read, and a test fails if one of the four package tests no longer looks for what the app writes | accepted |
 | #205 | The test of the `.dmg` mounts and unmounts the image with `diskutil`, because macOS 27 deprecates `hdiutil` | accepted |
+| #591 | A failed Linux package test also prints the lines of the Wayland protocol, which say how far the app got | accepted |

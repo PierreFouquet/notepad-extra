@@ -1,7 +1,7 @@
 # Keyboard shortcuts
 
 Status: accepted
-Issue: #157, #39, #69, #97, #128
+Issue: #157, #39, #69, #97, #128, #260
 
 Every key and combination that does something in the app. On a Mac, Cmd takes the place of Ctrl
 except where the tables say otherwise.
@@ -254,3 +254,4 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 | #526 | What is typed after a double-click on `Find` goes into the text, even if the app was busy at the double-click | accepted |
 | #367 | A digit or a sign that a key types only with Shift counts in a shortcut while Shift is held, such as the `0` for Ctrl+`0` on a French keyboard. The `0` of the number pad counts with Num Lock on | accepted |
 | #525 | `Paste` in the right-click menu reads the clipboard at once, as Ctrl+V does, so what is typed right after it comes after the pasted text | accepted |
+| #260 | One part of the issue: the table of the shortcuts, and what turns a key press into a message, are in a file of their own, `crates/iced/src/shortcuts.rs`, not in `main.rs`. No key does anything else than before. The other parts of the issue are changes of their own | accepted |

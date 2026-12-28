@@ -33,8 +33,8 @@ pub struct DiskMeta {
     /// The file's length in bytes, as the system gives it. For files such as
     /// `/proc/version` that is 0.
     pub len: u64,
-    /// A hash of the file's bytes ([`crate::io::hash_bytes`]). The shell has them in memory
-    /// anyway, so it needs no extra read. This decides whether the *content* is different.
+    /// A hash of the file's bytes ([`crate::io::hash_bytes`]). This decides whether the
+    /// *content* is different.
     pub hash: u64,
 }
 
@@ -137,7 +137,7 @@ pub use crate::document::Document;
 pub enum FindOption {
     /// Upper and lower case count as different (off by default).
     CaseSensitive,
-    /// Match only whole words (`\b…\b`).
+    /// Match whole words only: a match has to begin and end at the edge of a word.
     WholeWord,
     /// The query is a regular expression (by default it is plain text).
     Regex,
@@ -148,8 +148,7 @@ pub enum FindOption {
 /// document: its matches of `query` under `options`.
 #[derive(Debug, Clone, Default)]
 pub struct FindState {
-    /// Whether the find bar is open. Only then are the matches counted again (see
-    /// [`refresh_find`]).
+    /// Whether the find bar is open. Only then are the matches counted again.
     pub open: bool,
     /// The search pattern the user typed.
     pub query: String,
@@ -173,8 +172,7 @@ pub struct FindState {
 #[derive(Debug, Clone)]
 pub struct State {
     pub docs: Vec<Document>,
-    /// The index in `docs` of the active tab. `active < docs.len()` always holds; a
-    /// random test checks it.
+    /// The index in `docs` of the active tab. `active < docs.len()` always holds.
     pub active: usize,
     /// The state of the find bar (#33).
     pub find: FindState,
@@ -595,9 +593,9 @@ pub enum Message {
     /// The user chose not to save an unsaved tab: close it now (#31).
     TabCloseDiscard(TabId),
     /// The user chose to save an unsaved tab before closing it (#31). Its tab
-    /// closes when the file is written (see `pending_close`), unless the file is opened
-    /// again before that ([`Message::OpenPathChosen`]). If something was typed in the
-    /// meantime, [`Effect::ConfirmClose`] asks again instead (#163).
+    /// closes when the file is written, unless the file is opened again before that
+    /// ([`Message::OpenPathChosen`]). If something was typed in the meantime,
+    /// [`Effect::ConfirmClose`] asks again instead (#163).
     TabCloseSave(TabId),
 
     // ---- Quitting with unsaved changes (#69) ----

@@ -127,10 +127,18 @@ check_pointers() {
 check_specs() {
   local list path title status date issue governs parts row name known
   mapfile -t list < <(entries docs/specs)
-  # A test is the function after a #[test], with nothing but attributes and comments between.
+  # A test is the function after a #[test], with nothing but attributes and comments between. Its
+  # path is that of its file and of the modules around it: rustfmt gives the } of a module the
+  # indentation of its first line.
   known=" $(files | grep '\.rs$' | grep -v '^vendor/' | tr '\n' '\0' | xargs -0r awk '
+    FNR == 1 { path = "::" FILENAME; sub(/\.rs$/, "", path); gsub("/", "::", path); depth = test = 0 }
+    /^ *(pub[^ ]* )?mod [a-z0-9_]+ \{$/ {
+      match($0, /^ */); last[++depth] = substr($0, 1, RLENGTH) "}"
+      outer[depth] = path; path = path "::" $(NF - 1)
+    }
+    depth && $0 == last[depth] { path = outer[depth--] }
     /^ *#\[test\]/ { test = 1; next }
-    test && match($0, /fn +[a-z0-9_]+/) { split(substr($0, RSTART, RLENGTH), w, / +/); print w[2]; test = 0; next }
+    test && match($0, /fn +[a-z0-9_]+/) { split(substr($0, RSTART, RLENGTH), w, / +/); print path "::" w[2]; test = 0; next }
     !/^ *(#\[|\/\/|$)/ { test = 0 }' | sort -u | tr '\n' ' ')"
   while IFS="$US" read -r path title status date issue governs parts; do
     [ -n "$title" ] || echo "$path: no title"
@@ -142,14 +150,14 @@ check_specs() {
     while IFS= read -r row; do
       [[ $row =~ ^(proposed|accepted|rejected)$ ]] || echo "$path: \"$row\" is not a status of a change"
     done < <(cells "$path" '| Issue | Change | Status |' 3)
-    # A name with an underscore or a :: is a test. One with a slash is a file, perhaps with
-    # arguments after it.
+    # A name with an underscore or a :: is a test, and may leave out the front of its path. One
+    # with a slash is a file, perhaps with arguments after it.
     while IFS= read -r name; do
       name=${name%% *}
       if [[ $name == */* ]]; then
         [ -e "$name" ] || echo "$path: Acceptance names $name, which does not exist"
       elif [[ $name =~ ^[a-z0-9_:]+$ && $name == *[_:]* ]]; then
-        [[ $known == *" ${name##*::} "* ]] || echo "$path: Acceptance names the test $name, which does not exist"
+        [[ $known == *"::$name "* ]] || echo "$path: Acceptance names the test $name, which does not exist"
       fi
     done < <(awk '/^## /{ on = ($0 == "## Acceptance"); next } on' "$path" | ticked)
   done < <(headers "${list[@]}")
@@ -246,7 +254,19 @@ fixture() {
     printf '# ADR-%s: Number %s\n\nStatus: accepted\nDate: 2026-01-01\nIssue: #1, #2\nGoverns: src/a.rs, src\n\n## Context\n\n## Decision\n\n## Consequences\n' \
       "$n" "$n" >"docs/adr/$n-number.md"
   done
-  printf '// Why: ADR-%s.\n#[test]\n// Why not.\nfn a_test_of_it() {}\nfn no_test() {}\n' 0001 >src/a.rs
+  cat >src/a.rs <<'E'
+// Why: ADR-0001.
+mod tests {
+    #[test]
+    // Why not.
+    fn a_test_of_it() {}
+    fn no_test() {}
+}
+mod more {
+    #[test]
+    fn one_more() {}
+}
+E
   cat >"$PLAN" <<'E'
 # Plan
 
@@ -277,7 +297,7 @@ Status: an example, not a status
 
 ## Acceptance
 
-- `a::tests::a_test_of_it` and `src/a.rs --all` and `plain`
+- `a::tests::a_test_of_it`, `a::more::one_more` and `src/a.rs --all` and `plain`
 
 ## Changes
 
@@ -320,7 +340,7 @@ self_test() {
   unnumbered() { sed 's/ADR-0002/Two/' docs/adr/0002-number.md >docs/adr/two.md && write; }
   retire() { swap docs/adr/0001-number.md 'accepted' "$1" && write; }
 
-  expect 'src/a.rs:6: ADR-0009 does not exist' put src/a.rs '// ADR-0009'
+  expect 'src/a.rs:12: ADR-0009 does not exist' put src/a.rs '// ADR-0009'
   expect 'docs/adr/0009-gone.md does not exist' put docs/design/app.md '[x](../adr/0009-gone.md)'
   expect 'ADR-0001 is superseded by ADR-0002' retire 'superseded by ADR-0002'
   expect 'ADR-0001 is rejected' retire rejected
@@ -336,6 +356,9 @@ self_test() {
   expect 'no part "Out of scope"' swap "$PLAN" '## Out of scope' '## Scope'
   expect 'the test a::tests::gone_test, which' swap "$PLAN" 'a_test_of_it' 'gone_test'
   expect 'the test a::tests::no_test, which' swap "$PLAN" 'a_test_of_it' 'no_test'
+  expect 'the test b::tests::a_test_of_it, which' swap "$PLAN" 'a::tests' 'b::tests'
+  expect 'the test a::tests::one_more, which' swap "$PLAN" 'a::more' 'a::tests'
+  expect 'the test ests::a_test_of_it, which' swap "$PLAN" 'a::tests' 'ests'
   expect 'names src/b.rs, which' swap "$PLAN" 'src/a.rs --all' 'src/b.rs --all'
   expect 'beginner.md: the persona has no file' rm docs/reviewers/beginner.md
   expect 'nobody.md: the persona is in no table' put docs/reviewers/nobody.md '# x'
@@ -348,7 +371,7 @@ self_test() {
   expect 'accent from crates/iced/src/theme.rs is not on the list' swap "$DESIGN" '^| Main.*' ''
   expect 'src/ö.rs:1: ADR-0009 does not exist' put src/ö.rs '// ADR-0009'
   expect '"q".rs:1: ADR-0009 does not exist' put '"q".rs' '// ADR-0009'
-  expect 'src/a.rs:6: ADR-0009 does not exist' dashed
+  expect 'src/a.rs:12: ADR-0009 does not exist' dashed
   expect 'the name does not start with' unnumbered
   expect 'docs/adr/0003-x.md: the file is empty' touch docs/adr/0003-x.md
   expect 'no Governs: line' swap docs/adr/0002-number.md '^Governs.*' ''

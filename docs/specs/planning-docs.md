@@ -212,7 +212,8 @@ scripts. It fails when:
 - two ADRs share a number, or a file's number and heading differ
 - a status is not one of the allowed words
 - a persona in the tables above has no file, or a persona file is in no table
-- a file named under `Governs`, or a test named under `Acceptance`, does not exist
+- a file named under `Governs`, or a test named under `Acceptance`, does not exist, or the test is
+  not in the module that its path names
 - a colour or style function in `theme.rs` is missing from `docs/design/app.md`, or the other way round
 - an ADR, spec or persona file is empty
 - `docs/adr/README.md` or `docs/specs/README.md` is out of date (`--write` regenerates both)

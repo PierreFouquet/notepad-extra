@@ -27,6 +27,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `Save As…` it lasts until a file is picked or the file picker is closed. After `Cancel` all is as it was
   before the save. During that time closing the tab, quitting and `Save all` ask as for every unsaved tab.
   `Reopen as…` asks too, if another program has changed the file since the tab has read it.
+- If the `Save As…` of an `Untitled` tab fails while that question is open, the tab has no file. `Overwrite`
+  then asks for a place, like `Save` on an `Untitled` tab.
 - Changing the language, the zoom or any other setting does not make a tab unsaved.
 - An unsaved tab has ` •` after its name, and the window title has `• ` in front of it.
 
@@ -287,6 +289,10 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `tests::questions::undo_takes_no_question_away_while_the_app_asks_about_overwriting`,
   `tests::reopening_asks_while_the_app_asks_about_overwriting_the_file`,
   `ui_tests::a_tab_does_not_close_while_the_window_asks_about_overwriting_its_file`.
+- `Overwrite` after a failed `Save As…`: `app::tests::overwrite_after_the_save_as_has_failed_asks_for_a_place`,
+  `app::tests::overwrite_after_discard_all_and_a_failed_save_as_does_not_quit_without_the_text`,
+  `app::tests::overwrite_after_save_all_and_a_failed_save_as_saves_and_keeps_the_app_open`,
+  `app::tests::no_mark_stays_behind_when_the_save_as_fails_while_the_app_asks_about_overwriting`.
 - A text that was kept with `Keep mine`: `app::tests::a_text_that_was_kept_is_unsaved`,
   `tests::reopening_asks_before_it_loses_a_text_that_was_kept`.
 - The buttons of the two questions, clicked in the window:

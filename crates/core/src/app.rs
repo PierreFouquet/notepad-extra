@@ -755,7 +755,8 @@ pub enum Message {
     /// [`Effect::ConfirmOverwrite`]). The [`Effect::WriteFile`] that was held back
     /// follows now. `look` is what the file looked like when the question came up. If it has
     /// changed again since, the user is asked again (ADR-0271). `None` if the shell does not
-    /// know. Then it is what was last reported.
+    /// know. Then it is what was last reported. If the document has no file any more, because
+    /// its "Save As" has failed, [`Effect::PickSavePath`] follows instead (#558).
     OverwriteConfirmed { id: TabId, look: Option<Look> },
 
     // ---- About panel and links (#40) ----
@@ -1531,7 +1532,9 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
                 return vec![];
             };
             let Some(path) = file_of(state, doc).cloned() else {
-                return vec![];
+                // Its "Save As" has failed since the question came up, so there is no file
+                // to overwrite. The user still wants the text saved (#558).
+                return Vec::from_iter(save(state, id));
             };
             let look = look.or(doc.last_look());
             let expected = doc.expected(&path).zip(look);
@@ -7089,6 +7092,70 @@ mod tests {
         );
     }
 
+    /// A new tab is being saved as `c.txt`, and a second one waits to save there after it. The
+    /// first one is saved again, so the app asks about overwriting. Returns the first tab and
+    /// its write.
+    fn asked_while_its_save_as_runs(state: &mut State) -> (TabId, Vec<Effect>) {
+        update(state, Message::Edited("first".into()));
+        let id = state.active_doc().id;
+        let first = save_as(state, id, "/t/c.txt");
+        update(state, Message::NewTab);
+        update(state, Message::Edited("second".into()));
+        let other = state.active_doc().id;
+        save_as(state, other, "/t/c.txt");
+        update(state, Message::TabSelected(0));
+        assert_eq!(asked(&update(state, Message::SaveRequested)), [id]);
+        (id, first)
+    }
+
+    #[test]
+    fn overwrite_after_the_save_as_has_failed_asks_for_a_place() {
+        let mut s = State::default();
+        let (id, first) = asked_while_its_save_as_runs(&mut s);
+        let second = update(&mut s, write_failed(&first));
+        update(&mut s, write_done(&second));
+        let fx = update(&mut s, Message::OverwriteConfirmed { id, look: None });
+        assert_eq!(fx, [Effect::PickSavePath { id }]);
+        let third = save_as(&mut s, id, "/t/d.txt");
+        assert_eq!(writes(&third), [("/t/d.txt", "first")]);
+        update(&mut s, write_done(&third));
+        assert!(s.unsaved().is_empty());
+    }
+
+    #[test]
+    fn overwrite_after_discard_all_and_a_failed_save_as_does_not_quit_without_the_text() {
+        let mut s = State::default();
+        let (id, first) = asked_while_its_save_as_runs(&mut s);
+        let second = update(&mut s, write_failed(&first));
+        let counted = s.unsaved();
+        let fx = update(&mut s, Message::QuitDiscardAll { counted });
+        assert_eq!(fx, [], "the other write has not ended");
+        let fx = update(&mut s, Message::OverwriteConfirmed { id, look: None });
+        assert_eq!(fx, [Effect::PickSavePath { id }]);
+        let fx = update(&mut s, write_done(&second));
+        assert!(fx.contains(&Effect::ConfirmQuit));
+        assert!(!fx.contains(&Effect::Quit));
+        let third = save_as(&mut s, id, "/t/d.txt");
+        assert_eq!(writes(&third), [("/t/d.txt", "first")]);
+    }
+
+    #[test]
+    fn overwrite_after_save_all_and_a_failed_save_as_saves_and_keeps_the_app_open() {
+        // The failed save calls quitting off.
+        let mut s = State::default();
+        let (id, first) = asked_while_its_save_as_runs(&mut s);
+        update(&mut s, Message::QuitSaveAll);
+        let second = update(&mut s, write_failed(&first));
+        let fx = update(&mut s, Message::OverwriteConfirmed { id, look: None });
+        assert_eq!(fx, [Effect::PickSavePath { id }]);
+        let fx = update(&mut s, write_done(&second));
+        assert!(!fx.contains(&Effect::Quit));
+        let third = save_as(&mut s, id, "/t/d.txt");
+        let fx = update(&mut s, write_done(&third));
+        assert!(!fx.contains(&Effect::Quit));
+        assert!(s.unsaved().is_empty());
+    }
+
     #[test]
     fn an_older_save_leaves_the_question_while_another_tab_waits_to_write_the_file() {
         // Both tabs have `a.txt`, and the first one saves it before and after the second.
@@ -8086,7 +8153,10 @@ mod tests {
             }
             // An answer can still come after its tab is closed, for example from the file picker.
             if saves.is_some_and(|id| is_in(s, id))
-                || matches!(message, Message::SaveAsRequested { .. })
+                || matches!(
+                    message,
+                    Message::SaveAsRequested { .. } | Message::OverwriteConfirmed { .. }
+                )
             {
                 self.given_up.clear();
             }
@@ -8706,6 +8776,13 @@ mod tests {
     }
 
     #[test]
+    fn no_mark_stays_behind_when_the_save_as_fails_while_the_app_asks_about_overwriting() {
+        // The shortest order that the random test above has found (#558).
+        let steps = [(33, 0), (8, 2), (11, 0), (8, 2), (11, 0), (10, 0), (21, 0)];
+        play(&steps).unwrap();
+    }
+
+    #[test]
     fn no_text_is_lost_in_the_same_random_saves_as_every_time() {
         // The coverage check runs the test above with one case only (ADR-0105).
         use proptest::strategy::ValueTree;
@@ -8836,13 +8913,13 @@ mod tests {
     }
 
     #[test]
-    fn an_overwrite_confirmed_for_an_untitled_tab_writes_nothing() {
-        // The question about overwriting is only asked for a tab with a path. If an
-        // answer reaches an untitled one, there is no file to write.
+    fn an_overwrite_confirmed_for_an_untitled_tab_asks_for_a_place() {
+        // There is no file to write over, so it is a "Save" of that tab (#558).
         let mut s = State::default();
         update(&mut s, Message::Edited("scratch".into()));
         let id = s.active_doc().id;
-        assert!(update(&mut s, Message::OverwriteConfirmed { id, look: None }).is_empty());
+        let fx = update(&mut s, Message::OverwriteConfirmed { id, look: None });
+        assert_eq!(fx, [Effect::PickSavePath { id }]);
     }
 
     proptest! {

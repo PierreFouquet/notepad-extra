@@ -66,5 +66,7 @@ fails, and the file stays as it is.
   and 5 to 10 ms longer for 12 MB, but a virtual disk can say that it is done before the real one is. A
   hard disk takes longer. Since #490, a save that writes into the old file waits too (ADR-0269).
 - Preferences are written in the same way (ADR-0052), but always, on every system. They get the usual
-  permissions of a new file. If `preferences.json` is a link, it stays, and the file behind it is replaced,
-  unless the user may not write to it (#423).
+  permissions of a new file. If `preferences.json` is a link, it stays, and the file behind it is replaced
+  (#423). If no new file can take the place of that one, the settings are not saved: the file or its folder
+  is read-only, the folder is missing, the name is too long for the new file, or the link leads to a folder,
+  a pipe, a device or back to itself.

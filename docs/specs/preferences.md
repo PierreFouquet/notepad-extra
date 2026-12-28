@@ -31,8 +31,10 @@ button to save them: a setting is changed where it is used, and kept from then o
 - The file is plain text with one setting to a line, and can be edited by hand while the app is
   closed. It is read once, at the start.
 - Deleting it brings back the settings of the first start.
-- If it is a symbolic link, the link stays and the file behind it is saved, unless the user may not
-  write to that file.
+- If it is a symbolic link, the link stays and the file behind it is saved. If no new file can take
+  that file's place, the setting is not saved. That is so if the file or its folder is read-only, the
+  folder is missing, the name is too long for the new file, or the link leads to a folder, a pipe, a
+  device or back to itself.
 
 ### When something is wrong
 
@@ -91,6 +93,7 @@ button to save them: a setting is changed where it is used, and kept from then o
   `io::tests::replacing::a_save_that_ends_halfway_leaves_the_old_file_whole` (only on Linux),
   `io::tests::atomic_write_replaces_the_old_file_and_never_writes_into_it`,
   `io::tests::atomic_write_keeps_a_link_and_replaces_the_file_behind_it`,
+  `io::tests::atomic_write_replaces_a_read_only_file_that_is_no_link` (not on Windows),
   `io::tests::atomic_write_fails_for_a_link_that_leads_to_no_file_it_may_write` (both not on
   Windows), `io::tests::replacing_on_windows::a_link_to_the_settings_stays` (only on Windows),
   `prefs_file::tests::concurrent_pref_writes_coalesce_to_the_latest_snapshot`,

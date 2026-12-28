@@ -212,7 +212,9 @@ fn check(
 /// place of the old one. If the app or the computer stops halfway, `path` holds either
 /// the whole old content or the whole new one, never half of it. Only on a drive that
 /// cannot be waited for, half of it can be left if the computer stops (ADR-0269). A link
-/// stays, and the file behind it is replaced, but not if the user may not write to it.
+/// stays, and the file behind it is replaced. If no new file can take the place of that one,
+/// nothing is saved: the file or its folder is read-only, the folder is missing, the name is too
+/// long for the new file, or the link leads to a folder, a pipe, a device or back to itself.
 /// Used for the preferences (ADR-0052). Documents need [`write_file_bytes`], which keeps
 /// their permissions.
 pub fn write_file_atomic(path: &Path, content: &str) -> Result<(), String> {
@@ -227,7 +229,7 @@ pub fn write_file_atomic(path: &Path, content: &str) -> Result<(), String> {
 }
 
 /// The file that a new one has to take the place of: `path` itself, or the file behind it if it
-/// is a link. That one is made here if it is missing.
+/// is a link. That one is made here if it is missing, and stays empty if the save then fails.
 fn behind_link(path: &Path) -> io::Result<PathBuf> {
     if !path.is_symlink() {
         return Ok(path.to_owned());
@@ -809,7 +811,7 @@ mod tests {
     #[test]
     fn atomic_write_keeps_a_link_and_replaces_the_file_behind_it() {
         // Regression (#423): the new file took the place of the link.
-        use std::os::unix::fs::symlink;
+        use std::os::unix::fs::{PermissionsExt, symlink};
         let dir = tempdir().expect("tempdir");
         fs::create_dir(dir.path().join("real")).expect("create a folder");
         let file = dir.path().join("real").join("p.json");
@@ -820,7 +822,12 @@ mod tests {
         // There is no file at the end yet.
         write_file_atomic(&first, "old").expect("make the file through the links");
         let mut old = File::open(&file).expect("open it");
+        // The new file has to be made beside the file, which can be on another drive than the
+        // link. So the folder of the link is closed. Root may write there all the same.
+        let lock = |mode| fs::set_permissions(dir.path(), fs::Permissions::from_mode(mode));
+        lock(0o555).expect("close the folder");
         write_file_atomic(&first, "new").expect("write");
+        lock(0o755).expect("open the folder");
 
         assert_eq!(fs::read_to_string(&file).expect("read"), "new");
         let mut kept = String::new();
@@ -831,6 +838,18 @@ mod tests {
         assert_eq!(behind, Path::new("real/p.json"));
         assert_eq!(names_in(dir.path()), ["first", "real", "second"]);
         assert_eq!(names_in(&dir.path().join("real")), ["p.json"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_write_replaces_a_read_only_file_that_is_no_link() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("p.json");
+        fs::write(&path, "old").expect("seed the file");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).expect("lock it");
+        write_file_atomic(&path, "new").expect("write");
+        assert_eq!(fs::read_to_string(&path).expect("read"), "new");
     }
 
     #[cfg(unix)]

@@ -2493,6 +2493,24 @@ mod tests {
         fx.iter().any(|e| matches!(e, Effect::Quit))
     }
 
+    #[test]
+    fn a_failed_save_that_nothing_has_asked_for_changes_nothing() {
+        let mut s = State::default();
+        load(&mut s, "/t/a.txt", "old");
+        update(&mut s, Message::Edited("new".into()));
+        let save = update(&mut s, Message::QuitSaveAll);
+        let failed = Message::SaveFailed {
+            id: s.active_doc().id,
+            path: "/t/b.txt".into(),
+            content: "other".into(),
+        };
+        let before = format!("{s:?}");
+        assert_eq!(update(&mut s, failed), []);
+        assert_eq!(format!("{s:?}"), before);
+        // The app still waits for the save of `a.txt`, and quits after it.
+        assert!(has_quit(&update(&mut s, write_done(&save))));
+    }
+
     /// The number of unsaved documents that the question about quitting is about, if the
     /// effects ask it.
     fn confirm_quit(s: &State, fx: &[Effect]) -> Option<usize> {

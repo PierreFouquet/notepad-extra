@@ -31,6 +31,9 @@ button to save them: a setting is changed where it is used, and kept from then o
 - The file is plain text with one setting to a line, and can be edited by hand while the app is
   closed. It is read once, at the start.
 - Deleting it brings back the settings of the first start.
+- If it is a symbolic link, the link stays and the file behind it is saved. If no new file can take
+  that file's place, for example because the file or its folder is read-only, the setting is not saved
+  (ADR-0236).
 
 ### When something is wrong
 
@@ -50,11 +53,6 @@ button to save them: a setting is changed where it is used, and kept from then o
   kept.
 - If the settings cannot be saved, the app says nothing and goes on working (ADR-0051). They last
   until it is closed.
-
-### Known problems
-
-- #423: if `preferences.json` is a symbolic link, the first change of a setting puts an ordinary file in
-  its place. The file behind the link keeps the old settings.
 
 ## Out of scope
 
@@ -94,11 +92,16 @@ button to save them: a setting is changed where it is used, and kept from then o
 - Saving safely: `io::tests::atomic_write_overwrites_and_leaves_no_temp`,
   `io::tests::replacing::a_save_that_ends_halfway_leaves_the_old_file_whole` (only on Linux),
   `io::tests::atomic_write_replaces_the_old_file_and_never_writes_into_it`,
+  `io::tests::atomic_write_keeps_a_link_and_replaces_the_file_behind_it`,
+  `io::tests::atomic_write_replaces_a_read_only_file_that_is_no_link`,
+  `io::tests::atomic_write_fails_for_a_link_that_leads_to_no_file_it_may_write` (all three not on
+  Windows), `io::tests::replacing_on_windows::a_link_to_the_settings_stays` (only on Windows),
   `prefs_file::tests::concurrent_pref_writes_coalesce_to_the_latest_snapshot`,
   `prefs_file::tests::changes_during_a_write_are_written_next_and_only_the_newest`,
   `prefs_file::tests::a_write_replaces_the_old_file_and_always_ends`,
   `tests::the_shell_writes_the_users_settings_one_at_a_time`.
 - No test: the app goes on working when the settings cannot be saved.
+- No test: a link of another user in `/tmp`, which needs a second user and a setting of the system.
 - First contact: `evals/preferences.md`.
 
 ## Changes
@@ -109,3 +112,4 @@ button to save them: a setting is changed where it is used, and kept from then o
 | #262 | The core keeps the settings in one place: a new one needs its field, its first value and the message that changes it. The app and the file do not change | accepted |
 | #260 | One part of the issue: where the settings file is, and that only one write of it runs at a time, are in a file of their own, `crates/iced/src/prefs_file.rs`, not in `main.rs`. The app and the file do not change. The other parts of the issue come later | accepted |
 | #616 | The messages that change a setting are handled in a file of their own in the core, `crates/core/src/app/settings.rs`, with their tests (ADR-0280). What is saved, and which values are valid, stays in `crates/core/src/prefs.rs`. The app does the same as before. No new test: the tests move with the code | accepted |
+| #423 | A `preferences.json` that is a symbolic link stays a link with a change of a setting, and the file behind it is saved | accepted |

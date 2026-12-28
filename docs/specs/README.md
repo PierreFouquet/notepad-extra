@@ -23,7 +23,7 @@ written. If the behaviour changes, the change also edits the contract. A new are
 | [Large files](large-files.md) | accepted | #157, #80, #102, #126, #148, #260 |
 | [Opening and saving files](open-and-save.md) | accepted | #157, #29, #31, #42, #51, #69, #92, #97, #102 |
 | [Packages](packages.md) | accepted | #157, #43, #44, #110, #124, #183, #184, #186, #188, #189, #190, #191, #193, #194, #195, #198, #200, #204 |
-| [Planning and decision docs](planning-docs.md) | accepted | #157, #206, #265, #303 |
+| [Planning and decision docs](planning-docs.md) | accepted | #157, #206, #265, #303, #626 |
 | [Preferences](preferences.md) | accepted | #157, #38, #61, #96, #260, #262 |
 | [Releases](releases.md) | accepted | #157, #45, #99, #110, #123, #180, #189, #204 |
 | [Starting and crashing](starting-and-crashing.md) | accepted | #157, #38, #69, #92, #96, #183, #184, #185, #186, #187, #192 |
@@ -36,4 +36,4 @@ written. If the behaviour changes, the change also edits the contract. A new are
 | [Toolbar and menus](toolbar-and-menus.md) | accepted | #157, #39, #54, #70, #169, #259 |
 | [Undo and redo](undo-and-redo.md) | accepted | #157, #30, #94, #126, #137 |
 | [Unsaved changes](unsaved-changes.md) | accepted | #157, #31, #69, #93, #97, #126, #140 |
-| [Zoom and fonts](zoom-and-fonts.md) | accepted | #157, #35, #61, #97 |
+| [Zoom and fonts](zoom-and-fonts.md) | accepted | #157, #35, #61, #97, #261 |

@@ -92,9 +92,10 @@ How files are opened and saved. The app changes nothing in them that the user di
 - On Linux and Windows, a save also waits until the new file is in the place of the old one on the drive. So if
   the power is cut right after a save, the file has the new text and not the old one (ADR-0264, ADR-0262). On
   Windows it cannot wait while another program has the new file open and lets nobody write to it.
-- On Linux, the first save of a new file also waits until its name is on the drive, and the name of each folder
-  above it. So a new file on a stick with FAT or exFAT is not gone if the stick is pulled out right after the
-  save (ADR-0264).
+- On Linux, a save also waits until the name of the file is on the drive, and the name of each folder above it
+  there. So a file on a stick with FAT or exFAT is not gone if the stick is pulled out right after the save, even
+  if the file is new, or if a folder above it was made or moved a moment before. When a save has to write into
+  the old file, an error of a folder does not count (ADR-0264).
 - After a save the tab is no longer unsaved, and Undo still works. What was changed while the file
   was being written is unsaved then; see [unsaved changes](unsaved-changes.md).
 - Only one save of a file runs at a time, also if two tabs have the file by the same path. A save that
@@ -167,9 +168,6 @@ How files are opened and saved. The app changes nothing in them that the user di
 - #437: on Linux, the same can happen on types of drives that nobody has tried yet, such as most of those
   that a program provides instead of the system (FUSE). It can also happen on Windows shares, NTFS disks,
   NFS, ZFS and sshfs. A swap was tried on these and lost something, so they stay as they are (ADR-0241).
-- #571: on Linux, a save of a file that is there already waits only for the folder of the file. If a folder above
-  it was made or moved a moment before, and a FAT or exFAT stick is pulled out right after the save, the text
-  can be lost.
 - #510: on Windows, a save to a network drive that is full can still look as if it had worked, if the drive
   refuses to wait. The tab counts as saved, but the file on the drive is cut off. There is no second way to
   wait there (ADR-0269).
@@ -267,7 +265,10 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing::a_new_file_waits_for_the_file_and_then_for_each_folder_above_it`,
   `io::tests::replacing::a_new_file_behind_a_link_waits_for_the_folder_of_the_file`,
   `io::tests::replacing::a_new_file_in_a_folder_that_may_not_be_listed_is_saved`,
-  `io::tests::replacing::a_file_that_is_there_waits_for_no_folder`,
+  `io::tests::replacing::a_save_into_an_old_file_waits_for_the_folders_too_but_not_for_their_answer`,
+  `io::tests::replacing::a_save_through_a_link_waits_for_the_folders_of_the_file`,
+  `io::tests::replacing::a_save_waits_for_no_folder_of_another_drive`,
+  `io::tests::replacing::the_number_of_the_file_does_not_decide_which_folders_are_waited_for`,
   `io::tests::replacing::an_error_of_any_wait_of_a_new_file_is_an_error_of_the_save`,
   `io::tests::replacing::a_save_waits_for_the_text_and_then_for_the_swap`, on Windows
   `io::tests::replacing_on_windows::a_save_waits_for_the_text_and_then_for_the_swap` and
@@ -285,8 +286,25 @@ How files are opened and saved. The app changes nothing in them that the user di
   `app::tests::after_save_as_the_tab_belongs_to_the_new_file_whichever_save_ends_last`,
   `app::tests::two_tabs_with_one_file_never_write_it_at_once`,
   `app::tests::what_was_saved_gets_to_the_file_even_if_the_tab_is_loaded_again`,
+  `app::tests::a_save_that_has_waited_expects_what_the_one_before_has_written`,
   `app::tests::a_save_that_has_waited_is_tried_even_if_the_one_before_fails`,
   `app::tests::overwrite_is_for_the_new_file_while_save_as_is_on_its_way`,
+  `tests::overwrite_asked_while_save_as_is_running_is_about_the_new_file`,
+  `tests::overwrite_after_only_the_apps_own_saves_asks_once_for_a_tab_with_a_file`,
+  `tests::a_question_about_the_old_file_makes_way_for_one_about_the_new_file`,
+  `tests::a_click_on_the_question_about_another_file_of_the_tab_does_nothing`,
+  `app::tests::the_question_names_the_path_of_the_file_that_was_picked`,
+  `app::tests::the_question_has_the_name_of_its_file_and_overwrite_writes_there`,
+  `app::tests::overwrite_writes_the_file_of_the_question_while_a_save_as_elsewhere_runs`,
+  `tests::the_bar_speaks_of_the_file_that_overwrite_writes`,
+  `app::tests::overwrite_of_another_file_is_about_the_look_of_its_question`,
+  `app::tests::overwrite_counts_only_once_against_another_tab`,
+  `tests::overwrite_writes_the_file_of_the_question_and_not_the_one_the_tab_has`,
+  `tests::overwrite_leaves_another_file_alone_that_has_changed_since_the_question`,
+  `tests::overwrite_asks_again_about_another_file_that_the_app_has_not_looked_at`,
+  `app::tests::overwrite_without_a_look_at_another_file_asks_again`,
+  `app::tests::one_overwrite_is_enough_while_the_first_save_as_of_a_tab_runs`,
+  `pause::tests::what_takes_the_place_of_a_question_has_a_pause_of_its_own`,
   `app::tests::a_file_does_not_open_in_a_blank_tab_that_is_being_saved`,
   `app::tests::a_write_that_nothing_has_asked_for_is_a_noop`,
   `app::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
@@ -397,4 +415,9 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #407 | On Linux, a save also swaps on FAT and exFAT. There it loses the hidden and the system attribute, and on exFAT the file gets the letters with which its name was typed (ADR-0264) | accepted |
 | #528 | On Linux, a save that swaps in a new file then waits until the swap is on the disk too, in the file and in its folder. So a power cut right after a save no longer brings the old text back. This takes 1 to 9 ms longer, on every type of drive (ADR-0264) | accepted |
 | #552 | On Linux, a save of a new file waits until its name is on the drive too, and the name of each folder above it. So a new file on a stick is no longer gone if the stick is pulled out right after the save (ADR-0264) | accepted |
+| #571 | On Linux, every save waits for all folders above the file, as the first save of a new file does. So a text is no longer lost if a folder above the file was made or moved a moment before (ADR-0264) | accepted |
+| #571 | These waits stop at the top folder of the drive that the file is on. So a save to a stick no longer says that it has failed because the computer's own disk has had an error (ADR-0264) | accepted |
+| #608 | A save that has waited for another one looks at the file before it writes, also if the tab did not know the file yet, as right after `Save As` of a new file. It expects what the other one has written, and asks if another program has changed that. Only `Save As` itself does not look (ADR-0271). A save that waited for a `Save As` which failed does not look either, because nothing is known about the file | accepted |
 | #500 | After a save, the tab remembers the time of the file that the save wrote, and not of the one that is at its path by then. So a version that another program writes right after it is noticed, if the clock for the times has moved on (ADR-0044) | accepted |
+| #609 | The question about overwriting is about the file that the save is for, which is the new one while `Save As` is on its way. The app looks at that file when the question comes up, so `Overwrite` asks again if another program has changed it since (ADR-0271) | accepted |
+| #538 | The question about overwriting names the file that it is about, and `Overwrite` writes to that file, also if the tab goes to another file by then. Until now it wrote where the tab was going at the moment of the answer | accepted |

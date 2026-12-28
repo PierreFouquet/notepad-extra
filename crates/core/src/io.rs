@@ -135,8 +135,9 @@ impl From<io::Error> for NotSaved {
 /// crash leaves the old text whole. Where that would lose something, and on macOS, the
 /// `bytes` are written into the old file (ADR-0236, ADR-0262). A link stays, and the file
 /// behind it is saved. Either way, `Ok` means that the `bytes` are on the drive, except where the
-/// system cannot wait for that, as with a pipe (ADR-0269). On Linux, that goes for the name of a
-/// new file and of each folder above it too.
+/// system cannot wait for that, as with a pipe (ADR-0269). On Linux, so are the names of the file
+/// and of each folder above it there. If the `bytes` went into an old file, an error of a folder
+/// does not count (ADR-0264).
 ///
 /// The [`DiskMeta`] has the time of the file that was written, not of one that has taken its
 /// place since (#500). So a later look finds another time or size after such a change, unless the
@@ -187,9 +188,8 @@ fn write_into(
     bytes: &[u8],
     wait: impl Fn(&File) -> io::Result<()>,
 ) -> Result<Option<SystemTime>, NotSaved> {
-    // Without the waits for the folders, FAT can lose a new file that was saved. Each of them can
-    // be new too, whoever has made it (ADR-0264). Only tried on Linux.
-    let is_new = cfg!(target_os = "linux") && !path.exists();
+    #[cfg(target_os = "linux")]
+    let is_new = !path.exists();
     create_parent(path)?;
     let mut file = File::create(path)?;
     file.write_all(bytes)?;
@@ -200,21 +200,37 @@ fn write_into(
     if cfg!(windows) {
         modified = time_of(file.metadata());
     }
-    if is_new {
-        for folder in path.canonicalize()?.ancestors().skip(1) {
-            wait_for_folder(folder, &wait)?;
+    #[cfg(target_os = "linux")]
+    {
+        // Without these waits, FAT can lose a file that was saved. Each folder can be new too,
+        // whoever has made it (ADR-0264). Only tried on Linux.
+        let waited = path
+            .canonicalize()
+            .and_then(|path| wait_for_folders(&path, &wait));
+        // Some drives answer this with an error each time, and no save would work there.
+        if is_new {
+            waited?;
         }
     }
     Ok(modified)
 }
 
-/// Wait until the names in `folder` are on the disk. A folder that the user may not list cannot
-/// be waited for.
-fn wait_for_folder(folder: &Path, wait: impl Fn(&File) -> io::Result<()>) -> io::Result<()> {
-    match File::open(folder) {
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(()),
-        folder => wait(&folder?),
-    }
+/// Wait until the name of the file at `path` is on its drive, and that of each folder above it
+/// there. A folder that the user may not list cannot be waited for.
+#[cfg(target_os = "linux")]
+fn wait_for_folders(path: &Path, wait: impl Fn(&File) -> io::Result<()>) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    // A broken disk that a stick is mounted on can answer even this with an error, so that counts
+    // as another drive.
+    let drive = |folder: &Path| folder.metadata().map(|folder| folder.dev()).ok();
+    let of_the_file = path.parent().and_then(drive);
+    path.ancestors()
+        .skip(1)
+        .take_while(|folder| drive(folder) == of_the_file)
+        .try_for_each(|folder| match File::open(folder) {
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(()),
+            folder => wait(&folder?),
+        })
 }
 
 /// Fails if the file at `path` is not the `expected` one (ADR-0271). `read` reads it, but only
@@ -237,7 +253,7 @@ fn check(
             return Ok(());
         }
         match look.map_err(Err).and_then(|_| read(path)) {
-            Ok(found) if found.hash == expected.hash => expected.look = look,
+            Ok(found) if Some(found.hash) == expected.hash => expected.look = look,
             Err(found) if found == expected.look => {} // gone again, as the user knows
             found => return Err(NotSaved::Changed(found)),
         }
@@ -248,17 +264,36 @@ fn check(
 /// Write `content` to `path`, and create missing folders. A new file always takes the
 /// place of the old one. If the app or the computer stops halfway, `path` holds either
 /// the whole old content or the whole new one, never half of it. Only on a drive that
-/// cannot be waited for, half of it can be left if the computer stops (ADR-0269). Used for
-/// the preferences (ADR-0052). Documents need [`write_file_bytes`], which keeps their
-/// permissions.
+/// cannot be waited for, half of it can be left if the computer stops (ADR-0269). A link
+/// stays, and the file behind it is replaced. If that is not possible, or if that file is
+/// read-only, this fails (ADR-0236). Used for the preferences (ADR-0052). Documents need
+/// [`write_file_bytes`], which keeps their permissions.
 pub fn write_file_atomic(path: &Path, content: &str) -> Result<(), String> {
     create_parent(path)?;
     let write = || {
-        let (temp, file) = new_file_beside(path, &mut File::options())?;
+        let target = behind_link(path)?;
+        let (temp, file) = new_file_beside(&target, &mut File::options())?;
         write_to_disk(file, content.as_bytes())?;
-        fs::rename(&temp.0, path)
+        fs::rename(&temp.0, &target)
     };
     write().map_err(save_failed)
+}
+
+/// The file that a new one has to take the place of: `path` itself, or the file behind it if it
+/// is a link. That one is made here if it is missing, and stays empty if the save then fails.
+fn behind_link(path: &Path) -> io::Result<PathBuf> {
+    if !path.is_symlink() {
+        return Ok(path.to_owned());
+    }
+    // Never a device or a pipe, which a new file would destroy. This has to come first, because
+    // opening a pipe waits until another program reads from it.
+    if path.metadata().is_ok_and(|file| !file.is_file()) {
+        return Err(io::Error::other("the link does not lead to a file"));
+    }
+    // The system follows the link here, so this fails where it refuses to, as it can in `/tmp`,
+    // which `canonicalize` would not notice. It also fails for a read-only file (ADR-0236).
+    File::options().append(true).create(true).open(path)?;
+    path.canonicalize()
 }
 
 fn create_parent(path: &Path) -> Result<(), String> {
@@ -363,12 +398,10 @@ fn swap_in(
     }
     // Without these waits, a power cut right after the save can bring the old text back. They come
     // in this order and while `old_file` is still open. The file is waited for even if that fails
-    // for the folder, or FAT could lose both texts (ADR-0264).
-    let folder_waited = target
-        .parent()
-        .map_or(Ok(()), |folder| wait_for_folder(folder, &wait));
+    // for a folder, or FAT could lose both texts (ADR-0264).
+    let folders_waited = wait_for_folders(&target, &wait);
     wait(&file)?;
-    folder_waited?;
+    folders_waited?;
     Ok(Swap::Done(modified))
 }
 
@@ -829,6 +862,87 @@ mod tests {
         assert_eq!(read_file(&old).expect("read"), "old");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn atomic_write_keeps_a_link_and_replaces_the_file_behind_it() {
+        // Regression (#423): the new file took the place of the link.
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = tempdir().expect("tempdir");
+        let (links, real) = (dir.path().join("links"), dir.path().join("real"));
+        fs::create_dir(&links).expect("create a folder");
+        fs::create_dir(&real).expect("create a folder");
+        let file = real.join("p.json");
+        let (first, second) = (dir.path().join("first"), links.join("second"));
+        // Each link counts from its own folder.
+        symlink("links/second", &first).expect("link to the second link");
+        symlink("../real/p.json", &second).expect("link to the file");
+
+        // There is no file at the end yet.
+        write_file_atomic(&first, "old").expect("make the file through the links");
+        let mut old = File::open(&file).expect("open it");
+        // The new file has to be made beside the file, which can be on another drive than the
+        // link. So the folder of the link is closed. Root may write there all the same.
+        let lock = |mode| fs::set_permissions(dir.path(), fs::Permissions::from_mode(mode));
+        lock(0o555).expect("close the folder");
+        write_file_atomic(&first, "new").expect("write");
+        lock(0o755).expect("open the folder");
+
+        assert_eq!(fs::read_to_string(&file).expect("read"), "new");
+        let mut kept = String::new();
+        old.read_to_string(&mut kept).expect("read the old file");
+        assert_eq!(kept, "old", "written into the old file");
+        let to = |link| fs::read_link(link).expect("a link");
+        assert_eq!(to(&first), Path::new("links/second"));
+        assert_eq!(to(&second), Path::new("../real/p.json"));
+        assert_eq!(names_in(dir.path()), ["first", "links", "real"]);
+        assert_eq!(names_in(&links), ["second"]);
+        assert_eq!(names_in(&real), ["p.json"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_write_replaces_a_read_only_file_that_is_no_link() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("p.json");
+        fs::write(&path, "old").expect("seed the file");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).expect("lock it");
+        write_file_atomic(&path, "new").expect("write");
+        assert_eq!(fs::read_to_string(&path).expect("read"), "new");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_write_fails_for_a_link_that_leads_to_no_file_it_may_write() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = tempdir().expect("tempdir");
+        let at = |name: &str| dir.path().join(name);
+        fs::write(at("locked"), "old").expect("seed the file");
+        fs::set_permissions(at("locked"), fs::Permissions::from_mode(0o444)).expect("lock it");
+        let made = std::process::Command::new("mkfifo")
+            .arg(at("pipe"))
+            .status();
+        assert!(made.expect("run mkfifo").success());
+        for (link, to) in [("a", "locked"), ("b", "pipe"), ("c", "d"), ("d", "c")] {
+            symlink(to, at(link)).expect("a link");
+        }
+        // Root may write to a read-only file.
+        let may_write = File::options().write(true).open(at("locked")).is_ok();
+        for link in ["a", "b", "c"].iter().skip(usize::from(may_write)) {
+            // Opening the pipe would wait for a reader for ever.
+            let (path, (done, result)) = (at(link), std::sync::mpsc::channel());
+            thread::spawn(move || done.send(write_file_atomic(&path, "new")));
+            let result = result.recv_timeout(Duration::from_secs(10));
+            assert!(result.expect("the write does not end").is_err(), "{link}");
+            assert!(at(link).is_symlink(), "{link}");
+        }
+        if !may_write {
+            assert_eq!(fs::read_to_string(at("locked")).expect("read"), "old");
+        }
+        assert!(!at("pipe").is_file(), "the pipe was replaced");
+        assert_eq!(names_in(dir.path()), ["a", "b", "c", "d", "locked", "pipe"]);
+    }
+
     #[test]
     fn atomic_write_over_a_directory_errors_and_keeps_no_temp() {
         // A folder at `path` makes the rename fail. That must give an error, no
@@ -1033,7 +1147,7 @@ mod tests {
             let old = read_fingerprint(&path).expect("read it");
             let deleted = Expected {
                 look: Err(io::ErrorKind::NotFound),
-                hash: old.hash,
+                hash: Some(old.hash),
             };
             let save = |expected| super::write_file_bytes(&path, b"mine", Some(expected)).map(drop);
             fs::write(&path, "theirs").expect("another program writes it");
@@ -1069,7 +1183,13 @@ mod tests {
         assert_eq!(save(Expected { look, ..old }), Ok(()));
         // Only a read could show that this is another content.
         let new = Expected::from(read_fingerprint(&path).expect("read it"));
-        assert_eq!(save(Expected { hash: 0, ..new }), Ok(()));
+        assert_eq!(
+            save(Expected {
+                hash: Some(0),
+                ..new
+            }),
+            Ok(())
+        );
     }
 
     #[test]
@@ -1115,7 +1235,7 @@ mod tests {
         // The user knows that the file is gone. It was back for a moment.
         let gone = Expected {
             look: Err(io::ErrorKind::NotFound),
-            hash: old.hash,
+            hash: Some(old.hash),
         };
         let deleted = check(&path, Some(gone), |path| {
             fs::remove_file(path).expect("delete it");
@@ -1374,7 +1494,7 @@ mod tests {
         fn a_save_looks_again_if_a_link_is_changed_meanwhile() {
             // The system needs a moment for each of the folders, and the link is changed
             // meanwhile. No name can be longer than these two, so no new file can be made
-            // beside them, which makes the saves quick.
+            // beside them, and the save ends there. That makes it quick.
             let names = ["a", "b"].map(|letter| letter.repeat(255));
             let dir = tempdir().expect("tempdir");
             let folder = dir.path().join("folder/".repeat(50));
@@ -1393,11 +1513,8 @@ mod tests {
                 }
             };
             while_saving(change_link, || {
-                // Linux itself sometimes gives this answer while a link is replaced (#491).
-                let refused = Err(io::Error::from(Errno::ISDIR).into());
                 for _ in 0..5_000 {
-                    let saved = write_file_bytes(&link, b"");
-                    assert!(saved.is_ok() || saved == refused, "save: {saved:?}");
+                    assert_eq!(swap_in(&link, b"", None, |_| Ok(())), Ok(false));
                 }
             });
         }
@@ -1738,9 +1855,14 @@ mod tests {
                 Ok(())
             };
             assert_eq!(swap_in(&path, b"new", None, wait), Ok(true));
-            let (new, folder) = (identity(&path), identity(dir.path()));
-            let expected = [(new, "old"), (folder, "new"), (new, "new")];
-            let expected = expected.map(|(file, text)| (file, text.to_owned(), true));
+            // The file, before it takes the place of the old one, then the folders and it again.
+            let mut expected = it_and_its_folders(&path);
+            expected.push(identity(&path));
+            let expected: Vec<_> = expected
+                .into_iter()
+                .enumerate()
+                .map(|(n, file)| (file, if n == 0 { "old" } else { "new" }.to_owned(), true))
+                .collect();
             assert_eq!(waits.into_inner(), expected);
         }
 
@@ -1777,10 +1899,14 @@ mod tests {
 
         #[test]
         fn an_error_of_any_wait_is_an_error_of_the_save_and_leaves_a_whole_text() {
-            // If the wait for the folder fails, the save still waits for the file.
-            for (failing, all_waits, text_left) in [(1, 1, "old"), (2, 3, "new"), (3, 3, "new")] {
-                let dir = tempdir().expect("tempdir");
-                let path = dir.path().join("a.txt");
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("a.txt");
+            fs::write(&path, "old").expect("seed the file");
+            let last = it_and_its_folders(&path).len() + 1;
+            // If the wait for a folder fails, the save still waits for the file.
+            for (failing, all_waits, text_left) in
+                [(1, 1, "old"), (2, 3, "new"), (last, last, "new")]
+            {
                 fs::write(&path, "old").expect("seed the file");
                 let waits = Cell::new(0);
                 let wait = |_: &File| {
@@ -1796,6 +1922,58 @@ mod tests {
                 assert_eq!(fs::read_to_string(&path).expect("read"), text_left);
                 assert_eq!(names_in(dir.path()), ["a.txt"]);
             }
+        }
+
+        /// The name of the file is in the folder of the file, not in the one of the link.
+        #[test]
+        fn a_save_through_a_link_waits_for_the_folders_of_the_file() {
+            let dir = tempdir().expect("tempdir");
+            let path = dir.path().join("x/a.txt");
+            fs::create_dir(dir.path().join("x")).expect("a folder");
+            fs::write(&path, "old").expect("seed the file");
+            let link = dir.path().join("link");
+            symlink("x/a.txt", &link).expect("a link");
+            let waits = RefCell::new(Vec::new());
+            let wait = |file: &File| {
+                waits.borrow_mut().push(file.metadata()?.ino());
+                Ok(())
+            };
+            assert_eq!(swap_in(&link, b"new", None, wait), Ok(true));
+            let mut expected = it_and_its_folders(&path);
+            expected.push(identity(&path));
+            assert_eq!(waits.into_inner(), expected);
+        }
+
+        /// The computer's own disk can be broken while a save to a stick works. `/dev/shm` is a
+        /// drive of its own, as a stick is, but only a folder in some sandboxes for packages.
+        #[test]
+        fn a_save_waits_for_no_folder_of_another_drive() {
+            let drive = Path::new("/dev/shm");
+            let number = |folder: &Path| fs::metadata(folder).expect("metadata").dev();
+            let is_a_drive = number(drive) != number(Path::new("/dev"));
+            check_that_waiting_shows(is_a_drive);
+            if !is_a_drive {
+                return;
+            }
+            let dir = tempdir_in(drive).expect("tempdir");
+            let path = dir.path().join("a.txt");
+            let waits = waits_of(&path);
+            assert_eq!(waits, [&path, dir.path(), drive].map(identity));
+        }
+
+        /// On overlay drives, a file can have another number than its folder (ADR-0264). Here it
+        /// has none, because it is not there.
+        #[test]
+        fn the_number_of_the_file_does_not_decide_which_folders_are_waited_for() {
+            let dir = tempdir().expect("tempdir");
+            let waits = RefCell::new(Vec::new());
+            let wait = |folder: &File| {
+                waits.borrow_mut().push(folder.metadata()?.ino());
+                Ok(())
+            };
+            let folder = dir.path().canonicalize().expect("its real path");
+            wait_for_folders(&folder.join("a.txt"), wait).expect("wait");
+            assert_eq!(waits.into_inner(), it_and_its_folders(&folder));
         }
 
         /// How many bytes this thread has thrown away before they were on a disk, for example
@@ -1826,7 +2004,9 @@ mod tests {
         /// The file at `path` and the folders above it that may be listed, from the inside out.
         fn it_and_its_folders(path: &Path) -> Vec<u64> {
             let path = path.canonicalize().expect("its real path");
-            let folders = path.ancestors().skip(1);
+            let drive = |folder: &Path| fs::metadata(folder).expect("metadata").dev();
+            let its = drive(path.parent().expect("its folder"));
+            let folders = path.ancestors().skip(1).take_while(|f| drive(f) == its);
             let listed = folders.filter(|folder| File::open(folder).is_ok());
             std::iter::once(path.as_path())
                 .chain(listed)
@@ -1847,11 +2027,16 @@ mod tests {
         }
 
         #[test]
-        fn a_file_that_is_there_waits_for_no_folder() {
+        fn a_save_into_an_old_file_waits_for_the_folders_too_but_not_for_their_answer() {
             let dir = tempdir().expect("tempdir");
             let path = dir.path().join("a.txt");
             fs::write(&path, "old").expect("seed the file");
-            assert_eq!(waits_of(&path), [identity(&path)]);
+            assert_eq!(waits_of(&path), it_and_its_folders(&path));
+            let no_folder = |file: &File| match file.metadata()?.is_dir() {
+                true => Err(Errno::IO.into()),
+                false => Ok(()),
+            };
+            assert_eq!(write_into(&path, b"new", no_folder).map(drop), Ok(()));
         }
 
         /// The name of the file is in the folder of the file, not in the one of the link.
@@ -2018,7 +2203,7 @@ mod tests {
             assert_eq!(look_at(&path), None);
             let read_before = Expected {
                 look: Ok((None, 3)),
-                hash: 0,
+                hash: Some(0),
             };
             let saved = super::super::write_file_bytes(&path, b"new", Some(read_before));
             saved.expect("save");
@@ -2192,6 +2377,23 @@ mod tests {
             );
             assert_eq!(names_in(dir.path()), ["link", "real"]);
             assert_eq!(names_in(&dir.path().join("real")), ["a.txt"]);
+        }
+
+        #[test]
+        fn a_link_to_the_settings_stays() {
+            let dir = tempdir().expect("tempdir");
+            let file = dir.path().join("p.json");
+            let link = dir.path().join("link");
+            if !can_link(&link, "p.json") {
+                return;
+            }
+            // There is no file behind the link at first.
+            for text in ["old", "new"] {
+                write_file_atomic(&link, text).expect("write");
+                assert_eq!(fs::read_to_string(&file).expect("read"), text);
+                assert_eq!(fs::read_link(&link).expect("a link"), Path::new("p.json"));
+            }
+            assert_eq!(names_in(dir.path()), ["link", "p.json"]);
         }
 
         /// `a.txt:note` is a second text in `a.txt`. Windows does not swap it.

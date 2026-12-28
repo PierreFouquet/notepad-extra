@@ -127,16 +127,21 @@ decision to the user.
 - If parts of the file could not be read, the question says that as well; see
   [encodings](encodings.md).
 - The question goes away when the file is read again, and then it counts as cancelled. It also goes
-  away when a save of the file that was still running is done, and then closing or quitting goes on.
-  What was typed since that save began stays unsaved. The question stays if the tab has another file by
-  now, for example after `Save As…`, or if another tab is about to write over the same one.
-- Each answer is about the tab the question names, even if another one is active. `Overwrite` writes
-  its text, and `Save As…` shows the file picker for it. If the tab has no file any more, `Overwrite` asks
-  for a place; see [unsaved changes](unsaved-changes.md).
+  away when a save of the tab that was still running is done, and then closing or quitting goes on. That
+  is so even if it is a `Save As…` to another file, and nothing is written to the file of the question
+  then (#629). What was typed since that save began stays unsaved. The question stays if the tab had
+  already left the file of that save, and while another tab is about to write over the tab's file.
+- The question has the name of the file that it is about. `Overwrite` writes the tab's text to that file,
+  also if the tab goes to another one by then. After that the tab belongs to the file of the question.
+- Each answer is about the tab of the question, even if another one is active. `Overwrite` writes its
+  text, and `Save As…` shows the file picker for it. If the tab has no file any more, `Overwrite` asks for
+  a place; see [unsaved changes](unsaved-changes.md).
 - `Overwrite` is about the file as it was when the question came up. If another program has changed it
   again since then, or has only touched it, the app asks again. So `Overwrite` does nothing for a file that
   changes faster than the user can answer, such as a log that gets a line each second. `Save As…` with the
   same name overwrites such a file.
+- For a file that is not the tab's, the save fails with a message instead (#628), and the tab stays unsaved.
+  If the app has not looked at such a file yet when `Overwrite` is chosen, it asks again.
 - If the tab was closed with `Don’t Save` during the save, was loaded again meanwhile, or has gone to
   another file, nobody can be asked. The file is left alone then, a message says so, and neither the tab
   closes nor the app quits. In the first two cases the text that the user had saved comes back as a new
@@ -189,6 +194,8 @@ decision to the user.
   deleted it also says that it changed. It also stays when the file gets its old content back. If
   parts of the file could not be read, the app asks about overwriting it even after `Keep in
   editor`.
+- #627: the question says `changed on disk since you opened it` also about a file that was never opened,
+  such as one that another tab is just saving to.
 - #319: an Arabic or Hebrew file name turns the whole question around.
 - #314: if two open files have the same name, the question about overwriting does not say which one
   it is about.

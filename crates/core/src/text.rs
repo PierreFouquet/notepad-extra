@@ -40,7 +40,6 @@ impl EndOfLine {
                 false
             }
         });
-        // Taking out ASCII bytes cannot break UTF-8, so this never fails.
         let text = String::from_utf8(bytes).expect("removing ASCII bytes keeps UTF-8 valid");
         (EndOfLine::Crlf, text)
     }

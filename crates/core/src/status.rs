@@ -49,11 +49,11 @@ pub struct StatusBar {
 /// so this never panics. If both ends of the selection are the same, it is empty and
 /// gives `selection: 0`.
 ///
-/// It costs O(caret's line + selection), not O(document) (#126).
+/// It costs O(caret's line + selection) (#126).
 pub fn status(doc: &Document, caret: usize, selection: Option<(usize, usize)>) -> StatusBar {
-    // The shell calls this after almost every message, so it must never read the
-    // whole document (#126): the totals and the line of the caret are the ones that
-    // `doc` keeps ready.
+    // The shell calls this after almost every message, so nothing here may go through
+    // the whole document (#126): the totals and the line starts are kept ready in
+    // `doc`. Only the caret's line and the selection are read.
     let text = doc.content();
     let (line, column) = char_position(doc, caret);
     StatusBar {

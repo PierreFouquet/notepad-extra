@@ -10,18 +10,18 @@ use crate::app::State;
 use notepad_syntax::ThemeMode;
 use serde::{Deserialize, Serialize};
 
+/// The version number written to the file.
 // Raise it only when an existing field changes its meaning and
 // `Preferences::migrated` has to convert it. A new field with a `#[serde(default)]`
 // needs no new number (ADR-0050).
-/// The version number written to the file.
 pub const CURRENT_VERSION: u32 = 1;
 
 /// The settings as they are saved in a JSON file. A field that the file lacks gets
 /// its default.
+// Every field needs a `serde` default. Without one, a file that lacks the field
+// cannot be read at all, and all the other settings in it are lost too (ADR-0050).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Preferences {
-    // Every field needs a `serde` default. Without one, a file that lacks the field
-    // cannot be read at all, and all the other settings in it are lost too (ADR-0050).
     /// Version number of the file, always [`CURRENT_VERSION`] after loading.
     #[serde(default = "default_version")]
     pub version: u32,

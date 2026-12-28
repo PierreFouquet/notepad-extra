@@ -327,12 +327,12 @@ fn catastrophic_regex_pattern_stays_linear() {
     let started = Instant::now();
     let m = Matcher::new(r"(a+)+$", regex_opts()).expect("compiles");
     let evil = format!("{}!", "a".repeat(100_000)); // the '!' defeats the `$`
-    assert_eq!(m.count(&evil), 0);
+    assert_eq!(m.matches(&evil).count(), 0);
     // Another well-known one.
     let m2 = Matcher::new(r"(x+x+)+y", regex_opts()).expect("compiles");
     let run = "x".repeat(100_000);
-    assert_eq!(m2.count(&run), 0);
-    assert_eq!(m2.count(&format!("{run}y")), 1);
+    assert_eq!(m2.matches(&run).count(), 0);
+    assert_eq!(m2.matches(&format!("{run}y")).count(), 1);
     let elapsed = started.elapsed();
     assert!(elapsed < Duration::from_secs(2), "it took {elapsed:?}");
 }
@@ -373,7 +373,7 @@ fn find_in_a_single_enormous_line() {
     // only one line.
     let line = "ab".repeat(1_000_000);
     let m = Matcher::new("ab", SearchOptions::default()).expect("compiles");
-    assert_eq!(m.count(&line), 1_000_000);
+    assert_eq!(m.matches(&line).count(), 1_000_000);
     assert_eq!(goto_line_offset(&line, 5), 0);
     // The last match ends where the text ends.
     let last = m.matches(&line).last().expect("a match");
@@ -787,31 +787,30 @@ fn a_reload_that_keeps_the_encoding_does_not_guess_it() {
 #[test]
 fn the_guess_for_a_large_file_looks_only_at_its_first_part() {
     // The guess takes 20 to 50 times as long as reading the text (debug build). It is made
-    // from 1 MB, so for 8 MB it takes about 4 times as long as for the 256 KB. Made from all of
-    // them, it would take about 26 times as long (ADR-0259).
+    // from 1 MB, so for 8 MB it takes 5 to 7 times as long as for the 256 KB. Made from all of
+    // them, it would take 18 times as long or more (ADR-0259).
     let encoding = FileEncoding::from_label("Windows-1252").unwrap();
     let time = |bytes: &[u8]| {
-        // The fastest of three, so that a short pause of the machine does not count.
-        let times = [(); 3].map(|()| {
-            let bytes = bytes.to_vec();
-            let started = Instant::now();
-            assert_eq!(Decode::Detect.decode(bytes).unwrap().1, encoding);
-            started.elapsed()
-        });
-        times.into_iter().min().unwrap()
+        let bytes = bytes.to_vec();
+        let started = Instant::now();
+        assert_eq!(Decode::Detect.decode(bytes).unwrap().1, encoding);
+        started.elapsed()
     };
     // Some old files have `\r` as line ends.
     let small = b"Gr\xfc\xdfe f\xfcr \xc4nne.\r".repeat(16_000);
-    let once = time(&small);
     let accents = small.repeat(32);
     // With one accent, there is never enough to stop, but words of ASCII are left out. Looking
-    // for them takes about as long as the 256 KB, and guessing from them 6 times as long.
+    // for them takes about as long as the 256 KB, and guessing from them 8 to 11 times
+    // as long.
     let ascii = [&b"caf\xe9\n"[..], &b"It is being checked\n".repeat(416_000)].concat();
-    for (what, bytes, limit) in [("accents", accents, 12 * once), ("ASCII", ascii, 3 * once)] {
-        let took = time(&bytes);
+    for (what, bytes, limit) in [("accents", accents, 12), ("ASCII", ascii, 3)] {
+        // The two are timed in turns, and one turn of three within the limit is enough. So neither
+        // a short pause nor other programs that start in the middle make this fail (#593).
+        let turns = [(); 3].map(|()| (time(&small), time(&bytes)));
         assert!(
-            took < limit,
-            "8 MB of {what} took {took:?}, the limit is {limit:?}: all of it is guessed from (#377)"
+            turns.iter().any(|(small, large)| *large < limit * *small),
+            "8 MB of {what} took {limit} times as long as 256 KB with accents, or longer, in each turn \
+             (256 KB, 8 MB): {turns:?}. All of it is guessed from (#377)"
         );
     }
 }

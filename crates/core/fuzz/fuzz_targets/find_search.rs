@@ -65,7 +65,7 @@ fuzz_target!(|input: Input| {
     for hit in m.matches(&input.text) {
         check(&input.text, hit);
     }
-    let _ = m.count(&input.text);
+    let _ = m.count_and_ordinal(&input.text, Some(input.offset));
 
     if let Some(first) = m.find_from(&input.text, input.offset) {
         check(&input.text, first);

@@ -1,7 +1,7 @@
 # Toolbar and menus
 
 Status: accepted
-Issue: #157, #39, #54, #70, #169
+Issue: #157, #39, #54, #70, #169, #259
 
 Two bars at the top of the window: the toolbar with the commands, and below it the controls bar with
 the fonts and the language. There is no menu bar.
@@ -118,3 +118,4 @@ the fonts and the language. There is no menu bar.
 | #292 | The click that closes a dropdown does nothing else, wherever it lands. It presses no button, chooses no tab and opens no other dropdown, and the caret and the selection stay as they are | accepted |
 | #292 | A right-click beside an open dropdown closes it too, and does nothing else. While a dropdown is open, nothing beside it reacts to the pointer: no button lights up, and the wheel does not scroll the text | accepted |
 | #418 | The last row of the text is not drawn over the open list of a dropdown. The fix for #411 does this too | accepted |
+| #259 | A button, a list or a shortcut that only asks the core for something sends the core's own message, so the shell no longer names that command a second time. The app does the same as before | accepted |

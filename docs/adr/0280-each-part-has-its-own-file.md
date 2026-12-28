@@ -1,0 +1,52 @@
+# ADR-0280: Each part of the window and each group of commands has a file of its own
+
+Status: accepted
+Date: 2026-12-28
+Issue: #616
+Governs: crates/core/src/app.rs, crates/iced/src/main.rs, docs/design/code.md
+
+## Context
+
+`crates/core/src/app.rs` and `crates/iced/src/main.rs` held nearly all commands and all parts of the
+window, so almost every change edited one of them, and two changes at the same time got in each other's
+way. `docs/design/code.md` says that length alone is no reason to split, and for that reason #260 left the
+bars, menus and panels in `main.rs`. On 28 December 2026 the maintainer decided otherwise: "the
+application should be modular - so anything which is shared can go into a shared file, but each
+individual thing should go into it's own."
+
+## Decision
+
+Each part of the window, and each group of commands in the core, has a file of its own, with its tests.
+What several of them use is in a shared file.
+
+In the core:
+
+- `app.rs` keeps `State`, `Message`, `Effect`, `update` and `apply`, what several groups use (such as
+  `rewrite` and `title_effect`), and the tests that send every kind of message.
+- The groups are modules in `app/`, private to `app`, so they see the private fields of `State`:
+  `find_bar.rs` (find, replace and go to line), `saving.rs`, `closing.rs` (tabs and quitting),
+  `outside_changes.rs` (changes by other programs) and `text_operations.rs`.
+- `app/test_support.rs` holds the helpers that the tests of several of them use.
+- `apply` has one short line for each message of a group, which calls one function of its module.
+
+In the shell:
+
+- `tab_bar.rs`, `toolbar.rs`, `find_bar.rs`, `status_bar.rs`, `context_menu.rs`, `about.rs`,
+  `questions.rs` and `opening.rs` each hold how their part is drawn, what its messages do, and its tests.
+- `main.rs` keeps the start of the app, `Shell` itself, and handing each message to the right part.
+- The controls that several parts use have a shared file of their own (#261).
+
+## Consequences
+
+The files move one part at a time, one pull request each, and only code moves. A new part or group starts
+in its own file. A group that is added to `app.rs` and not to its own file is a breach of this decision.
+
+Two other ways were looked at.
+
+- Nesting the messages, such as `Message::Find(find_bar::Message)`, so that `apply` has one line for each
+  group. It changes the public interface of the core, so the shell, the fuzz target and the tests would
+  all change with it, and the random tests would have to draw two levels of messages. That is more than a
+  move, and it does not make any file shorter than the move alone does.
+- Methods on the state of a group, such as `FindState::next(text, selection)`, that return what they
+  found and leave the effects to `apply`. Their interface is smaller, but the bodies would have to be
+  written again and `apply` would keep part of each command.

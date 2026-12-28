@@ -30,7 +30,9 @@ If something in the code breaks this list, open an issue for it, unless one alre
 6. **Keep the hard part inside.** If something is difficult, the module deals with it, so that its
    callers do not have to. Do not add a setting where a good default would do.
 7. **Together or apart.** Pieces that share knowledge, or are only ever used together, belong together.
-   Pieces that can be understood alone belong apart.
+   Pieces that can be understood alone belong apart. Each part of the window, and each group of commands
+   in the core, has a file of its own with its tests, and what several of them use is in a shared file,
+   however short it is (ADR-0280).
 8. **Design errors out.** The best error is one that cannot happen, because the operation has a
    sensible meaning in that case too. The rest are handled in as few places as possible.
 9. **Design it twice.** Every larger interface is sketched in two really different ways before one is

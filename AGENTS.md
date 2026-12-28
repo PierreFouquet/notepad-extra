@@ -222,6 +222,11 @@ crates/iced     notepad-iced    thin iced shell: renders State, executes Effects
 - **The shell is thin.** `Shell::dispatch` maps widget messages onto core
   messages, runs effects and keeps one `text_editor::Content` per tab. No
   document logic lives there.
+- **Each part has its own file** ([`docs/design/code.md`](docs/design/code.md) rule 7, ADR-0280):
+  each group of commands in the core and each part of the window, with its tests.
+- **The shell is thin.** `Shell::dispatch` maps widget messages onto core
+  messages, runs effects and keeps one `text_editor::Content` per tab. No
+  document logic lives there.
 - **`Document` owns its text** (`crates/core/src/document.rs`, ADR-0018). The text field is
   private; readers are `content()`, `char_count()`, `word_count()`,
   `line_count()`, `line_start()`, `offset_at()`, `line_col_of()`, `dirty()`.

@@ -242,3 +242,4 @@ Reviewers check that.
 | #265 | A comment on a public item in the core or the syntax crate says what the caller can rely on, not how it works inside (`docs/design/code.md`, "Comments"). What a reader of the body needs moves inside it. Only comments change. No test: as for #206, reviewers check comments | accepted |
 | #157 | All wording is simple, clear and sounds human | accepted |
 | #303 | Write the simplest code that does the whole job, and make it fast. The performance reviewer looks at every change to Rust code or to a dependency | accepted |
+| #616 | Each part of the window and each group of commands in the core has a file of its own, with its tests, and what several of them use is in a shared file (`docs/design/code.md` rule 7, ADR-0280). Only code moves, one part for each pull request. No test: it is a rule that reviewers check | accepted |

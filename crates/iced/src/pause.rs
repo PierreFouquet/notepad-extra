@@ -228,8 +228,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Pause<'_, Message> {
 mod tests {
     use super::PAUSE;
     use crate::keyboard::tests::{App, changed_on_disk, click_at, moved, opened, tap};
+    use crate::large_file::tests::long_line;
     use crate::tests::{keep, overwrite_click, read_as};
-    use crate::{CloseChoice, LARGE_FILE_LINE_BYTES, Message, OverwriteChoice, QuitChoice};
+    use crate::{CloseChoice, Message, OverwriteChoice, QuitChoice};
     use iced::{Event, Point, Vector, window};
     use iced_test::simulator::click;
     use notepad_core::io::NotSaved;
@@ -335,7 +336,7 @@ mod tests {
     }
 
     fn large(name: &str) -> Message {
-        opened(&path(name), &"a".repeat(LARGE_FILE_LINE_BYTES))
+        opened(&path(name), &long_line("a"))
     }
 
     /// The file of the active tab is gone.
@@ -546,7 +547,7 @@ mod tests {
                 with_question(|app| {
                     for name in ["one.txt", "two.txt"] {
                         app.opens(name);
-                        app.send(read_again(app, "a".repeat(LARGE_FILE_LINE_BYTES)));
+                        app.send(read_again(app, long_line("a")));
                     }
                 }),
                 &|app| app.send(Message::LoadConfirmed(0)),
@@ -786,8 +787,7 @@ mod tests {
 
         // With unsaved changes, and without them again.
         let changed: fn(&mut App) = |app| app.send(changed_on_disk(app));
-        let large: fn(&mut App) =
-            |app| app.send(read_again(app, "a".repeat(LARGE_FILE_LINE_BYTES)));
+        let large: fn(&mut App) = |app| app.send(read_again(app, long_line("a")));
         for (ask, button) in [(changed, "Keep mine"), (large, "Load anyway")] {
             let mut app = with_question(|app| {
                 app.send(opened(&path("a.txt"), "text"));

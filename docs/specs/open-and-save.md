@@ -319,9 +319,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   `saving::tests::text_pasted_with_windows_line_endings_is_saved_with_the_files_own`,
   `tests::a_paste_with_windows_line_endings_over_a_selection_is_one_step`,
   `saving::tests::a_document_is_written_with_its_line_ending_and_encoding`,
-  `tests::status_reflects_language_eol_and_encoding_after_load`.
-- Messages: `tests::a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not`,
-  `tests::dismissing_the_error_restores_the_status_row_without_touching_the_doc`,
+  `status_bar::tests::status_reflects_language_eol_and_encoding_after_load`.
+- Messages: `status_bar::tests::a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not`,
+  `status_bar::tests::dismissing_the_error_restores_the_status_row_without_touching_the_doc`,
   `io::tests::write_file_bytes_reports_an_error_when_the_write_itself_fails`.
 - Keys: `shortcuts::tests::letters_with_ctrl_or_cmd_send_their_commands`,
   `shortcuts::tests::shift_picks_the_second_command_of_a_key`.

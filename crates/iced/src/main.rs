@@ -130,6 +130,16 @@ mod controls_bar;
 // The toolbar: the row of buttons at the top of the window.
 mod toolbar;
 
+// The bar for find, replace and go to line (#33).
+mod find_bar;
+use find_bar::FindField;
+
+// The row at the bottom of the window (#37).
+mod status_bar;
+
+// The About panel and the links of the project (#40).
+mod about;
+
 // The questions of the app: how each is drawn, the list of those that are open, and what
 // the answers do (#616).
 mod questions;
@@ -585,33 +595,7 @@ enum Message {
     Escape,
 }
 
-/// The field of the find bar that gets the caret when the bar is opened (#128).
-/// `Ctrl+F`, `Ctrl+H` and `Ctrl+G` open the same bar and differ only in this
-/// (ADR-0164).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FindField {
-    /// The search pattern field (`Ctrl+F`, and the toolbar's **Find** button).
-    Find,
-    /// The replacement field (`Ctrl+H`).
-    Replace,
-    /// The go-to-line field (`Ctrl+G`).
-    GoTo,
-}
-
-impl FindField {
-    const ALL: [FindField; 3] = [FindField::Find, FindField::Replace, FindField::GoTo];
-
-    /// The widget id of this field. [`Shell::find_bar`] puts it on the `text_input`,
-    /// and `dispatch` sets the focus with it. Both take it from here, so they cannot
-    /// differ.
-    fn id(self) -> iced::advanced::widget::Id {
-        iced::advanced::widget::Id::new(match self {
-            FindField::Find => "find-query",
-            FindField::Replace => "find-replacement",
-            FindField::GoTo => "find-goto",
-        })
-    }
-}
+impl FindField {}
 
 /// The user's answer to the close-with-unsaved prompt (#31).
 #[derive(Debug, Clone, Copy)]
@@ -1232,37 +1216,8 @@ impl Shell {
             }
 
             // ---- Find / Replace / Go-to-line (#33) ----
-            // The toolbar button opens the bar or closes it. When it opens the bar, the
-            // caret goes into the find field, as with Ctrl+F (#128, ADR-0164).
-            Message::ToggleFind => {
-                if self.core.find.open {
-                    self.apply_core(core::Message::FindClosed)
-                } else {
-                    self.dispatch(Message::OpenFind(FindField::Find))
-                }
-            }
-            // Open the bar if it is not open yet (#39, ADR-0164), and set the focus in
-            // any case (#128). The focus comes *after* the opening, because the field
-            // has to be there first.
-            Message::OpenFind(field) => {
-                let open = if !self.core.find.open {
-                    self.open_find()
-                } else if field != FindField::GoTo
-                    && let Some(text) = self.selected_in_a_line()
-                    // The text of a match must not replace a regular expression.
-                    && !self.search_selected.contains(&self.core.active_doc().id)
-                {
-                    // A step of its own, so that Undo in the field brings the old text back.
-                    if let Some(edit) = core::diff(self.field_text(FindField::Find), &text) {
-                        self.field_history[FindField::Find as usize].record_alone(edit);
-                        self.replaced = None;
-                    }
-                    self.apply_core(core::Message::FindOpenedWith(text))
-                } else {
-                    Task::none()
-                };
-                Task::batch([open, self.dispatch(Message::GoToField(field))])
-            }
+            Message::ToggleFind => self.toggle_find(),
+            Message::OpenFind(field) => self.open_find_at(field),
             // Escape has closed the bar before this key while the app was busy (#432).
             Message::GoToField(field) if !self.core.find.open => {
                 self.dispatch(Message::OpenFind(field))
@@ -1283,38 +1238,11 @@ impl Shell {
             }
             Message::UndoIn(field) => self.step_in(field, core::History::undo),
             Message::RedoIn(field) => self.step_in(field, core::History::redo),
-            Message::FindNext => {
-                let selection = self.search_from();
-                self.apply_core(core::Message::FindNext { selection })
-            }
-            Message::FindPrev => {
-                let selection = self.search_from();
-                self.apply_core(core::Message::FindPrev { selection })
-            }
-            // The core replaces the text. Its `ApplyEdit` makes the same change in the
-            // buffer (#137). After a single replace, its `RevealRange` then selects the
-            // next match, or the new text if there is none. After replacing all, it
-            // selects what was selected before (#281).
-            Message::ReplaceOne => {
-                let selection = self.search_from();
-                self.replace(core::Message::ReplaceNext { selection })
-            }
-            Message::ReplaceAll => {
-                let selection = self.selection();
-                self.replace(core::Message::ReplaceAll { selection })
-            }
-            Message::GoToSubmit => match self.goto_input.trim().parse::<usize>() {
-                Ok(line) => {
-                    // In text with a `\r`, only the buffer knows the lines. Otherwise the
-                    // core finds the line and says where the caret goes (ADR-0223).
-                    if self.buffers.go_to_line(self.core.active_doc(), line) {
-                        Task::none()
-                    } else {
-                        self.apply_core(core::Message::GoToLine(line))
-                    }
-                }
-                Err(_) => Task::none(), // not a number: do nothing
-            },
+            Message::FindNext => self.find_next(),
+            Message::FindPrev => self.find_prev(),
+            Message::ReplaceOne => self.replace_one(),
+            Message::ReplaceAll => self.replace_all(),
+            Message::GoToSubmit => self.submit_go_to(),
 
             Message::SetLanguage(label) => self.pick_language(label),
 
@@ -1338,14 +1266,7 @@ impl Shell {
             }
 
             // ---- About dialog + external links (#40) ----
-            Message::ToggleAbout => {
-                let msg = if self.core.about_open() {
-                    core::Message::AboutClosed
-                } else {
-                    core::Message::AboutOpened
-                };
-                self.apply_core(msg)
-            }
+            Message::ToggleAbout => self.toggle_about(),
             // The link has been opened, or could not be. Either way there is nothing to
             // do (see `Message::LinkOpened`).
             Message::LinkOpened => Task::none(),
@@ -1637,134 +1558,6 @@ impl Shell {
         self.buffers.selection(self.core.active_doc())
     }
 
-    /// The current match, if it is still what is selected in the editor.
-    fn selected_match(&self) -> Option<core::find::Match> {
-        let current = self.core.find.current?;
-        let doc = self.core.active_doc();
-        self.buffers
-            .is_selected(doc, current.start, current.end)
-            .then_some(current)
-    }
-
-    /// Where a search starts (#231). A match that is still selected is given exactly, also
-    /// if it begins or ends inside a `\r\n`, where the caret cannot be.
-    fn search_from(&self) -> (usize, usize) {
-        self.selected_match()
-            .map_or_else(|| self.selection(), |m| (m.start, m.end))
-    }
-
-    /// The text that is selected in the editor, if it is within one line.
-    fn selected_in_a_line(&self) -> Option<String> {
-        self.active_editor()
-            .selection()
-            .filter(|sel| !sel.is_empty() && !sel.contains('\n'))
-    }
-
-    /// Open the find bar. If text within one line is selected, it becomes the search
-    /// text (#97 item 1). A selection over several lines, or none, leaves the field as
-    /// it is. Opening the bar never moves the caret in the editor (item 2, ADR-0129).
-    /// What was typed into the fields before can no longer be undone (#224).
-    fn open_find(&mut self) -> Task<Message> {
-        self.field_history = Default::default();
-        self.replaced = None;
-        let msg = match self.selected_in_a_line() {
-            Some(sel) => core::Message::FindOpenedWith(sel),
-            None => core::Message::FindOpened,
-        };
-        self.apply_core(msg)
-    }
-
-    /// The text in a field of the find bar.
-    fn field_text(&self, field: FindField) -> &str {
-        match field {
-            FindField::Find => &self.core.find.query,
-            FindField::Replace => &self.core.find.replacement,
-            FindField::GoTo => &self.goto_input,
-        }
-    }
-
-    /// Put `text` into a field of the find bar. A new search text is searched for.
-    fn set_field(&mut self, field: FindField, text: String) -> Task<Message> {
-        self.replaced = None;
-        match field {
-            FindField::Find => self.apply_core(core::Message::FindQueryChanged(text)),
-            FindField::Replace => self.apply_core(core::Message::ReplaceTextChanged(text)),
-            FindField::GoTo => {
-                self.goto_input = text;
-                Task::none()
-            }
-        }
-    }
-
-    /// The user has changed a field of the find bar to `text`. This can be undone there
-    /// (#224).
-    fn typed_into(&mut self, field: FindField, text: String) -> Task<Message> {
-        let old = self.field_text(field).to_owned();
-        let history = &mut self.field_history[field as usize];
-        if let Some(edit) = history.diff_as_typed(&old, &text) {
-            history.record(edit);
-        }
-        self.set_field(field, text)
-    }
-
-    /// Replace one match or all, as `message` says, and add the step to
-    /// [`Shell::replaced`].
-    fn replace(&mut self, message: core::Message) -> Task<Message> {
-        let one = matches!(message, core::Message::ReplaceNext { .. });
-        let [before, _] = self.core.active_doc().next_steps();
-        // `apply_core` clears `replaced`, because the new step is not in it yet.
-        let row = self.replaced.clone();
-        let task = self.apply_core(message);
-        let doc = self.core.active_doc();
-        // Without a match there is no new step.
-        if let [Some(step), _] = doc.next_steps()
-            && before != Some(step)
-        {
-            let first = row.map_or(step, |(_, steps)| *steps.start());
-            self.replaced = Some((doc.id, first..=step));
-            // After the last match, what `Replace` has put in stays selected. It is no
-            // match, but the user has not selected it (#547).
-            if one {
-                self.search_selected.insert(doc.id);
-            }
-        }
-        task
-    }
-
-    /// Whether the next undo and the next redo in the document are for a replacement in
-    /// [`Shell::replaced`].
-    fn next_is_replacement(&self) -> [bool; 2] {
-        let doc = self.core.active_doc();
-        doc.next_steps().map(|next| match (&self.replaced, next) {
-            (Some((tab, steps)), Some(step)) => *tab == doc.id && steps.contains(&step),
-            _ => false,
-        })
-    }
-
-    /// Undo or redo one step in a field of the find bar (#224). `step` says which. The
-    /// caret goes behind what changed, as in the text (ADR-0025).
-    fn step_in(
-        &mut self,
-        field: FindField,
-        step: fn(&mut core::History) -> Option<core::Edit>,
-    ) -> Task<Message> {
-        let Some(edit) = step(&mut self.field_history[field as usize]) else {
-            return Task::none();
-        };
-        let mut text = self.field_text(field).to_owned();
-        // A step that does not fit must not end the app.
-        if text.get(edit.at..edit.at + edit.removed.len()) != Some(&edit.removed) {
-            return Task::none();
-        }
-        edit.apply(&mut text);
-        // The field counts what a reader would call characters, and not bytes.
-        let caret = text_input::Value::new(&text[..edit.at + edit.inserted.len()]).len();
-        Task::batch([
-            self.set_field(field, text),
-            iced::widget::operation::move_cursor_to(field.id(), caret),
-        ])
-    }
-
     /// Carry out one [`Effect`] from the core. `by_itself` is for a question, see
     /// [`Shell::ask`].
     fn run_effect(&mut self, effect: Effect, by_itself: bool) -> Task<Message> {
@@ -1852,13 +1645,6 @@ impl Shell {
                 })
             }
         }
-    }
-
-    /// What the status bar shows for the active document (#37, #55). [`Shell::update`]
-    /// has worked it out after the last message ([`Buffers::readouts`]). This only reads it,
-    /// so `view` may call it on every frame (#126).
-    fn status(&self) -> &core::StatusBar {
-        &self.readouts.status
     }
 
     /// Run `op` on what is selected in the editor. What it changes if nothing is, the core
@@ -1962,87 +1748,7 @@ impl Shell {
         let menu_open = menu.is_some();
         let editor = float(editor.into(), menu.into_iter().collect());
 
-        let status: Element<'_, Message> = match &self.error {
-            // A read or save error takes the place of the status bar, with a `×` to
-            // close it (#97 item 7, ADR-0166). An edit closes it too (see
-            // `Message::Edit` in `dispatch`).
-            Some(e) => {
-                let bar = row![
-                    chrome.text(format!("Error: {e}")).width(Fill),
-                    chrome
-                        .button("\u{00d7}", theme::ghost(t))
-                        .on_press(Message::DismissError),
-                ];
-                pause(e, bar.spacing(16).align_y(iced::Alignment::Center))
-            }
-            None => {
-                let s = self.status();
-                // On the left: where the caret is, how much is selected, and how large
-                // the document is.
-                //
-                // "Sel n" is only shown when something is selected (#97 item 8,
-                // ADR-0059). For an empty selection `core::status` gives 0, and the
-                // check below relies on that.
-                let mut cells: Vec<String> = vec![format!("Ln {}, Col {}", s.line, s.column)];
-                if s.selection > 0 {
-                    cells.push(format!("Sel {}", s.selection));
-                }
-                cells.push(format!("{} chars", s.chars));
-                cells.push(format!("{} words", s.words));
-                cells.push(format!("{} lines", s.lines));
-                let left_chars: usize = cells.iter().map(|c| c.chars().count()).sum();
-                let left_cells = cells.len();
-                let mut left = row![].spacing(16);
-                for c in cells {
-                    left = left.push(chrome.text(c));
-                }
-                // On the right: the language, the line endings, and two dropdowns for
-                // the encoding (#50, ADR-0038). The first one shows the document's
-                // encoding. Choosing another *converts*: the next save writes that one,
-                // unless characters would be lost. The detected encoding may be a rare
-                // one that is not in the list, but it is shown all the same, so this is
-                // never empty. The second one, "Reopen as…", reads the file again in
-                // the chosen encoding, if its bytes are valid in it. It never shows a
-                // choice.
-                let mode = container(chrome.text(s.language).size(11))
-                    .padding([1, 9])
-                    .style(theme::pill(t));
-                let right = row![
-                    mode,
-                    chrome.text(s.eol),
-                    chrome.dropdown(pick_list(encoding_options(), Some(&s.encoding), |label| {
-                        Message::Core(core::Message::SetEncoding(label))
-                    })),
-                    chrome.dropdown(
-                        pick_list(encoding_options(), None::<String>, |label| Message::Core(
-                            core::Message::ReopenAs(label)
-                        ))
-                        .placeholder("Reopen as…"),
-                    ),
-                ]
-                .spacing(16)
-                .align_y(iced::Alignment::Center);
-                // Estimate how wide both groups are. If they fit, they share one row,
-                // with the right group at the far end. If the window is too narrow, the
-                // right group with its dropdowns gets its own line (ADR-0056). The
-                // 24 is about the padding of the status bar itself.
-                let est_left = left_chars as f32 * 7.0 + 16.0 * left_cells.saturating_sub(1) as f32;
-                let est_right =
-                    s.language.chars().count() as f32 * 6.0 + 20.0 + 34.0 + 130.0 + 150.0 + 48.0;
-                if est_left + est_right + 24.0 <= self.window_width.max(1.0) {
-                    row![left, Space::new().width(Fill), right]
-                        .align_y(iced::Alignment::Center)
-                        .into()
-                } else {
-                    column![
-                        left,
-                        row![Space::new().width(Fill), right].align_y(iced::Alignment::Center),
-                    ]
-                    .spacing(4)
-                    .into()
-                }
-            }
-        };
+        let status = self.status_bar(chrome);
 
         let controls = self.controls_bar(chrome);
 
@@ -2079,17 +1785,7 @@ impl Shell {
             Space::new().into()
         };
         let content = column![
-            toolbar,
-            controls,
-            chrome_sep,
-            tabs,
-            questions,
-            find_bar,
-            editor,
-            container(status)
-                .width(Fill)
-                .padding([4, 12])
-                .style(theme::status_bar(t)),
+            toolbar, controls, chrome_sep, tabs, questions, find_bar, editor, status,
         ]
         .width(Fill)
         .height(Fill);
@@ -2214,162 +1910,6 @@ impl Shell {
             })
             .into()
     }
-
-    /// The About panel (#40): the name and version of the app, its licence, the licences
-    /// of its libraries and the links of the project. The version is
-    /// `NOTEPAD_EXTRA_VERSION`, which `build.rs` takes from `[workspace.package]`, so it
-    /// needs no network. A link sends [`core::Message::OpenUrl`]. The core checks the
-    /// URL, and only then asks the shell to give it to the system's browser
-    /// ([`core::io::open_external`]). The app itself never uses the network.
-    ///
-    /// This is a panel in the window, not a native dialog (ADR-0007).
-    fn about_panel(&self) -> Element<'_, Message> {
-        let chrome = self.chrome();
-        let t = chrome.tokens;
-        let heading = format!("{APP_NAME} {}", env!("NOTEPAD_EXTRA_VERSION"));
-        let card = container(
-            column![
-                chrome.text(heading).size(20),
-                chrome.text(LICENSE),
-                row![
-                    chrome
-                        .button("Homepage", theme::ghost(t))
-                        .on_press(Message::Core(core::Message::OpenUrl(
-                            HOMEPAGE_URL.to_string()
-                        ))),
-                    chrome
-                        .button("License", theme::ghost(t))
-                        .on_press(Message::Core(core::Message::OpenUrl(
-                            LICENSE_URL.to_string()
-                        ))),
-                    chrome
-                        .button("Third-party licenses", theme::ghost(t))
-                        // Unpacked on the click, and not each time the panel is drawn.
-                        .on_press_with(|| {
-                            Message::Core(core::Message::LicencesOpened(licences::text()))
-                        }),
-                    chrome
-                        .button("Report an issue", theme::ghost(t))
-                        .on_press(Message::Core(core::Message::OpenUrl(
-                            ISSUES_URL.to_string()
-                        ))),
-                    chrome
-                        .button("Close", theme::accent(t))
-                        .on_press(Message::Core(core::Message::AboutClosed)),
-                ]
-                .spacing(8)
-                .wrap(),
-            ]
-            .spacing(8),
-        )
-        .padding(16)
-        .style(theme::card(t));
-        // In the middle of the window. `view` puts a layer behind it that dims the rest
-        // and closes the panel on a click beside it (#40). `opaque` keeps a click on the
-        // panel from getting there (#293).
-        container(opaque(card)).center(Fill).into()
-    }
-
-    /// The bar for find, replace and go to line, shown while `find.open`. Everything it
-    /// shows comes from the core, except the text of the go-to-line field.
-    fn find_bar(&self) -> Element<'_, Message> {
-        let find = &self.core.find;
-        let chrome = self.chrome();
-        let t = chrome.tokens;
-
-        let readout = if let Some(err) = &find.error {
-            format!("\u{26a0} {err}")
-        } else if find.query.is_empty() {
-            String::new()
-        } else if find.count == 0 {
-            "No matches".to_string()
-        } else if find.ordinal > 0 {
-            format!("{} / {}", find.ordinal, find.count)
-        } else {
-            format!("{} matches", find.count)
-        };
-
-        let find_row = row![
-            chrome
-                .input("Find", &find.query)
-                .id(FindField::Find.id())
-                .on_input(Message::FindQueryChanged)
-                .on_submit(Message::FindNext)
-                .width(Length::Fixed(220.0)),
-            chrome
-                .button("Prev", theme::btn(t))
-                .on_press(Message::FindPrev),
-            chrome
-                .button("Next", theme::btn(t))
-                .on_press(Message::FindNext),
-            option_button(
-                "Aa",
-                find.options.case_sensitive,
-                FindOption::CaseSensitive,
-                chrome,
-            ),
-            option_button("W", find.options.whole_word, FindOption::WholeWord, chrome),
-            option_button(".*", find.options.regex, FindOption::Regex, chrome),
-            chrome.text(readout),
-            chrome
-                .button("\u{00d7}", theme::ghost(t))
-                .on_press(Message::Core(core::Message::FindClosed)),
-        ]
-        .spacing(6)
-        .align_y(iced::Alignment::Center);
-
-        let replace_row = row![
-            chrome
-                .input("Replace with", &find.replacement)
-                .id(FindField::Replace.id())
-                .on_input(Message::ReplaceQueryChanged)
-                .on_submit(Message::ReplaceOne)
-                .width(Length::Fixed(220.0)),
-            chrome
-                .button("Replace", theme::btn(t))
-                .on_press(Message::ReplaceOne),
-            chrome
-                .button("All", theme::btn(t))
-                .on_press(Message::ReplaceAll),
-            chrome.text("Go to line:"),
-            chrome
-                .input("n", &self.goto_input)
-                .id(FindField::GoTo.id())
-                .on_input(Message::GoToInputChanged)
-                .on_submit(Message::GoToSubmit)
-                .width(Length::Fixed(70.0)),
-            chrome
-                .button("Go", theme::btn(t))
-                .on_press(Message::GoToSubmit),
-        ]
-        .spacing(6)
-        .align_y(iced::Alignment::Center);
-
-        // The bar is on the right, a few pixels from the edge (#70). It is part of the
-        // layout and does not float over the editor (ADR-0165).
-        container(
-            container(column![find_row, replace_row].spacing(6))
-                .padding(10)
-                .style(theme::card(t)),
-        )
-        .width(Fill)
-        .align_x(iced::alignment::Horizontal::Right)
-        .padding([0, 8])
-        .into()
-    }
-}
-
-/// The button for a search option (#70), in the accent colour while the option is on
-/// and plain while it is off.
-fn option_button<'a>(
-    label: &'a str,
-    active: bool,
-    option: FindOption,
-    chrome: Chrome,
-) -> iced::widget::Button<'a, Message> {
-    chrome
-        .button(label, theme::toggle(chrome.tokens, active))
-        .on_press(Message::Core(core::Message::FindOptionToggled(option)))
 }
 
 // ---- Language picker (#32) ------------------------------------------------
@@ -2384,18 +1924,6 @@ fn group_header(name: &str) -> String {
 /// Headings begin with the `──` from [`group_header`], and no syntax name does.
 fn is_group_header(label: &str) -> bool {
     label.starts_with("──")
-}
-
-/// The entries of the two encoding pickers (#50), built once from the core's list, so
-/// that the two lists cannot differ. `pick_list` wants its own `String`s.
-fn encoding_options() -> &'static [String] {
-    static OPTS: OnceLock<Vec<String>> = OnceLock::new();
-    OPTS.get_or_init(|| {
-        core::encoding::options()
-            .iter()
-            .map(|s| (*s).to_string())
-            .collect()
-    })
 }
 
 /// Move the card of a menu `by` so much, and lift it above the whole window. There it is
@@ -2445,17 +1973,6 @@ fn float<'a>(under: Element<'a, Message>, over: Vec<Element<'a, Message>>) -> El
 
 /// The display name in the About panel (#40) and of the two iced themes.
 const APP_NAME: &str = "Notepad Extra";
-/// The licence of the project, shown in the About panel. The crate metadata and the
-/// packaging `metainfo.xml` name the same one.
-const LICENSE: &str = "GPL-3.0-or-later";
-/// The project homepage, opened from the About panel (#40).
-const HOMEPAGE_URL: &str = "https://github.com/PierreFouquet/notepad-extra";
-/// The project issue tracker, opened from the About panel (#40).
-const ISSUES_URL: &str = "https://github.com/PierreFouquet/notepad-extra/issues";
-/// The full text of the licence (the `LICENSE` file of the repository), opened from the
-/// About panel (#40).
-const LICENSE_URL: &str = "https://github.com/PierreFouquet/notepad-extra/blob/main/LICENSE";
-
 /// In a test no file picker opens on the screen. A test that plays one sends the message
 /// with its answer itself.
 async fn pick_open() -> Option<PathBuf> {
@@ -2492,7 +2009,6 @@ mod tests {
     //! Tests of the shell without a window or a GPU: they send messages and check the
     //! state.
     use super::*;
-    use crate::keyboard::tests::{App, opened};
     use crate::large_file::tests::{long_line, many_lines};
     #[cfg(unix)]
     use crate::saving::write_document;
@@ -2839,43 +2355,6 @@ mod tests {
         assert_eq!(shell.error.as_deref(), Some("boom"));
     }
 
-    #[test]
-    fn a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not() {
-        // The error banner covers the status bar. The next *real* edit closes it, so
-        // that Ln/Col and the rest are back. Only moving the caret leaves it open (#97
-        // item 7).
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(file_read("/tmp/nope", Err("boom".to_string())));
-        assert_eq!(shell.error.as_deref(), Some("boom"));
-
-        // Moving the caret is no edit, so the banner has to stay.
-        let _ = shell.update(Message::Edit(text_editor::Action::Move(
-            text_editor::Motion::Right,
-        )));
-        assert_eq!(
-            shell.error.as_deref(),
-            Some("boom"),
-            "a non-edit action must not clear the banner"
-        );
-
-        // After a real edit the banner has to be gone.
-        let _ = shell.update(Message::Edit(paste("typed")));
-        assert!(shell.error.is_none(), "an edit clears the banner");
-    }
-
-    #[test]
-    fn dismissing_the_error_restores_the_status_row_without_touching_the_doc() {
-        // The `×` closes the banner at once (#97 item 7), and leaves the text alone.
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("keep me")));
-        let _ = shell.update(file_read("/tmp/nope", Err("boom".to_string())));
-        assert_eq!(shell.error.as_deref(), Some("boom"));
-
-        let _ = shell.update(Message::DismissError);
-        assert!(shell.error.is_none(), "dismiss clears the banner");
-        assert_eq!(shell.active_editor().text().trim_end(), "keep me");
-    }
-
     // ---- Editor context menu (#97 item 3) ----
     // Opening the menu with a real mouse is not tested (ADR-0161). What its messages do
     // is tested here: the edits in the buffer, and whether the menu is open. Reading
@@ -3097,467 +2576,6 @@ mod tests {
 
     // ---- Find / Replace / Go-to-line (#33) ----
 
-    #[test]
-    fn toggling_find_opens_and_closes_the_bar() {
-        let (mut shell, _) = Shell::new();
-        assert!(!shell.core.find.open);
-        let _ = shell.update(Message::ToggleFind);
-        assert!(shell.core.find.open);
-        let _ = shell.update(Message::ToggleFind);
-        assert!(!shell.core.find.open);
-    }
-
-    #[test]
-    fn find_query_selects_the_match_in_the_editor() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("foo bar foo")));
-        let _ = shell.update(Message::ToggleFind);
-        let _ = shell.update(Message::FindQueryChanged("foo".into()));
-        assert_eq!(shell.core.find.count, 2);
-        // The `RevealRange` effect has selected the first match in the widget.
-        assert_eq!(shell.active_editor().selection().as_deref(), Some("foo"));
-        // Find Next selects the second one.
-        let _ = shell.update(Message::FindNext);
-        assert_eq!(shell.active_editor().selection().as_deref(), Some("foo"));
-        assert_eq!(shell.core.find.current.map(|m| m.start), Some(8));
-    }
-
-    /// The first line of the active tab that is on the screen. The caret moves there.
-    fn first_line_in_view(app: &mut App) -> usize {
-        let editor = app.shell.active_editor_mut();
-        editor.perform(text_editor::Action::Click(Point::new(5.0, 5.0)));
-        editor.cursor().position.line
-    }
-
-    /// `Next` scrolls back to a match that is still selected, if it is the only one (#284).
-    #[test]
-    fn find_next_scrolls_back_to_the_only_match() {
-        let mut app = App::start();
-        let text = format!("needle\n{}", "short\n".repeat(200));
-        app.send(Message::Edit(paste(&text)));
-        app.send(Message::ToggleFind);
-        app.send(Message::FindQueryChanged("needle".into()));
-        app.send(Message::Edit(text_editor::Action::Scroll { lines: 100 }));
-        app.send(Message::FindNext);
-        assert_eq!(first_line_in_view(&mut app), 0);
-    }
-
-    /// `Go` scrolls back to the line that the caret is in, whatever ends the lines (#605).
-    #[test]
-    fn go_to_line_scrolls_back_to_the_line_of_the_caret() {
-        for ending in ["\n", "\r"] {
-            let mut app = App::start();
-            app.send(opened(
-                "/tmp/lines.txt",
-                &format!("short{ending}").repeat(200),
-            ));
-            app.send(Message::Edit(text_editor::Action::Scroll { lines: 100 }));
-            app.send(Message::GoToInputChanged("1".into()));
-            app.send(Message::GoToSubmit);
-            assert_eq!(first_line_in_view(&mut app), 0, "{ending:?}");
-        }
-    }
-
-    /// A field of the find bar makes the same steps as the text (#426).
-    #[test]
-    fn a_word_typed_in_a_field_before_the_same_letters_is_one_step() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::OpenFind(FindField::Find));
-        let _ = shell.update(Message::FindQueryChanged("The cat sat.".into()));
-        // The space of ` so` goes in front of the space that is there.
-        for typed in ["The cat  sat.", "The cat s sat.", "The cat so sat."] {
-            let _ = shell.update(Message::FindQueryChanged(typed.into()));
-        }
-        let _ = shell.update(Message::UndoIn(FindField::Find));
-        assert_eq!(shell.core.find.query, "The cat sat.");
-    }
-
-    /// The caret cannot be inside a `\r\n`, so by the selection alone `Prev` found the same
-    /// match there again and again (#231).
-    #[test]
-    fn next_and_prev_get_past_a_match_inside_a_two_byte_ending() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste_exactly("a\r\nb")));
-        let _ = shell.update(Message::Core(core::Message::FindOptionToggled(
-            core::FindOption::Regex,
-        )));
-        let _ = shell.update(Message::FindQueryChanged("x*".into()));
-        for (step, want) in [
-            (Message::FindNext, [4, 0, 1, 2, 3]),
-            (Message::FindPrev, [2, 1, 0, 4, 3]),
-        ] {
-            let starts = [(); 5].map(|()| {
-                let _ = shell.update(step.clone());
-                shell.core.find.current.expect("a match").start
-            });
-            assert_eq!(starts, want, "{step:?}");
-        }
-        // `Replace` takes the match exactly too: the empty one between `\r` and `\n`.
-        while shell.core.find.current.expect("a match").start != 2 {
-            let _ = shell.update(Message::FindNext);
-        }
-        let _ = shell.update(Message::ReplaceQueryChanged("X".into()));
-        let _ = shell.update(Message::ReplaceOne);
-        assert_eq!(shell.core.active_doc().content(), "a\rX\nb");
-    }
-
-    /// With the caret behind a match that is no longer selected, `Prev` finds that match.
-    #[test]
-    fn prev_finds_the_match_before_the_caret_if_it_is_not_selected_any_more() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("foo bar foo")));
-        let _ = shell.update(Message::FindQueryChanged("foo".into()));
-        let _ = shell.update(Message::FindNext);
-        let _ = shell.update(Message::FindNext);
-        assert_eq!(shell.selection(), (8, 11), "the second match");
-        let right = text_editor::Action::Move(text_editor::Motion::Right);
-        let _ = shell.update(Message::Edit(right));
-        assert_eq!(shell.selection(), (11, 11));
-        let _ = shell.update(Message::FindPrev);
-        assert_eq!(shell.selection(), (8, 11));
-    }
-
-    #[test]
-    fn go_to_line_moves_the_editor_cursor() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("one\ntwo\nthree")));
-        let _ = shell.update(Message::GoToInputChanged("2".into()));
-        let _ = shell.update(Message::GoToSubmit);
-        let cursor = shell.active_editor().cursor();
-        assert_eq!(cursor.position.line, 1); // 0-based → line 2
-        assert_eq!(cursor.position.column, 0);
-    }
-
-    #[test]
-    fn non_numeric_go_to_input_is_ignored() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("a\nb")));
-        let _ = shell.update(Message::GoToInputChanged("not-a-number".into()));
-        let _ = shell.update(Message::GoToSubmit); // must not panic
-        assert_eq!(caret_of(shell.active_editor()), ((1, 1), None));
-    }
-
-    #[test]
-    fn replace_one_rewrites_the_buffer_and_reselects() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("ab ab ab")));
-        let _ = shell.update(Message::ToggleFind);
-        let _ = shell.update(Message::FindQueryChanged("ab".into()));
-        let _ = shell.update(Message::ReplaceQueryChanged("X".into()));
-        let _ = shell.update(Message::ReplaceOne);
-        assert_eq!(shell.core.active_doc().content(), "X ab ab");
-        assert_eq!(shell.active_editor().text().trim_end(), "X ab ab");
-        // The editor has the new text, and the next match is selected.
-        assert_eq!(shell.active_editor().selection().as_deref(), Some("ab"));
-    }
-
-    #[test]
-    fn replace_all_rewrites_every_match() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("ab ab ab")));
-        let _ = shell.update(Message::ToggleFind);
-        let _ = shell.update(Message::FindQueryChanged("ab".into()));
-        let _ = shell.update(Message::ReplaceQueryChanged("X".into()));
-        let _ = shell.update(Message::ReplaceAll);
-        assert_eq!(shell.active_editor().text().trim_end(), "X X X");
-        assert_eq!(shell.core.find.count, 0);
-    }
-
-    /// A shell with a file that holds `text`, in which the find bar has searched for `query`
-    /// and is to write `replacement` in its place.
-    fn shell_to_replace(text: &str, query: &str, replacement: &str) -> Shell {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(file_read("/tmp/replace.txt", read_as(text)));
-        let _ = shell.update(Message::ToggleFind);
-        let _ = shell.update(Message::FindQueryChanged(query.into()));
-        let _ = shell.update(Message::ReplaceQueryChanged(replacement.into()));
-        shell
-    }
-
-    #[test]
-    fn replacing_all_leaves_nothing_selected_of_the_match_that_was() {
-        // Regression (#281): the search selects the first match. After replacing all, that
-        // selection went on to the last change, or its first letters were still selected.
-        for (text, query, replacement) in [
-            ("pear\napple\n\nfig\npear\ncherry", "pear", "kiwi"),
-            ("pear\napple\n\nfig\npear\ncherry", "pear", "fig"),
-            // The letters that stay the same are not part of the edit.
-            ("foo bar foo", "foo", "foobar"),
-            ("one pear", "pear", "kiwi"),
-        ] {
-            let mut shell = shell_to_replace(text, query, replacement);
-            assert_eq!(shell.active_editor().selection().as_deref(), Some(query));
-            let _ = shell.update(Message::ReplaceAll);
-            assert_eq!(
-                shell.active_editor().text(),
-                text.replace(query, replacement)
-            );
-            // The caret was behind the match, and is behind what took its place.
-            let caret = (0, text.find(query).unwrap() + replacement.len());
-            assert_eq!(caret_of(shell.active_editor()), (caret, None), "{text:?}");
-        }
-    }
-
-    #[test]
-    fn replacing_all_keeps_the_same_text_selected() {
-        // Regression (#331): what was selected with a double or triple click was only
-        // selected from the clicked place on, or not at all. And with a change above and
-        // below it (#281), any selection was gone, and the view went to the last change.
-        use text_editor::{Action::Select, Motion};
-        let selections = [
-            (vec![CLICK_SELECTIONS[0].clone()], "two"),
-            (vec![CLICK_SELECTIONS[1].clone()], "foo one two three"),
-            (
-                vec![CLICK_SELECTIONS[0].clone(), Select(Motion::End)],
-                "two three",
-            ),
-            (vec![Select(Motion::Right), Select(Motion::Right)], "wo"),
-            (vec![Select(Motion::Home)], "foo one t"),
-        ];
-        for text in [
-            "foo\nfoo one two three\nfoo",
-            "foo\rfoo one two three\rfoo",
-            "\nfoo one two three\n",
-        ] {
-            for replacement in ["x", "longer"] {
-                for (actions, selected) in &selections {
-                    let mut shell = shell_to_replace(text, "foo", replacement);
-                    shell.active_editor_mut().move_to(Cursor {
-                        position: Position { line: 1, column: 9 },
-                        selection: None,
-                    });
-                    for action in actions {
-                        let _ = shell.update(Message::Edit(action.clone()));
-                    }
-                    assert_eq!(
-                        shell.active_editor().selection().as_deref(),
-                        Some(*selected)
-                    );
-                    let _ = shell.update(Message::ReplaceAll);
-                    assert_eq!(
-                        shell.active_editor().selection(),
-                        Some(selected.replace("foo", replacement)),
-                        "{actions:?} in {text:?}"
-                    );
-                    // The caret stays at the end where it was.
-                    let (caret, anchor) = caret_of(shell.active_editor());
-                    let backwards = matches!(actions[..], [Select(Motion::Home)]);
-                    assert_eq!(Some(caret) < anchor, backwards, "{actions:?}");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn replacing_all_leaves_the_caret_at_its_end_of_a_clicked_selection() {
-        // After a triple click the caret is where the user clicked, which can be the start of
-        // what is selected. That does not make the selection a backwards one.
-        use text_editor::{Action, Motion};
-        for (click, actions, caret, anchor) in [
-            ((1, 0), vec![Action::SelectLine], (1, 13), (1, 0)),
-            ((1, 0), vec![Action::SelectWord], (1, 3), (1, 0)),
-            // Upwards from the end of the word, so the caret is at the start.
-            (
-                (2, 5),
-                vec![Action::SelectWord, Action::Select(Motion::Up)],
-                (1, 7),
-                (2, 4),
-            ),
-        ] {
-            let mut shell = shell_to_replace("foo\none two three\none two three\nfoo", "foo", "x");
-            let (line, column) = click;
-            shell.active_editor_mut().move_to(Cursor {
-                position: Position { line, column },
-                selection: None,
-            });
-            for action in &actions {
-                let _ = shell.update(Message::Edit(action.clone()));
-            }
-            let selected = shell.active_editor().selection();
-            let _ = shell.update(Message::ReplaceAll);
-            assert_eq!(shell.active_editor().selection(), selected, "{actions:?}");
-            assert_eq!(
-                caret_of(shell.active_editor()),
-                (caret, Some(anchor)),
-                "{actions:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn toggling_a_search_option_reaches_the_core() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("Foo foo")));
-        let _ = shell.update(Message::ToggleFind);
-        let _ = shell.update(Message::FindQueryChanged("foo".into()));
-        assert_eq!(shell.core.find.count, 2); // case-insensitive
-        let _ = shell.update(Message::Core(core::Message::FindOptionToggled(
-            FindOption::CaseSensitive,
-        )));
-        assert_eq!(shell.core.find.count, 1);
-    }
-
-    #[test]
-    fn opening_find_prefills_from_a_single_line_selection() {
-        // When the find bar opens, text selected within one line becomes the search
-        // text (#97 item 1). The search then covers the whole document, not just the
-        // selection. Nothing has been searched for before, so the "foo" in the field
-        // can only come from the selection.
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("foo bar foo")));
-        let _ = shell.update(Message::Edit(text_editor::Action::Move(
-            text_editor::Motion::Home,
-        )));
-        for _ in 0..3 {
-            let _ = shell.update(Message::Edit(text_editor::Action::Select(
-                text_editor::Motion::Right,
-            )));
-        }
-        assert_eq!(shell.active_editor().selection().as_deref(), Some("foo"));
-        assert!(shell.core.find.query.is_empty(), "no query before opening");
-        let _ = shell.update(Message::ToggleFind);
-        assert!(shell.core.find.open);
-        // The text in the field comes from the selection...
-        assert_eq!(shell.core.find.query, "foo");
-        // ...and every occurrence counts, not just the selected one.
-        assert_eq!(shell.core.find.count, 2);
-        // Opening the bar has selected no other match (item 2).
-        assert!(shell.core.find.current.is_none());
-    }
-
-    #[test]
-    fn opening_find_takes_over_a_double_clicked_word() {
-        // Regression (#220): the search text was not the word.
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("foo bar foo")));
-        shell.active_editor_mut().move_to(Cursor {
-            position: Position { line: 0, column: 5 },
-            selection: None,
-        });
-        let _ = shell.update(Message::Edit(text_editor::Action::SelectWord));
-        let _ = shell.update(Message::ToggleFind);
-        assert_eq!(shell.core.find.query, "bar");
-        assert_eq!(shell.core.find.count, 1);
-    }
-
-    /// A double-click on the match that is selected selects it once more. That is what the
-    /// user wants to search for now, also instead of a regular expression (#231, #307).
-    #[test]
-    fn ctrl_f_and_ctrl_h_take_over_a_double_click_on_the_match_and_not_the_match_alone() {
-        use text_editor::Action;
-        let click = || Action::Click(iced::Point::ORIGIN);
-        let open = |shell: &mut Shell, field| {
-            let _ = shell.update(Message::OpenFind(field));
-            shell.core.find.query.clone()
-        };
-        for (actions, query) in [
-            (vec![], "d.g"),
-            (vec![click(), Action::SelectWord], "dog"),
-            (vec![Action::SelectWord, Action::Scroll { lines: 1 }], "dog"),
-            // After the click somewhere else, the user selects the match again, by dragging.
-            (vec![click()], "dog"),
-        ] {
-            // Ctrl+H goes by the same rule as Ctrl+F (#508).
-            for field in [FindField::Find, FindField::Replace] {
-                let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");
-                let _ = shell.update(Message::Core(core::Message::FindOptionToggled(
-                    FindOption::Regex,
-                )));
-                let on_the_match = shell.active_editor().cursor();
-                for action in &actions {
-                    let _ = shell.update(Message::Edit(action.clone()));
-                }
-                shell.active_editor_mut().move_to(on_the_match);
-                let selected = shell.active_editor().selection();
-                assert_eq!(selected.as_deref(), Some("dog"), "{actions:?}");
-                assert_eq!(
-                    open(&mut shell, field),
-                    query,
-                    "{field:?} after {actions:?}"
-                );
-            }
-        }
-
-        // It still is after another tab, whatever was clicked or searched for there.
-        for (in_the_other_tab, query) in [
-            (vec![], "d.g"),
-            (vec![Message::Edit(Action::SelectWord)], "d.g"),
-            (vec![Message::FindQueryChanged("c.w".into())], "c.w"),
-        ] {
-            for field in [FindField::Find, FindField::Replace] {
-                let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");
-                let _ = shell.update(Message::Core(core::Message::FindOptionToggled(
-                    FindOption::Regex,
-                )));
-                let _ = shell.update(Message::FindNext);
-                let _ = shell.update(Message::Core(core::Message::NewTab));
-                for message in &in_the_other_tab {
-                    let _ = shell.update(message.clone());
-                }
-                let _ = shell.update(Message::TabSelected(0));
-                let selected = shell.active_editor().selection();
-                assert_eq!(selected.as_deref(), Some("dug"));
-                let _ = shell.update(Message::Edit(Action::Scroll { lines: 1 }));
-                assert_eq!(
-                    open(&mut shell, field),
-                    query,
-                    "{field:?} after {in_the_other_tab:?}"
-                );
-                // What is double-clicked now is taken over again.
-                let _ = shell.update(Message::Edit(Action::SelectWord));
-                let selected = shell.active_editor().selection();
-                assert_eq!(Some(open(&mut shell, field)), selected);
-            }
-        }
-
-        // A text operation and `All` keep something selected, but the user has not selected it.
-        let unindent = || Message::TabKeyPressed { shift: true };
-        let upper = || Message::SelectTextOp("UPPERCASE".into());
-        for (message, query, still) in [
-            (unindent(), "d.g", "dog"),
-            (upper(), "d.g", "DOG"),
-            (Message::ReplaceAll, "c.w", "dog"),
-        ] {
-            for by_the_user in [false, true] {
-                let mut shell = shell_to_replace("\tcat dog cow dug", "d.g", "X");
-                let _ = shell.update(Message::Core(core::Message::FindOptionToggled(
-                    FindOption::Regex,
-                )));
-                let _ = shell.update(Message::Core(core::Message::NewTab));
-                let _ = shell.update(Message::FindQueryChanged(query.into()));
-                let _ = shell.update(Message::TabSelected(0));
-                if by_the_user {
-                    let _ = shell.update(Message::Edit(Action::SelectWord));
-                }
-                let _ = shell.update(message.clone());
-                let selected = shell.active_editor().selection();
-                assert_eq!(selected.as_deref(), Some(still), "{message:?}");
-                let want = if by_the_user { still } else { query };
-                assert_eq!(open(&mut shell, FindField::Find), want, "{message:?}");
-            }
-        }
-
-        // After the last match, the new text is selected (#547). The user has not selected it,
-        // until they double-click it.
-        let mut shell = shell_to_replace("one cat two", "cat", "cow");
-        let _ = shell.update(Message::ReplaceOne);
-        let selected = shell.active_editor().selection();
-        assert_eq!(selected.as_deref(), Some("cow"));
-        assert_eq!(open(&mut shell, FindField::Replace), "cat");
-        let _ = shell.update(Message::Edit(Action::SelectWord));
-        let taken = shell.active_editor().selection();
-        assert_eq!(Some(open(&mut shell, FindField::Find)), taken);
-
-        // The next match is selected by the search again.
-        let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");
-        let _ = shell.update(Message::Core(core::Message::FindOptionToggled(
-            FindOption::Regex,
-        )));
-        let _ = shell.update(Message::Edit(Action::SelectWord));
-        let _ = shell.update(Message::FindNext);
-        assert_eq!(open(&mut shell, FindField::Find), "d.g");
-    }
-
     /// `Next`, `Prev`, `Replace`, Ctrl+F and a text operation go by all that is selected after
     /// a double-click or a triple-click, also if Shift and an arrow key have changed it (#231,
     /// #307, #311).
@@ -3616,100 +2634,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn opening_find_ignores_a_multiline_selection() {
-        // Only a selection *within one line* becomes the search text (#97 item 1). With
-        // a selection over several lines, the field stays empty.
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("one\ntwo")));
-        let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
-        assert_eq!(
-            shell.active_editor().selection().as_deref(),
-            Some("one\ntwo")
-        );
-        let _ = shell.update(Message::ToggleFind);
-        assert!(shell.core.find.open);
-        assert!(
-            shell.core.find.query.is_empty(),
-            "a multi-line selection must not prefill"
-        );
-    }
-
     // ---- Status bar (#37) ----
-
-    #[test]
-    fn status_reports_the_caret_line_and_column() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("one\ntwo\nthree")));
-        // Paste leaves the caret at the end of "three" on line 3.
-        let s = shell.status();
-        assert_eq!(s.line, 3);
-        assert_eq!(s.column, 6); // after the 5 chars of "three"
-        assert_eq!(s.selection, 0);
-    }
-
-    #[test]
-    fn status_follows_go_to_line() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("one\ntwo\nthree")));
-        let _ = shell.update(Message::GoToInputChanged("2".into()));
-        let _ = shell.update(Message::GoToSubmit);
-        let s = shell.status();
-        assert_eq!((s.line, s.column), (2, 1));
-    }
-
-    #[test]
-    fn status_reports_the_selection_length() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("hello")));
-        // Nothing is selected, so the number is 0, and `view` leaves out "Sel" (its
-        // `if s.selection > 0`, #97 item 8, ADR-0059).
-        assert_eq!(shell.status().selection, 0);
-        let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
-        let s = shell.status();
-        assert_eq!(s.selection, 5);
-        // The widget's own selected text has to agree.
-        assert_eq!(
-            shell
-                .active_editor()
-                .selection()
-                .as_deref()
-                .map(|t| t.chars().count()),
-            Some(5)
-        );
-    }
-
-    #[test]
-    fn a_double_clicked_word_and_a_triple_clicked_line_count_in_the_status_bar() {
-        // The caret goes to the end of the word (#307), or stays where it is in the line.
-        for (select, (length, column)) in CLICK_SELECTIONS.into_iter().zip([(5, 6), (12, 2)]) {
-            let (mut shell, _) = Shell::new();
-            let _ = shell.update(Message::Edit(paste("one\nzwölf wörter")));
-            shell.active_editor_mut().move_to(Cursor {
-                position: Position { line: 1, column: 1 },
-                selection: None,
-            });
-            let _ = shell.update(Message::Edit(select.clone()));
-            let s = shell.status();
-            assert_eq!(s.selection, length, "{select:?}");
-            assert_eq!((s.line, s.column), (2, column), "{select:?}");
-            // Moving the caret ends the selection, and with it the number.
-            let _ = shell.update(Message::Edit(text_editor::Action::Move(
-                text_editor::Motion::Right,
-            )));
-            assert_eq!(shell.status().selection, 0, "after {select:?}");
-        }
-    }
-
-    #[test]
-    fn status_reflects_language_eol_and_encoding_after_load() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(file_read("/tmp/x.rs", read_as("fn main() {}\r\nok\r\n")));
-        let s = shell.status();
-        assert_eq!(s.language, "Rust");
-        assert_eq!(s.eol, "CRLF");
-        assert_eq!(s.encoding, "UTF-8");
-    }
 
     // ---- Opening, reopening and converting encodings (#50, #59, #103) ----
 
@@ -4601,33 +3526,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn set_encoding_on_an_untitled_tab_converts_and_marks_dirty() {
-        let (mut shell, _) = Shell::new();
-        // The blank tab has no file. Choosing an encoding *converts* it all the same:
-        // the encoding is noted for the next save, and the tab counts as changed.
-        let _ = shell.update(Message::Core(core::Message::SetEncoding(
-            "UTF-16 LE".to_string(),
-        )));
-        assert_eq!(shell.status().encoding, "UTF-16 LE");
-        assert!(
-            shell.core.active_doc().dirty(),
-            "a convert marks the tab dirty"
-        );
-    }
-
-    #[test]
-    fn set_encoding_with_an_unknown_label_is_ignored() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Core(core::Message::SetEncoding(
-            "UTF-16 LE".to_string(),
-        )));
-        let _ = shell.update(Message::Core(core::Message::SetEncoding(
-            "nonsense".to_string(),
-        )));
-        assert_eq!(shell.status().encoding, "UTF-16 LE");
-    }
-
     // ---- Language selection (#32) ----
 
     #[test]
@@ -5168,22 +4066,6 @@ mod tests {
     }
 
     #[test]
-    fn pressing_ctrl_f_again_does_not_close_the_find_bar() {
-        // Ctrl+F opens the bar. Pressing it again must not close it, unlike the button
-        // in the toolbar (`ToggleFind`).
-        let (mut shell, _) = Shell::new();
-        assert!(!shell.core.find.open);
-        let _ = shell.update(Message::OpenFind(FindField::Find));
-        assert!(shell.core.find.open);
-        let _ = shell.update(Message::OpenFind(FindField::Find));
-        assert!(shell.core.find.open, "a second open keeps the bar up");
-        // The shortcut for another field does not close an open bar either. It only
-        // moves the caret.
-        let _ = shell.update(Message::OpenFind(FindField::Replace));
-        assert!(shell.core.find.open, "Ctrl+H keeps the open bar up");
-    }
-
-    #[test]
     fn escape_closes_about_then_find_then_does_nothing() {
         let (mut shell, _) = Shell::new();
 
@@ -5703,53 +4585,6 @@ mod tests {
     }
 
     // ---- The About panel and its links (#40) ----
-
-    #[test]
-    fn about_button_toggles_the_panel() {
-        let (mut shell, _) = Shell::new();
-        assert!(!shell.core.about_open());
-        let _ = shell.update(Message::ToggleAbout);
-        assert!(shell.core.about_open());
-        let _ = shell.update(Message::ToggleAbout);
-        assert!(!shell.core.about_open());
-        // Close works too, and the view can be built with the panel open.
-        let _ = shell.update(Message::ToggleAbout);
-        let _ = shell.view();
-        let _ = shell.update(Message::Core(core::Message::AboutClosed));
-        assert!(!shell.core.about_open());
-    }
-
-    #[test]
-    fn only_a_safe_link_starts_a_task_and_none_changes_the_document() {
-        // The browser would start when the task is run. This only looks whether there
-        // is one, so nothing opens in a test.
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("body")));
-        for url in [HOMEPAGE_URL, LICENSE_URL, ISSUES_URL] {
-            let task = shell.update(Message::Core(core::Message::OpenUrl(url.to_string())));
-            assert_eq!(task.units(), 1, "accepts {url}");
-        }
-        let task = shell.update(Message::Core(core::Message::OpenUrl(
-            "javascript:alert(1)".to_string(),
-        )));
-        assert_eq!(task.units(), 0, "refuses an unsafe link");
-        let _ = shell.update(Message::LinkOpened);
-        assert_eq!(shell.core.docs.len(), 1);
-        assert_eq!(shell.core.active_doc().content().trim_end(), "body");
-        assert!(shell.error.is_none());
-    }
-
-    #[test]
-    fn about_version_is_resolved_from_the_workspace_version() {
-        // `build.rs` puts the version of `[workspace.package]` into the app when it is
-        // built, so the About panel needs no network.
-        assert_eq!(
-            env!("NOTEPAD_EXTRA_VERSION"),
-            env!("CARGO_PKG_VERSION"),
-            "the version in the About panel, unless this was built with another one in the \
-             environment variable NOTEPAD_EXTRA_VERSION"
-        );
-    }
 
     // ---- External-change watch (#51) ----
 
@@ -7827,11 +6662,11 @@ mod tests {
 #[cfg(test)]
 mod ui_tests {
     use super::*;
+    use crate::about::{HOMEPAGE_URL, ISSUES_URL, LICENSE_URL};
     use crate::large_file::tests::many_lines;
     use crate::test_support::{ui::checked, ui::*, *};
     use iced_test::runtime::user_interface::{Cache, UserInterface};
     use iced_test::{Simulator, simulator};
-    use std::time::Instant;
 
     /// The toolbar, the lists, the find bar and the About panel send the core's message for
     /// each command, and a list sends what was chosen (#259). The `×` of a tab in the list
@@ -7921,204 +6756,6 @@ mod ui_tests {
             ("Close", "[Core(AboutClosed)]".to_string()),
         ] {
             assert_eq!(on(&shell, label), message, "{label}");
-        }
-    }
-
-    #[test]
-    fn find_button_reveals_the_find_bar() {
-        let (mut shell, _) = Shell::new();
-        assert!(!shell.core.find.open, "find starts closed");
-
-        let mut ui = simulator(shell.view());
-        ui.click("Find").expect("the Find toolbar button");
-        send(ui.into_messages(), &mut shell);
-        assert!(shell.core.find.open, "Find opened the bar");
-
-        // Build the view again. Now the find and replace bar is there.
-        let mut ui = simulator(shell.view());
-        assert!(
-            ui.find("Replace").is_ok(),
-            "the find/replace bar should be visible once open"
-        );
-    }
-
-    /// The three inputs of the find bar must have the ids that Ctrl+F, Ctrl+H and
-    /// Ctrl+G set the focus with (#128). If an `.id(...)` is renamed or missing, there
-    /// is no error anywhere. The shortcut opens the bar, and the caret just stays in
-    /// the editor. So look for each id in the real view.
-    #[test]
-    fn the_fields_of_the_find_bar_have_the_ids_that_the_shortcuts_focus() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::OpenFind(FindField::Find));
-        assert!(shell.core.find.open, "Ctrl+F opened the bar");
-
-        let mut ui = simulator(shell.view());
-        for field in [FindField::Find, FindField::Replace, FindField::GoTo] {
-            assert!(
-                ui.find(iced_test::selector::id(field.id())).is_ok(),
-                "no widget has the id of {field:?}, so its shortcut cannot focus it"
-            );
-        }
-    }
-
-    /// The three fields must have *different* ids. If two had the same one, the test
-    /// above would still find both, but Ctrl+H or Ctrl+G would go to the wrong field.
-    #[test]
-    fn each_find_field_has_its_own_id() {
-        let ids = [
-            FindField::Find.id(),
-            FindField::Replace.id(),
-            FindField::GoTo.id(),
-        ];
-        let unique: HashSet<_> = ids.iter().cloned().collect();
-        assert_eq!(unique.len(), ids.len(), "find-bar ids must be distinct");
-    }
-
-    #[test]
-    fn the_button_in_the_about_panel_shows_the_licences_in_a_tab() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::ToggleAbout);
-        let mut ui = simulator(shell.view());
-        ui.click("Third-party licenses").expect("the button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
-        assert!(!shell.core.about_open(), "the panel is closed");
-        let doc = shell.core.active_doc();
-        assert_eq!(doc.title(), "THIRD-PARTY-LICENSES.txt");
-        assert!(
-            doc.content() == licences::text(),
-            "the text of the licences"
-        );
-        assert!(!doc.dirty());
-        assert!(
-            shell.active_editor().text() == doc.content(),
-            "the editor shows it"
-        );
-        let mut ui = simulator(shell.view());
-        ui.find("THIRD-PARTY-LICENSES.txt").expect("the tab");
-    }
-
-    /// `view` runs with every movement of the mouse, so it must not unpack the licences. In
-    /// a debug build a view takes 0.6 ms and unpacking 10 ms, so both are about four times
-    /// away from the limit. A busy computer gets three tries.
-    #[test]
-    fn the_about_panel_unpacks_the_licences_only_on_the_click() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::ToggleAbout);
-        let mut times = Vec::new();
-        let is_quick = (0..3).any(|_| {
-            let start = Instant::now();
-            std::hint::black_box(licences::text());
-            let once = start.elapsed();
-            let start = Instant::now();
-            for _ in 0..40 {
-                std::hint::black_box(shell.view());
-            }
-            let views = start.elapsed();
-            times.push((views, once));
-            views < once * 10
-        });
-        assert!(is_quick, "40 views, and unpacking once: {times:?}");
-    }
-
-    /// The app has no smallest size. So the buttons have to be whole in every window
-    /// that is wide enough for the widest one of them.
-    #[test]
-    fn the_buttons_of_the_about_panel_wrap_in_a_narrow_window() {
-        use iced::{Rectangle, Size};
-
-        const BUTTONS: [&str; 5] = [
-            "Homepage",
-            "License",
-            "Third-party licenses",
-            "Report an issue",
-            "Close",
-        ];
-        /// The padding of the panel, and that of a button beside its text.
-        const AROUND_A_TEXT: f32 = 16.0 + 10.0;
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::ToggleAbout);
-        let texts_at = |shell: &mut Shell, width: f32| {
-            let _ = shell.update(Message::WindowResized(width));
-            let size = Size::new(width, 768.0);
-            let mut ui = Simulator::with_size(iced::Settings::default(), size, shell.view());
-            BUTTONS.map(|label| ui.find(label).expect(label).bounds())
-        };
-
-        let natural = texts_at(&mut shell, 4000.0);
-        assert!(
-            natural.windows(2).all(|pair| pair[0].y == pair[1].y),
-            "a wide window has one row: {natural:?}"
-        );
-        let widest = natural.iter().map(|text| text.width).fold(0.0, f32::max);
-        let narrowest_fit = (widest + 2.0 * AROUND_A_TEXT).ceil() as u32;
-        // A row that does not wrap squeezes a button in every window that is too narrow for
-        // it, so wide steps find that.
-        for width in (narrowest_fit..=800).step_by(40) {
-            let width = width as f32;
-            let texts: [Rectangle; 5] = texts_at(&mut shell, width);
-            for ((label, text), wide) in BUTTONS.iter().zip(texts).zip(natural) {
-                assert!(
-                    (text.width - wide.width).abs() < 0.5
-                        && (text.height - wide.height).abs() < 0.5,
-                    "{label} on a {width} px window: squeezed to {text:?}"
-                );
-                assert!(
-                    text.x >= AROUND_A_TEXT - 0.5
-                        && text.x + text.width <= width - AROUND_A_TEXT + 0.5,
-                    "{label} on a {width} px window: at {text:?}, past the edge"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn clicking_about_opens_the_centred_modal() {
-        let (mut shell, _) = Shell::new();
-        assert!(!shell.core.about_open(), "about starts closed");
-
-        let mut ui = simulator(shell.view());
-        ui.click("About").expect("the About toolbar button");
-        send(ui.into_messages(), &mut shell);
-        assert!(shell.core.about_open(), "About opened the panel");
-
-        // Build the view again. Now the buttons with the links are there.
-        let mut ui = simulator(shell.view());
-        assert!(
-            ui.find("Homepage").is_ok(),
-            "the About modal should be visible once open"
-        );
-    }
-
-    /// So that the version can be pointed at, and a click that misses a button does no harm.
-    #[test]
-    fn a_click_on_the_about_panel_leaves_it_open() {
-        use iced::mouse::Button;
-
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::ToggleAbout);
-        let mut ui = simulator(shell.view());
-        let licence = ui.find(LICENSE).expect("the licence").bounds();
-        let close = ui.find("Close").expect("Close").bounds();
-        for button in [Button::Left, Button::Right] {
-            // The empty space is to the right of the licence, which is a short line.
-            for place in [licence.center(), Point::new(close.x, licence.center_y())] {
-                click_with(&mut ui, place, button);
-            }
-        }
-        let messages = sent(ui);
-        assert!(messages.is_empty(), "a click on the panel: {messages:?}");
-
-        for button in [Button::Left, Button::Right] {
-            let mut ui = simulator(shell.view());
-            let beside = Point::new(close.x + close.width + 40.0, close.y);
-            click_with(&mut ui, beside, button);
-            let messages = sent(ui);
-            assert!(
-                matches!(messages[..], [Message::Core(core::Message::AboutClosed)]),
-                "a click beside the panel with {button:?}: {messages:?}"
-            );
         }
     }
 
@@ -8701,17 +7338,6 @@ mod ui_tests {
 
     // ---- Buttons, messages and window sizes (#442) ----
 
-    #[test]
-    fn the_status_bar_is_right_immediately_after_the_start() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("a.rs");
-        std::fs::write(&path, "fn a() {}\n// b\n").expect("write the file");
-        let (shell, _) = Shell::boot_with(core::Preferences::default(), vec![path]);
-        let mut ui = simulator(shell.view());
-        assert!(ui.find("3 lines").is_ok(), "the lines of the file");
-        assert!(ui.find("Rust").is_ok(), "and its language");
-    }
-
     /// Each text of the window as it is laid out: what it says and how large it is.
     fn texts(shell: &Shell) -> Vec<(String, iced::Size)> {
         use iced_test::selector::Candidate;
@@ -8813,27 +7439,5 @@ mod ui_tests {
                 assert_ne!(size, other, "{state}: {text:?} is not in the picked font");
             }
         }
-    }
-
-    #[test]
-    fn a_long_error_leaves_room_for_its_close_button() {
-        // The text used to take the place of the `×` (#214).
-        let (mut shell, _) = Shell::new();
-        // Short words fill each line nearly to its end.
-        let error = "a ".repeat(200);
-        shell.error = Some(error.clone());
-        let size = iced::Size::new(600.0, 700.0);
-        let ui = iced_test::Simulator::with_size(iced::Settings::default(), size, shell.view());
-        let mut ui = after_the_pause(ui);
-        let shown = format!("Error: {error}");
-        let text = ui.find(shown.as_str()).expect("the error").bounds();
-        // The middle of the `×`: 12 px of padding, and half of the button.
-        ui.point_at(iced::Point::new(600.0 - 12.0 - 15.0, text.center_y()));
-        let _ = ui.simulate(iced_test::simulator::click());
-        let messages: Vec<Message> = ui.into_messages().collect();
-        assert!(
-            matches!(messages[..], [Message::DismissError]),
-            "a click on the `×` closes the error, got {messages:?}"
-        );
     }
 }

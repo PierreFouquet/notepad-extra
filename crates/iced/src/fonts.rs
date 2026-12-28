@@ -156,7 +156,8 @@ mod tests {
     #[test]
     fn a_test_with_the_app_draws_in_the_bundled_font() {
         // The fonts are the same for the whole process, so this needs one of its own.
-        if crate::tests::alone("fonts::tests::a_test_with_the_app_draws_in_the_bundled_font") {
+        if crate::test_support::alone("fonts::tests::a_test_with_the_app_draws_in_the_bundled_font")
+        {
             let _ = crate::Shell::new();
             check_the_default_fonts();
         }
@@ -164,9 +165,10 @@ mod tests {
 
     #[test]
     fn a_test_with_only_an_editor_draws_in_the_bundled_font() {
-        if crate::tests::alone("fonts::tests::a_test_with_only_an_editor_draws_in_the_bundled_font")
-        {
-            let _ = crate::tests::content_of("");
+        if crate::test_support::alone(
+            "fonts::tests::a_test_with_only_an_editor_draws_in_the_bundled_font",
+        ) {
+            let _ = crate::test_support::content_of("");
             check_the_default_fonts();
         }
     }
@@ -250,7 +252,7 @@ mod tests {
     #[test]
     fn available_families_always_contains_the_bundled_family() {
         // The fonts are the same for the whole process, so this needs one of its own.
-        if !crate::tests::alone(
+        if !crate::test_support::alone(
             "fonts::tests::available_families_always_contains_the_bundled_family",
         ) {
             return;

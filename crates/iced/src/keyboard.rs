@@ -575,7 +575,7 @@ impl Overlay<Message, Theme, Renderer> for Above<'_> {
 pub(crate) mod tests {
     use super::{follow, types};
     use crate::pause::PAUSE;
-    use crate::tests::keep;
+    use crate::test_support::keep;
     use crate::{FindField, Message, Shell, on_event};
     use iced::advanced::renderer::{Headless, Style};
     use iced::advanced::{Clipboard, InputMethod, clipboard, input_method};
@@ -1064,7 +1064,7 @@ pub(crate) mod tests {
     pub(crate) fn opened(path: &str, text: &str) -> Message {
         Message::FileRead {
             file: FileToRead::opening(path),
-            result: crate::tests::read_as(text),
+            result: crate::test_support::read_as(text),
         }
     }
 
@@ -2150,7 +2150,7 @@ pub(crate) mod tests {
                     path: "/tmp/notes.txt".into(),
                     content,
                     encoding: Default::default(),
-                    result: Ok(crate::tests::read_as("").expect("a text").0),
+                    result: Ok(crate::test_support::read_as("").expect("a text").0),
                 });
             }
             app.carry_out(messages);
@@ -3133,7 +3133,7 @@ pub(crate) mod tests {
                         tab: Some(app.shell.core.active_doc().id),
                         ..FileToRead::opening("/tmp/notes.txt")
                     },
-                    result: crate::tests::read_as(b"a fox"),
+                    result: crate::test_support::read_as(b"a fox"),
                 });
                 assert_eq!(app.text(), "a fox");
                 app.send(Message::SelectTextOp("UPPERCASE".into()));

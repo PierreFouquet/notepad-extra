@@ -128,7 +128,9 @@ mod tests {
     #[test]
     fn every_control_is_laid_out_in_the_chosen_font() {
         // The fonts are the same for the whole process, so this needs one of its own.
-        if !crate::tests::alone("chrome::tests::every_control_is_laid_out_in_the_chosen_font") {
+        if !crate::test_support::alone(
+            "chrome::tests::every_control_is_laid_out_in_the_chosen_font",
+        ) {
             return;
         }
         let normal = Chrome::new(fonts::resolve(fonts::BUNDLED_FAMILY), theme::LIGHT);

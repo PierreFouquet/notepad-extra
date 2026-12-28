@@ -3,7 +3,7 @@
 Status: superseded by ADR-0271
 Date: 2026-07-19
 Issue: #51
-Governs: crates/core/src/app.rs, crates/iced/src/main.rs
+Governs: crates/core/src/app.rs, crates/core/src/app/saving.rs, crates/iced/src/main.rs
 
 ## Context
 

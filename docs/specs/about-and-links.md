@@ -71,16 +71,16 @@ the libraries in the app, and leads to the project's pages.
 - The licences of the libraries:
   `ui_tests::the_button_in_the_about_panel_shows_the_licences_in_a_tab`,
   `ui_tests::the_about_panel_unpacks_the_licences_only_on_the_click`,
-  `app::tests::the_licences_open_in_an_unchanged_tab_and_close_the_about_panel`,
-  `app::tests::the_licences_keep_crlf_apart_from_the_text`,
-  `app::tests::the_licences_that_are_open_are_shown_again_and_not_opened_twice`,
-  `app::tests::licences_saved_as_a_file_are_a_file_like_any_other`,
-  `app::tests::asking_for_the_licences_calls_off_quitting_and_closing_their_tab`,
+  `app::opening::tests::the_licences_open_in_an_unchanged_tab_and_close_the_about_panel`,
+  `app::opening::tests::the_licences_keep_crlf_apart_from_the_text`,
+  `app::opening::tests::the_licences_that_are_open_are_shown_again_and_not_opened_twice`,
+  `app::opening::tests::licences_saved_as_a_file_are_a_file_like_any_other`,
+  `app::opening::tests::asking_for_the_licences_calls_off_quitting_and_closing_their_tab`,
   `licences::tests::the_text_in_the_program_is_the_packaged_file`,
   `licences::tests::the_licences_are_built_in_compressed`.
 - The buttons in a narrow window: `ui_tests::the_buttons_of_the_about_panel_wrap_in_a_narrow_window`.
 - The wheel while it is open: `ui_tests::the_wheel_does_not_scroll_the_text_beside_an_open_menu`.
-- Closing the window while it is open: `app::tests::quitting_closes_the_about_panel`,
+- Closing the window while it is open: `app::closing::tests::quitting_closes_the_about_panel`,
   `keyboard::tests::the_question_about_quitting_is_not_behind_the_about_panel`.
 - A click outside the panel: `keyboard::tests::a_click_beside_the_about_panel_only_closes_it`.
 - The version: `tests::about_version_is_resolved_from_the_workspace_version`,

@@ -1113,6 +1113,23 @@ mod tests {
     }
 
     #[test]
+    fn a_reload_and_a_closed_tab_make_find_search_the_text_that_is_there_then() {
+        let mut s = State::default();
+        load(&mut s, "/t/a.txt", "match match");
+        load(&mut s, "/t/b.txt", "match");
+        let id = s.active_doc().id;
+        find_for(&mut s, "match");
+        update(&mut s, file_reloaded(id, "match\n".repeat(3), None));
+        assert_eq!((s.find.current, s.find.count), (None, 3), "a reload");
+        for close in [Message::TabClosed, Message::TabCloseDiscard] {
+            let mut s = s.clone();
+            find_next(&mut s);
+            update(&mut s, close(id));
+            assert_eq!((s.find.current, s.find.count), (None, 2), "a closed tab");
+        }
+    }
+
+    #[test]
     fn opening_the_bar_with_an_earlier_query_does_not_move_the_caret() {
         // Opening the bar again with the query of the last search counts its
         // matches, but must not select the first one. The caret stays where it is

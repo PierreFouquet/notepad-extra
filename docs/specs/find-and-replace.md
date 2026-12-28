@@ -165,6 +165,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `app::find_bar::tests::an_edit_counts_the_matches_again_while_the_bar_is_open`,
   `app::find_bar::tests::switching_tabs_makes_find_search_the_new_document`,
   `app::find_bar::tests::a_new_document_makes_find_search_its_text`,
+  `app::find_bar::tests::a_reload_and_a_closed_tab_make_find_search_the_text_that_is_there_then`,
   `shortcuts::tests::f3_and_escape_work_without_ctrl_or_cmd`,
   `tests::finding_in_text_with_a_cr_selects_the_match_and_typing_replaces_it`.
 - Options: `find::tests::case_insensitive_is_the_default`,

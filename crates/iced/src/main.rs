@@ -10169,10 +10169,11 @@ mod tests {
         }
     }
 
-    /// The GPL wants whoever gets a package to get the licence too (#198). The portable
-    /// .exe is a single file, so there the About panel links to the text.
+    /// The GPL wants whoever gets a package to get the licence too (#198), and so do most
+    /// licences of what is built into the app (#204). The portable .exe is a single file:
+    /// there the About panel links to our own, and the others are still missing.
     #[test]
-    fn every_package_carries_the_licence() {
+    fn every_package_carries_the_licences() {
         let manifest = include_str!("../Cargo.toml");
         for (what, text, expected) in [
             (".deb", manifest, r#"license-file = ["../../LICENSE""#),
@@ -10198,7 +10199,24 @@ mod tests {
             ),
         ] {
             assert!(text.contains(expected), "{what}: no {expected}");
+            // The line for the other licences is the one for ours with another file.
+            let third_party = match what {
+                ".deb" => r#"["../../packaging/THIRD-PARTY-LICENSES.txt""#,
+                ".rpm" => r#"{ source = "packaging/THIRD-PARTY-LICENSES.txt""#,
+                "AppImage" => r#"install -Dm644 "$ROOT/packaging/THIRD-PARTY-LICENSES.txt" "#,
+                ".dmg" => r#"cp "$ROOT/packaging/THIRD-PARTY-LICENSES.txt" "#,
+                _ => r#"Source="..\..\packaging\THIRD-PARTY-LICENSES.txt""#,
+            };
+            assert!(text.contains(third_party), "{what}: no {third_party}");
         }
+        assert!(
+            include_str!("../wix/main.wxs").contains(r#"<ComponentRef Id="ThirdPartyLicenses"/>"#),
+            ".msi: the file of the licences is in no feature, so it is not installed"
+        );
+        assert!(
+            manifest.contains("are in THIRD-PARTY-LICENSES.txt, next to this file."),
+            ".deb: its copyright file does not name the file of the licences"
+        );
     }
 
     /// The package tests take an app for crashed by what it wrote to stderr. Each of them

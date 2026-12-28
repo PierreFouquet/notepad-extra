@@ -166,7 +166,7 @@ jobs:
       - name: no crate compiles C code
         run: bash scripts/no-c-code.sh
       # Fails if a dependency comes only under a copyleft licence, or if
-      # packaging/CRATE-LICENSES.md does not match Cargo.lock (see
+      # packaging/CRATE-LICENSES.md or THIRD-PARTY-LICENSES.txt does not match Cargo.lock (see
       # scripts/license-audit.sh). Online, so that cargo can fetch the registry index.
       - name: licence audit + inventory freshness
         run: LICENSE_AUDIT_ONLINE=1 bash scripts/license-audit.sh --check

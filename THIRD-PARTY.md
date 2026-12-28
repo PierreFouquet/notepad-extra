@@ -11,6 +11,10 @@ licences. Crates that only Windows or macOS needs are not on it (ADR-0265).
 [`scripts/license-audit.sh`](scripts/license-audit.sh) makes that list, and checks the licences of all
 crates, those for Windows and macOS too.
 
+The packages carry the licence texts of everything that is built into the app, in
+[packaging/THIRD-PARTY-LICENSES.txt](packaging/THIRD-PARTY-LICENSES.txt). The same script makes it, and
+takes the notice of iced from the end of this file.
+
 ## Code
 
 ### `crates/iced/src/text_editor.rs`: the `text_editor` widget of iced

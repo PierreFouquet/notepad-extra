@@ -39,7 +39,7 @@ verdict() {
   if [ -z "$ids" ] || ! jq -e '.total_count <= 100 and all(.jobs[];
       (.conclusion | IN("success", "skipped"))
       or (.conclusion == "cancelled" and (.runner_id // 0) == 0))' <<<"$jobs" >/dev/null; then
-    echo "it did not end only because jobs got no machine"
+    echo "it ended for another reason than a missing machine"
     return
   fi
   # A cancellation by a person or by a newer push has another message. Some have none, as
@@ -165,7 +165,7 @@ self_test() {
   }
   local OWN='{"id": 7, "head_repository": {"id": 1}},'
   local NEWER="" REFUSED="" BROKEN="" BROKEN_FOR="" RUNS
-  local other="did not end only because jobs got no machine" reason="cancelled for another reason"
+  local other="ended for another reason than a missing machine" reason="cancelled for another reason"
   RUNS="success unstarted skipped/success success success" check "a job without a machine" 1 "$other"
   RUNS="unstarted/unstarted/success" check "no machine twice" 2 "$other"
   RUNS="unstarted/failure" check "a failure once it has a machine" 1 "$other"

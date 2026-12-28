@@ -15,8 +15,9 @@ use std::sync::Arc;
 
 /// The buffer of each tab. It also holds that tab's caret and scroll position.
 ///
-/// Each method that takes a document needs its buffer to hold the document's text, or
-/// the text from just before the edit that is being made.
+/// A method that takes a document needs its buffer to hold the document's text, or the
+/// text from just before the edit that is being made. [`Buffers::load`] does not: it is
+/// there for a buffer that holds another text.
 #[derive(Default)]
 pub(crate) struct Buffers(HashMap<TabId, text_editor::Content>);
 
@@ -145,9 +146,11 @@ impl Buffers {
     /// What the status bar and the bracket highlight show for `doc`. [`Readouts`] says
     /// why this is kept and not asked for in every frame.
     ///
-    /// With the line index this is O(1) and O(log n) (#126), but not if the text holds a
-    /// `\r` (#153). Then only the editor knows its lines, so their numbers come from
-    /// there (ADR-0223).
+    /// This costs O(caret's line + selection), and looking for the other bracket goes
+    /// on to the end or the start of the text if there is none (ADR-0162). The places
+    /// are found through the line index in O(log n) (#126), but if the text holds a
+    /// `\r`, through the editor's lines (#153). Then only the editor knows its lines,
+    /// so their numbers come from there (ADR-0223).
     pub(crate) fn readouts(&self, doc: &core::Document) -> Readouts {
         let editor = self.get(doc.id);
         let (caret, selection) = caret_and_selection(doc, editor);

@@ -1741,6 +1741,8 @@ impl Shell {
             }
             Message::GoToSubmit => match self.goto_input.trim().parse::<usize>() {
                 Ok(line) => {
+                    // In text with a `\r`, only the buffer knows the lines. Otherwise the
+                    // core finds the line and says where the caret goes (ADR-0223).
                     if self.buffers.go_to_line(self.core.active_doc(), line) {
                         Task::none()
                     } else {
@@ -2138,7 +2140,8 @@ impl Shell {
     /// Bring the editor buffers in line with the core's documents. When a tab has been
     /// opened or closed, or lacks its buffer, also drop the questions whether to load a
     /// closed tab's file again (#236) or to overwrite it (#313). This runs for every
-    /// message to the core, so it does nothing else then (#126).
+    /// message to the core. If no tab was opened or closed, it only compares the ids
+    /// (#126).
     fn sync_editor_cache(&mut self) {
         if self.buffers.sync(&self.core.docs) {
             let docs = &self.core.docs;

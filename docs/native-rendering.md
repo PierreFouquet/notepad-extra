@@ -51,7 +51,8 @@ The core works out what to show, and the shell draws it (ADR-0004):
   The width of the strip comes from the core (`geometry::gutter_width`, ADR-0070).
 - **Moving the caret:** find, replace and go-to-line send `Effect::RevealRange` with byte offsets. Use
   `Buffers` (`crates/iced/src/buffers.rs`), which knows where an offset is in the editor, and do not work
-  out columns yourself. Text with a `\r` needs special care, and it takes it (ADR-0027).
+  out columns yourself. Text with a `\r` needs special care, and
+  `Buffers` takes care of that (ADR-0027).
 
 ## Why something is not redrawn
 

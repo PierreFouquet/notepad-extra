@@ -10288,6 +10288,7 @@ mod tests {
             numbers.map(|n| format!("line {n}\n")).collect()
         };
         assert_eq!(end_of_log(&protocol), protocol);
+        assert_eq!(end_of_log("one\n\ntwo\n"), "one\ntwo\n");
         assert_eq!(
             end_of_log(&format!("{}\n{protocol}{}", lines(1..=25), lines(26..=30))),
             protocol.clone() + &lines(11..=30)

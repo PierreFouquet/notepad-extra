@@ -107,6 +107,9 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   and `)` around the search text, which the user did not type.
 - #244: in a narrow window, `Go` and `×` are cut off.
 - #245: one match reads `1 matches`.
+- With Enter pressed right before or right after a `\r`, the editor shows an empty line. But the text
+  now holds `\n\r` or `\r\n`, which is one ending (ADR-0223). So with `.*`, `^$` does not find that
+  line, and `^` does not find its start.
 
 ## Out of scope
 
@@ -174,7 +177,9 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `find::tests::an_lf_cr_is_one_line_ending_in_a_regex`,
   `find::tests::a_match_that_is_not_empty_stays_inside_an_lf_cr`,
   `find::tests::replace_next_passes_over_the_middle_of_an_lf_cr`,
+  `find::tests::matches_around_line_endings_match_the_reference`,
   `app::find_bar::tests::a_regex_finds_no_empty_line_inside_an_lf_cr`,
+  `app::find_bar::tests::a_regex_finds_each_empty_line_of_an_opened_file_with_lf_cr`,
   `stress::a_long_run_of_lf_cr_is_read_only_once`,
   `app::find_bar::tests::case_sensitivity_toggle_changes_match_count`,
   `app::find_bar::tests::whole_word_toggle_restricts_matches`,

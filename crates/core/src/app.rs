@@ -7230,6 +7230,44 @@ mod tests {
     }
 
     #[test]
+    fn overwrite_of_another_file_is_about_the_look_of_its_question() {
+        // The "Save As" to `c.txt` has failed, so the tab is at `a.txt` when the user says
+        // `Overwrite`. All that it knows of `c.txt` is what the question saw (#538).
+        let mut s = State::default();
+        let (id, first, _) = saved_again_behind_another_tab(&mut s, true);
+        let second = update(&mut s, write_failed(&first));
+        update(&mut s, write_done(&second));
+        let (path, look) = (PathBuf::from("/t/c.txt"), meta(4, 9).look());
+        let answer = Message::OverwriteConfirmed {
+            id,
+            path,
+            look: Some(look),
+        };
+        let fx = update(&mut s, answer);
+        let Some(Effect::WriteFile { expected, .. }) = fx.first() else {
+            panic!("nothing is written: {fx:?}");
+        };
+        assert_eq!(*expected, Some(Expected { look, hash: None }));
+    }
+
+    #[test]
+    fn overwrite_counts_only_once_against_another_tab() {
+        let mut s = State::default();
+        let id = edited_and_changed_on_disk(&mut s, "/t/a.txt");
+        update(&mut s, Message::SaveRequested);
+        let fx = overwrite(&mut s, id, None);
+        update(&mut s, write_done(&fx));
+
+        update(&mut s, Message::NewTab);
+        let other = s.active_doc().id;
+        update(&mut s, Message::Edited("theirs".into()));
+        save_as(&mut s, other, "/t/a.txt");
+        update(&mut s, Message::TabSelected(0));
+        update(&mut s, Message::Edited("mine again".into()));
+        assert_eq!(asked(&update(&mut s, Message::SaveRequested)), [id]);
+    }
+
+    #[test]
     fn overwrite_after_the_save_as_has_failed_asks_for_a_place() {
         let mut s = State::default();
         let (id, first) = asked_while_its_save_as_runs(&mut s);

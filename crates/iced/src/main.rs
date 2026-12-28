@@ -10973,6 +10973,30 @@ mod tests {
     }
 
     #[test]
+    fn overwrite_writes_the_file_of_the_question_and_not_the_one_the_tab_has() {
+        // The tab's own file is not the one in the question, because its "Save As" has not
+        // been heard of yet (#538).
+        let (mut shell, _, dir) = open_a_real_file();
+        let id = shell.core.active_doc().id;
+        let old = path_of(&shell, id);
+        let before = std::fs::read_to_string(&old).expect("the old file");
+        let path = dir.path().join("b.txt");
+        let _ = shell.update(Message::Edit(paste("mine ")));
+        let text = shell.core.active_doc().content().to_string();
+        let picked = Some(path.clone());
+        let mut running = finish(shell.update(Message::SavePicked { id, path: picked }));
+        let look = ask_behind_a_second_tab(&mut shell, 0, &path);
+        deliver(&mut shell, look);
+        running.extend(finish(answer_overwrite(
+            &mut shell,
+            OverwriteChoice::Overwrite,
+        )));
+        hear_all(&mut shell, running);
+        assert_eq!(std::fs::read_to_string(&old).expect("the old file"), before);
+        assert_eq!(std::fs::read_to_string(&path).expect("b.txt"), text);
+    }
+
+    #[test]
     fn overwrite_after_only_the_apps_own_saves_asks_once_for_a_tab_with_a_file() {
         // The tab has another file while its "Save As" is running (#609). A question about
         // that one did not learn what the app itself then wrote to the new file.
@@ -13349,9 +13373,9 @@ mod tests {
             /// Who may write over a file once, whatever is in it: the tab that has picked it,
             /// because the system's picker asks about that.
             picks: HashSet<(TabId, PathBuf)>,
-            /// The tabs that got "Overwrite", after which they may write over what other tabs
-            /// have saved. One tab can get it for two files before it has written the first.
-            overwrites: HashSet<TabId>,
+            /// The tabs that got "Overwrite" for a file, after which they may write over what
+            /// other tabs have saved there, once.
+            overwrites: HashSet<(TabId, PathBuf)>,
         }
 
         impl World {
@@ -13421,7 +13445,14 @@ mod tests {
                     | Message::SaveAs => self.discarded_all.clear(),
                     Message::OverwriteChoiceMade { id, choice } => match choice {
                         OverwriteChoice::Overwrite => {
-                            self.overwrites.insert(*id);
+                            let asked = |question: &Question| match question {
+                                Question::Overwrite(save) if save.id == *id => {
+                                    Some((*id, save.path.clone()))
+                                }
+                                _ => None,
+                            };
+                            self.overwrites
+                                .extend(self.shell.questions.iter().find_map(asked));
                             self.discarded_all.clear();
                             let texts = self.asked_about.get(id).into_iter().flatten();
                             self.agreed.extend(texts.cloned());
@@ -13489,13 +13520,14 @@ mod tests {
                         continue;
                     };
                     let is_picked = self.picks.remove(&(*id, path.clone()));
+                    let is_overwrite = self.overwrites.remove(&(*id, path.clone()));
                     let Some(old) = before.2.get(path) else {
                         continue;
                     };
                     let new = &files[path];
                     let is_gone = |p: &char| !new.contains(*p) && !self.undone.contains(p);
                     let gone = Vec::from_iter(pieces(old).filter(is_gone));
-                    let is_agreed = is_picked || gone.is_empty() || self.overwrites.contains(id);
+                    let is_agreed = is_picked || gone.is_empty() || is_overwrite;
                     prop_assert!(is_agreed, "{gone:?} is overwritten after {sent}");
                     let is_other = old.starts_with("other ") && old != new;
                     let is_agreed = is_picked || self.agreed.contains(old);

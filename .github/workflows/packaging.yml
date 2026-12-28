@@ -74,6 +74,7 @@ jobs:
         run: |
           bash packaging/smoke-matrix.sh --self-test
           bash packaging/try-again.sh --self-test
+          bash packaging/appimage/fetch.sh --self-test
           matrix="$(bash packaging/smoke-matrix.sh)"
           printf '%s\n' "$matrix" | tee -a "$GITHUB_OUTPUT"
 

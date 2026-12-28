@@ -7,7 +7,7 @@
 # APPIMAGE_EXTRACT_AND_RUN it also runs in a container without FUSE. It needs no plugin
 # for a GPU, because iced draws without one here.
 #
-# It also puts the two source-of-appimage-* archives next to the AppImage, which
+# It also puts the three source-of-appimage-* archives next to the AppImage, which
 # release.yml publishes with it. Without them there is no AppImage (#572, ADR-0279).
 set -euo pipefail
 
@@ -43,23 +43,11 @@ done
 
 # --- downloads, kept in tools/ and checked on every run ---
 TOOLS="$ROOT/target/appimage/tools"; mkdir -p "$TOOLS"
-# fetch <file> <url> <sha256>
-fetch() {
-  echo "$3  $1" | sha256sum --check --status 2>/dev/null && return
-  echo "==> fetching $2"
-  curl -fsSL --retry 5 -o "$1" "$2"
-  echo "$3  $1" | sha256sum --check --quiet
-}
+# shellcheck source=packaging/appimage/fetch.sh
+. packaging/appimage/fetch.sh
 
 # The source comes first: if it fails, nothing is built.
-RUNTIME_SRC="source-of-appimage-runtime-$APPIMAGE_RUNTIME.tar.gz"
-LIBFUSE_SRC="source-of-appimage-libfuse-$LIBFUSE.tar.xz"
-fetch "$TOOLS/$RUNTIME_SRC" "https://github.com/AppImage/type2-runtime/archive/refs/tags/$APPIMAGE_RUNTIME.tar.gz" "$APPIMAGE_RUNTIME_SOURCE_SHA256"
-fetch "$TOOLS/$LIBFUSE_SRC" "https://github.com/libfuse/libfuse/releases/download/fuse-$LIBFUSE/fuse-$LIBFUSE.tar.xz" "$LIBFUSE_SHA256"
-tar -xzOf "$TOOLS/$RUNTIME_SRC" "type2-runtime-$APPIMAGE_RUNTIME/scripts/common/install-dependencies.sh" |
-  grep -F "$LIBFUSE_SHA256  fuse-$LIBFUSE.tar.xz" >/dev/null ||
-  { echo "the runtime $APPIMAGE_RUNTIME is not built with libfuse $LIBFUSE: see packaging/tool-versions.env" >&2; exit 1; }
-cp "$TOOLS/$RUNTIME_SRC" "$TOOLS/$LIBFUSE_SRC" "$ROOT/target/appimage/"
+fetch_sources "$TOOLS" "$ROOT/target/appimage"
 
 # The tools, for this machine's CPU.
 LD="$TOOLS/linuxdeploy-$LINUXDEPLOY-$ARCH.AppImage"

@@ -3693,7 +3693,7 @@ fn look_at_file(path: Option<PathBuf>) -> Task<Message> {
 
 /// Write the text of document `id` to `path`, with the line ending `eol` and in `encoding`
 /// (#50). Returns the [`Message::Saved`] for it, with the text and the encoding as they
-/// came in, and with the fingerprint of what is in the file now (#51). The watcher will
+/// came in, and with the fingerprint of the file that was written (#51, #500). The watcher will
 /// also report our own write, and with this the app sees that nothing new is there
 /// (ADR-0044).
 ///
@@ -3709,8 +3709,7 @@ fn write_document(
 ) -> Message {
     let write = || {
         let bytes = core::encoding::encode_for_save(&eol.join(&content), encoding)?;
-        core::io::write_file_bytes(&path, &bytes, expected)?;
-        Ok(watch::fingerprint(&path, &bytes))
+        core::io::write_file_bytes(&path, &bytes, expected)
     };
     Message::Saved {
         result: write(),
@@ -3797,12 +3796,22 @@ mod tests {
         Message::FileRead { file, result }
     }
 
+    /// What a test takes for the version of the file at `path`: a hash and the length of
+    /// `bytes`, and the time of the file, or none if there is no file.
+    pub(crate) fn fingerprint(path: &Path, bytes: &[u8]) -> DiskMeta {
+        DiskMeta {
+            modified: std::fs::metadata(path).and_then(|m| m.modified()).ok(),
+            len: bytes.len() as u64,
+            hash: core::io::hash_bytes(bytes),
+        }
+    }
+
     /// Opens a file with this content in a tab, with the `FileRead` that the app would
     /// send. The tab then has a fingerprint to compare a change on disk with, with the time
     /// of the file at `path`, if there is one.
     fn open_file(shell: &mut Shell, path: &str, content: &str) -> TabId {
         let bytes = content.as_bytes().to_vec();
-        let disk = watch::fingerprint(Path::new(path), &bytes);
+        let disk = fingerprint(Path::new(path), &bytes);
         let _ = shell.update(file_read(path, Ok((disk, bytes))));
         shell.core.active_doc().id
     }
@@ -3902,7 +3911,7 @@ mod tests {
     /// missing.
     pub(crate) fn read_as(bytes: impl Into<Vec<u8>>) -> Result<(DiskMeta, Vec<u8>), String> {
         let bytes = bytes.into();
-        Ok((watch::fingerprint(Path::new(""), &bytes), bytes))
+        Ok((fingerprint(Path::new(""), &bytes), bytes))
     }
 
     /// The file is not there.
@@ -4579,6 +4588,43 @@ mod tests {
         assert_eq!(shell.core.active_doc().language(), "Python");
     }
 
+    /// A pipe stands for a file that the save has not closed yet. The text is far longer than a
+    /// pipe holds, so the save is still writing when another file takes the name of the pipe.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_save_remembers_the_time_of_what_it_wrote_and_not_of_the_file_now_at_its_path() {
+        // Regression (#500): the time was asked for by the path, after the save.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        let theirs = dir.path().join("theirs");
+        let their_time = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1);
+        std::fs::File::create(&theirs)
+            .and_then(|file| file.set_modified(their_time))
+            .expect("their file");
+        let made = std::process::Command::new("mkfifo").arg(&path).status();
+        assert!(made.expect("run mkfifo").success());
+        let reader = std::thread::spawn({
+            let path = path.clone();
+            move || {
+                use std::io::Read;
+                let mut pipe = std::fs::File::open(&path).expect("open the pipe");
+                pipe.read_exact(&mut [0]).expect("the first byte");
+                std::fs::rename(theirs, &path).expect("put their file there");
+                std::io::copy(&mut pipe, &mut std::io::sink()).expect("the rest");
+            }
+        });
+        let text = "x".repeat(1 << 20);
+        let utf8 = core::FileEncoding::from_label("UTF-8").expect("UTF-8");
+        let done = write_document(7, path, text, core::EndOfLine::Lf, utf8, None);
+        let Message::Saved { result, .. } = done else {
+            panic!("expected Saved, got {done:?}");
+        };
+        let disk = result.expect("saved");
+        reader.join().expect("the reader");
+        assert!(disk.modified.is_some_and(|time| time != their_time));
+        assert_eq!(disk.len, 1 << 20);
+    }
+
     #[test]
     fn a_document_is_written_with_its_line_ending_and_encoding() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -4603,7 +4649,10 @@ mod tests {
             panic!("expected Saved, got {done:?}");
         };
         assert_eq!(std::fs::read(&path).unwrap(), b"\xe9\r\nb");
-        assert_eq!(result, Ok(watch::fingerprint(&path, b"\xe9\r\nb")));
+        let (disk, found) = (result.expect("saved"), fingerprint(&path, b"\xe9\r\nb"));
+        assert_eq!((disk.len, disk.hash), (found.len, found.hash));
+        // Windows can change the time when the file is closed.
+        assert!(cfg!(windows) || disk.modified == found.modified);
         // The document compares itself with this, so it has to be what was given (#163).
         assert_eq!((id, content.as_str(), encoding), (7, "é\nb", latin));
         // A character that the encoding does not have: the file stays as it was.
@@ -5101,7 +5150,7 @@ mod tests {
         assert!(shell.active_editor().text() == newer, "and shows it");
         assert_eq!(
             doc.disk_meta(),
-            Some(&watch::fingerprint(&path, newer.as_bytes())),
+            Some(&fingerprint(&path, newer.as_bytes())),
             "the next change is compared with the text in the tab"
         );
     }
@@ -7130,7 +7179,7 @@ mod tests {
             assert!(doc.content() == newer, "disk = {disk}");
             assert_eq!(
                 doc.disk_meta(),
-                Some(&watch::fingerprint(&path, newer.as_bytes())),
+                Some(&fingerprint(&path, newer.as_bytes())),
                 "the next change is compared with the text in the tab (disk = {disk})"
             );
             assert_eq!(shell.buffers.get(id).text(), doc.content());
@@ -9118,11 +9167,30 @@ mod tests {
         )));
         // The write is done, and the tab remembers the file as it is now...
         update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
-        let saved = watch::fingerprint(&path, &std::fs::read(&path).unwrap());
+        let saved = fingerprint(&path, &std::fs::read(&path).unwrap());
         assert_eq!(shell.core.active_doc().disk_meta(), Some(&saved));
         // ...and then the watcher reports our own write. That must change nothing and
         // show no bar.
         update_and_finish(&mut shell, watched(&path));
+        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+
+        // Windows and network drives can set another time when the file is closed (#500).
+        // The check then reads the file, finds what was saved, and the next save asks
+        // nothing.
+        let set_another_time = || {
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .and_then(|file| file.set_modified(std::time::SystemTime::UNIX_EPOCH))
+                .expect("set the time");
+        };
+        set_another_time();
+        update_and_finish(&mut shell, watched(&path));
+        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+        set_another_time();
+        let _ = shell.update(Message::Edit(paste("ah ")));
+        update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
+        assert!(!shell.core.active_doc().dirty());
         assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
     }
 
@@ -9347,7 +9415,7 @@ mod tests {
                     "one",
                     Ok(DiskMeta {
                         modified: None,
-                        ..watch::fingerprint(path, b"one")
+                        ..fingerprint(path, b"one")
                     }),
                 );
                 update_and_finish(&mut shell, done);
@@ -9388,7 +9456,7 @@ mod tests {
             // The check began during the save, with what the tab remembered then.
             let base = shell.core.active_doc().disk_meta().copied();
             std::fs::write(&path, "one").expect("a file");
-            let disk = watch::fingerprint(&path, b"one");
+            let disk = fingerprint(&path, b"one");
             saved(&mut shell, id, path.to_str().unwrap(), disk);
             std::fs::write(&path, on_disk).expect("a file");
             let result = Message::DiskChangeObserved {
@@ -12458,7 +12526,8 @@ mod tests {
 #[cfg(test)]
 mod ui_tests {
     use super::tests::{
-        GONE, close_tab, file_read, file_read_again, keep, read_as, update_and_finish, watched,
+        GONE, close_tab, file_read, file_read_again, fingerprint, keep, read_as, update_and_finish,
+        watched,
     };
     use super::*;
     use crate::large_file::tests::{long_line, many_lines};
@@ -12679,7 +12748,7 @@ mod ui_tests {
         let _ = shell.update(file_read("/tmp/a.txt", read_as("mine")));
         let changed = DiskMeta {
             hash: 1,
-            ..watch::fingerprint(Path::new(""), b"other")
+            ..fingerprint(Path::new(""), b"other")
         };
         let message = checked(&shell, Some(changed));
         let _ = shell.update(message);
@@ -13987,7 +14056,7 @@ mod ui_tests {
         let (mut shell, _) = Shell::new();
         update_and_finish(&mut shell, Message::FileDropped(path.to_path_buf()));
         std::fs::write(path, "theirs").expect("change the file");
-        let theirs = watch::fingerprint(path, b"theirs");
+        let theirs = fingerprint(path, b"theirs");
         let _ = shell.update(checked(&shell, Some(theirs)));
         update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
         assert_eq!(std::fs::read_to_string(path).unwrap(), "theirs");

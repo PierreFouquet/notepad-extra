@@ -152,14 +152,24 @@ pub(crate) mod tests {
         assert!(asks(&"x\n".repeat(50_000)));
         assert!(!asks(&"a".repeat(499_999)));
         assert!(asks(&"a".repeat(500_000)));
+        // Bytes count and not letters, and a line ending is no part of its line.
+        assert!(asks(&"é".repeat(250_000)));
+        assert!(!asks(&format!("{}\r\n", "a".repeat(499_999))));
 
         // 40,000 short lines, filled up to one byte less than 8 MiB.
-        let mut text = format!("{}\n", "a".repeat(199)).repeat(40_000);
+        let mut text = format!("{}a\n", "é".repeat(99)).repeat(40_000);
         text.push_str(&"b".repeat(8 * 1024 * 1024 - 1 - text.len()));
         assert!(!asks(&text));
         text.push('b');
         assert!(asks(&text));
         assert_eq!(why_large(&text).as_deref(), Some("is 8.0 MiB"));
+
+        // Over all three, the number of lines and the size are enough.
+        let all = format!("{}\n", "a".repeat(199)).repeat(50_000) + &"a".repeat(500_000);
+        assert_eq!(
+            why_large(&all).as_deref(),
+            Some("has 50001 lines (10.0 MiB)")
+        );
     }
 
     #[test]

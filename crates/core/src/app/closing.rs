@@ -2,8 +2,9 @@
 //! messages to one function here.
 //!
 //! A tab with unsaved changes closes only after the user has answered, and the app quits without a
-//! question only if no tab has any. Both wait for the saves that have not ended. The writing itself,
-//! and the question about overwriting a file, are in [`saving`](super::saving).
+//! question only if no tab has any. A tab waits for its own save, but not after "Don't Save". The
+//! app waits for every save (ADR-0249). The writing itself, and the question about overwriting a
+//! file, are in [`saving`](super::saving).
 
 #[cfg(doc)]
 use super::Message;

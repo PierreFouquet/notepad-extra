@@ -1977,7 +1977,16 @@ pub(crate) mod tests {
     #[test]
     fn a_shortcut_that_is_held_does_not_wait_for_each_step_to_be_drawn() {
         let f3 = simulator::press_key(Named::F3, None);
-        for press in [ctrl("="), ctrl("-"), ctrl("z"), ctrl("y"), f3] {
+        let back = with(Modifiers::SHIFT, f3.clone());
+        for press in [
+            ctrl("="),
+            ctrl("-"),
+            ctrl("0"),
+            ctrl("z"),
+            ctrl("y"),
+            f3,
+            back,
+        ] {
             assert_eq!(App::start().messages(&vec![press; 9]).len(), 9);
         }
     }

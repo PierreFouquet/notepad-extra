@@ -14228,13 +14228,16 @@ mod ui_tests {
         let messages = sent(ui);
         assert!(messages.is_empty(), "a click on the panel: {messages:?}");
 
-        let mut ui = simulator(shell.view());
-        click_at(&mut ui, Point::new(close.x + close.width + 40.0, close.y));
-        let messages = sent(ui);
-        assert!(
-            matches!(messages[..], [Message::Core(core::Message::AboutClosed)]),
-            "a click beside the panel: {messages:?}"
-        );
+        for button in [Button::Left, Button::Right] {
+            let mut ui = simulator(shell.view());
+            let beside = Point::new(close.x + close.width + 40.0, close.y);
+            click_with(&mut ui, beside, button);
+            let messages = sent(ui);
+            assert!(
+                matches!(messages[..], [Message::Core(core::Message::AboutClosed)]),
+                "a click beside the panel with {button:?}: {messages:?}"
+            );
+        }
     }
 
     fn wheel(y: f32) -> iced::Event {

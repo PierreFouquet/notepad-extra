@@ -31,6 +31,8 @@ button to save them: a setting is changed where it is used, and kept from then o
 - The file is plain text with one setting to a line, and can be edited by hand while the app is
   closed. It is read once, at the start.
 - Deleting it brings back the settings of the first start.
+- If it is a symbolic link, the link stays and the file behind it is saved, unless the user may not
+  write to that file.
 
 ### When something is wrong
 
@@ -50,11 +52,6 @@ button to save them: a setting is changed where it is used, and kept from then o
   kept.
 - If the settings cannot be saved, the app says nothing and goes on working (ADR-0051). They last
   until it is closed.
-
-### Known problems
-
-- #423: if `preferences.json` is a symbolic link, the first change of a setting puts an ordinary file in
-  its place. The file behind the link keeps the old settings.
 
 ## Out of scope
 
@@ -93,6 +90,9 @@ button to save them: a setting is changed where it is used, and kept from then o
 - Saving safely: `io::tests::atomic_write_overwrites_and_leaves_no_temp`,
   `io::tests::replacing::a_save_that_ends_halfway_leaves_the_old_file_whole` (only on Linux),
   `io::tests::atomic_write_replaces_the_old_file_and_never_writes_into_it`,
+  `io::tests::atomic_write_keeps_a_link_and_replaces_the_file_behind_it`,
+  `io::tests::atomic_write_fails_for_a_link_that_leads_to_no_file_it_may_write` (both not on
+  Windows), `io::tests::replacing_on_windows::a_link_to_the_settings_stays` (only on Windows),
   `prefs_file::tests::concurrent_pref_writes_coalesce_to_the_latest_snapshot`,
   `prefs_file::tests::changes_during_a_write_are_written_next_and_only_the_newest`,
   `prefs_file::tests::a_write_replaces_the_old_file_and_always_ends`,

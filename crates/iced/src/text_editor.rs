@@ -3092,12 +3092,13 @@ mod tests {
         // caret's line and brackets (#41), the maths in the core (#79), speed in large
         // documents (#126), `move_to` (#137), positions in text with a `\r` (#153), where
         // the selection starts and ends (#220), where the parts of the widget are (#228),
-        // following the caret sideways (#229), the colour of the line numbers (#239), cutting
-        // them off (#283), the line under a bracket without a partner (#251), showing the caret when it has not moved (#284), the place of the
-        // bottom scrollbar (#285), a double-click on a word (#307), a click on a line number
-        // (#318), a double-click on an empty line (#322), selected line breaks (#374), where
-        // the caret is (#381), cutting off the text (#411), room for wide digits (#427), the
-        // licence text (#77) and these tests (#78).
+        // following the caret sideways (#229), the colour of the line numbers (#239), the line
+        // under a bracket without a partner (#251), cutting off the line numbers (#283), showing
+        // the caret when it has not moved (#284), the place of the bottom scrollbar (#285), a
+        // double-click on a word (#307), a click on a line number (#318), a double-click on an
+        // empty line (#322), selected line breaks (#374), where the caret is (#381), cutting off
+        // the text (#411), room for wide digits (#427), the licence text (#77) and these tests
+        // (#78).
         for expected in [
             25u32, 33, 34, 41, 77, 78, 79, 126, 137, 153, 220, 228, 229, 239, 251, 283, 284, 285,
             307, 318, 322, 374, 381, 411, 427,
@@ -3189,11 +3190,12 @@ mod tests {
             let tokens = Tokens::of(mode);
             // The smallest and the largest size of the editor's text (6 and 96 pt).
             for size in [8.0, 16.0, 128.0] {
-                let quads = |partner| {
+                let quads = |partner, height| {
                     let content = content_of("()");
                     let mut element: Element<'_, (), iced::Theme, iced::Renderer> =
                         text_editor(&content)
                             .size(size)
+                            .height(Length::Fill)
                             .bracket_match(Some(BracketHighlight {
                                 here: at(0),
                                 partner,
@@ -3201,7 +3203,7 @@ mod tests {
                             .into();
                     let mut renderer = iced::Renderer::new(iced::Font::MONOSPACE, 16.0.into());
                     let mut tree = widget::Tree::new(&element);
-                    let window = Size::new(600.0, 300.0);
+                    let window = Size::new(600.0, height);
                     let node = element.as_widget_mut().layout(
                         &mut tree,
                         &renderer,
@@ -3237,12 +3239,12 @@ mod tests {
                 };
                 let label = format!("{mode:?} at {size} px");
 
-                let (boxes, lines) = quads(Some(at(1)));
+                let (boxes, lines) = quads(Some(at(1)), 300.0);
                 let colours: Vec<_> = boxes.iter().map(|(_, color)| *color).collect();
                 assert_eq!(colours, [faint(tokens.accent, 0.30); 2], "{label}");
                 assert_eq!(lines, [], "{label}");
 
-                let (boxes, lines) = quads(None);
+                let (boxes, lines) = quads(None, 300.0);
                 let [(box_bounds, color)] = boxes[..] else {
                     panic!("{label}: {boxes:?}");
                 };
@@ -3256,6 +3258,11 @@ mod tests {
                     (line.y + line.height - box_bounds.y - box_bounds.height).abs() < 0.01,
                     "{label}: {line:?} is not along the bottom of {box_bounds:?}"
                 );
+
+                // Without room for the last 3 px of the row, the line must not land on what is
+                // below the text. There is as much space below the text as above it.
+                let (_, lines) = quads(None, 2.0 * box_bounds.y + box_bounds.height - 3.0);
+                assert_eq!(lines, [], "{label}");
             }
         }
     }

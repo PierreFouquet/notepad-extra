@@ -22,7 +22,7 @@ VERSION="$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n 1)"
 [ -n "$VERSION" ] || { echo "workspace version missing from Cargo.toml" >&2; exit 1; }
 APPID="io.github.PierreFouquet.NotepadExtra"
 BIN="$ROOT/target/release/notepad-extra"
-[ -x "$BIN" ] || { echo "release binary missing — run 'cargo build --release -p notepad-iced' first" >&2; exit 1; }
+[ -x "$BIN" ] || { echo "the release build of the app is missing. Run 'cargo build --release -p notepad-iced' first" >&2; exit 1; }
 
 # --- fill the AppDir, with the same layout as the .deb and .rpm ---
 # An AppImage from an earlier build goes first, so that a failure below leaves none.

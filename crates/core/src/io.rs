@@ -139,7 +139,8 @@ impl From<io::Error> for NotSaved {
 /// new file and of each folder above it too.
 ///
 /// The [`DiskMeta`] has the time of the file that was written, not of one that has taken its
-/// place since (#500). On Windows and on network drives that time can still change when the file
+/// place since (#500). So a later look finds another time or size after such a change, unless the
+/// clock for the times has not moved on and the size is the same (ADR-0044). On Windows and on network drives that time can still change when the file
 /// is closed. Where the `bytes` went into the old file, a change that another program makes right
 /// after that can still have the time that is given here, on Windows also one during the wait for
 /// the drive. No system says whose it is.
@@ -149,8 +150,8 @@ pub fn write_file_bytes(
     expected: Option<Expected>,
 ) -> Result<DiskMeta, NotSaved> {
     let modified = match swap_in(path, bytes, expected, wait_for_disk)? {
-        Some(modified) => modified,
-        None => {
+        Swap::Done(modified) => modified,
+        Swap::NotDone => {
             check(path, expected, read_fingerprint)?;
             write_into(path, bytes, wait_for_disk)?
         }
@@ -160,6 +161,21 @@ pub fn write_file_bytes(
         len: bytes.len() as u64,
         hash: hash_bytes(bytes),
     })
+}
+
+/// The time of the last change of the `file` that the system was asked about, or `None` if it
+/// gives none. A save does not fail for that.
+fn time_of(file: io::Result<fs::Metadata>) -> Option<SystemTime> {
+    file.and_then(|file| file.modified()).ok()
+}
+
+/// What [`swap_in`] has done.
+#[derive(Debug, PartialEq)]
+enum Swap {
+    /// The new file is in place. This is its time.
+    Done(Option<SystemTime>),
+    /// Nothing has changed.
+    NotDone,
 }
 
 /// Write `bytes` into the file at `path`, and make it and missing folders. `wait` returns when
@@ -177,19 +193,19 @@ fn write_into(
     file.write_all(bytes)?;
     // Before the wait, or what another program writes during it could pass for this save (#500).
     // Windows may set the time only with the wait.
-    let before_wait = file.metadata();
+    let before_wait = time_of(file.metadata());
     wait(&file)?;
-    let written = if cfg!(windows) {
-        file.metadata()
+    let modified = if cfg!(windows) {
+        time_of(file.metadata())
     } else {
         before_wait
-    }?;
+    };
     if is_new {
         for folder in path.canonicalize()?.ancestors().skip(1) {
             wait_for_folder(folder, &wait)?;
         }
     }
-    Ok(written.modified().ok())
+    Ok(modified)
 }
 
 /// Wait until the names in `folder` are on the disk. A folder that the user may not list cannot
@@ -255,9 +271,9 @@ fn save_failed(e: io::Error) -> String {
     format!("Failed to save file: {e}")
 }
 
-/// Put a new file with `bytes` in the place of the `expected` one at `path`, and return the time
-/// of the new one. `None` means that nothing has changed, because there is no file yet or because
-/// a new one would lose something.
+/// Put a new file with `bytes` in the place of the `expected` one at `path`. [`Swap::NotDone`]
+/// means that nothing has changed, because there is no file yet or because a new one would lose
+/// something.
 /// Then `bytes` have to be written into `path` itself (ADR-0236). After an error the file has the
 /// whole old text or the whole new one, and nothing may be written into it. `wait` returns when
 /// what was done to a file or a folder is on the disk.
@@ -267,7 +283,7 @@ fn swap_in(
     bytes: &[u8],
     expected: Option<Expected>,
     wait: impl Fn(&File) -> io::Result<()>,
-) -> Result<Option<Option<SystemTime>>, NotSaved> {
+) -> Result<Swap, NotSaved> {
     use io::ErrorKind::{
         AlreadyExists, InvalidFilename, PermissionDenied, ReadOnlyFilesystem, ResourceBusy,
     };
@@ -295,11 +311,11 @@ fn swap_in(
         // that another user has put into `/tmp`. `canonicalize` reads links itself, so it
         // would get past that refusal.
         let (Ok(old), Ok(target)) = (path.metadata(), path.canonicalize()) else {
-            return Ok(None);
+            return Ok(Swap::NotDone);
         };
         // A device or a pipe, or a file with a second name (a hard link).
         if !old.is_file() || old.nlink() > 1 {
-            return Ok(None);
+            return Ok(Swap::NotDone);
         }
         // Replacing a file does not need the right to write to it. Without this line, a
         // read-only file would be replaced.
@@ -315,35 +331,35 @@ fn swap_in(
     };
     // On a drive where a save never swaps, it needs no new file, nor the room for one.
     let Some(old_attributes) = attributes(&old_file) else {
-        return Ok(None);
+        return Ok(Swap::NotDone);
     };
     // Without `mode`, somebody who may not read the old file could open the new one now and
     // read the text as soon as it is there.
     let (temp, mut file) = match new_file_beside(&target, File::options().mode(old.mode())) {
-        Err(e) if NO_NEW_FILE.contains(&e.kind()) => return Ok(None),
+        Err(e) if NO_NEW_FILE.contains(&e.kind()) => return Ok(Swap::NotDone),
         created => created?,
     };
     let new = file.metadata()?;
     // On FAT, only the owner of the whole drive may set permissions, even to what they are.
     if new.mode() != old.mode() {
         match file.set_permissions(old.permissions()) {
-            Err(e) if NO_NEW_FILE.contains(&e.kind()) => return Ok(None),
+            Err(e) if NO_NEW_FILE.contains(&e.kind()) => return Ok(Swap::NotDone),
             set => set?,
         }
     }
     if (new.uid(), new.gid()) != (old.uid(), old.gid()) || attributes(&file) != Some(old_attributes)
     {
-        return Ok(None);
+        return Ok(Swap::NotDone);
     }
     file.write_all(bytes)?;
     // Before the swap, after which other programs can write to the file. A new name does not
     // change its time.
-    let modified = file.metadata()?.modified().ok();
+    let modified = time_of(file.metadata());
     wait(&file)?; // or the swap could get to the disk before the text
     // Not earlier: until here, another program can still change the file.
     check(path, expected, read_fingerprint)?;
     match fs::rename(&temp.0, &target) {
-        Err(e) if NO_NEW_FILE.contains(&e.kind()) => return Ok(None),
+        Err(e) if NO_NEW_FILE.contains(&e.kind()) => return Ok(Swap::NotDone),
         renamed => renamed?,
     }
     // Without these waits, a power cut right after the save can bring the old text back. They come
@@ -354,7 +370,7 @@ fn swap_in(
         .map_or(Ok(()), |folder| wait_for_folder(folder, &wait));
     wait(&file)?;
     folder_waited?;
-    Ok(Some(modified))
+    Ok(Swap::Done(modified))
 }
 
 /// The extended attributes of a file by their names.
@@ -417,7 +433,7 @@ fn swap_in(
     bytes: &[u8],
     expected: Option<Expected>,
     wait: impl Fn(&File) -> io::Result<()>,
-) -> Result<Option<Option<SystemTime>>, NotSaved> {
+) -> Result<Swap, NotSaved> {
     swap_in_with(path, bytes, expected, wait, winsafe::ReplaceFile)
 }
 
@@ -431,7 +447,7 @@ fn swap_in_with(
     expected: Option<Expected>,
     wait: impl Fn(&File) -> io::Result<()>,
     mut replace: impl FnMut(&str, &str, Option<&str>, co::REPLACEFILE) -> SysResult<()>,
-) -> Result<Option<Option<SystemTime>>, NotSaved> {
+) -> Result<Swap, NotSaved> {
     use co::{ERROR, REPLACEFILE};
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 
@@ -454,7 +470,7 @@ fn swap_in_with(
     };
 
     let Some((target, attributes)) = replaceable(path) else {
-        return Ok(None);
+        return Ok(Swap::NotDone);
     };
     // Until the swap, the new file has the access rights that the folder gives it. More people
     // may read it then than the old one, so nobody else can read it while it is written.
@@ -462,19 +478,20 @@ fn swap_in_with(
     options.attributes(attributes);
     options.share_mode(co::FILE_SHARE::DELETE.raw()); // `may_delete` needs that
     let (temp, mut file) = match new_file_beside(Path::new(&target), &mut options) {
-        Err(e) if is_refusal(&e) => return Ok(None),
+        Err(e) if is_refusal(&e) => return Ok(Swap::NotDone),
         created => created?,
     };
     // The attributes differ if the folder compresses every new file, for example, and the old
     // one is not compressed. The old file can also have rights of its own that let the user
     // delete it, but not the new one. Then that one stays, so it must not get the text.
     if file.metadata()?.file_attributes() != attributes || !may_delete(&temp.0) {
-        return Ok(None);
+        return Ok(Swap::NotDone);
     }
     file.write_all(bytes)?;
     wait(&file)?; // or the swap could get to the drive before the text
-    let modified = file.metadata()?.modified().ok();
     drop(file); // or Windows would not swap it
+    // Only now is the time sure to be the final one. The new file still has its own name.
+    let modified = time_of(fs::metadata(&temp.0));
 
     let backup = temp.0.with_extension("old");
     let [new, old] = [&temp.0, &backup].map(|path| path.to_string_lossy());
@@ -495,8 +512,8 @@ fn swap_in_with(
         return match while_others_look(wait_for_swap) {
             // Another program has the new file open and lets nobody write to it, but only who may
             // write can wait. The text is in the file, so that is no error (ADR-0262).
-            Err(e) if is_refusal(&e) => Ok(Some(modified)),
-            waited => Ok(waited.map(|()| Some(modified))?),
+            Err(e) if is_refusal(&e) => Ok(Swap::Done(modified)),
+            waited => Ok(waited.map(|()| Swap::Done(modified))?),
         };
     };
     // Windows renames the old file first and can stop right after that. So give the old file
@@ -515,7 +532,7 @@ fn swap_in_with(
         return Err(error.into());
     }
     // If that program does not let others write either, the old text has to stay (ADR-0272).
-    emptied.map(|()| None).map_err(|e| {
+    emptied.map(|()| Swap::NotDone).map_err(|e| {
         let message = format!("{e}. The new text may still be in {}", name(&temp.0));
         io::Error::other(message).into()
     })
@@ -584,7 +601,7 @@ fn is_ntfs_here(name: &str, marks: co::FILE_VOL, kind: co::DRIVE) -> bool {
     name == "NTFS" && has_journal && is_here
 }
 
-/// Always `None`. On macOS a new file would lose tags and access rights, and the standard
+/// Always [`Swap::NotDone`]. On macOS a new file would lose tags and access rights, and the standard
 /// library does not show them (ADR-0236).
 #[cfg(not(any(target_os = "linux", windows)))]
 fn swap_in(
@@ -592,8 +609,8 @@ fn swap_in(
     _: &[u8],
     _: Option<Expected>,
     _: impl Fn(&File) -> io::Result<()>,
-) -> Result<Option<Option<SystemTime>>, NotSaved> {
-    Ok(None)
+) -> Result<Swap, NotSaved> {
+    Ok(Swap::NotDone)
 }
 
 /// The path of a file that is removed when this goes out of scope. After it was renamed,
@@ -959,6 +976,14 @@ mod tests {
     }
 
     #[test]
+    fn the_same_bytes_have_the_same_hash_and_others_another() {
+        // So a file that was only touched is not taken for a changed one.
+        assert_eq!(hash_bytes(b"hello"), hash_bytes(&Vec::from("hello")));
+        assert_ne!(hash_bytes(b"hello"), hash_bytes(b"jello"));
+        assert_ne!(hash_bytes(b"hello"), hash_bytes(b"hello\0"));
+    }
+
+    #[test]
     fn write_file_bytes_reports_an_error_when_a_parent_cannot_be_created() {
         let dir = tempdir().expect("tempdir");
         let blocked = dir.path().join("blocked");
@@ -1224,7 +1249,7 @@ mod tests {
             expected: Option<Expected>,
             wait: impl Fn(&File) -> io::Result<()>,
         ) -> Result<bool, NotSaved> {
-            super::super::swap_in(path, bytes, expected, wait).map(|time| time.is_some())
+            super::super::swap_in(path, bytes, expected, wait).map(|swap| swap != Swap::NotDone)
         }
 
         /// Where a test that was started by [`run_again`] saves to.
@@ -1738,10 +1763,7 @@ mod tests {
             };
             let time = super::super::swap_in(&path, b"mine", None, wait).expect("save");
             assert_eq!(fs::read(&path).expect("read"), b"hers");
-            assert!(
-                time.expect("swapped")
-                    .is_some_and(|time| time != SystemTime::UNIX_EPOCH)
-            );
+            assert!(matches!(time, Swap::Done(Some(time)) if time != SystemTime::UNIX_EPOCH));
         }
 
         #[test]
@@ -2028,7 +2050,7 @@ mod tests {
             replace: impl FnMut(&str, &str, Option<&str>, co::REPLACEFILE) -> SysResult<()>,
         ) -> Result<bool, NotSaved> {
             super::super::swap_in_with(path, bytes, expected, wait, replace)
-                .map(|time| time.is_some())
+                .map(|swap| swap != Swap::NotDone)
         }
 
         /// What identifies the file at `path`. It is another one after it was replaced, and

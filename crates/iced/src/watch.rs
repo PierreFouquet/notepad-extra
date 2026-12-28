@@ -52,19 +52,6 @@ pub fn look_at(paths: Vec<PathBuf>) -> HashMap<PathBuf, Look> {
     paths.into_iter().filter_map(look).collect()
 }
 
-/// What a test takes for the version of the file at `path`: a hash and the length of `bytes`,
-/// and the time of the file, or none if there is no file. The app gets these from
-/// [`core::io::read_file_bytes`] and [`core::io::write_file_bytes`], which ask the file that they
-/// have open and not the path (#384, #500).
-#[cfg(test)]
-pub fn fingerprint(path: &Path, bytes: &[u8]) -> core::DiskMeta {
-    core::DiskMeta {
-        modified: std::fs::metadata(path).and_then(|m| m.modified()).ok(),
-        len: bytes.len() as u64,
-        hash: core::io::hash_bytes(bytes),
-    }
-}
-
 /// The open files in the folders `dirs_hit`, each once, by the paths under which they were
 /// opened. The paths in the events do not help here. They can be those of a temporary file
 /// or of a link's target (ADR-0045).
@@ -377,18 +364,6 @@ mod tests {
             files_in_touched_dirs(&dirs_hit, &by_dir),
             vec![PathBuf::from("/t/CLAUDE.md")]
         );
-    }
-
-    #[test]
-    fn fingerprint_same_bytes_same_hash_and_len() {
-        // The same content always has the same hash, so a file that was only touched is
-        // not taken for a changed one. The files need not exist.
-        let a = fingerprint(Path::new("/does/not/exist"), b"hello");
-        let b = fingerprint(Path::new("/nor/this"), b"hello");
-        assert_eq!(a.hash, b.hash);
-        assert_eq!(a.len, 5);
-        // Other content of the same length has another one.
-        assert_ne!(a.hash, fingerprint(Path::new("/x"), b"jello").hash);
     }
 
     /// A folder with the files that `write` puts into it, and its parent, which deletes

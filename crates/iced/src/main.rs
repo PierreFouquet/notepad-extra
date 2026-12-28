@@ -4026,12 +4026,22 @@ mod tests {
         Message::FileRead { file, result }
     }
 
+    /// What a test takes for the version of the file at `path`: a hash and the length of
+    /// `bytes`, and the time of the file, or none if there is no file.
+    pub(crate) fn fingerprint(path: &Path, bytes: &[u8]) -> DiskMeta {
+        DiskMeta {
+            modified: std::fs::metadata(path).and_then(|m| m.modified()).ok(),
+            len: bytes.len() as u64,
+            hash: core::io::hash_bytes(bytes),
+        }
+    }
+
     /// Opens a file with this content in a tab, with the `FileRead` that the app would
     /// send. The tab then has a fingerprint to compare a change on disk with, with the time
     /// of the file at `path`, if there is one.
     fn open_file(shell: &mut Shell, path: &str, content: &str) -> TabId {
         let bytes = content.as_bytes().to_vec();
-        let disk = watch::fingerprint(Path::new(path), &bytes);
+        let disk = fingerprint(Path::new(path), &bytes);
         let _ = shell.update(file_read(path, Ok((disk, bytes))));
         shell.core.active_doc().id
     }
@@ -4131,7 +4141,7 @@ mod tests {
     /// missing.
     pub(crate) fn read_as(bytes: impl Into<Vec<u8>>) -> Result<(DiskMeta, Vec<u8>), String> {
         let bytes = bytes.into();
-        Ok((watch::fingerprint(Path::new(""), &bytes), bytes))
+        Ok((fingerprint(Path::new(""), &bytes), bytes))
     }
 
     /// The file is not there.
@@ -4869,7 +4879,10 @@ mod tests {
             panic!("expected Saved, got {done:?}");
         };
         assert_eq!(std::fs::read(&path).unwrap(), b"\xe9\r\nb");
-        assert_eq!(result, Ok(watch::fingerprint(&path, b"\xe9\r\nb")));
+        let (disk, found) = (result.expect("saved"), fingerprint(&path, b"\xe9\r\nb"));
+        assert_eq!((disk.len, disk.hash), (found.len, found.hash));
+        // Windows can change the time when the file is closed.
+        assert!(cfg!(windows) || disk.modified == found.modified);
         // The document compares itself with this, so it has to be what was given (#163).
         assert_eq!((id, content.as_str(), encoding), (7, "é\nb", latin));
         // A character that the encoding does not have: the file stays as it was.
@@ -5439,7 +5452,7 @@ mod tests {
         assert!(shell.active_editor().text() == newer, "and shows it");
         assert_eq!(
             doc.disk_meta(),
-            Some(&watch::fingerprint(&path, newer.as_bytes())),
+            Some(&fingerprint(&path, newer.as_bytes())),
             "the next change is compared with the text in the tab"
         );
     }
@@ -7543,7 +7556,7 @@ mod tests {
             assert!(doc.content() == newer, "disk = {disk}");
             assert_eq!(
                 doc.disk_meta(),
-                Some(&watch::fingerprint(&path, newer.as_bytes())),
+                Some(&fingerprint(&path, newer.as_bytes())),
                 "the next change is compared with the text in the tab (disk = {disk})"
             );
             assert_eq!(shell.buffers.get(id).text(), doc.content());
@@ -9837,7 +9850,7 @@ mod tests {
         )));
         // The write is done, and the tab remembers the file as it is now...
         update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
-        let saved = watch::fingerprint(&path, &std::fs::read(&path).unwrap());
+        let saved = fingerprint(&path, &std::fs::read(&path).unwrap());
         assert_eq!(shell.core.active_doc().disk_meta(), Some(&saved));
         // ...and then the watcher reports our own write. That must change nothing and
         // show no bar.
@@ -10085,7 +10098,7 @@ mod tests {
                     "one",
                     Ok(DiskMeta {
                         modified: None,
-                        ..watch::fingerprint(path, b"one")
+                        ..fingerprint(path, b"one")
                     }),
                 );
                 update_and_finish(&mut shell, done);
@@ -10126,7 +10139,7 @@ mod tests {
             // The check began during the save, with what the tab remembered then.
             let base = shell.core.active_doc().disk_meta().copied();
             std::fs::write(&path, "one").expect("a file");
-            let disk = watch::fingerprint(&path, b"one");
+            let disk = fingerprint(&path, b"one");
             saved(&mut shell, id, path.to_str().unwrap(), disk);
             std::fs::write(&path, on_disk).expect("a file");
             let result = Message::DiskChangeObserved {
@@ -13205,7 +13218,8 @@ mod tests {
 #[cfg(test)]
 mod ui_tests {
     use super::tests::{
-        GONE, close_tab, file_read, file_read_again, keep, read_as, update_and_finish, watched,
+        GONE, close_tab, file_read, file_read_again, fingerprint, keep, read_as, update_and_finish,
+        watched,
     };
     use super::*;
     use iced::window;
@@ -13425,7 +13439,7 @@ mod ui_tests {
         let _ = shell.update(file_read("/tmp/a.txt", read_as("mine")));
         let changed = DiskMeta {
             hash: 1,
-            ..watch::fingerprint(Path::new(""), b"other")
+            ..fingerprint(Path::new(""), b"other")
         };
         let message = checked(&shell, Some(changed));
         let _ = shell.update(message);
@@ -14739,7 +14753,7 @@ mod ui_tests {
         let (mut shell, _) = Shell::new();
         update_and_finish(&mut shell, Message::FileDropped(path.to_path_buf()));
         std::fs::write(path, "theirs").expect("change the file");
-        let theirs = watch::fingerprint(path, b"theirs");
+        let theirs = fingerprint(path, b"theirs");
         let _ = shell.update(checked(&shell, Some(theirs)));
         update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
         assert_eq!(std::fs::read_to_string(path).unwrap(), "theirs");

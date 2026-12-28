@@ -43,7 +43,8 @@ the file is read and hashed, and only a different content is announced.
   program had written by then was taken for its own (#500). Where the text went into the old file, what
   another program writes into it before the time is asked for still has that time, and no system says whose
   it is. If Windows or a network drive sets another time when the file is closed, the next check reads the
-  file and finds what was saved.
+  file and finds what was saved. But if another tab then asks about overwriting that file and takes over the
+  time from before, `Overwrite` asks once more.
 - The clock for the times moves in steps: of two seconds on FAT, of one second on an ext4 with inodes of
   128 bytes, and of a few milliseconds on most others. A change that keeps the size and comes in the same
   step as the version that the app knows is not noticed (#505).

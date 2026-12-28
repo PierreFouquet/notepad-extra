@@ -9,3 +9,12 @@ CRASH='panicked at|^notepad-extra: '
 # failure out of its last lines: `[1234.567] …`, or `[12:34:56.789012] …` from libwayland
 # 1.26 on.
 WAYLAND_LINES='^\[[ 0-9:]+\.[0-9]+\]'
+
+# end_of_log < log: the lines of the Wayland protocol, which say how far the app got (#591),
+# and below them the last lines that the app wrote itself.
+end_of_log() {
+  local log
+  log="$(cat)"
+  grep -aE "$WAYLAND_LINES" <<<"$log" || true
+  grep -avE "$WAYLAND_LINES|^$" <<<"$log" | tail -n 20 || true
+}

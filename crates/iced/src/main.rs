@@ -10254,6 +10254,60 @@ mod tests {
         }
     }
 
+    /// A failed package test on Linux prints all lines of the Wayland protocol, which say how
+    /// far the app got (#591), and below them the last lines that the app wrote itself.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_package_test_shows_how_far_the_app_got() {
+        use std::io::Write as _;
+        use std::process::{Command, Stdio};
+
+        let end_of_log = |log: &str| {
+            let mut bash = Command::new("bash")
+                .args(["-euo", "pipefail", "-c", ". \"$0\"; end_of_log"])
+                .arg(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../packaging/smoke-common.sh"
+                ))
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut stdin = bash.stdin.take().unwrap();
+            stdin.write_all(log.as_bytes()).unwrap();
+            drop(stdin);
+            let output = bash.wait_with_output().unwrap();
+            assert!(output.status.success(), "{log:?}");
+            String::from_utf8(output.stdout).unwrap()
+        };
+        // Both forms of the time that libwayland writes.
+        let protocol = "[ 209545.766]  -> xdg_toplevel#15.set_app_id(\"a\")\n\
+                        [12:34:56.789012] wl_registry#2.global(1, \"wl_compositor\", 5)\n"
+            .repeat(20);
+        let lines = |numbers: std::ops::RangeInclusive<u32>| -> String {
+            numbers.map(|n| format!("line {n}\n")).collect()
+        };
+        assert_eq!(end_of_log(&protocol), protocol);
+        assert_eq!(end_of_log("one\n\ntwo\n"), "one\ntwo\n");
+        assert_eq!(
+            end_of_log(&format!("{}\n{protocol}{}", lines(1..=25), lines(26..=30))),
+            protocol.clone() + &lines(11..=30)
+        );
+
+        for (script, text) in [
+            (
+                "smoke-linux.sh",
+                include_str!("../../../packaging/smoke-linux.sh"),
+            ),
+            (
+                "smoke-desktop.sh",
+                include_str!("../../../packaging/smoke-desktop.sh"),
+            ),
+        ] {
+            assert!(text.contains("end_of_log "), "{script} prints no log");
+        }
+    }
+
     /// The scripts install the packaging tools in the versions that
     /// `packaging/tool-versions.env` names (#145, ADR-0085). Nothing in the packaging
     /// scripts or the workflows installs one of them in another way.

@@ -1,9 +1,9 @@
 //! Closing tabs and quitting in the core (#31, #69). [`apply`](super::apply) hands each of their
 //! messages to one function here.
 //!
-//! If something is unsaved, a tab closes and the app quits only after the user has answered. Both
-//! wait for the saves that have not ended. The writing itself, and the question about
-//! overwriting a file, are in [`saving`](super::saving).
+//! A tab with unsaved changes closes only after the user has answered, and the app quits without a
+//! question only if no tab has any. Both wait for the saves that have not ended. The writing itself,
+//! and the question about overwriting a file, are in [`saving`](super::saving).
 
 #[cfg(doc)]
 use super::Message;

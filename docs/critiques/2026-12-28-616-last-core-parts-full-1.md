@@ -22,5 +22,4 @@ of the two branches lost nothing and has nothing twice.
 
 The reviewer broke the code in 33 ways, one at a time, and a test noticed each one. Two of them, a file that is
 read again and a tab that is closed without a save, both without a new search, were noticed only by random
-tests. That was so before the split. Since `4c31a30c`, which is newer than what was reviewed, one of these tests
-also runs the same random messages every time.
+tests. That was so before the split.

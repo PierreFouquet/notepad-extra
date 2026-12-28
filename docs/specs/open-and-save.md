@@ -219,7 +219,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 - The time that the tab remembers: `io::tests::a_save_gives_back_what_is_in_the_file_after_it`,
   `io::tests::a_save_into_a_file_gives_its_time_from_before_the_wait_for_the_drive` (not on Windows),
   `io::tests::replacing::a_save_that_swaps_gives_the_time_of_the_new_file_from_before_the_swap`
-  and `tests::a_save_remembers_the_time_of_what_it_wrote_and_not_of_the_file_now_at_its_path` (both
+  and `saving::tests::a_save_remembers_the_time_of_what_it_wrote_and_not_of_the_file_now_at_its_path` (both
   only on Linux), `tests::our_own_save_is_not_mistaken_for_an_external_change`.
 - What a save keeps:
   `io::tests::replacing::a_new_file_with_the_old_permissions_takes_the_place_of_the_old_one`,
@@ -309,16 +309,16 @@ How files are opened and saved. The app changes nothing in them that the user di
   `app::tests::a_write_that_nothing_has_asked_for_does_nothing`,
   `app::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
   `app::tests::no_text_is_lost_in_the_same_random_saves_as_every_time`,
-  `tests::a_save_that_waits_for_another_is_written_even_if_that_one_fails`,
-  `tests::a_drive_that_hangs_holds_up_neither_the_window_nor_other_files`.
+  `saving::tests::a_save_that_waits_for_another_is_written_even_if_that_one_fails`,
+  `saving::tests::a_drive_that_hangs_holds_up_neither_the_window_nor_other_files`.
 - The same bytes: `app::tests::load_then_save_round_trips_bytes`,
   `encoding::tests::valid_utf8_round_trips_byte_identically`.
 - Line endings: `text::tests::a_text_with_any_crlf_counts_as_crlf`,
   `text::tests::crlf_round_trips_through_lf_and_join`, `text::tests::joining_with_lf_changes_nothing`,
   `app::tests::crlf_document_is_written_back_with_crlf`,
-  `tests::text_pasted_with_windows_line_endings_is_saved_with_the_files_own`,
+  `saving::tests::text_pasted_with_windows_line_endings_is_saved_with_the_files_own`,
   `tests::a_paste_with_windows_line_endings_over_a_selection_is_one_step`,
-  `tests::a_document_is_written_with_its_line_ending_and_encoding`,
+  `saving::tests::a_document_is_written_with_its_line_ending_and_encoding`,
   `tests::status_reflects_language_eol_and_encoding_after_load`.
 - Messages: `tests::a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not`,
   `tests::dismissing_the_error_restores_the_status_row_without_touching_the_doc`,
@@ -327,7 +327,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `shortcuts::tests::shift_picks_the_second_command_of_a_key`.
 - A failed save: `app::tests::after_a_save_that_failed_no_text_counts_as_saved`,
   `app::tests::a_failed_save_that_nothing_has_asked_for_changes_nothing`,
-  `tests::a_write_that_panics_has_failed`.
+  `saving::tests::a_write_that_panics_has_failed`.
 - A text that comes back:
   `app::tests::a_saved_text_that_no_tab_has_any_more_comes_back_as_an_unsaved_tab`,
   `app::tests::a_saved_text_comes_back_only_if_it_would_be_lost`,
@@ -337,9 +337,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   `tests::the_question_about_quitting_counts_a_text_that_comes_back`,
   `app::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
   `tests::a_saved_text_whose_tab_is_closed_is_shown_in_a_new_tab`.
-- `Save` in the toolbar: `ui_tests::save_in_the_toolbar_writes_the_file_and_leaves_the_caret`.
+- `Save` in the toolbar: `saving::ui_tests::save_in_the_toolbar_writes_the_file_and_leaves_the_caret`.
 - A failed save shows its message:
-  `ui_tests::a_save_that_the_encoding_refuses_says_so_in_the_window`.
+  `saving::ui_tests::a_save_that_the_encoding_refuses_says_so_in_the_window`.
 - No test: a save fails with a message if the system has no thread for it.
 - No test: a save through a link of another user in `/tmp`, which needs a second user and a setting of
   the system.

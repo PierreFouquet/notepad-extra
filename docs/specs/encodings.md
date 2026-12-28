@@ -190,9 +190,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `app::tests::only_a_save_or_reading_the_file_again_ends_the_asking`,
   `app::tests::save_as_asks_about_unreadable_bytes_only_for_the_same_file`,
   `app::tests::a_save_that_has_waited_asks_before_bytes_that_could_not_be_read_are_lost`,
-  `tests::save_as_onto_the_same_file_by_another_path_asks_too`,
-  `tests::save_as_compares_only_with_the_file_of_its_own_tab`,
-  `tests::save_as_gives_a_file_that_could_be_read_the_name_that_was_picked`,
+  `saving::tests::save_as_onto_the_same_file_by_another_path_asks_too`,
+  `saving::tests::save_as_compares_only_with_the_file_of_its_own_tab`,
+  `saving::tests::save_as_gives_a_file_that_could_be_read_the_name_that_was_picked`,
   `app::tests::a_changed_file_is_never_overwritten_without_an_answer`,
   `tests::a_file_with_unreadable_bytes_says_so_and_asks_before_a_save`,
   `tests::a_large_file_with_unreadable_bytes_says_so_once_it_is_open`,
@@ -247,7 +247,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - Half a second before an answer: the tests are in the spec for [unsaved changes](unsaved-changes.md).
 - `Reload`: the tests are in the spec for changes from outside.
 - A refused save says so in the window and leaves the file as it was:
-  `ui_tests::a_save_that_the_encoding_refuses_says_so_in_the_window`.
+  `saving::ui_tests::a_save_that_the_encoding_refuses_says_so_in_the_window`.
 - No test: a file recognised as an encoding outside the list shows that one's name.
 - No test: `Save As` to a new file does not wait for the drive of the old one. A test would need a drive
   that does not answer.

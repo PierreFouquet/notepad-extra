@@ -167,7 +167,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::tests::closing_asks_again_about_what_was_typed_during_its_save`,
   `app::tests::quitting_asks_again_about_what_was_typed_during_the_last_save`,
   `app::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
-  `tests::an_edit_during_a_write_keeps_the_dot_and_the_tab`.
+  `saving::tests::an_edit_during_a_write_keeps_the_dot_and_the_tab`.
 - The marker: `ui_tests::typing_in_the_editor_marks_the_document_dirty`,
   `tests::title_keeps_dirty_marker_and_app_name_across_updates`.
 - Closing a tab: `app::tests::closing_a_dirty_tab_asks_before_discarding`,
@@ -241,7 +241,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `tests::saving_all_on_quit_writes_each_dirty_doc`,
   `tests::cancelling_a_save_picker_during_quit_keeps_the_app`.
 - Saving new tabs, with late file pickers:
-  `tests::pickers::no_text_is_lost_with_new_tabs_and_late_file_pickers` (random orders).
+  `saving::tests::pickers::no_text_is_lost_with_new_tabs_and_late_file_pickers` (random orders).
 - Several questions:
   `tests::questions::what_the_user_asks_for_comes_first_and_the_open_question_comes_back`,
   `tests::questions::a_question_that_comes_up_by_itself_waits_for_the_answer_to_the_open_one`,

@@ -99,7 +99,6 @@ Each is a function in `theme.rs`. Styles are written there and nowhere else.
 | Card | `card` | Everything that floats or asks: find, questions, menus, About |
 | Bar | `bar`, `status_bar` | A full-width strip, or a thin dividing line |
 | Pill | `pill` | A short state that cannot be clicked |
-| The theme that is on | `tokens_for`, `iced_theme` | The colours of the light or the dark theme: by name for what `theme.rs` styles, and as iced's own theme for everything else |
 
 ## Questions and messages
 

@@ -1309,7 +1309,7 @@ impl Shell {
     /// Everything in [`Shell::view`] that we style ourselves takes them from here.
     /// [`Shell::theme`] has the same colours for the rest.
     fn tokens(&self) -> theme::Tokens {
-        theme::tokens_for(self.core.preferences().theme)
+        theme::Tokens::of(self.core.preferences().theme)
     }
 
     /// The background of the window, in the colour `app_bg` like the interface on it
@@ -1329,10 +1329,10 @@ impl Shell {
     /// change of theme shows at once. The colours of the highlighted code are chosen in
     /// [`Shell::view`], by the same `ThemeMode`.
     ///
-    /// Each theme is built once ([`theme::iced_theme`], ADR-0162). A custom `iced::Theme` is an
-    /// `Arc`, so handing out a clone costs next to nothing.
+    /// Each theme is built once ([`theme::Tokens::iced_theme`], ADR-0162). A custom
+    /// `iced::Theme` is an `Arc`, so handing out a clone costs next to nothing.
     fn theme(&self) -> iced::Theme {
-        theme::iced_theme(self.core.preferences().theme)
+        theme::Tokens::iced_theme(self.core.preferences().theme)
     }
 
     /// The active tab's editor buffer. There is always one (#94): with every

@@ -1,0 +1,395 @@
+//! The row of tabs (#70): the tabs on the strip, the `▾ N more` button and the menu of the
+//! tabs that do not fit, with a `×` on each tab. What the messages of a click do is not here:
+//! their arms in `dispatch` are short enough to stay. Nor is what a tab keeps, such as its
+//! text and caret.
+
+use super::{Chrome, Message, Shell, core, lifted, theme};
+use iced::widget::{Space, column, container, row, scrollable};
+use iced::{Element, Fill, Length, Vector};
+use notepad_core::TabId;
+use std::borrow::Cow;
+use std::collections::HashSet;
+
+/// The tabs of one frame (#70): the name of each, which ones are on the strip and which
+/// behind `▾ N more`. Worked out once per [`Shell::view`], for [`Shell::tab_strip`] and
+/// for [`Shell::tabs_overflow_menu`] (ADR-0162). A tab without unsaved changes borrows
+/// the document's title. Only a tab with changes needs its own string, for its
+/// "•".
+pub(super) struct TabSplit<'a> {
+    /// The name of each tab, by tab index.
+    names: Vec<Cow<'a, str>>,
+    /// The tabs on the strip, in order.
+    visible: Vec<usize>,
+    /// The tabs in the overflow menu, in order.
+    pub(super) overflow: Vec<usize>,
+}
+
+impl Shell {
+    /// One tab (#70): a button to choose it, a `×` to close it, and a line of 2px along
+    /// the top, which has the accent colour on the active tab. The two buttons only
+    /// look like one, because iced does not allow a button inside a button. The active
+    /// tab has the colour `tab_active_bg`, which equals `app_bg`, so it joins the
+    /// editor right below it (ADR-0054).
+    ///
+    /// The width has to be set to `Shrink`. A column takes over `Fill` from its
+    /// children, and the line along the top is `Fill`. Without `Shrink` every tab would
+    /// get an equal share of the window, and in narrow tabs there would be no room for
+    /// the `×`. With it, a tab is as wide as its name and the `×`, and the line still
+    /// goes across the whole tab.
+    ///
+    /// `name` comes from the frame's [`TabSplit`]. For a tab without unsaved changes it
+    /// is the borrowed title, so no new string is needed (#126), unless the name is not
+    /// UTF-8.
+    fn tab_widget<'a>(
+        i: usize,
+        id: TabId,
+        name: Cow<'a, str>,
+        active: bool,
+        chrome: Chrome,
+    ) -> Element<'a, Message> {
+        let t = chrome.tokens;
+        let fg = if active { t.tab_active_fg } else { t.tab_fg };
+        let strip = container(Space::new())
+            .width(Fill)
+            .height(Length::Fixed(2.0))
+            .style(theme::tab_top(active, t));
+        let body = container(
+            row![
+                chrome
+                    .button(name, theme::tab_label(fg))
+                    .on_press(Message::TabSelected(i)),
+                chrome
+                    .button("\u{00d7}", theme::tab_close(t))
+                    .on_press(Message::Core(core::Message::TabClosed(id))),
+            ]
+            .spacing(2)
+            .align_y(iced::Alignment::Center)
+            .padding([5, 10]),
+        )
+        .style(theme::tab_body(active, t));
+        column![strip, body].width(Length::Shrink).into()
+    }
+
+    /// The name of each tab, and which tabs are on the strip and which in the overflow
+    /// menu (#70). `view` cannot measure text, so the widths are estimated for iced's
+    /// default text size of about 16px (ADR-0055). The constants cover the padding of
+    /// the tab and of its two buttons, the `×` and the gaps. They have to be generous.
+    /// If they are too small, a tab is cut off before the overflow button appears.
+    /// [`Shell::view`] calls this once per frame and gives the result to
+    /// [`Shell::tab_strip`] and [`Shell::tabs_overflow_menu`], so that both agree.
+    pub(super) fn tab_split(&self) -> TabSplit<'_> {
+        let names: Vec<Cow<'_, str>> = self
+            .core
+            .docs
+            .iter()
+            .map(|doc| {
+                // `dirty()` only reads flags (#126). Only the marker, and a name that
+                // is not UTF-8, need a new string.
+                if doc.dirty() {
+                    Cow::Owned(format!("{} \u{2022}", doc.title()))
+                } else {
+                    doc.title()
+                }
+            })
+            .collect();
+        const GLYPH_W: f32 = 9.0;
+        const TAB_CHROME_W: f32 = 70.0;
+        // Room for the `▾ N more` button at the right end of the strip.
+        const OVERFLOW_W: f32 = 130.0;
+        let widths: Vec<f32> = names
+            .iter()
+            .map(|s| s.chars().count() as f32 * GLYPH_W + TAB_CHROME_W)
+            .collect();
+        let (visible, overflow) =
+            split_tabs_for_width(&widths, self.window_width, OVERFLOW_W, self.core.active);
+        TabSplit {
+            names,
+            visible,
+            overflow,
+        }
+    }
+
+    /// The tab strip (#70): the tabs from the left, each as wide as its name needs.
+    /// Those that do not fit are in [`Shell::tabs_overflow_menu`], which a `▾ N more`
+    /// button opens (ADR-0055). The active tab is always on the strip. The strip is as
+    /// wide as the window and has the colour `tabs_bg`, so the active tab (`app_bg`)
+    /// stands out.
+    pub(super) fn tab_strip<'a>(
+        &'a self,
+        chrome: Chrome,
+        split: &TabSplit<'a>,
+    ) -> Element<'a, Message> {
+        let t = chrome.tokens;
+        let active = self.core.active;
+        let mut tabs = row![].spacing(0);
+        for &i in &split.visible {
+            // Cloning a borrowed name only copies a pointer. Only the name of a tab
+            // with unsaved changes, or one that is not UTF-8, is a real `String` clone
+            // (#126).
+            tabs = tabs.push(Self::tab_widget(
+                i,
+                self.core.docs[i].id,
+                split.names[i].clone(),
+                i == active,
+                chrome,
+            ));
+        }
+        if !split.overflow.is_empty() {
+            // In the accent colour while the menu is open, like the toggles in the
+            // toolbar.
+            tabs = tabs.push(
+                chrome
+                    .button(
+                        format!("\u{25be} {} more", split.overflow.len()),
+                        theme::toggle(t, self.tabs_menu_open),
+                    )
+                    .padding([6, 10])
+                    .on_press(Message::ToggleTabsMenu),
+            );
+        }
+        container(tabs)
+            .width(Fill)
+            .style(theme::bar(t.tabs_bg))
+            .into()
+    }
+
+    /// The menu with the tabs that do not fit on the strip (#70, ADR-0055), each with a
+    /// button to choose it and a `×` to close it. `view` floats this card over the top
+    /// right corner of the editor, so that it hangs below the `▾ N more` button. The
+    /// card has a fixed width and cuts off longer names.
+    pub(super) fn tabs_overflow_menu<'a>(
+        &'a self,
+        chrome: Chrome,
+        split: &TabSplit<'a>,
+    ) -> Element<'a, Message> {
+        let t = chrome.tokens;
+        let mut list = column![].spacing(2);
+        for &i in &split.overflow {
+            list = list.push(
+                row![
+                    chrome
+                        .button(split.names[i].clone(), theme::ghost(t))
+                        .width(Fill)
+                        .on_press(Message::TabSelected(i)),
+                    chrome
+                        .button("\u{00d7}", theme::tab_close(t))
+                        .on_press(Message::Core(core::Message::TabClosed(
+                            self.core.docs[i].id
+                        ))),
+                ]
+                .spacing(4)
+                .align_y(iced::Alignment::Center),
+            );
+        }
+        // Limit the height of the card and let a longer list scroll inside it. `ROW_H`
+        // is an estimate of the height of a row, and `MAX_H` is the limit.
+        const ROW_H: f32 = 34.0;
+        const MAX_H: f32 = 360.0;
+        let list_h = (split.overflow.len() as f32 * ROW_H).min(MAX_H);
+        let card = container(scrollable(list).height(Length::Fixed(list_h)))
+            .padding(6)
+            .width(Length::Fixed(260.0))
+            .clip(true)
+            .style(theme::card(t));
+        // Put the card in the top right corner of the editor, a few pixels in, so that it
+        // hangs below the `▾ N more` button.
+        container(lifted(card, Vector::new(-8.0, 0.0)))
+            .width(Fill)
+            .align_x(iced::alignment::Horizontal::Right)
+            .padding(iced::padding::top(4))
+            .into()
+    }
+}
+
+/// Decide which tabs go on the strip and which into the overflow menu (#70, ADR-0055).
+/// Returns their indices as `(strip, menu)`. If all tabs fit into `avail`, all are on
+/// the strip. If not, the strip is filled from the left up to `avail - reserve`, where
+/// `reserve` is the room for the `▾` button. The `active` tab always gets a place, if
+/// need be that of the last one that fitted. Only numbers go in and come out, so tests
+/// need no window.
+fn split_tabs_for_width(
+    widths: &[f32],
+    avail: f32,
+    reserve: f32,
+    active: usize,
+) -> (Vec<usize>, Vec<usize>) {
+    let n = widths.len();
+    let total: f32 = widths.iter().sum();
+    if total <= avail {
+        return ((0..n).collect(), Vec::new());
+    }
+    let budget = (avail - reserve).max(0.0);
+    let mut used = 0.0;
+    let mut visible: Vec<usize> = Vec::new();
+    for (i, &w) in widths.iter().enumerate() {
+        if used + w <= budget {
+            used += w;
+            visible.push(i);
+        } else {
+            break;
+        }
+    }
+    // The active tab has to be visible. If it did not fit, it takes the place of the
+    // last one that did.
+    if !visible.contains(&active) {
+        visible.pop();
+        visible.push(active);
+    }
+    let shown: HashSet<usize> = visible.iter().copied().collect();
+    let overflow: Vec<usize> = (0..n).filter(|i| !shown.contains(i)).collect();
+    (visible, overflow)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::*;
+
+    // ---- Tab-strip overflow (#70) ----
+
+    #[test]
+    fn tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible() {
+        // Five tabs of 100px each in a strip of 250px. The `▾` button takes 40px, which
+        // leaves 210px, so two tabs fit.
+        let widths = [100.0_f32; 5];
+
+        // The active tab is one of those that fit: two are on the strip, three in the
+        // menu.
+        let (visible, overflow) = split_tabs_for_width(&widths, 250.0, 40.0, 0);
+        assert_eq!(visible, vec![0, 1], "two 100px tabs fit the 210px budget");
+        assert_eq!(
+            overflow,
+            vec![2, 3, 4],
+            "the rest collapse into the dropdown"
+        );
+
+        // The active tab does not fit. It has to take the place of the last one that
+        // did (1). Otherwise nobody could see which tab is active.
+        let (visible, overflow) = split_tabs_for_width(&widths, 250.0, 40.0, 4);
+        assert!(visible.contains(&4), "the active tab is always kept inline");
+        assert_eq!(visible, vec![0, 4]);
+        assert_eq!(overflow, vec![1, 2, 3]);
+
+        // All tabs fit: all are on the strip and none in the menu.
+        let (visible, overflow) = split_tabs_for_width(&widths, 10_000.0, 40.0, 3);
+        assert_eq!(visible, vec![0, 1, 2, 3, 4]);
+        assert!(overflow.is_empty(), "no dropdown when the tabs all fit");
+    }
+
+    #[test]
+    fn the_name_of_a_saved_tab_is_not_copied_and_an_unsaved_one_gets_a_dot() {
+        // `tab_split` runs once per frame (#126). The name of a tab without unsaved
+        // changes has to be the document's own title, borrowed. Only a name with the
+        // "•", or one that is not UTF-8, may be a new string. The `Cow` variant tells
+        // which it is.
+        let (mut shell, _) = Shell::new();
+        open_file(&mut shell, "/tmp/clean.txt", "clean");
+        let _ = shell.update(Message::Core(core::Message::NewTab));
+        let _ = shell.update(Message::Edit(paste("x")));
+        let split = shell.tab_split();
+        assert_eq!(split.names.len(), 2);
+        assert!(
+            matches!(split.names[0], Cow::Borrowed("clean.txt")),
+            "a clean tab borrows its title: {:?}",
+            split.names[0]
+        );
+        assert!(
+            matches!(&split.names[1], Cow::Owned(name) if name == "Untitled \u{2022}"),
+            "a dirty tab owns its marked name: {:?}",
+            split.names[1]
+        );
+        // Both fit into the default width: both are on the strip and none is in the
+        // menu.
+        assert_eq!(split.visible, vec![0, 1]);
+        assert!(split.overflow.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod ui_tests {
+    use super::*;
+    use crate::test_support::{ui::*, *};
+    use iced_test::{Simulator, simulator};
+
+    #[test]
+    fn clicking_the_close_button_in_a_tab_closes_a_clean_tab() {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::Core(core::Message::NewTab)); // two clean tabs
+        assert_eq!(shell.core.docs.len(), 2);
+
+        let mut ui = simulator(shell.view());
+        // The first `×` in the view is the one that closes the first tab.
+        ui.click("\u{00d7}").expect("an in-tab close glyph");
+        send(ui.into_messages(), &mut shell);
+
+        assert_eq!(shell.core.docs.len(), 1, "the close button closed a tab");
+    }
+
+    #[test]
+    fn the_wheel_scrolls_a_long_list_of_tabs() {
+        let mut shell = shell_with_ten_files();
+        for _ in 0..10 {
+            let _ = shell.update(Message::Core(core::Message::NewTab));
+        }
+        let hidden = shell.tab_split().overflow[0];
+        let _ = shell.update(Message::ToggleTabsMenu);
+        // Choose what is at the place of the first entry after the `events`.
+        let chosen_after = |events: Vec<iced::Event>| {
+            let mut ui = simulator(shell.view());
+            let name = format!("file-{hidden}.txt");
+            let entry = ui.find(name.as_str()).expect("the entry").bounds();
+            move_to(&mut ui, entry.center());
+            let _ = ui.simulate(events);
+            click_at(&mut ui, entry.center());
+            match sent(ui)[..] {
+                [Message::TabSelected(tab)] => tab,
+                ref other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(chosen_after(vec![]), hidden);
+        assert!(chosen_after(vec![wheel(-3.0)]) > hidden);
+    }
+
+    /// So that several tabs can be closed one after the other. When the last one is gone, no
+    /// list is left that could take a click.
+    #[test]
+    fn closing_a_saved_tab_in_the_list_leaves_the_list_open() {
+        let mut shell = shell_with_ten_files();
+        let _ = shell.update(Message::ToggleTabsMenu);
+        while let Some(&hidden) = shell.tab_split().overflow.first() {
+            assert!(shell.tabs_menu_open);
+            let _ = shell.update(close_tab(&shell, hidden));
+        }
+
+        let mut ui = simulator(shell.view());
+        let _ = ui.click("New").expect("New");
+        let messages = sent(ui);
+        assert!(
+            matches!(messages[..], [Message::Core(core::Message::NewTab)]),
+            "{messages:?}"
+        );
+    }
+
+    #[test]
+    fn the_tabs_follow_the_size_of_the_window_and_more_lists_the_others() {
+        let mut shell = shell_with_ten_files();
+        let shows = |shell: &Shell, label: &str| {
+            let size = iced::Size::new(shell.window_width, 768.0);
+            let mut ui = Simulator::with_size(iced::Settings::default(), size, shell.view());
+            ui.find(label).is_ok()
+        };
+        assert!(!shows(&shell, "file-7.txt"), "at first there is no room");
+        let _ = shell.update(Message::WindowResized(4000.0));
+        assert!(shows(&shell, "file-7.txt"), "a wide window has every tab");
+
+        let _ = shell.update(Message::WindowResized(600.0));
+        assert!(!shows(&shell, "file-2.txt"), "a narrow one does not");
+
+        let more = format!("\u{25be} {} more", shell.tab_split().overflow.len());
+        let size = iced::Size::new(600.0, 768.0);
+        let mut ui = Simulator::with_size(iced::Settings::default(), size, shell.view());
+        ui.click(more.as_str()).expect("the button");
+        send(ui.into_messages(), &mut shell);
+        assert!(shows(&shell, "file-2.txt"), "the menu lists it");
+    }
+}

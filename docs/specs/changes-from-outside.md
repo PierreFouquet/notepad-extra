@@ -183,12 +183,11 @@ decision to the user.
   times as long, because the app asks it nine times about a file that is three folders deep.
 - #505: on a drive that only knows the time to the second or to two seconds, such as FAT, a change is
   never noticed if it keeps the size of the file and comes within that time after the version that the
-  app has read or saved. `Save` then overwrites it without asking.
+  app has read or saved. `Save` then overwrites it without asking. On other drives the same goes for a
+  few milliseconds.
 - #513: if a link is pointed at another file with the same time and size, the app can miss that. It
   happens if a tab is opened or closed within the next two seconds, or if the file is just being checked
   or saved. `Save` then overwrites the other file without asking.
-- #500: if another program changes the file right after the app has saved it, and the size stays the same,
-  that is never noticed. The next `Save` overwrites it without asking.
 - #465: if two tabs have one file through hard links in two folders, what one of them saves is
   not announced in the other. `Save` there asks, but if both save at the same time, one text is lost.
 - #218: the question about overwriting stays when another tab is selected. For a file that was

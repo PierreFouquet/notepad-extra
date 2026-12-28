@@ -218,6 +218,11 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::replacing::two_saves_at_once_do_not_mix`,
   `io::tests::replacing::a_save_looks_again_if_a_link_is_changed_meanwhile`,
   `io::tests::replacing::a_save_ends_if_it_finds_another_file_each_time_it_looks`.
+- The time that the tab remembers: `io::tests::a_save_gives_back_what_is_in_the_file_after_it`,
+  `io::tests::a_save_into_a_file_gives_its_time_from_before_the_wait_for_the_drive` (not on Windows),
+  `io::tests::replacing::a_save_that_swaps_gives_the_time_of_the_new_file_from_before_the_swap`
+  and `tests::a_save_remembers_the_time_of_what_it_wrote_and_not_of_the_file_now_at_its_path` (both
+  only on Linux), `tests::our_own_save_is_not_mistaken_for_an_external_change`.
 - What a save keeps:
   `io::tests::replacing::a_new_file_with_the_old_permissions_takes_the_place_of_the_old_one`,
   `io::tests::replacing::a_link_stays_and_the_file_behind_it_is_replaced`,
@@ -316,8 +321,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Messages: `tests::a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not`,
   `tests::dismissing_the_error_restores_the_status_row_without_touching_the_doc`,
   `io::tests::write_file_bytes_reports_an_error_when_the_write_itself_fails`.
-- Keys: `tests::command_char_accelerators_map_to_their_intents`,
-  `tests::shift_variants_select_the_secondary_intent`.
+- Keys: `shortcuts::tests::command_char_accelerators_map_to_their_intents`,
+  `shortcuts::tests::shift_variants_select_the_secondary_intent`.
 - A failed save: `app::tests::after_a_save_that_failed_no_text_counts_as_saved`,
   `tests::a_write_that_panics_has_failed`.
 - A text that comes back:
@@ -374,6 +379,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   a test may not make drives. Nor an app that is ended in the middle of a save. The tests for Windows need NTFS
   where the temporary files are.
 - No test: on Windows, nobody else can read the new file while it is written.
+- No test: on Windows, a save takes the time of a new file after it is closed, and that of the old file after
+  the wait for the drive. On every system, the time is taken after the text was written, and not before.
 - Only if the user may make symbolic links, as on GitHub's machines: on Windows a link stays, and a save
   through a link to an extra stream leaves the file itself alone. Only for an administrator, as there: a file
   on a network drive is not replaced. Elsewhere these tests say that they see nothing, or too little.
@@ -407,5 +414,6 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #528 | On Linux, a save that swaps in a new file then waits until the swap is on the disk too, in the file and in its folder. So a power cut right after a save no longer brings the old text back. This takes 1 to 9 ms longer, on every type of drive (ADR-0264) | accepted |
 | #552 | On Linux, a save of a new file waits until its name is on the drive too, and the name of each folder above it. So a new file on a stick is no longer gone if the stick is pulled out right after the save (ADR-0264) | accepted |
 | #608 | A save that has waited for another one looks at the file before it writes, also if the tab did not know the file yet, as right after `Save As` of a new file. It expects what the other one has written, and asks if another program has changed that. Only `Save As` itself does not look (ADR-0271). A save that waited for a `Save As` which failed does not look either, because nothing is known about the file | accepted |
+| #500 | After a save, the tab remembers the time of the file that the save wrote, and not of the one that is at its path by then. So a version that another program writes right after it is noticed, if the clock for the times has moved on (ADR-0044) | accepted |
 | #609 | The question about overwriting is about the file that the save is for, which is the new one while `Save As` is on its way. The app looks at that file when the question comes up, so `Overwrite` asks again if another program has changed it since (ADR-0271) | accepted |
 | #538 | The question about overwriting names the file that it is about, and `Overwrite` writes to that file, also if the tab goes to another file by then. Until now it wrote where the tab was going at the moment of the answer | accepted |

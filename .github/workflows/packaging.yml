@@ -135,7 +135,7 @@ jobs:
       - name: install the display servers for the launch
         run: sudo bash packaging/apt-install.sh xvfb weston x11-utils x11-apps
       - name: pull the system's image
-        run: bash packaging/try-again.sh 15 300 ${CONTAINER_ENGINE:-docker} pull --quiet "$IMAGE"
+        run: bash packaging/try-again.sh 15 1200 ${CONTAINER_ENGINE:-docker} pull --quiet "$IMAGE"
       # Every format is tried, so one run tells which of them work here.
       - name: install and launch on X11 and Wayland
         run: |

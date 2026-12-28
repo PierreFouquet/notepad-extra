@@ -119,7 +119,7 @@ timeout-minutes: 70 # apt's tries: ADR-0281
 bash packaging/apt-install
 timeout-minutes: 75 # the tries of an install: ADR-0281
 bash packaging/apt-install
-try-again.sh 15 300 ${CONTAINER_ENGINE:-docker} pull
+try-again.sh 15 1200 ${CONTAINER_ENGINE:-docker} pull
 bash packaging/smoke-linux
 try-again.sh 15 300 docker pull
 bash packaging/smoke-desktop

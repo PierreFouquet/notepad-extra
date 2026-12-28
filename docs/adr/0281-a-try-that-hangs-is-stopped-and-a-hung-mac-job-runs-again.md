@@ -36,6 +36,8 @@ has up to three tries, and a try that runs into its time limit is stopped and co
 | install in a container of a package test | 1 min, 4 min | 20 min |
 | install in a container with a desktop | 1 min, 4 min | 5 min |
 
+The image of a package check (`linux-smoke`) has 20 minutes: a healthy download of Silverblue once took over 5.
+
 The maintainer decided on 28 December 2026 that the limit also covers the downloads and installs for
 the other Linux systems ("Yes"), and set the two long limits ("Perhaps 20 mins would work better?").
 

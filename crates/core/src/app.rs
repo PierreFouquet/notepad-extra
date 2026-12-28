@@ -4450,6 +4450,81 @@ mod tests {
     }
 
     #[test]
+    fn a_change_of_the_text_reaches_the_editor_the_title_and_the_search() {
+        use crate::textops::TextOp;
+        // What the shell is told, and what the find bar says then.
+        fn check(s: &mut State, message: Message, effects: &[Effect], readout: Readout) {
+            let what = format!("{message:?}");
+            assert_eq!(update(s, message), effects, "{what}");
+            let find = &s.find;
+            let current = find.current.map(|hit| hit.start);
+            assert_eq!((find.count, current, find.ordinal), readout, "{what}");
+        }
+        /// The count, where the highlighted match starts and its number.
+        type Readout = (usize, Option<usize>, usize);
+
+        let mut s = State::default();
+        load(&mut s, "/t/a.txt", "a b\na");
+        let id = s.active_doc().id;
+        let apply = |at, removed, inserted| Effect::ApplyEdit {
+            id,
+            edit: edit_at(at, removed, inserted),
+        };
+        let title = |dirty| Effect::SetTitle {
+            title: "a.txt".into(),
+            dirty,
+        };
+        let reveal = |start, end| Effect::RevealRange { start, end };
+        update(&mut s, Message::FindOpened);
+        update(
+            &mut s,
+            Message::FindOptionToggled(FindOption::CaseSensitive),
+        );
+        update(&mut s, Message::FindQueryChanged("a".into()));
+        update(&mut s, Message::ReplaceTextChanged("aaa".into()));
+        let replace = |selection| Message::ReplaceNext { selection };
+        let find_next = Message::FindNext { selection: (0, 0) };
+        let uppercase = Message::TextOperation {
+            op: TextOp::Uppercase,
+            selection: (0, 0),
+        };
+
+        // Replace: the text becomes unsaved, and then stays so.
+        let fx = [apply(1, "", "aa"), title(true), reveal(6, 7)];
+        check(&mut s, replace((0, 1)), &fx, (4, Some(6), 4));
+        let fx = [apply(7, "", "aa"), reveal(0, 1)];
+        check(&mut s, replace((6, 7)), &fx, (6, Some(0), 1));
+        // Undo and Redo send the title also if the "•" stays.
+        let fx = [apply(7, "aa", ""), title(true), reveal(7, 7)];
+        check(&mut s, Message::Undo, &fx, (4, None, 0));
+        update(&mut s, find_next.clone());
+        let fx = [apply(7, "", "aa"), title(true), reveal(9, 9)];
+        check(&mut s, Message::Redo, &fx, (6, None, 0));
+        update(&mut s, Message::Undo);
+        update(&mut s, Message::Undo);
+
+        // A text operation, from the saved text and then on the unsaved one.
+        update(&mut s, find_next.clone());
+        let fx = [apply(0, "a b\na", "A B\nA"), title(true), reveal(0, 0)];
+        check(&mut s, uppercase, &fx, (0, None, 0));
+        update(&mut s, Message::Undo);
+
+        // Replace all.
+        update(&mut s, find_next);
+        let fx = [apply(1, " b\n", "aa b\naa"), title(true), reveal(0, 0)];
+        check(
+            &mut s,
+            Message::ReplaceAll { selection: (0, 0) },
+            &fx,
+            (6, None, 0),
+        );
+
+        // Typing. The editor has the text already.
+        let typed = Message::Edited("a b\na".into());
+        check(&mut s, typed, &[title(false)], (2, None, 0));
+    }
+
+    #[test]
     fn typing_hands_the_shell_no_edit() {
         // Typed text comes from the editor. Making the edit there again would
         // double it.

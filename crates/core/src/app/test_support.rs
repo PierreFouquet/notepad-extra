@@ -156,6 +156,20 @@ pub(super) const GONE: Result<DiskMeta, Look> = Err(GONE_LOOK);
 
 pub(super) const GONE_LOOK: Look = Err(ErrorKind::NotFound);
 
+/// The document, the file, the text and the encoding of the first write in `fx`.
+fn first_write(fx: &[Effect]) -> (TabId, PathBuf, String, FileEncoding) {
+    match write_file(fx).cloned() {
+        Some(Effect::WriteFile {
+            id,
+            path,
+            content,
+            encoding,
+            ..
+        }) => (id, path, content, encoding),
+        other => panic!("expected WriteFile, got {other:?}"),
+    }
+}
+
 /// The shell has carried out the first write in `fx`: the file holds just what it
 /// was given there.
 pub(super) fn write_done(fx: &[Effect]) -> Message {
@@ -164,21 +178,13 @@ pub(super) fn write_done(fx: &[Effect]) -> Message {
 
 /// Like [`write_done`], and `disk` is what the file looks like now.
 pub(super) fn write_done_as(fx: &[Effect], disk: DiskMeta) -> Message {
-    match write_file(fx).cloned() {
-        Some(Effect::WriteFile {
-            id,
-            path,
-            content,
-            encoding,
-            ..
-        }) => Message::FileSaved {
-            id,
-            path,
-            disk: Some(disk),
-            content,
-            encoding,
-        },
-        other => panic!("expected WriteFile, got {other:?}"),
+    let (id, path, content, encoding) = first_write(fx);
+    Message::FileSaved {
+        id,
+        path,
+        disk: Some(disk),
+        content,
+        encoding,
     }
 }
 
@@ -190,27 +196,19 @@ pub(super) fn abandon(state: &mut State, id: TabId) -> Vec<Effect> {
 
 /// The shell could not carry out the first write in `fx`.
 pub(super) fn write_failed(fx: &[Effect]) -> Message {
-    match write_done(fx) {
-        Message::FileSaved {
-            id, path, content, ..
-        } => Message::SaveFailed { id, path, content },
-        _ => unreachable!("write_done gives a FileSaved"),
-    }
+    let (id, path, content, _) = first_write(fx);
+    Message::SaveFailed { id, path, content }
 }
 
 /// The file was not the expected one, but `found`, so the shell has left out the first
 /// write in `fx`.
 pub(super) fn held_back(fx: &[Effect], found: Result<DiskMeta, Look>) -> Message {
-    match write_done(fx) {
-        Message::FileSaved {
-            id, path, content, ..
-        } => Message::SaveHeldBack {
-            id,
-            path,
-            found,
-            content,
-        },
-        _ => unreachable!("write_done gives a FileSaved"),
+    let (id, path, content, _) = first_write(fx);
+    Message::SaveHeldBack {
+        id,
+        path,
+        found,
+        content,
     }
 }
 

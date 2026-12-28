@@ -1602,6 +1602,12 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "wrong after 7")]
+    fn a_run_with_the_same_rows_fails_and_names_the_row() {
+        check_the_same_rows(1, Just(7), |_| Err(TestCaseError::fail("wrong")));
+    }
+
+    #[test]
     fn every_core_rewrite_of_the_same_random_messages_is_announced() {
         check_the_same_rows(
             60,

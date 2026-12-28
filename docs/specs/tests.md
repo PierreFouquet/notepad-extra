@@ -95,7 +95,8 @@ A change has every kind that applies to it (ADR-0103):
 - Scripts: `scripts/os-floors.sh --self-test`, `scripts/restart-unstarted-jobs.sh --self-test`,
   `scripts/planning-docs.sh --self-test`, `scripts/license-audit.sh --self-test`,
   `scripts/packaging-deps.sh --self-test`, `scripts/no-c-code.sh --self-test`,
-  `packaging/smoke-matrix.sh --self-test`, `packaging/try-again.sh --self-test`.
+  `packaging/smoke-matrix.sh --self-test`, `packaging/try-again.sh --self-test`,
+  `packaging/appimage/fetch.sh --self-test`.
 
 ## Changes
 

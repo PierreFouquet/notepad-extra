@@ -65,6 +65,13 @@ self_test() {
   }
   runtime "$fuse" "$squash"
   check 3 "right sums give three files"
+  # Another file under that name in the folder for downloads, such as half of one.
+  local libfuse_file="source-of-appimage-libfuse-2.tar.xz"
+  echo half >"$T/1/tools/$libfuse_file"
+  case=0
+  check 3 "a broken file from an earlier build does not stop the next one"
+  cmp "$T/1/result/$libfuse_file" "$T/server/fuse-2.tar.xz" >&2 ||
+    { echo "self-test: FAIL: a broken file from an earlier build is not fetched again" >&2; exit 1; }
   # The server has another file than the one that was pinned.
   local file pin
   runtime "$fuse" "$squash"

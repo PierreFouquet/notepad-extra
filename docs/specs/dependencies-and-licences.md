@@ -110,4 +110,4 @@ Which code from others the project uses, under which conditions, and how that is
 | #488 | `proc-macro2` is on its newest release, 1.0.112 (ADR-0214) | accepted |
 | #204 | One generated file holds the licence texts of everything that is built into the app, and the licence check fails when it is out of date | accepted |
 | #266 | Every difference between our editor widget and iced's has its marker, and a script that compares the two checks it | accepted |
-| #296 | The scripts for coverage, licences and dependency lists, the files they make, and the descriptions of our crates say in plain words what they mean. The lists themselves are the same | accepted |
+| #296 | The scripts for licences and dependency lists, the files they make, and the descriptions of our crates say in plain words what they mean. The lists themselves are the same | accepted |

@@ -290,6 +290,21 @@ mod ui_tests {
     }
 
     #[test]
+    fn the_status_bar_has_two_rows_in_a_narrow_window() {
+        // Otherwise the dropdowns for the encoding would be squeezed or cut off (ADR-0056).
+        let (mut shell, _) = Shell::new();
+        for (width, rows) in [(1200.0, 1), (500.0, 2)] {
+            let _ = shell.update(Message::WindowResized(width));
+            let size = iced::Size::new(width, 700.0);
+            let mut ui =
+                iced_test::Simulator::with_size(iced::Settings::default(), size, shell.view());
+            let [left, right] = ["1 lines", "LF"].map(|text| ui.find(text).expect(text).bounds());
+            let in_one_row = (left.center_y() - right.center_y()).abs() < 1.0;
+            assert_eq!(in_one_row, rows == 1, "{width} px: {left:?}, {right:?}");
+        }
+    }
+
+    #[test]
     fn a_long_error_leaves_room_for_its_close_button() {
         // The text used to take the place of the `×` (#214).
         let (mut shell, _) = Shell::new();

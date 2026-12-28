@@ -79,6 +79,7 @@ the fonts and the language. There is no menu bar.
 
 ## Acceptance
 
+- The order of the parts in the window: `ui_tests::the_parts_of_the_window_come_in_their_order`.
 - Buttons: `ui_tests::each_button_and_list_sends_the_message_for_its_command`,
   `toolbar::ui_tests::clicking_new_opens_a_second_tab`,
   `find_bar::ui_tests::find_button_reveals_the_find_bar`, `about::ui_tests::clicking_about_opens_the_centred_modal`,

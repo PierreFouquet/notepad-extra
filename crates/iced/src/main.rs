@@ -4374,6 +4374,17 @@ mod ui_tests {
 
     // ---- Buttons, messages and window sizes (#442) ----
 
+    #[test]
+    fn the_parts_of_the_window_come_in_their_order() {
+        // `docs/design/app.md`: the order from top to bottom.
+        let (mut shell, _) = shell_with_disk_change("/tmp/changed.txt");
+        let _ = shell.update(Message::OpenFind(FindField::Find));
+        let mut ui = simulator(shell.view());
+        let parts = ["New", "Language:", "changed.txt", "Reload", ".*", "LF"];
+        let places = parts.map(|text| ui.find(text).expect(text).bounds().y);
+        assert!(places.is_sorted_by(|a, b| a < b), "{places:?}");
+    }
+
     /// Each text of the window as it is laid out: what it says and how large it is.
     fn texts(shell: &Shell) -> Vec<(String, iced::Size)> {
         use iced_test::selector::Candidate;

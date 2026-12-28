@@ -4,10 +4,16 @@
 //! `Cargo.toml`, unless the environment variable `NOTEPAD_EXTRA_VERSION` is set during
 //! the build. Why: ADR-0177.
 //!
+//! The licences of the libraries are compressed here, to be built into the program
+//! (ADR-0277).
+//!
 //! A Windows exe built with the Microsoft toolchain, as every released one is, also
 //! gets its icon and its version details here (#193).
 
+use flate2::Compression;
+use flate2::write::ZlibEncoder;
 use std::env;
+use std::io::Write;
 use std::path::PathBuf;
 
 mod windows_resource;
@@ -20,9 +26,22 @@ fn main() {
     // environment variable it has to be told.
     println!("cargo:rerun-if-env-changed=NOTEPAD_EXTRA_VERSION");
 
+    compress_licences();
+
     if env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc") {
         embed_windows_resource(&version);
     }
+}
+
+/// Put a compressed copy of the file of licences into `OUT_DIR`, where `src/licences.rs`
+/// takes it from.
+fn compress_licences() {
+    const TEXTS: &str = "../../packaging/THIRD-PARTY-LICENSES.txt";
+    println!("cargo:rerun-if-changed={TEXTS}");
+    let mut packed = ZlibEncoder::new(Vec::new(), Compression::best());
+    packed.write_all(&std::fs::read(TEXTS).unwrap()).unwrap();
+    let file = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("licences.zlib");
+    std::fs::write(file, packed.finish().unwrap()).unwrap();
 }
 
 /// Give the Windows exe its icon and version details. The Microsoft linker, like LLVM's

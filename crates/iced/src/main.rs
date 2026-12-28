@@ -73,6 +73,9 @@ mod display;
 // A failed start or a crash, shown to the user in a native dialog (#187).
 mod failure;
 
+// The licences of the libraries in the app, which build.rs compresses (ADR-0277).
+mod licences;
+
 // Gives the keyboard to the text or to a field of the find bar (#221).
 mod keyboard;
 
@@ -685,6 +688,9 @@ enum Message {
     ToggleAbout,
     /// Close the About panel.
     CloseAbout,
+    /// Show the licences of the libraries in the app, which closes the About panel
+    /// (ADR-0277).
+    OpenLicences,
     /// Open a link from the About panel in the user's browser. The core checks the URL
     /// first, and only then asks the shell to open it (see `core::Message::OpenUrl`).
     OpenLink(String),
@@ -2136,6 +2142,9 @@ impl Shell {
                 self.apply_core(msg, Resync::No)
             }
             Message::CloseAbout => self.apply_core(core::Message::AboutClosed, Resync::No),
+            Message::OpenLicences => {
+                self.apply_core(core::Message::LicencesOpened(licences::text()), Resync::No)
+            }
             // The core decides whether the URL is safe to open. If not, it returns no
             // effect, so the system never gets to see it.
             Message::OpenLink(url) => self.apply_core(core::Message::OpenUrl(url), Resync::No),
@@ -3819,9 +3828,10 @@ impl Shell {
         lifted(card, anchor - Point::ORIGIN)
     }
 
-    /// The About panel (#40): the name and version of the app, its licence and the
-    /// links of the project. The version is `NOTEPAD_EXTRA_VERSION`, which `build.rs`
-    /// takes from `[workspace.package]`, so it needs no network. A link sends
+    /// The About panel (#40): the name and version of the app, its licence, the licences
+    /// of its libraries and the links of the project. The version is
+    /// `NOTEPAD_EXTRA_VERSION`, which `build.rs` takes from `[workspace.package]`, so it
+    /// needs no network. A link sends
     /// [`Message::OpenLink`]. The core checks the URL, and only then asks the shell to
     /// give it to the system's browser ([`core::io::open_external`]). The app itself
     /// never uses the network.
@@ -3842,6 +3852,9 @@ impl Shell {
                     button(text("License").font(ui))
                         .style(theme::ghost(t))
                         .on_press(Message::OpenLink(LICENSE_URL.to_string())),
+                    button(text("Third-party licenses").font(ui))
+                        .style(theme::ghost(t))
+                        .on_press(Message::OpenLicences),
                     button(text("Report an issue").font(ui))
                         .style(theme::ghost(t))
                         .on_press(Message::OpenLink(ISSUES_URL.to_string())),
@@ -3849,7 +3862,8 @@ impl Shell {
                         .style(theme::accent(t))
                         .on_press(Message::CloseAbout),
                 ]
-                .spacing(8),
+                .spacing(8)
+                .wrap(),
             ]
             .spacing(8),
         )
@@ -10169,10 +10183,11 @@ mod tests {
         }
     }
 
-    /// The GPL wants whoever gets a package to get the licence too (#198). The portable
-    /// .exe is a single file, so there the About panel links to the text.
+    /// The GPL wants whoever gets a package to get the licence too (#198), and so do most
+    /// licences of what is built into the app (#204). The portable .exe is a single file:
+    /// there the About panel links to our own, and the others are still missing.
     #[test]
-    fn every_package_carries_the_licence() {
+    fn every_package_carries_the_licences() {
         let manifest = include_str!("../Cargo.toml");
         for (what, text, expected) in [
             (".deb", manifest, r#"license-file = ["../../LICENSE""#),
@@ -10198,7 +10213,24 @@ mod tests {
             ),
         ] {
             assert!(text.contains(expected), "{what}: no {expected}");
+            // The line for the other licences is the one for ours with another file.
+            let third_party = match what {
+                ".deb" => r#"["../../packaging/THIRD-PARTY-LICENSES.txt""#,
+                ".rpm" => r#"{ source = "packaging/THIRD-PARTY-LICENSES.txt""#,
+                "AppImage" => r#"install -Dm644 "$ROOT/packaging/THIRD-PARTY-LICENSES.txt" "#,
+                ".dmg" => r#"cp "$ROOT/packaging/THIRD-PARTY-LICENSES.txt" "#,
+                _ => r#"Source="..\..\packaging\THIRD-PARTY-LICENSES.txt""#,
+            };
+            assert!(text.contains(third_party), "{what}: no {third_party}");
         }
+        assert!(
+            include_str!("../wix/main.wxs").contains(r#"<ComponentRef Id="ThirdPartyLicenses"/>"#),
+            ".msi: the file of the licences is in no feature, so it is not installed"
+        );
+        assert!(
+            manifest.contains("are in THIRD-PARTY-LICENSES.txt, next to this file."),
+            ".deb: its copyright file does not name the file of the licences"
+        );
     }
 
     /// The package tests take an app for crashed by what it wrote to stderr. Each of them
@@ -14378,6 +14410,82 @@ mod ui_tests {
         ];
         let unique: HashSet<_> = ids.iter().cloned().collect();
         assert_eq!(unique.len(), ids.len(), "find-bar ids must be distinct");
+    }
+
+    #[test]
+    fn the_button_in_the_about_panel_shows_the_licences_in_a_tab() {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::ToggleAbout);
+        let mut ui = simulator(shell.view());
+        ui.click("Third-party licenses").expect("the button");
+        for message in ui.into_messages() {
+            let _ = shell.update(message);
+        }
+        assert!(!shell.core.about_open(), "the panel is closed");
+        let doc = shell.core.active_doc();
+        assert_eq!(doc.title(), "THIRD-PARTY-LICENSES.txt");
+        assert!(
+            doc.content() == licences::text(),
+            "the text of the licences"
+        );
+        assert!(!doc.dirty());
+        assert!(
+            shell.active_editor().text() == doc.content(),
+            "the editor shows it"
+        );
+        let mut ui = simulator(shell.view());
+        ui.find("THIRD-PARTY-LICENSES.txt").expect("the tab");
+    }
+
+    /// The app has no smallest size. So the buttons have to be whole in every window
+    /// that is wide enough for the widest one of them.
+    #[test]
+    fn the_buttons_of_the_about_panel_wrap_in_a_narrow_window() {
+        use iced::{Rectangle, Size};
+
+        const BUTTONS: [&str; 5] = [
+            "Homepage",
+            "License",
+            "Third-party licenses",
+            "Report an issue",
+            "Close",
+        ];
+        /// The padding of the panel, and that of a button beside its text.
+        const AROUND_A_TEXT: f32 = 16.0 + 10.0;
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::ToggleAbout);
+        let texts_at = |shell: &mut Shell, width: f32| {
+            let _ = shell.update(Message::WindowResized(width));
+            let size = Size::new(width, 768.0);
+            let mut ui = Simulator::with_size(iced::Settings::default(), size, shell.view());
+            BUTTONS.map(|label| ui.find(label).expect(label).bounds())
+        };
+
+        let natural = texts_at(&mut shell, 4000.0);
+        assert!(
+            natural.windows(2).all(|pair| pair[0].y == pair[1].y),
+            "a wide window has one row: {natural:?}"
+        );
+        let widest = natural.iter().map(|text| text.width).fold(0.0, f32::max);
+        let narrowest_fit = (widest + 2.0 * AROUND_A_TEXT).ceil() as u32;
+        // A row that does not wrap squeezes a button in every window that is too narrow for
+        // it, so wide steps find that.
+        for width in (narrowest_fit..=800).step_by(40) {
+            let width = width as f32;
+            let texts: [Rectangle; 5] = texts_at(&mut shell, width);
+            for ((label, text), wide) in BUTTONS.iter().zip(texts).zip(natural) {
+                assert!(
+                    (text.width - wide.width).abs() < 0.5
+                        && (text.height - wide.height).abs() < 0.5,
+                    "{label} on a {width} px window: squeezed to {text:?}"
+                );
+                assert!(
+                    text.x >= AROUND_A_TEXT - 0.5
+                        && text.x + text.width <= width - AROUND_A_TEXT + 0.5,
+                    "{label} on a {width} px window: at {text:?}, past the edge"
+                );
+            }
+        }
     }
 
     #[test]

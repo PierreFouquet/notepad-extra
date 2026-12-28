@@ -176,6 +176,7 @@ const MESSAGES: &[Make] = &[
     |_| Ok(Message::AboutOpened),
     |_| Ok(Message::AboutClosed),
     |u| Ok(Message::OpenUrl(arb_name(u, &["https://example.com"])?)),
+    |u| Ok(Message::LicencesOpened(arb_name(u, &["MIT\n"])?)),
 ];
 
 /// The id of an open document, or of none.

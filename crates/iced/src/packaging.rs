@@ -1,8 +1,8 @@
-//! Tests of what goes into the packages: the manifest, the files in `packaging/`, the
-//! installer, the workflows, the README and the floors file, and of what the package
-//! tests look for. A test of what the app does belongs in `mod tests` in `main.rs`,
-//! also when it reads one of these files, such as the one that looks for every shortcut
-//! in the man page.
+//! Tests of the packages: of the manifest, the files in `packaging/`, the installer, the
+//! workflows, the README and the floors file, and of what the `packaging/smoke-*` scripts
+//! look for. A test of what the app does stays with the code it tests, also when it reads
+//! one of these files, such as the one in `main.rs` that looks for every shortcut in the
+//! man page.
 
 /// The top folder of the repository.
 fn repository() -> std::path::PathBuf {

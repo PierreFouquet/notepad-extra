@@ -129,7 +129,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `keyboard::tests::ctrl_f_and_ctrl_h_take_over_newly_selected_text_while_the_bar_is_open`,
   `tests::ctrl_f_and_ctrl_h_take_over_a_double_click_on_the_match_and_not_the_match_alone`,
   `app::find_bar::tests::opening_the_bar_with_an_earlier_query_does_not_move_the_caret`,
-  `app::find_bar::tests::a_query_taken_from_a_selection_is_counted_without_moving_to_a_match`,
+  `app::find_bar::tests::taking_the_query_from_a_selection_counts_its_matches_and_does_not_move_the_caret`,
   `app::find_bar::tests::closing_the_bar_drops_the_highlight`.
 - Who gets what is typed: `keyboard::tests::a_field_of_the_find_bar_keeps_the_keyboard`,
   `keyboard::tests::a_field_of_the_find_bar_keeps_the_keyboard_until_a_click_in_the_text`,

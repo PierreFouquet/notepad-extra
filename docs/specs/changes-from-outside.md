@@ -275,7 +275,7 @@ decision to the user.
   `app::tests::external_change_while_clean_marks_modified_without_touching_the_buffer`,
   `app::tests::external_change_while_dirty_preserves_unsaved_edits`,
   `app::tests::a_deleted_file_is_marked_gone_and_keeps_the_buffer`.
-- The announcement: `tests::a_disk_change_shows_the_reload_bar_for_a_clean_tab`,
+- The announcement: `tests::a_disk_change_marks_a_clean_tab_as_changed`,
   `tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`,
   `tests::dialogs_writes_and_the_watcher_answer_for_their_own_tab`,
   `tests::reload_is_not_offered_while_quitting_waits_for_a_write`,
@@ -345,7 +345,7 @@ decision to the user.
   `tests::no_content_of_another_program_is_lost_in_any_order`.
 - Saving over a change: `app::tests::a_save_asks_before_it_overwrites_a_changed_file`,
   `app::tests::save_as_to_a_new_path_ignores_what_is_known_about_the_old_file`,
-  `tests::saving_over_a_changed_file_shows_the_overwrite_bar_that_can_be_cancelled`,
+  `tests::saving_over_a_changed_file_shows_the_overwrite_bar_and_cancel_closes_it`,
   `tests::loading_a_tab_again_withdraws_the_question_about_overwriting_its_file`,
   `ui_tests::overwrite_bar_cancel_button_abandons_the_write`,
   `ui_tests::overwrite_bar_overwrite_button_writes_the_file`,

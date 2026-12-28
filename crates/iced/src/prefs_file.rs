@@ -169,7 +169,7 @@ mod tests {
     }
 
     #[test]
-    fn settings_changed_during_a_write_do_not_start_a_second_one() {
+    fn settings_changed_during_a_write_wait_for_it_and_the_newest_are_saved() {
         // While the settings are being written, more changes must not start more
         // writes, and the newest are the ones in the file afterwards (#96, ADR-0052).
         let dir = tempfile::tempdir().expect("tempdir");

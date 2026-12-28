@@ -85,7 +85,7 @@ the fonts and the language. There is no menu bar.
   `tests::toggling_find_opens_and_closes_the_bar`, `tests::undo_with_nothing_to_undo_is_harmless`,
   `tests::wrap_toggle_flips_core_state_without_touching_the_buffer`,
   `tests::line_numbers_toggle_flips_core_state_and_the_view_still_builds`.
-- Text ops…: `tests::every_text_operation_in_the_list_has_a_command_and_headers_do_nothing`,
+- Text ops…: `tests::every_text_operation_in_the_list_does_what_it_says_and_headers_do_nothing`,
   `tests::the_widest_textop_label_matches_the_options`.
 - Controls bar: `tests::font_pickers_change_the_core_fonts_independently`,
   `tests::picker_shows_the_auto_detected_language`, `tests::selecting_a_group_header_does_nothing`,

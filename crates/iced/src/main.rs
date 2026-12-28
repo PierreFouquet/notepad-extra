@@ -4159,7 +4159,7 @@ mod tests {
         assert_eq!(shell.active_editor().text().trim_end(), "");
         assert!(
             !shell.core.active_doc().dirty(),
-            "empty again, as it counts as saved"
+            "empty again, so it counts as saved"
         );
         assert!(
             !shell.title().starts_with('\u{2022}'),
@@ -4173,7 +4173,10 @@ mod tests {
         let (mut shell, _) = Shell::new();
         // Load a saved file "hello" (no trailing newline), like opening from disk.
         let _ = shell.update(file_read("/tmp/greeting.txt", read_as("hello")));
-        assert!(!shell.core.active_doc().dirty(), "freshly loaded == clean");
+        assert!(
+            !shell.core.active_doc().dirty(),
+            "a file that was just loaded counts as saved"
+        );
         // Append "goodbye" then delete it again, ending back at "hello".
         let _ = shell.update(Message::Edit(text_editor::Action::Move(
             text_editor::Motion::DocumentEnd,
@@ -4264,7 +4267,7 @@ mod tests {
     }
 
     #[test]
-    fn tab_names_are_copied_only_to_add_the_dirty_marker() {
+    fn the_name_of_a_saved_tab_is_not_copied_and_an_unsaved_one_gets_a_dot() {
         // `tab_split` runs once per frame (#126). The name of a tab without unsaved
         // changes has to be the document's own title, borrowed. Only a name with the
         // "•", or one that is not UTF-8, may be a new string. The `Cow` variant tells
@@ -4479,7 +4482,7 @@ mod tests {
         assert_eq!(
             shell.active_editor().text(),
             before,
-            "an empty paste is a no-op"
+            "an empty paste does nothing"
         );
     }
 
@@ -4504,7 +4507,7 @@ mod tests {
         assert_eq!(
             shell.active_editor().text().trim_end(),
             "keepcut",
-            "cut with no selection is a no-op"
+            "cut does nothing if nothing is selected"
         );
 
         // With a selection, Copy leaves the text as it is.
@@ -7536,7 +7539,7 @@ mod tests {
     }
 
     #[test]
-    fn updates_redraw_the_whole_window_but_not_for_a_pointer_movement() {
+    fn messages_redraw_the_whole_window_but_a_pointer_movement_does_not() {
         // Every message counts up the nudge, which makes that frame redraw the whole
         // window. The exceptions are pointer movements and resizing (ADR-0072).
         let (mut shell, _) = Shell::new();
@@ -7567,12 +7570,12 @@ mod tests {
         let _ = shell.update(Message::EditorCursorMoved(Point::new(3.0, 4.0)));
         assert_eq!(
             shell.repaint_nudge, after_toggle,
-            "cursor tracking must not count"
+            "a pointer movement must not count"
         );
         assert_eq!(
             shell.status(),
             &cached,
-            "cursor tracking must not refresh the readouts"
+            "a pointer movement must not work out the status bar again"
         );
 
         // Choosing a language counts again, and refreshes the readouts with
@@ -7582,7 +7585,7 @@ mod tests {
         assert_eq!(
             (shell.status().column, shell.status().language),
             (4, "Python"),
-            "an update that redraws refreshes the readouts"
+            "an update that redraws brings the status bar up to date"
         );
     }
 
@@ -7640,7 +7643,7 @@ mod tests {
     }
 
     #[test]
-    fn every_text_operation_in_the_list_has_a_command_and_headers_do_nothing() {
+    fn every_text_operation_in_the_list_does_what_it_says_and_headers_do_nothing() {
         // Every entry of the picker does what it says.
         let ops = [
             ("Sort Lines A→Z", "b\nC\na", "C\na\nb"),
@@ -7915,17 +7918,17 @@ mod tests {
         assert_eq!(
             (shell.status().line, shell.status().column),
             (2, 5),
-            "pointer motion must not recompute the status readout"
+            "a pointer movement must not work out the status bar again"
         );
         assert!(
             shell.active_bracket().is_none(),
-            "pointer motion must not recompute the bracket readout"
+            "a pointer movement must not look for brackets again"
         );
         let _ = shell.update(Message::WindowResized(640.0));
         assert_eq!(
             (shell.status().line, shell.status().column),
             (2, 5),
-            "a resize must not recompute the readouts either"
+            "nor must a change of the window's size"
         );
         assert!(shell.active_bracket().is_none());
         // Scrolling redraws the window but moves no caret. One step of the wheel sends
@@ -7941,11 +7944,11 @@ mod tests {
             assert_eq!(
                 (shell.status().line, shell.status().column),
                 (2, 5),
-                "scrolling must not recompute the status readout"
+                "scrolling must not work out the status bar again"
             );
             assert!(
                 shell.active_bracket().is_none(),
-                "scrolling must not recompute the bracket readout"
+                "scrolling must not look for brackets again"
             );
         }
 
@@ -7955,7 +7958,7 @@ mod tests {
         assert_eq!(
             (shell.status().line, shell.status().column),
             (1, 6),
-            "the next state-changing update refreshes the status readout"
+            "the next message that can change something brings the status bar up to date"
         );
         let b = shell
             .active_bracket()
@@ -7979,7 +7982,7 @@ mod tests {
         assert_eq!(
             (shell.status().line, shell.status().column),
             (1, 1),
-            "a cursor-move action refreshes the caret readout"
+            "the status bar follows a movement of the caret"
         );
         assert_eq!(
             shell.status().chars,
@@ -8009,7 +8012,7 @@ mod tests {
         );
         assert!(
             shell.active_bracket().is_none(),
-            "undo refreshes the bracket readout"
+            "after the undo there is no bracket to highlight"
         );
     }
 
@@ -8024,14 +8027,14 @@ mod tests {
         assert_eq!(
             (shell.status().lines, shell.status().language),
             (1, "Plain Text"),
-            "a new tab refreshes the readouts to the blank document"
+            "the status bar is about the new, blank tab"
         );
 
         let _ = shell.update(Message::TabSelected(0));
         assert_eq!(
             shell.status(),
             &rust_tab,
-            "switching back refreshes the readouts to that tab's document"
+            "the status bar is about the first tab again"
         );
     }
 
@@ -8045,14 +8048,11 @@ mod tests {
         // which moves the caret inside `dispatch`.
         let _ = shell.update(Message::FindQueryChanged("two".into()));
         let s = shell.status();
-        assert_eq!(
-            s.selection, 3,
-            "the revealed selection shows in the readout"
-        );
+        assert_eq!(s.selection, 3, "the status bar counts the selected match");
         assert_eq!(
             (s.line, s.column),
             (2, 4),
-            "the caret readout sits at the end of the revealed match"
+            "the status bar shows the caret at the end of the match"
         );
     }
 
@@ -8065,7 +8065,7 @@ mod tests {
         assert_eq!(
             shell.status().language,
             "Python",
-            "a language change refreshes the readout"
+            "the status bar shows the new language"
         );
         let _ = shell.update(Message::Core(core::Message::SetEncoding(
             "UTF-16 LE".to_string(),
@@ -8073,12 +8073,12 @@ mod tests {
         assert_eq!(
             shell.status().encoding,
             "UTF-16 LE",
-            "an encoding change refreshes the readout"
+            "the status bar shows the new encoding"
         );
         assert_eq!(
             shell.status().language,
             "Python",
-            "an encoding change keeps the rest of the readout"
+            "a new encoding leaves the language in the status bar as it is"
         );
     }
 
@@ -8968,7 +8968,7 @@ mod tests {
     }
 
     #[test]
-    fn a_disk_change_shows_the_reload_bar_for_a_clean_tab() {
+    fn a_disk_change_marks_a_clean_tab_as_changed() {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/note.txt", "hello");
         assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
@@ -9215,7 +9215,7 @@ mod tests {
     }
 
     #[test]
-    fn saving_over_a_changed_file_shows_the_overwrite_bar_that_can_be_cancelled() {
+    fn saving_over_a_changed_file_shows_the_overwrite_bar_and_cancel_closes_it() {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/note.txt", "hello");
         // The user has unsaved edits, and then the file changes on disk.
@@ -13521,7 +13521,7 @@ mod ui_tests {
         for field in [FindField::Find, FindField::Replace, FindField::GoTo] {
             assert!(
                 ui.find(iced_test::selector::id(field.id())).is_ok(),
-                "no widget carries {field:?}'s id — its shortcut cannot focus it"
+                "no widget has the id of {field:?}, so its shortcut cannot focus it"
             );
         }
     }

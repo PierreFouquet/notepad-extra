@@ -444,7 +444,7 @@ mod tests {
     }
 
     #[test]
-    fn invalid_regex_surfaces_not_panics() {
+    fn invalid_regex_gives_an_error_and_does_not_panic() {
         let err = Matcher::new("(unclosed", opts(false, false, true)).unwrap_err();
         match &err {
             SearchError::InvalidRegex(msg) => assert!(!msg.is_empty()),
@@ -660,7 +660,7 @@ mod tests {
     }
 
     #[test]
-    fn replace_all_none_is_identity() {
+    fn replace_all_without_a_match_changes_nothing() {
         let m = literal("zzz");
         let (out, n) = m.replace_all("abc", "x", &mut (0, 0));
         assert_eq!(out, "abc");

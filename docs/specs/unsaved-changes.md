@@ -192,7 +192,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `tests::cancelling_the_save_picker_during_close_does_not_close_later`,
   `tests::dialogs_writes_and_the_watcher_answer_for_their_own_tab`,
   `tests::saving_via_the_shell_closes_the_tab_after_the_write_lands`.
-- Quitting: `app::tests::quit_exits_iff_nothing_is_dirty`,
+- Quitting: `app::tests::quitting_asks_exactly_when_something_is_unsaved`,
   `app::tests::quit_confirm_counts_only_the_dirty_documents`,
   `app::tests::discard_all_on_quit_exits`,
   `app::tests::discard_all_asks_again_about_a_document_that_the_question_had_not_counted`,

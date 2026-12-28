@@ -314,7 +314,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 - The same bytes: `app::tests::load_then_save_round_trips_bytes`,
   `encoding::tests::valid_utf8_round_trips_byte_identically`.
 - Line endings: `text::tests::a_text_with_any_crlf_counts_as_crlf`,
-  `text::tests::crlf_round_trips_through_lf_and_join`, `text::tests::lf_join_is_identity`,
+  `text::tests::crlf_round_trips_through_lf_and_join`, `text::tests::joining_with_lf_changes_nothing`,
   `app::tests::crlf_document_is_written_back_with_crlf`,
   `tests::text_pasted_with_windows_line_endings_is_saved_with_the_files_own`,
   `tests::a_paste_with_windows_line_endings_over_a_selection_is_one_step`,
@@ -323,7 +323,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Messages: `tests::a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not`,
   `tests::dismissing_the_error_restores_the_status_row_without_touching_the_doc`,
   `io::tests::write_file_bytes_reports_an_error_when_the_write_itself_fails`.
-- Keys: `shortcuts::tests::each_shortcut_with_a_letter_sends_its_command`,
+- Keys: `shortcuts::tests::letters_with_ctrl_or_cmd_send_their_commands`,
   `shortcuts::tests::shift_picks_the_second_command_of_a_key`.
 - A failed save: `app::tests::after_a_save_that_failed_no_text_counts_as_saved`,
   `app::tests::a_failed_save_that_nothing_has_asked_for_changes_nothing`,

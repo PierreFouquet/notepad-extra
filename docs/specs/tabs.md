@@ -116,7 +116,7 @@ belongs to its file, so switching away and back changes nothing.
   `app::tests::a_click_on_a_tab_and_another_file_do_not_keep_a_tab_that_waits_to_close`.
 - Names: `document::tests::title_is_the_basename_or_untitled`,
   `app::tests::title_is_the_basename_not_the_full_path`,
-  `tests::tab_names_are_copied_only_to_add_the_dirty_marker`,
+  `tests::the_name_of_a_saved_tab_is_not_copied_and_an_unsaved_one_gets_a_dot`,
   `tests::title_keeps_dirty_marker_and_app_name_across_updates`,
   `document::tests::a_name_that_is_not_utf_8_is_shown_with_a_replacement_character`,
   `app::tests::a_file_whose_name_is_not_utf_8_gets_its_language`.

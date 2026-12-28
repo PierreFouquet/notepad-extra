@@ -1136,7 +1136,7 @@ mod tests {
     }
 
     #[test]
-    fn a_query_taken_from_a_selection_is_counted_without_moving_to_a_match() {
+    fn taking_the_query_from_a_selection_counts_its_matches_and_does_not_move_the_caret() {
         // The text selected on one line becomes the query (#97 item 1). Its matches
         // are counted, but the caret stays where it is, as when the bar is opened
         // without one (item 2). The search starts with Enter or Find Next.

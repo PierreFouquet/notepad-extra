@@ -96,7 +96,7 @@ button to save them: a setting is changed where it is used, and kept from then o
   `io::tests::atomic_write_replaces_a_read_only_file_that_is_no_link`,
   `io::tests::atomic_write_fails_for_a_link_that_leads_to_no_file_it_may_write` (all three not on
   Windows), `io::tests::replacing_on_windows::a_link_to_the_settings_stays` (only on Windows),
-  `prefs_file::tests::settings_changed_during_a_write_do_not_start_a_second_one`,
+  `prefs_file::tests::settings_changed_during_a_write_wait_for_it_and_the_newest_are_saved`,
   `prefs_file::tests::changes_during_a_write_are_written_next_and_only_the_newest`,
   `prefs_file::tests::a_write_replaces_the_old_file_and_always_ends`,
   `tests::the_shell_writes_the_users_settings_one_at_a_time`.

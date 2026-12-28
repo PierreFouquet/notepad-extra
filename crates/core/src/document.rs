@@ -855,7 +855,7 @@ mod tests {
         let undone = d.undo().expect("a step to undo");
         assert_eq!(undone.at, 7);
         assert_eq!(d.content(), "one\ntwo");
-        assert!(!d.dirty(), "back on the saved bytes → clean");
+        assert!(!d.dirty(), "the saved text is back, so nothing is unsaved");
         d.assert_derived_data_matches_recount();
         let redone = d.redo().expect("a step to redo");
         assert_eq!(redone.inserted, "\nthree");
@@ -900,7 +900,7 @@ mod tests {
     }
 
     #[test]
-    fn a_clean_document_holds_no_second_copy_of_its_text_until_the_first_edit() {
+    fn a_clean_document_holds_its_text_once_and_the_first_edit_copies_nothing() {
         // The saved text of a loaded document is its content, so there is no copy
         // (#140).
         let mut d = doc("saved");

@@ -270,7 +270,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - No test: dragging the scrollbar on the right, the wheel step, and when each scrollbar appears.
 - No test: how a wrapped line is broken, and the number and the band on it.
 - No test: that the letters are drawn where the selection and the caret are.
-- The whole window is drawn again: `tests::updates_redraw_the_whole_window_but_not_for_a_pointer_movement`,
+- The whole window is drawn again: `tests::messages_redraw_the_whole_window_but_a_pointer_movement_does_not`,
   `tests::several_messages_before_a_frame_still_redraw_the_whole_window`.
 - No test: that no old line number stays on screen while the text is scrolled.
 - No test: drawing the current line, and hiding it during a selection.

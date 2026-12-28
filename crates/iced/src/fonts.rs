@@ -226,7 +226,7 @@ mod tests {
         };
         assert!(
             std::ptr::eq(x, y),
-            "same name must intern to the same pointer"
+            "both calls must return the same copy of the name"
         );
     }
 

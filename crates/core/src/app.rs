@@ -2050,7 +2050,7 @@ mod tests {
 
         close_tab(&mut s, 0); // remove one before active
         assert_eq!(s.docs.len(), 3);
-        assert_eq!(s.active, 1, "the number of the active tab goes down by one");
+        assert_eq!(s.active, 1, "the active tab is one place further left now");
         assert_eq!(
             s.active_doc().id,
             focused,
@@ -2568,7 +2568,11 @@ mod tests {
         let mut s = State::default();
         load(&mut s, "/t/a.txt", "clean"); // one clean, titled doc
         let fx = update(&mut s, Message::QuitRequested);
-        assert_eq!(fx, vec![Effect::Quit], "nothing dirty → quit immediately");
+        assert_eq!(
+            fx,
+            vec![Effect::Quit],
+            "nothing is unsaved, so the app quits at once"
+        );
         assert_eq!(s.pending_quit, None);
     }
 
@@ -2802,7 +2806,7 @@ mod tests {
         /// The app quits at once if nothing is unsaved. Otherwise it asks, with the
         /// right number of unsaved documents, whichever tabs they are.
         #[test]
-        fn quit_exits_iff_nothing_is_dirty(dirty_flags in prop::collection::vec(any::<bool>(), 1..8)) {
+        fn quitting_asks_exactly_when_something_is_unsaved(dirty_flags in prop::collection::vec(any::<bool>(), 1..8)) {
             let mut s = State::default();
             for (i, &is_dirty) in dirty_flags.iter().enumerate() {
                 if i > 0 {
@@ -3125,7 +3129,7 @@ mod tests {
     // ---- Files changed by another program (#51) ----
 
     #[test]
-    fn a_loaded_file_keeps_what_was_seen_on_the_disk() {
+    fn the_fingerprint_of_a_loaded_file_is_kept() {
         let mut s = State::default();
         let m = meta(7, 3);
         load_with_meta(&mut s, "/t/a.txt", "abc", m);
@@ -7144,7 +7148,7 @@ mod tests {
     }
 
     #[test]
-    fn the_first_look_at_a_file_with_no_fingerprint_is_kept_without_asking() {
+    fn a_file_without_a_fingerprint_takes_the_one_of_the_first_report() {
         // A load for which the shell could not get a fingerprint has none
         // (`disk: None`). The first report of the watch then cannot show that the
         // content has changed, so its fingerprint is remembered and the user is not
@@ -7162,7 +7166,7 @@ mod tests {
         assert_eq!(
             s.active_doc().disk_meta(),
             Some(&meta(4, 3)),
-            "what was seen is kept"
+            "the fingerprint is kept"
         );
 
         // From now on, a different fingerprint is a change.

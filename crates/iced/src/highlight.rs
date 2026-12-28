@@ -275,7 +275,7 @@ mod tests {
         let spans = hl.highlight_line(&enormous).count();
         assert!(
             spans > SPANS_SHRINK_ABOVE,
-            "the fixture must overflow the shrink threshold, got {spans} spans"
+            "the line needs more than {SPANS_SHRINK_ABOVE} spans for this test, but has {spans}"
         );
         let pinned = hl.spans.capacity();
         assert!(

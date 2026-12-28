@@ -527,17 +527,17 @@ fn status_and_dirty_on_a_200k_line_document_cost_nothing_per_message() {
     let started = Instant::now();
     let mut checksum = 0usize;
     let mut unsaved = 0;
-    for frame in 0..100_000usize {
+    for call in 0..100_000usize {
         // Move the caret through the whole document, so that the search in the line
         // index ends at many different places.
-        let caret = doc.offset_at((frame * 7919) % lines, frame % 30);
+        let caret = doc.offset_at((call * 7919) % lines, call % 30);
         let st = status(doc, caret, None);
         checksum += st.chars + st.words + st.lines + st.line + st.column;
         unsaved += usize::from(std::hint::black_box(doc).dirty());
-        // Looked at in each frame, because all of them could take hours.
+        // Looked at after each call, because all of them could take hours.
         assert!(
             started.elapsed() < Duration::from_secs(5),
-            "only {frame} of 100_000 calls in 5 s: status() or dirty() reads the whole text again \
+            "only {call} of 100_000 calls in 5 s: status() or dirty() reads the whole text again \
              (#126)"
         );
     }

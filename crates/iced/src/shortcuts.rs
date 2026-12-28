@@ -128,7 +128,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn each_shortcut_with_a_letter_sends_its_command() {
+    fn letters_with_ctrl_or_cmd_send_their_commands() {
         // Each letter with Ctrl/Cmd gives the message that belongs to it (#39).
         // `on_key` gives it, whatever has the focus.
         assert!(matches!(

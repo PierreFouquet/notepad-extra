@@ -688,7 +688,7 @@ mod tests {
     }
 
     #[test]
-    fn undo_and_redo_on_empty_stacks_are_noops() {
+    fn undo_and_redo_with_nothing_to_undo_or_redo_do_nothing() {
         let mut h = History::new();
         let mut c = String::new();
         assert!(!undo(&mut h, &mut c));
@@ -697,7 +697,7 @@ mod tests {
     }
 
     #[test]
-    fn adjacent_typing_coalesces_into_one_step() {
+    fn letters_typed_one_after_the_other_are_one_step() {
         let mut h = History::new();
         let mut c = String::new();
         for word in ["h", "he", "hel", "hell", "hello"] {
@@ -890,7 +890,7 @@ mod tests {
     }
 
     #[test]
-    fn typing_after_save_does_not_coalesce_into_the_saved_step() {
+    fn typing_after_a_save_starts_a_new_step() {
         let mut h = History::new();
         let mut c = String::new();
         type_into(&mut h, &mut c, "ab");
@@ -903,7 +903,7 @@ mod tests {
     }
 
     #[test]
-    fn coalescing_appends_in_place_and_keeps_the_step_id() {
+    fn more_typing_makes_the_step_longer_and_keeps_its_number() {
         // More typing makes the step longer but does not replace it: a step keeps
         // its number, and only the new letter is added.
         let mut h = History::new();

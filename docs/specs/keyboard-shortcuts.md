@@ -155,7 +155,7 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 
 ## Acceptance
 
-- The first table: `shortcuts::tests::each_shortcut_with_a_letter_sends_its_command`,
+- The first table: `shortcuts::tests::letters_with_ctrl_or_cmd_send_their_commands`,
   `shortcuts::tests::shift_picks_the_second_command_of_a_key`,
   `shortcuts::tests::both_characters_of_each_zoom_key_work`,
   `shortcuts::tests::f3_and_escape_work_without_ctrl_or_cmd`,

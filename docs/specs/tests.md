@@ -124,3 +124,4 @@ A change has every kind that applies to it (ADR-0103):
 | #583 | The test that the app does not take its own save for a change by another program saves a text of another length, so that it notices this bug in every run | accepted |
 | #593 | The test for the guess in a large file times the small and the large text in turns, so that a computer that gets busier in the middle does not make it fail | accepted |
 | #260 | One part of the issue: the tests of the packages are in a file of their own, `crates/iced/src/packaging.rs`, not in `main.rs`. They check the same. The other parts of the issue come later | accepted |
+| #600 | A second random test of the shell, next to the one about other programs, saves new tabs through a file picker that is answered late, also after its tab is closed, with saves that fail while the app asks about overwriting. No file picker opens in it. With the fix of #558 taken out, it fails | accepted |

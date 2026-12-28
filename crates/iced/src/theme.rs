@@ -571,6 +571,7 @@ mod tests {
             "look.radius = 4.0.into();",
             "Some(Background::Color(c))",
             "look.background = None;",
+            "style.background_color = t.app_bg;",
             "look.text_color = c;",
             "Shadow::default()",
             "look.shadow.blur_radius = 4.0;",
@@ -608,6 +609,7 @@ mod tests {
             // The window's style also changes with every message (ADR-0072).
             ("main.rs", ".style(Shell::app_style)"),
             ("main.rs", "-> iced::theme::Style {"),
+            ("main.rs", "style.background_color.b -="),
             // Which corners of a joined button are round.
             ("toolbar.rs", "border::Radius"),
             ("toolbar.rs", "border::left(theme::SEGMENT_CORNER)"),
@@ -651,6 +653,7 @@ mod tests {
             ".color(",
             ".border",
             ".background",
+            ".background_color",
             ".shadow",
             ".text_color",
         ] {

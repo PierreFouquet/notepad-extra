@@ -383,6 +383,26 @@ mod tests {
     }
 
     #[test]
+    fn a_file_takes_the_place_of_a_blank_tab_only_if_that_is_alone() {
+        let mut s = State::default();
+        update(&mut s, Message::NewTab);
+        load(&mut s, "/t/a.txt", "a");
+        assert_eq!(s.docs.len(), 3);
+    }
+
+    #[test]
+    fn a_file_that_is_read_again_during_its_save_is_unsaved_even_if_its_tab_is_not_active() {
+        // The file gets the text of the save, and the tab has another one by then.
+        let mut s = State::default();
+        load(&mut s, "/t/a.txt", "a");
+        let id = s.active_doc().id;
+        type_and_save(&mut s, "mine");
+        load(&mut s, "/t/b.txt", "b");
+        loaded_again(&mut s, id, false);
+        assert!(s.is_unsaved(id));
+    }
+
+    #[test]
     fn a_blank_tab_whose_encoding_was_picked_does_not_count_as_untouched() {
         // The other tests of `is_pristine_blank` use a tab that nobody has touched.
         // There all three of its conditions hold, so an `||` in place of the `&&`

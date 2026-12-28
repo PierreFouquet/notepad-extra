@@ -306,6 +306,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `app::saving::tests::one_overwrite_is_enough_while_the_first_save_as_of_a_tab_runs`,
   `pause::tests::what_takes_the_place_of_a_question_has_a_pause_of_its_own`,
   `app::opening::tests::a_file_does_not_open_in_a_blank_tab_that_is_being_saved`,
+  `app::opening::tests::a_file_that_is_read_again_during_its_save_is_unsaved_even_if_its_tab_is_not_active`,
   `app::saving::tests::a_write_that_nothing_has_asked_for_does_nothing`,
   `app::closing::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
   `app::closing::tests::no_text_is_lost_in_the_same_random_saves_as_every_time`,
@@ -422,5 +423,5 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #500 | After a save, the tab remembers the time of the file that the save wrote, and not of the one that is at its path by then. So a version that another program writes right after it is noticed, if the clock for the times has moved on (ADR-0044) | accepted |
 | #609 | The question about overwriting is about the file that the save is for, which is the new one while `Save As` is on its way. The app looks at that file when the question comes up, so `Overwrite` asks again if another program has changed it since (ADR-0271) | accepted |
 | #538 | The question about overwriting names the file that it is about, and `Overwrite` writes to that file, also if the tab goes to another file by then. Until now it wrote where the tab was going at the moment of the answer | accepted |
-| #616 | Opening a file is handled in a file of its own in the core, `crates/core/src/app/opening.rs`, with its tests: the file picker, a file that was read or read again, `Reopen as…` and the tab with the licences (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |
+| #616 | Opening a file is handled in a file of its own in the core, `crates/core/src/app/opening.rs`, with its tests: the file picker, a file that was read or read again, `Reopen as…` and the tab with the licences (ADR-0280). The app does the same as before. The tests move with the code. Two are new: a file takes the place of a blank tab only if that is alone, and a file that is read again during its save leaves its tab unsaved, also in the background | accepted |
 | #616 | `Save`, `Save As`, what the shell reports about a write and the question about overwriting are handled in a file of their own in the core, `crates/core/src/app/saving.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code, and one is added: the helper that reports a write as done refuses if nothing asked for a write. Without it the coverage check, which holds for each file, fails for `app/test_support.rs` | accepted |

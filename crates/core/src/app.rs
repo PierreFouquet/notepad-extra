@@ -7150,6 +7150,7 @@ mod tests {
         assert_eq!(fx, [Effect::PickSavePath { id }]);
         let fx = update(&mut s, write_done(&second));
         assert!(!fx.contains(&Effect::Quit));
+        assert!(!fx.contains(&Effect::ConfirmQuit));
         let third = save_as(&mut s, id, "/t/d.txt");
         let fx = update(&mut s, write_done(&third));
         assert!(!fx.contains(&Effect::Quit));
@@ -8779,6 +8780,26 @@ mod tests {
     fn no_mark_stays_behind_when_the_save_as_fails_while_the_app_asks_about_overwriting() {
         // The shortest order that the random test above has found (#558).
         let steps = [(33, 0), (8, 2), (11, 0), (8, 2), (11, 0), (10, 0), (21, 0)];
+        play(&steps).unwrap();
+    }
+
+    #[test]
+    fn no_text_is_lost_when_overwrite_takes_back_discard_all_after_the_save_as_has_failed() {
+        // The random test reaches this about once in 150,000 cases (#558).
+        let steps = [
+            (33, 0),
+            (4, 2),
+            (0, 0),
+            (8, 2),
+            (11, 0),
+            (8, 2),
+            (4, 1),
+            (5, 0),
+            (21, 0),
+            (16, 0),
+            (17, 0),
+            (22, 0),
+        ];
         play(&steps).unwrap();
     }
 

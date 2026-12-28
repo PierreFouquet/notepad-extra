@@ -59,16 +59,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.event.release.tag_name }}
         # The AppImage goes up only after its source (#572, ADR-0279). Both jobs bring the
-        # same source files. One that is on the release is left alone: no --clobber
-        # for them, which deletes first and would take the other job's file away.
+        # same archive of source. If it is on the release it is left alone: no --clobber
+        # for it, which deletes first and would take the other job's file away.
         run: |
           gh release upload "$TAG" dist/*.deb dist/*.rpm --clobber
           if compgen -G 'dist/*.AppImage.tar.gz' >/dev/null; then
-            for file in dist/source-of-appimage-*; do
-              bash packaging/try-again.sh 15 bash -c '
-                gh release view "$TAG" --json assets --jq ".assets[] | select(.state == \"uploaded\").name" |
-                  grep -xF "${1#dist/}" || gh release upload "$TAG" "$1"' _ "$file"
-            done
+            bash packaging/try-again.sh 15 bash -c '
+              gh release view "$TAG" --json assets --jq ".assets[] | select(.state == \"uploaded\").name" |
+                grep -xF "${1#dist/}" || gh release upload "$TAG" "$1"' _ dist/source-of-appimage-*.tar
             gh release upload "$TAG" dist/*.AppImage.tar.gz --clobber
           fi
       - name: save as run artifacts (manual runs)

@@ -13,84 +13,128 @@ fetch() {
   echo "$3  $1" | sha256sum --check --quiet
 }
 
-# fetch_sources <folder for downloads> <folder for the result>: the source that is published
-# next to the AppImage (#572, ADR-0279). Nothing gets into the second folder unless all of it
-# is right.
+# fetch_sources <folder for downloads> <folder for the result>: makes the archive of source
+# that is published next to the AppImage (#572, ADR-0279). It holds the files that
+# runtime-source-<release>/files.txt lists, and that folder's README.md and build.sh. The same
+# files give the same bytes. Nothing gets into the second folder unless all of it is right.
 fetch_sources() {
-  local runtime="source-of-appimage-runtime-$APPIMAGE_RUNTIME.tar.gz"
-  local libfuse="source-of-appimage-libfuse-$LIBFUSE.tar.xz"
-  local squashfuse="source-of-appimage-squashfuse-$SQUASHFUSE.tar.gz"
-  fetch "$1/$runtime" "https://github.com/AppImage/type2-runtime/archive/refs/tags/$APPIMAGE_RUNTIME.tar.gz" "$APPIMAGE_RUNTIME_SOURCE_SHA256" || return
-  fetch "$1/$libfuse" "https://github.com/libfuse/libfuse/releases/download/fuse-$LIBFUSE/fuse-$LIBFUSE.tar.xz" "$LIBFUSE_SHA256" || return
-  fetch "$1/$squashfuse" "https://github.com/vasi/squashfuse/archive/$SQUASHFUSE.tar.gz" "$SQUASHFUSE_SHA256" || return
-  # The runtime's own build script says what it is built with.
-  local script built line
+  local from="${RUNTIME_SOURCE:-packaging/appimage/runtime-source-$APPIMAGE_RUNTIME}"
+  local name="source-of-appimage-runtime-$APPIMAGE_RUNTIME" sum file url
+  rm -rf "${1:?}/$name"
+  while read -r sum file url; do
+    [[ "$sum" != "#"* ]] || continue
+    mkdir -p "$(dirname "$1/files/$file")" "$(dirname "$1/$name/$file")" || return
+    fetch "$1/files/$file" "$url" "$sum" || return
+    cp "$1/files/$file" "$1/$name/$file" || return
+  done <"$from/files.txt"
+  # The runtime's own build script names what it downloads by its sum. All of it has to be
+  # in the list.
+  local script sums
   script="type2-runtime-$APPIMAGE_RUNTIME/scripts/common/install-dependencies.sh"
-  built="$(tar -xzOf "$1/$runtime" "$script")" || return
-  for line in "$LIBFUSE_SHA256  fuse-$LIBFUSE.tar.xz" "$SQUASHFUSE_SHA256  $SQUASHFUSE.tar.gz"; do
-    grep -qF "$line" <<<"$built" ||
-      { echo "the runtime $APPIMAGE_RUNTIME is not built with '$line': see packaging/tool-versions.env" >&2; return 1; }
+  sums="$(tar -xzOf "$1/$name/type2-runtime-$APPIMAGE_RUNTIME.tar.gz" "$script" |
+    grep -oE '[0-9a-f]{64}')" || { echo "no sums found in $script" >&2; return 1; }
+  for sum in $sums; do
+    grep -q "^$sum  " "$from/files.txt" ||
+      { echo "the runtime is built from a file that is not in $from/files.txt: $sum" >&2; return 1; }
   done
-  cp "$1/$runtime" "$1/$libfuse" "$1/$squashfuse" "$2/"
+  cp "$from/README.md" "$from/build.sh" "$1/$name/" || return
+  tar --format=gnu --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX \
+    -cf "$2/$name.tar" -C "$1" "$name"
 }
 
 self_test() {
   T="$(mktemp -d)"
   trap 'rm -rf "${T:?}"' EXIT
-  APPIMAGE_RUNTIME=1 LIBFUSE=2 SQUASHFUSE=3
-  local script="type2-runtime-1/scripts/common/install-dependencies.sh" libfuse squashfuse
-  mkdir -p "$T/server" "$T/src/${script%/*}"
-  echo libfuse >"$T/server/fuse-2.tar.xz"
-  echo squashfuse >"$T/server/3.tar.gz"
-  libfuse="$(sha256sum <"$T/server/fuse-2.tar.xz" | cut -d' ' -f1)"
-  squashfuse="$(sha256sum <"$T/server/3.tar.gz" | cut -d' ' -f1)"
+  APPIMAGE_RUNTIME=1
+  local script="type2-runtime-1/scripts/common/install-dependencies.sh"
+  local name=source-of-appimage-runtime-1
+  mkdir -p "$T/server" "$T/src/${script%/*}" "$T/list"
+  echo "# a comment" >"$T/list/files.txt"
+  echo readme >"$T/list/README.md"
+  echo build >"$T/list/build.sh"
+  RUNTIME_SOURCE="$T/list"
   # In place of the real one: `-o <file> <url>` copies what the made-up server has.
   curl() { cp "$T/server/${6##*/}" "$5"; }
-  # runtime <line>...: the runtime's source, with these lines in its build script.
+  # pin <file on the server> <name in the archive>
+  pin() { echo "$(sha256sum <"$T/server/$1" | cut -d' ' -f1)  $2 https://example.invalid/$1" >>"$T/list/files.txt"; }
+  # runtime <sum>...: the runtime's source, whose build script names these sums.
   runtime() {
-    printf '%s\n' "$@" >"$T/src/$script"
+    printf 'echo "%s  file" | sha256sum -c -\n' "$@" >"$T/src/$script"
     tar -czf "$T/server/1.tar.gz" -C "$T/src" "$script"
-    APPIMAGE_RUNTIME_SOURCE_SHA256="$(sha256sum <"$T/server/1.tar.gz" | cut -d' ' -f1)"
-    LIBFUSE_SHA256="$libfuse" SQUASHFUSE_SHA256="$squashfuse"
   }
-  # check <number of files that must come out> <what was tried>
-  local fuse="$libfuse  fuse-2.tar.xz" squash="$squashfuse  3.tar.gz" case=0
-  check() {
-    local out status=0
-    out="$T/$((++case))"
+  echo libfuse >"$T/server/fuse.tar.xz"
+  echo change >"$T/server/a.patch"
+  local fuse
+  fuse="$(sha256sum <"$T/server/fuse.tar.xz" | cut -d' ' -f1)"
+  runtime "$fuse"
+  pin 1.tar.gz type2-runtime-1.tar.gz
+  pin fuse.tar.xz fuse.tar.xz
+  pin a.patch alpine/musl/a.patch
+  cp "$T/list/files.txt" "$T/files.txt"
+
+  local case=0 out
+  fail() { echo "self-test: FAIL: $1" >&2; cat "$out/log" >&2; exit 1; }
+  # try <number of files that must come out> <what was tried>: in the folders of $out.
+  try() {
+    local status=0
     mkdir -p "$out/tools" "$out/result"
     fetch_sources "$out/tools" "$out/result" >"$out/log" 2>&1 || status=1
-    [ "$(find "$out/result" -type f | wc -l)" = "$1" ] && [ "$status" = "$(($1 == 0))" ] ||
-      { echo "self-test: FAIL: $2" >&2; cat "$out/log" >&2; exit 1; }
+    [ "$(find "$out/result" -type f | wc -l)" = "$1" ] && [ "$status" = "$((1 - $1))" ] || fail "$2"
   }
-  runtime "$fuse" "$squash"
-  check 3 "right sums give three files"
-  # Another file under that name in the folder for downloads, such as half of one.
-  local libfuse_file="source-of-appimage-libfuse-2.tar.xz"
-  echo half >"$T/1/tools/$libfuse_file"
-  case=0
-  check 3 "a broken file from an earlier build does not stop the next one"
-  cmp "$T/1/result/$libfuse_file" "$T/server/fuse-2.tar.xz" >&2 ||
-    { echo "self-test: FAIL: a broken file from an earlier build is not fetched again" >&2; exit 1; }
+  check() {
+    out="$T/$((++case))"
+    try "$@"
+  }
+
+  check 1 "right files give one archive"
+  local first="$out/result/$name.tar"
+  diff <(tar -tf "$first") - <<END || fail "the archive does not hold what is listed, sorted by name"
+$name/
+$name/README.md
+$name/alpine/
+$name/alpine/musl/
+$name/alpine/musl/a.patch
+$name/build.sh
+$name/fuse.tar.xz
+$name/type2-runtime-1.tar.gz
+END
+  # A second later, and with other rights for new files.
+  sleep 1
+  out="$T/second"
+  (umask 077 && try 1 "a second build gives an archive")
+  cmp -s "$first" "$out/result/$name.tar" || fail "the same files do not give the same bytes"
+
+  # A download from an earlier build that broke off.
+  out="$T/broken"
+  mkdir -p "$out/tools/files"
+  echo half >"$out/tools/files/fuse.tar.xz"
+  try 1 "a broken file from an earlier build"
+  cmp -s "$out/result/$name.tar" "$first" || fail "a broken file from an earlier build is not fetched again"
+
   # The server has another file than the one that was pinned.
-  local file pin
-  runtime "$fuse" "$squash"
-  pin="$APPIMAGE_RUNTIME_SOURCE_SHA256"
-  runtime "$fuse" "$squash" "# changed"
-  APPIMAGE_RUNTIME_SOURCE_SHA256="$pin"
-  check 0 "a changed 1.tar.gz gives nothing"
-  for file in fuse-2.tar.xz 3.tar.gz; do
-    cp -r "$T/server" "$T/right"
-    runtime "$fuse" "$squash"
-    echo changed >>"$T/server/$file"
+  local file
+  for file in 1.tar.gz fuse.tar.xz a.patch; do
+    cp "$T/server/$file" "$T/right"
+    echo changed >"$T/server/$file"
     check 0 "a changed $file gives nothing"
-    rm -r "${T:?}/server"
-    mv "$T/right" "$T/server"
+    cp "$T/right" "$T/server/$file"
   done
-  runtime "$squash"
-  check 0 "a runtime with another libfuse gives nothing"
-  runtime "$fuse"
-  check 0 "a runtime with another squashfuse gives nothing"
+
+  # A runtime that is built from a file that is not in the list, or that names none.
+  runtime "$fuse" "$(printf '%064d' 0)"
+  echo "# a comment" >"$T/list/files.txt"
+  pin 1.tar.gz type2-runtime-1.tar.gz
+  check 0 "a runtime with a file that is not in the list gives nothing"
+  runtime nothing
+  echo "# a comment" >"$T/list/files.txt"
+  pin 1.tar.gz type2-runtime-1.tar.gz
+  check 0 "a build script without sums gives nothing"
+
+  # A new release of the runtime without its list.
+  RUNTIME_SOURCE=
+  APPIMAGE_RUNTIME=2
+  check 0 "a runtime without a list of its source gives nothing"
+  grep -qF "packaging/appimage/runtime-source-2/files.txt" "$out/log" || fail "the missing list is not named"
   echo "self-test: ok"
 }
 

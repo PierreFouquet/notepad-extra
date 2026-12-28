@@ -7,8 +7,8 @@
 # APPIMAGE_EXTRACT_AND_RUN it also runs in a container without FUSE. It needs no plugin
 # for a GPU, because iced draws without one here.
 #
-# It also puts the three source-of-appimage-* archives next to the AppImage, which
-# release.yml publishes with it. Without them there is no AppImage (#572, ADR-0279).
+# It also puts source-of-appimage-runtime-<release>.tar next to the AppImage, which
+# release.yml publishes with it. Without it there is no AppImage (#572, ADR-0279).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

@@ -38,8 +38,9 @@ render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
 3. Tests run before you submit and MUST pass. Every test is a real test: it fails
    if the behaviour it names regresses (§2 rule 5).
 4. CI MUST be green before a PR merges. A red run is fixed and pushed; never
-   skipped, disabled, quarantined or retried away. One exception: a package check that
-   failed only because of a server outside may be started again once, as §2 rule 6 says.
+   skipped, disabled, quarantined or retried away. Two exceptions, together once for a run, as
+   §2 rule 6 says: a package check that failed only because of a server outside, and a job
+   that froze on a Mac.
 5. The app is fully offline (no runtime network, ever; ADR-0001), pure Rust (no C
    dependencies, syntect on fancy-regex; ADR-0002), and `#![forbid(unsafe_code)]` in
    the core.
@@ -93,12 +94,18 @@ render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
    `main`, say so in the PR instead of retrying. A job that GitHub cancelled because
    it had no machine for it never ran, so starting it again is not a retry:
    `restart-unstarted.yml` does that by itself for the newest run of a branch (ADR-0111).
-   A package check (`packaging.yml`) that still fails after its three tries for the
-   image or the install, only because a server outside failed, may be started again
-   without asking, once for a run (ADR-0240). Its log has to show that: a download that
-   broke off, a 5xx answer, a mirror that lacks files its own index names. Use "Re-run
-   failed jobs", and only if every other red check of the run failed for the same reason
-   or never had a machine. Say so on the PR.
+   Two other kinds of red job may be started again without asking, once for a run
+   (ADR-0281):
+   - A package check (`packaging.yml`) that still fails after its three tries for the
+     image or an install, only because a server outside failed. Its log has to show that:
+     a download that broke off or was stopped at its time limit, a 5xx answer, a mirror
+     that lacks files its own index names.
+   - A job on a Mac that froze. All three have to hold: the job's time limit stopped it,
+     the step it was in takes a small part of that time in other runs, and GitHub has no
+     log of the job (its log answers 404). With a log, it is a hang or a slow test of ours.
+
+   Use "Re-run failed jobs", and only if every other red check of the run is of one of
+   these two kinds or never had a machine. Say so on the PR.
 7. **Review the change before its PR.** Two full reviews, then a review of each
    part of the change on its own, fixing what each round finds before the next
    (see "Reviews" below).
@@ -420,9 +427,9 @@ installs `dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A
 clippy or coverage pass on an older toolchain is not evidence (ADR-0206). Never add
 a `schedule` trigger to a workflow that gates PRs; scheduled work gets its own
 workflow file (ADR-0109).
-On macOS, install a newer bash and GNU sed first (`brew install bash gnu-sed`, and put the
-`gnubin` folder that brew names into `PATH`): some of the scripts need bash 4.4, and macOS
-has 3.2. A clone made on Windows before #308 keeps CRLF line endings, and some checks fail
+On macOS, install a newer bash, GNU sed and coreutils first
+(`brew install bash gnu-sed coreutils`, and put the `gnubin` folders that brew names into
+`PATH`): some of the scripts need bash 4.4, and macOS has 3.2. A clone made on Windows before #308 keeps CRLF line endings, and some checks fail
 there. Commit your changes, then run `git rm -rq --cached . && git reset --hard` once.
 
 ```bash
@@ -450,7 +457,7 @@ bash scripts/editor-marks.sh                  # each difference of the editor wi
 bash scripts/editor-marks.sh --self-test      # that script's own test, offline
 bash scripts/os-floors.sh --self-test         # the floor check's own tests, offline (needs jq)
 bash packaging/smoke-matrix.sh --self-test    # every supported system leads to its CI jobs (needs jq)
-bash packaging/try-again.sh --self-test       # a system's image and the installs in it are tried three times
+bash packaging/try-again.sh --self-test       # images and installs have three tries, each with a time limit
 bash scripts/restart-unstarted-jobs.sh --self-test   # which runs restart-unstarted.yml may restart (needs jq)
 bash scripts/planning-docs.sh --check         # decision pointers, statuses, personas, design list and indexes (--write regenerates the indexes)
 bash scripts/planning-docs.sh --self-test     # that check's own tests, offline

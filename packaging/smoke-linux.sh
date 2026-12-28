@@ -163,7 +163,7 @@ DESKTOP_LIBRARIES='
 if [ -e /ostree ]; then
   echo "a complete desktop system"
 elif command -v apt-get; then
-  apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+  '"$APT_READY"' && apt-get install -y --no-install-recommends \
     libx11-6 libx11-xcb1 libxcb1 libxcursor1 libxi6 libxkbcommon0 libxkbcommon-x11-0 \
     libwayland-client0 libfontconfig1 fuse3
 elif command -v zypper; then
@@ -188,10 +188,11 @@ start_container() {
   shift 2
   # label=disable: SELinux, where the host has it, would keep the mounts from the container.
   CONTAINER="$("${ENGINE[@]}" run -d --rm --security-opt label=disable "$@" \
-    -v /tmp/.X11-unix:/tmp/.X11-unix -v "$WORK:/run/smoke" "$IMAGE" sleep 1800)"
+    -v /tmp/.X11-unix:/tmp/.X11-unix -v "$WORK:/run/smoke" "$IMAGE" sleep 5400)" # longer than three tries of the install
   # A distribution's mirrors can be in the middle of an update (#200). Every try has to
   # fetch the index again, which zypper and dnf do only when told to.
-  "$ROOT/packaging/try-again.sh" 60 "${ENGINE[@]}" exec "$CONTAINER" sh -c "$install" ||
+  # The limit is inside the container, because stopping `exec` leaves its command running.
+  "$ROOT/packaging/try-again.sh" 60 1260 "${ENGINE[@]}" exec "$CONTAINER" timeout -k 30 1200 sh -c "$install" ||
     fail "$what did not install in $IMAGE"
   # A normal user, written by hand because not every image has useradd.
   "${ENGINE[@]}" exec "$CONTAINER" sh -c 'echo "smoke:x:1234:1234::/tmp/smoke:/bin/sh" >>/etc/passwd
@@ -266,7 +267,7 @@ case "$FORMAT" in
     PACKAGE="$(built "$ROOT"/target/debian/*.deb)"
     start_display_servers
     start_container "the .deb" \
-      'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /pkg/*.deb' \
+      "$APT_READY && apt-get install -y --no-install-recommends /pkg/*.deb" \
       -v "$(dirname "$PACKAGE"):/pkg:ro"
     # Read from the package: an image can leave out /usr/share/doc when it installs.
     has_licences "${ENGINE[@]}" exec "$CONTAINER" sh -c \

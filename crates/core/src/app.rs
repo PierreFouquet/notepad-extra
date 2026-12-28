@@ -740,8 +740,8 @@ pub enum Effect {
     /// The core has put another text into document `id`, which was open before and so
     /// has an editor buffer (a reload or a reopen). The shell must build that buffer
     /// again from the document's text (ADR-0041). The document need not be the active
-    /// one (#143). This comes before all other effects of the same message. A new document needs no such effect, because it has no
-    /// buffer yet.
+    /// one (#143). This comes before all other effects of the same message. A new
+    /// document needs no such effect, because it has no buffer yet.
     TextReplaced { id: TabId },
     /// The core has changed the text of document `id` (undo, redo, replace or a
     /// text operation). The shell must make the same `edit` in that document's editor
@@ -868,18 +868,15 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             // Only the path and the language stay (ADR-0065).
             let (eol, normalized) = EndOfLine::normalize(content);
             let is_saving = state.is_being_saved(id);
-            let mut replaced = None;
-            let mut error = None;
+            let mut fx = Vec::new();
             if let Some(doc) = state.doc_mut(id) {
                 doc.load(normalized, eol, encoding, lossy, disk);
                 doc.outdated = is_saving; // the file gets the text of that save
-                replaced = Some(Effect::TextReplaced { id });
-                error = lossy_effect(doc);
+                fx.push(Effect::TextReplaced { id });
+                fx.extend(lossy_effect(doc));
             }
             resync_find_after_doc_change(state);
-            let mut fx = Vec::from_iter(replaced);
             fx.extend(title_effect(state));
-            fx.extend(error);
             fx
         }
 

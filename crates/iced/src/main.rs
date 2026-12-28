@@ -5285,10 +5285,9 @@ mod tests {
     #[test]
     fn the_editor_cache_reconciles_whenever_its_keys_drift_from_the_docs() {
         // `sync_editor_cache` runs with every message to the core (#126). It skips its
-        // first two steps when there is already one buffer for each document, and only
-        // then. This test breaks that in each possible way and checks that the steps
-        // run again. The app itself never breaks it, because document ids only come
-        // from the core.
+        // two steps when there is already one buffer for each document, and only then.
+        // This test breaks that in each possible way and checks that the steps run
+        // again. In the app, a new tab and a reload leave a buffer missing.
         let (mut shell, _) = Shell::new();
         let first = shell.core.active_doc().id;
         let _ = shell.update(Message::NewTab);

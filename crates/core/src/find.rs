@@ -26,11 +26,6 @@ impl Match {
     pub fn is_empty(self) -> bool {
         self.start == self.end
     }
-
-    /// The match's length in bytes.
-    pub fn len(self) -> usize {
-        self.end - self.start
-    }
 }
 
 /// How a pattern is read. These are the options in the find bar.
@@ -146,27 +141,10 @@ impl Matcher {
         self.re.find_iter(text).count()
     }
 
-    /// Which match starts at byte `start`, counted from 1, for "3 of 10" in the
-    /// find bar. `0` if none starts there.
-    pub fn ordinal_of(&self, text: &str, start: usize) -> usize {
-        let mut n = 0;
-        for m in self.re.find_iter(text) {
-            n += 1;
-            if m.start() == start {
-                return n;
-            }
-            if m.start() > start {
-                break;
-            }
-        }
-        0
-    }
-
-    /// [`Matcher::count`] and [`Matcher::ordinal_of`] in one pass (#126): how many
-    /// matches there are, and which of them starts at byte `start`, counted from 1
-    /// (`0` when `start` is `None` or no match starts there). While the find bar is
-    /// open it needs both after every edit, and two calls would search the whole
-    /// document twice.
+    /// How many matches there are, and which of them starts at byte `start`, counted
+    /// from 1 (`0` when `start` is `None` or no match starts there), for "3 of 10" in
+    /// the find bar. While the bar is open it needs both after every edit, so they
+    /// take one pass and not two (#126).
     pub fn count_and_ordinal(&self, text: &str, start: Option<usize>) -> (usize, usize) {
         let mut count = 0usize;
         let mut ordinal = 0usize;
@@ -177,13 +155,6 @@ impl Matcher {
             }
         }
         (count, ordinal)
-    }
-
-    /// Every match from first to last, without overlaps. This builds the whole
-    /// list, so for a text that may be huge use [`Matcher::count`] and
-    /// [`Matcher::find_from`].
-    pub fn find_all(&self, text: &str) -> Vec<Match> {
-        self.matches(text).collect()
     }
 
     /// Replace every match. Returns the new text and the number of replacements.
@@ -458,6 +429,11 @@ mod tests {
 
     // ---- compilation & errors ------------------------------------------------
 
+    /// Every match, to compare with and to look at.
+    fn find_all(m: &Matcher, text: &str) -> Vec<Match> {
+        m.matches(text).collect()
+    }
+
     #[test]
     fn empty_pattern_is_a_named_error() {
         let err = Matcher::new("", SearchOptions::default()).unwrap_err();
@@ -479,7 +455,7 @@ mod tests {
     fn literal_mode_escapes_metacharacters() {
         // As plain text, `a.c` must not match `abc`, only "a.c".
         let m = literal("a.c");
-        assert_eq!(m.find_all("abc a.c"), vec![Match { start: 4, end: 7 }]);
+        assert_eq!(find_all(&m, "abc a.c"), vec![Match { start: 4, end: 7 }]);
     }
 
     #[test]
@@ -524,17 +500,7 @@ mod tests {
         let m = literal("zzz");
         assert_eq!(m.find_from("abc", 0), None);
         assert_eq!(m.count("abc"), 0);
-        assert_eq!(m.ordinal_of("abc", 0), 0);
-    }
-
-    #[test]
-    fn ordinal_reports_position_within_matches() {
-        let m = literal("x");
-        let text = "x_x_x"; // matches at 0, 2, 4
-        assert_eq!(m.ordinal_of(text, 0), 1);
-        assert_eq!(m.ordinal_of(text, 2), 2);
-        assert_eq!(m.ordinal_of(text, 4), 3);
-        assert_eq!(m.ordinal_of(text, 1), 0); // not a match start
+        assert_eq!(m.count_and_ordinal("abc", Some(0)), (0, 0));
     }
 
     #[test]
@@ -559,7 +525,7 @@ mod tests {
         let m = Matcher::new("a*", opts(false, false, true)).unwrap();
         let text = "xaax";
         assert_eq!(
-            m.find_all(text),
+            find_all(&m, text),
             vec![
                 Match { start: 0, end: 0 },
                 Match { start: 1, end: 3 },
@@ -644,7 +610,7 @@ mod tests {
         // multi_line(true): `^` matches at the start of every line.
         let m = Matcher::new("^b", opts(false, false, true)).unwrap();
         assert_eq!(
-            m.find_all("a\nb\nb"),
+            find_all(&m, "a\nb\nb"),
             vec![Match { start: 2, end: 3 }, Match { start: 4, end: 5 },]
         );
     }
@@ -653,7 +619,7 @@ mod tests {
     fn a_single_cr_ends_a_line_in_a_regex() {
         let find = |pattern, text| {
             let m = Matcher::new(pattern, opts(false, false, true)).unwrap();
-            let hits = m.find_all(text);
+            let hits = find_all(&m, text);
             hits.iter().map(|h| (h.start, h.end)).collect::<Vec<_>>()
         };
         let cr = "one\rtwo\rthree";
@@ -669,7 +635,7 @@ mod tests {
     fn unicode_matches_on_char_boundaries() {
         let m = literal("é");
         let text = "café éclair"; // 'é' is two bytes
-        let hits = m.find_all(text);
+        let hits = find_all(&m, text);
         assert_eq!(hits.len(), 2);
         for h in hits {
             assert!(text.is_char_boundary(h.start) && text.is_char_boundary(h.end));
@@ -814,6 +780,14 @@ mod tests {
     /// The simple versions that the ones working in blocks are compared with
     /// (ADR-0137).
     mod reference {
+        use super::super::Matcher;
+
+        /// Which match starts at byte `start`, counted from 1, or `0` (#126).
+        pub fn ordinal_of(m: &Matcher, text: &str, start: usize) -> usize {
+            let found = m.matches(text).position(|hit| hit.start == start);
+            found.map_or(0, |i| i + 1)
+        }
+
         pub fn line_count(text: &str) -> usize {
             text.bytes().filter(|&b| b == b'\n').count() + 1
         }
@@ -907,10 +881,8 @@ mod tests {
     fn match_helpers_report_shape() {
         let m = Match { start: 3, end: 3 };
         assert!(m.is_empty());
-        assert_eq!(m.len(), 0);
         let n = Match { start: 3, end: 6 };
         assert!(!n.is_empty());
-        assert_eq!(n.len(), 3);
     }
 
     // ---- property-based invariants (ADR-0103) -------------------------------
@@ -927,7 +899,7 @@ mod tests {
             regex in any::<bool>(),
         ) {
             if let Ok(m) = Matcher::new(&pattern, opts(case_sensitive, whole_word, regex)) {
-                for hit in m.find_all(&text) {
+                for hit in find_all(&m, &text) {
                     prop_assert!(hit.start <= hit.end);
                     prop_assert!(hit.end <= text.len());
                     prop_assert!(text.is_char_boundary(hit.start));
@@ -995,10 +967,10 @@ mod tests {
             regex in any::<bool>(),
         ) {
             let m = Matcher::new("(a)|(b)@", opts(false, false, regex)).unwrap();
-            // The reference: build the text by hand from `find_all`.
+            // The reference: build the text by hand from all matches.
             let mut expected = String::new();
             let mut last = 0;
-            let hits = m.find_all(&text);
+            let hits = find_all(&m, &text);
             for hit in &hits {
                 expected.push_str(&text[last..hit.start]);
                 let caps = m.re.captures_at(&text, hit.start).unwrap();
@@ -1032,7 +1004,7 @@ mod tests {
             let m = Matcher::new("ba*", opts(false, false, true)).unwrap();
             let mut place = place.min(text.len());
             // Inside a match, it is moved as the match's end.
-            if let Some(hit) = m.find_all(&text).iter().find(|m| m.start < place && place < m.end) {
+            if let Some(hit) = find_all(&m, &text).iter().find(|m| m.start < place && place < m.end) {
                 let mut moved = (hit.end, place);
                 m.replace_all(&text, &replacement, &mut moved);
                 prop_assert_eq!(moved.0, moved.1);
@@ -1086,7 +1058,7 @@ mod tests {
             prop_assert_eq!(m.count_and_ordinal(&text, None), (m.count(&text), 0));
             prop_assert_eq!(
                 m.count_and_ordinal(&text, Some(start)),
-                (m.count(&text), m.ordinal_of(&text, start))
+                (m.count(&text), reference::ordinal_of(&m, &text, start))
             );
         }
 

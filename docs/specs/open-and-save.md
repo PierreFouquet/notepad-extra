@@ -290,7 +290,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `tests::a_drive_that_hangs_holds_up_neither_the_window_nor_other_files`.
 - The same bytes: `app::tests::load_then_save_round_trips_bytes`,
   `encoding::tests::valid_utf8_round_trips_byte_identically`.
-- Line endings: `text::tests::detect_prefers_crlf_when_present`,
+- Line endings: `text::tests::a_text_with_any_crlf_counts_as_crlf`,
   `text::tests::crlf_round_trips_through_lf_and_join`, `text::tests::lf_join_is_identity`,
   `app::tests::crlf_document_is_written_back_with_crlf`,
   `tests::text_pasted_with_windows_line_endings_is_saved_with_the_files_own`,

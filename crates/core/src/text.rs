@@ -7,7 +7,7 @@ use std::path::Path;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// A file's line ending. In memory the text uses `\n` only (see
-/// [`EndOfLine::to_lf`]), and a save puts the file's own ending back (see
+/// [`EndOfLine::normalize`]), and a save puts the file's own ending back (see
 /// [`EndOfLine::join`]). Why: ADR-0021.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum EndOfLine {
@@ -19,25 +19,15 @@ pub enum EndOfLine {
 }
 
 impl EndOfLine {
-    /// Tell the line ending: `CRLF` if the text contains any `\r\n`, otherwise
-    /// `LF`. What that means for a file with both: ADR-0131.
-    pub fn detect(content: &str) -> Self {
-        if content.contains("\r\n") {
-            EndOfLine::Crlf
-        } else {
-            EndOfLine::Lf
-        }
-    }
-
-    /// Tell the line ending and turn the text into `\n` only, in one step. It takes
-    /// the text by value, so nothing is copied (ADR-0123):
+    /// Tell the line ending and turn the text into `\n` only, in one step. The ending
+    /// is `Crlf` if the text contains any `\r\n`, and `Lf` otherwise (what that means
+    /// for a file with both: ADR-0131). It takes the text by value, so nothing is
+    /// copied (ADR-0123):
     ///
     /// * a text without `\r\n` is returned as it is, in the same memory;
     /// * in any other text, each `\r\n` is shortened to `\n` in place. A lone `\r`
     ///   stays. Taking out ASCII bytes cannot break UTF-8, so the check on the way
     ///   back to a `String` always passes.
-    ///
-    /// The result is the same as `(detect(&content), to_lf(&content))`.
     pub fn normalize(content: String) -> (Self, String) {
         if !content.contains("\r\n") {
             return (EndOfLine::Lf, content);
@@ -56,13 +46,6 @@ impl EndOfLine {
         });
         let text = String::from_utf8(bytes).expect("removing ASCII bytes keeps UTF-8 valid");
         (EndOfLine::Crlf, text)
-    }
-
-    /// Turn every `\r\n` into `\n`, as the text is held in memory. Like
-    /// [`EndOfLine::normalize`], but it only borrows the text and so copies it
-    /// once.
-    pub fn to_lf(content: &str) -> String {
-        Self::normalize(content.to_owned()).1
     }
 
     /// Put this ending back into a text with `\n`, to write it to a file. `Lf`
@@ -164,19 +147,20 @@ mod tests {
     }
 
     #[test]
-    fn detect_prefers_crlf_when_present() {
-        assert_eq!(EndOfLine::detect("a\r\nb"), EndOfLine::Crlf);
-        assert_eq!(EndOfLine::detect("a\nb"), EndOfLine::Lf);
-        assert_eq!(EndOfLine::detect(""), EndOfLine::Lf);
+    fn a_text_with_any_crlf_counts_as_crlf() {
+        let eol = |text: &str| EndOfLine::normalize(text.to_string()).0;
+        assert_eq!(eol("a\r\nb"), EndOfLine::Crlf);
+        assert_eq!(eol("a\nb\r\n"), EndOfLine::Crlf);
+        assert_eq!(eol("a\nb"), EndOfLine::Lf);
+        assert_eq!(eol(""), EndOfLine::Lf);
         // A lone \r (old Mac) is not CRLF.
-        assert_eq!(EndOfLine::detect("a\rb"), EndOfLine::Lf);
+        assert_eq!(eol("a\rb"), EndOfLine::Lf);
     }
 
     #[test]
     fn crlf_round_trips_through_lf_and_join() {
         let original = "line1\r\nline2\r\n";
-        let eol = EndOfLine::detect(original);
-        let canonical = EndOfLine::to_lf(original);
+        let (eol, canonical) = EndOfLine::normalize(original.to_string());
         assert_eq!(canonical, "line1\nline2\n");
         assert_eq!(eol.join(&canonical), original);
     }
@@ -250,15 +234,15 @@ mod tests {
     }
 
     proptest! {
-        /// `normalize` gives the same as `detect` and `to_lf`, and as the old
-        /// `replace`, for any text: with a lone `\r`, with characters of several
+        /// `normalize` gives the same as the simple version, for any text: with a lone
+        /// `\r`, with characters of several
         /// bytes, and with `\r\r\n`, which becomes `\r\n` because the result is not
         /// searched again.
         #[test]
-        fn normalize_matches_detect_then_to_lf(s in "[a-c\r\né😀]{0,60}") {
+        fn normalize_matches_the_reference(s in "[a-c\r\né😀]{0,60}") {
             let (eol, out) = EndOfLine::normalize(s.clone());
-            prop_assert_eq!(eol, EndOfLine::detect(&s));
-            prop_assert_eq!(&out, &EndOfLine::to_lf(&s));
+            let crlf = s.contains("\r\n");
+            prop_assert_eq!(eol, if crlf { EndOfLine::Crlf } else { EndOfLine::Lf });
             prop_assert_eq!(&out, &reference::to_lf(&s));
         }
 

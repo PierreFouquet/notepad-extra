@@ -202,12 +202,6 @@ pub fn canonical(name: &str) -> Option<&'static str> {
     index().by_name.get(name).copied()
 }
 
-/// Whether there is a language called `name`. [`PLAIN_TEXT`] counts as one. For
-/// checking a name that was saved or comes from outside.
-pub fn is_known(name: &str) -> bool {
-    canonical(name).is_some()
-}
-
 /// The extension of the file name in `path`, without the dot, or `None` if it has
 /// none. Both `/` and `\` separate folders, so Windows paths work too. A name with
 /// its only dot at the front (`.gitignore`) has no extension.
@@ -652,13 +646,6 @@ mod tests {
     }
 
     #[test]
-    fn is_known_recognises_plain_text_and_real_syntaxes() {
-        assert!(is_known(PLAIN_TEXT));
-        assert!(is_known("Rust"));
-        assert!(!is_known("Definitely Not A Language"));
-    }
-
-    #[test]
     fn catalog_covers_every_syntax_exactly_once() {
         // All groups together must have every language of the set except Plain
         // Text, and none of them twice.
@@ -720,7 +707,7 @@ mod tests {
         #[test]
         fn detect_never_panics_and_returns_known(path in ".{0,200}") {
             let name = detect(&path);
-            prop_assert!(is_known(name), "detect returned unknown name: {name:?}");
+            prop_assert!(canonical(name).is_some(), "detect returned unknown name: {name:?}");
             prop_assert_eq!(name, reference::detect(&path));
         }
 

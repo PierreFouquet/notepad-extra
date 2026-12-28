@@ -942,7 +942,8 @@ mod tests {
         // edit keeps that memory as the saved text (#140). So the load must give
         // back what is not needed.
         let cp1252 = FileEncoding::from_label("Windows-1252").unwrap();
-        let (text, encoding) = crate::encoding::decode_strict(b"caf\xe9", cp1252).unwrap();
+        let read = crate::Decode::Strict(cp1252).decode(b"caf\xe9".to_vec());
+        let (text, encoding, _) = read.unwrap();
         assert!(
             text.capacity() > text.len(),
             "the decode leaves slack to trim"

@@ -494,7 +494,7 @@ pub enum Message {
     /// app was going to quit after a save, it stays open too (#516).
     OpenPathChosen(PathBuf),
     /// The shell has read a file that the user chose or dropped. It has detected
-    /// `encoding` from the bytes ([`crate::encoding::decode`]). `lossy` says whether
+    /// `encoding` from the bytes ([`Decode::Detect`]). `lossy` says whether
     /// some of them are not valid in it, so that `content` has U+FFFD in their place
     /// (#214). `disk` is the file's fingerprint at that moment, and what the watch
     /// reports later is compared with it (#51). `None` if the shell could not get one.
@@ -2157,7 +2157,7 @@ mod tests {
         assert_eq!(s.docs.len(), files.len(), "one tab per dropped file");
         assert_eq!(s.active, files.len() - 1, "focus follows the last drop");
         for (i, (_, content)) in files.iter().enumerate() {
-            assert_eq!(s.docs[i].content(), EndOfLine::to_lf(content));
+            assert_eq!(s.docs[i].content(), content.replace("\r\n", "\n"));
         }
         assert_eq!(s.active_doc().title(), "c.md");
     }
@@ -3967,7 +3967,7 @@ mod tests {
         ) {
             let mut s = regex_replace(&text, query, &replacement);
             let matcher = Matcher::new(query, s.find.options).expect("compiles");
-            let matches = matcher.find_all(&text);
+            let matches: Vec<_> = matcher.matches(&text).collect();
             if let Some(m) = matches.get(nth % matches.len().max(1)) {
                 s.find.current = Some(*m);
                 update(&mut s, Message::ReplaceNext { selection: (m.start, m.end) });
@@ -8930,7 +8930,7 @@ mod tests {
                 prop_assert!(s.font_size() >= State::MIN_FONT_SIZE);
                 prop_assert!(s.font_size() <= State::MAX_FONT_SIZE);
                 // The language is always one that the shell can find (#32).
-                prop_assert!(notepad_syntax::is_known(s.active_doc().language()));
+                prop_assert!(notepad_syntax::canonical(s.active_doc().language()).is_some());
             }
         }
 

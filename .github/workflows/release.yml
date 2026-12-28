@@ -64,7 +64,7 @@ jobs:
         run: |
           gh release upload "$TAG" dist/*.deb dist/*.rpm --clobber
           if compgen -G 'dist/*.AppImage.tar.gz' >/dev/null; then
-            bash packaging/try-again.sh 15 bash -c '
+            bash packaging/try-again.sh 15 300 bash -c '
               gh release view "$TAG" --json assets --jq ".assets[] | select(.state == \"uploaded\").name" |
                 grep -xF "${1#dist/}" || gh release upload "$TAG" "$1"' _ dist/source-of-appimage-*.tar
             gh release upload "$TAG" dist/*.AppImage.tar.gz --clobber

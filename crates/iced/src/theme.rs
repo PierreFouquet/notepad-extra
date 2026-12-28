@@ -321,6 +321,24 @@ pub fn tab_close(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::
 
 // ---- Containers -----------------------------------------------------------
 
+/// What lies behind the whole interface.
+pub fn window(t: Tokens) -> iced::theme::Style {
+    iced::theme::Style {
+        background_color: t.app_bg,
+        text_color: t.text,
+    }
+}
+
+/// The message in the middle of the window while files are dragged over it.
+pub fn drop_message(t: Tokens) -> impl Fn(&iced::Theme) -> container::Style {
+    move |_| container::Style {
+        text_color: Some(t.accent_fg),
+        background: Some(t.accent.into()),
+        border: border::rounded(8),
+        ..container::Style::default()
+    }
+}
+
 /// A plain area filled with `bg`, such as the toolbar, the tab strip or a divider.
 pub fn bar(bg: Color) -> impl Fn(&iced::Theme) -> container::Style {
     move |_| container::Style {
@@ -509,6 +527,146 @@ mod tests {
         }
     }
 
+    /// The test reads the sources, so that it also sees what no test builds.
+    #[test]
+    fn every_style_is_written_in_this_file() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut read = 0;
+        for entry in std::fs::read_dir(src).expect("the sources") {
+            let path = entry.expect("a file").path();
+            let name = path.file_name().expect("a name").to_string_lossy();
+            // The editor widget is iced's file (ADR-0068). An editor puts files with a dot in
+            // front beside the one that is open in it.
+            if name == "theme.rs" || name == "text_editor.rs" || name.starts_with('.') {
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).expect("a source file");
+            read += 1;
+            assert_eq!(
+                own_styles(&name, &source),
+                Vec::<String>::new(),
+                "{name}: write the style in theme.rs, as a function that `.style` gets"
+            );
+        }
+        assert!(read > 10, "only {read} files");
+    }
+
+    #[test]
+    fn a_style_that_is_written_elsewhere_is_noticed() {
+        for written in [
+            ".style(move |_theme| look)",
+            ".style(\n    |theme: &iced::Theme| look,\n)",
+            ".style(container::rounded_box)",
+            ".style(my_look(t))",
+            ".menu_style(my_look)",
+            ".class(my_class)",
+            "chrome.button(\"Save\", button::primary)",
+            "use iced::widget::button::{primary};",
+            "container::Style {",
+            "..container::Style::default()",
+            "fn look(t: Tokens) -> container::Style {",
+            "border: iced::border::rounded(8),",
+            "Border::default()",
+            "style.border.width = 2.0;",
+            "look.radius = 4.0.into();",
+            "Some(Background::Color(c))",
+            "look.background = None;",
+            "look.text_color = c;",
+            "Shadow::default()",
+            "look.shadow.blur_radius = 4.0;",
+            "Color::from_rgb(1.0, 0.0, 0.0)",
+            "iced::color!(0xff0000)",
+            "chrome.text(words).color(t.danger)",
+        ] {
+            assert!(!own_styles("main.rs", written).is_empty(), "{written}");
+        }
+        for fine in [
+            ".style(theme::card(t))",
+            ".menu_style(\n    theme::picker_menu(t),\n)",
+            "match status { button::Status::Hovered => 1 }",
+            "highlight::Settings {",
+            "// a Color in a comment",
+            "#[cfg(test)]\nmod tests {\n    Color::BLACK\n}",
+        ] {
+            assert_eq!(own_styles("main.rs", fine), Vec::<String>::new(), "{fine}");
+        }
+    }
+
+    /// What in `source`, above its first test module, gives something a look of its own: a
+    /// style that is not a function of this file, or a part of one. `file` is the name of
+    /// the source, for what only that file may have.
+    fn own_styles(file: &str, source: &str) -> Vec<String> {
+        let mut code: String = source
+            .lines()
+            .take_while(|line| !line.ends_with("tests {"))
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for (of, allowed) in [
+            // `Chrome::button` passes on the style that it gets.
+            ("chrome.rs", ".style(style)"),
+            // The window's style also changes with every message (ADR-0072).
+            ("main.rs", ".style(Shell::app_style)"),
+            ("main.rs", "-> iced::theme::Style {"),
+            // Which corners of a joined button are round.
+            ("toolbar.rs", "border::Radius"),
+            ("toolbar.rs", "border::left(theme::SEGMENT_CORNER)"),
+            ("toolbar.rs", "border::right(theme::SEGMENT_CORNER)"),
+            // The colours of highlighted code come from its own theme.
+            ("highlight.rs", "Color"),
+        ] {
+            if file == of {
+                code = code.replace(allowed, "");
+            }
+        }
+        let is_name = |c: char| c.is_alphanumeric() || c == '_';
+        let mut found = Vec::new();
+        for call in [".style(", ".menu_style(", ".class("] {
+            for (at, _) in code.match_indices(call) {
+                let style = code[at + call.len()..].trim_start();
+                if !style.starts_with("theme::") {
+                    found.push(format!(
+                        "{call}{}",
+                        style.lines().next().unwrap_or_default()
+                    ));
+                }
+            }
+        }
+        // One of iced's own styles for a button, which `Chrome::button` would take.
+        for (at, path) in code.match_indices("button::") {
+            if code[at + path.len()..].starts_with(|c: char| c.is_lowercase() || c == '{') {
+                found.push(path.to_owned());
+            }
+        }
+        for part in [
+            "Style {",
+            "Style::",
+            "Border",
+            "border::",
+            "Background",
+            "Shadow",
+            "Color",
+            "color!",
+            "radius",
+            ".color(",
+            ".border",
+            ".background",
+            ".shadow",
+            ".text_color",
+        ] {
+            for (at, _) in code.match_indices(part) {
+                // Not a piece of a longer name.
+                let longer_before = part.starts_with(is_name) && code[..at].ends_with(is_name);
+                let longer_after =
+                    part.ends_with(is_name) && code[at + part.len()..].starts_with(is_name);
+                if !longer_before && !longer_after {
+                    found.push(part.to_owned());
+                }
+            }
+        }
+        found
+    }
+
     /// `top` as it looks when it is drawn over `below`.
     fn over(top: Color, below: Color) -> Color {
         let mix = |top_part: f32, below_part: f32| top.a * top_part + (1.0 - top.a) * below_part;
@@ -575,9 +733,12 @@ mod tests {
                 ("card", card(t)(any)),
                 ("pill", pill(t)(any)),
                 ("status_bar", status_bar(t)(any)),
+                ("drop_message", drop_message(t)(any)),
             ] {
                 check(what, style.text_color.unwrap(), style.background.unwrap());
             }
+            let window = window(t);
+            check("window", window.text_color, window.background_color.into());
             // The editor looks the same in every state.
             let editor = editor(t)(any, text_editor::Status::Active);
             check("editor", editor.value, editor.background);

@@ -9,6 +9,7 @@
 use super::{Chrome, Message, PendingLoad, Question, Shell, core, look_at_file};
 use crate::large_file::why_large;
 use crate::questions::loses_edits;
+use crate::theme;
 use iced::widget::container;
 use iced::{Element, Fill, Task};
 use notepad_core::{DiskMeta, FileToRead};
@@ -211,20 +212,12 @@ impl Shell {
         let t = chrome.tokens;
         let card = container(chrome.text("Drop files to open").size(22))
             .padding([16, 28])
-            .style(move |_theme: &iced::Theme| container::Style {
-                text_color: Some(t.accent_fg),
-                background: Some(t.accent.into()),
-                border: iced::border::rounded(8),
-                ..container::Style::default()
-            });
+            .style(theme::drop_message(t));
         container(card)
             .center(Fill)
             .width(Fill)
             .height(Fill)
-            .style(move |_theme| container::Style {
-                background: Some(t.overlay.into()),
-                ..container::Style::default()
-            })
+            .style(theme::bar(t.overlay))
             .into()
     }
 }

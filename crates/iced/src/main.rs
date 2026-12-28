@@ -815,10 +815,8 @@ impl Shell {
     /// The background of the window, in the colour `app_bg` like the interface on it
     /// (#70). [`Shell::repaint_nudge`] takes up to 1/255 off its blue. Nobody can see that,
     /// but it makes iced redraw the whole window (ADR-0072).
-    fn app_style(&self, theme: &iced::Theme) -> iced::theme::Style {
-        use iced::theme::Base;
-        let mut style = theme.base();
-        style.background_color = self.tokens().app_bg;
+    fn app_style(&self, _theme: &iced::Theme) -> iced::theme::Style {
+        let mut style = theme::window(self.tokens());
         style.background_color.b -= f32::from(self.repaint_nudge) / 65_536.0;
         style
     }

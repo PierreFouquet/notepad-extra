@@ -289,7 +289,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::saving::tests::a_closed_file_picker_leaves_the_tab_unsaved_while_the_question_stays`,
   `app::saving::tests::reading_again_loses_nothing_while_the_file_has_what_was_read`,
   `tests::a_reload_can_find_bytes_that_the_tab_could_not_have_before`,
-  `tests::the_message_about_a_changed_file_offers_save_as_while_the_app_asks_about_overwriting`,
+  `outside_changes::tests::the_message_about_a_changed_file_offers_save_as_while_the_app_asks_about_overwriting`,
   `questions::tests::undo_takes_no_question_away_while_the_app_asks_about_overwriting`,
   `tests::reopening_asks_while_the_app_asks_about_overwriting_the_file`,
   `questions::ui_tests::a_tab_does_not_close_while_the_window_asks_about_overwriting_its_file`.

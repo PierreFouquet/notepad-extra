@@ -6,6 +6,8 @@
 
 use super::*;
 use crate::large_file::tests::long_line;
+use std::io::ErrorKind;
+use std::path::Path;
 
 impl Shell {
     /// The tab that the window asks about closing.
@@ -531,6 +533,7 @@ pub(crate) mod ui {
     use super::{GONE, file_read, read_as, update_and_finish};
     use iced::window;
     use iced_test::Simulator;
+    use std::path::Path;
     use std::time::{Duration, Instant};
 
     /// The same window after its questions were on the screen for long enough to be answered

@@ -222,18 +222,18 @@ decision to the user.
   `watch::tests::a_directory_refused_at_the_native_watch_limit_is_polled_instead`,
   `watch::tests::a_change_is_found_by_polling_when_the_native_watcher_cannot_start`,
   `watch::tests::every_directory_is_polled_when_the_native_watcher_cannot_start`,
-  `tests::the_watched_files_are_those_of_the_open_titled_tabs`.
-- The look at all open files: `tests::a_change_right_before_a_new_watch_is_announced`,
-  `tests::a_change_while_the_file_is_loaded_is_announced`,
-  `tests::a_change_that_keeps_the_size_is_announced_even_if_the_file_is_just_being_loaded`,
+  `outside_changes::tests::the_watched_files_are_those_of_the_open_titled_tabs`.
+- The look at all open files: `outside_changes::tests::a_change_right_before_a_new_watch_is_announced`,
+  `outside_changes::tests::a_change_while_the_file_is_loaded_is_announced`,
+  `outside_changes::tests::a_change_that_keeps_the_size_is_announced_even_if_the_file_is_just_being_loaded`,
   `io::tests::a_file_is_read_with_its_own_time_although_another_takes_its_place_all_the_time`,
   `io::tests::the_size_of_a_file_is_the_one_from_before_the_read`,
-  `tests::save_as_onto_a_link_is_announced_for_the_file_behind_it`,
-  `tests::every_changed_file_is_announced`,
-  `tests::a_change_that_keeps_the_size_is_announced`.
-- The watch goes on after that look: `tests::a_watch_goes_on_after_its_first_look`.
+  `outside_changes::tests::save_as_onto_a_link_is_announced_for_the_file_behind_it`,
+  `outside_changes::tests::every_changed_file_is_announced`,
+  `outside_changes::tests::a_change_that_keeps_the_size_is_announced`.
+- The watch goes on after that look: `outside_changes::tests::a_watch_goes_on_after_its_first_look`.
 - A folder that is deleted and made again:
-  `tests::a_folder_that_was_deleted_and_made_again_is_watched_again`,
+  `outside_changes::tests::a_folder_that_was_deleted_and_made_again_is_watched_again`,
   `watch::tests::a_watch_ends_when_its_folder_was_made_again`,
   `watch::tests::a_watch_ends_when_its_folder_is_deleted`,
   `watch::tests::nobody_looks_for_a_missing_folder_after_the_watch`,
@@ -244,63 +244,63 @@ decision to the user.
   `watch::tests::two_folders_made_at_the_same_moment_are_not_the_same`.
 - A drive that was away and is back: `watch::tests::a_watch_ends_when_a_missing_file_is_back_without_an_event`,
   `watch::tests::a_watch_ends_when_the_file_behind_a_link_is_back_without_an_event`,
-  `tests::a_file_on_a_drive_that_is_back_is_not_overwritten_after_keep_in_editor`.
+  `outside_changes::tests::a_file_on_a_drive_that_is_back_is_not_overwritten_after_keep_in_editor`.
 - A folder with very many events a second:
   `watch::tests::a_folder_is_looked_up_for_the_report_and_not_for_each_event`.
 - Lost file events: `watch::tests::lost_events_lead_to_a_report_of_every_file`.
-- Links on the way to a file: `tests::the_file_that_a_link_leads_to_later_is_watched`,
+- Links on the way to a file: `outside_changes::tests::the_file_that_a_link_leads_to_later_is_watched`,
   `watch::tests::a_file_behind_links_also_has_the_folder_of_each_link`,
   `watch::tests::a_file_without_links_has_one_folder`,
   `watch::tests::a_link_in_the_root_folder_does_not_count`,
   `watch::tests::links_in_a_circle_come_to_an_end`.
 - A slow drive does not stop the window when a change is reported:
-  `tests::a_report_does_not_make_the_window_wait_for_the_drive`.
+  `outside_changes::tests::a_report_does_not_make_the_window_wait_for_the_drive`.
 - A slow drive holds up neither the window nor other files while a file is read:
-  `tests::a_file_that_cannot_be_read_yet_does_not_hold_up_the_others`,
-  `tests::a_file_that_is_being_read_is_looked_at_again_only_after_that`,
-  `tests::a_read_that_never_ends_is_no_obstacle_for_the_next_file_of_the_tab`.
+  `outside_changes::tests::a_file_that_cannot_be_read_yet_does_not_hold_up_the_others`,
+  `outside_changes::tests::a_file_that_is_being_read_is_looked_at_again_only_after_that`,
+  `outside_changes::tests::a_read_that_never_ends_is_no_obstacle_for_the_next_file_of_the_tab`.
 - What is not announced: `app::outside_changes::tests::our_own_write_is_not_seen_as_an_external_change`,
   `app::outside_changes::tests::a_touch_with_no_content_change_does_not_prompt`,
-  `tests::a_file_is_not_read_again_until_it_changes_again`,
-  `tests::a_growing_file_is_read_once_and_not_for_each_new_line`,
-  `tests::a_kept_file_that_has_its_old_size_again_is_read_only_once`,
+  `outside_changes::tests::a_file_is_not_read_again_until_it_changes_again`,
+  `outside_changes::tests::a_growing_file_is_read_once_and_not_for_each_new_line`,
+  `outside_changes::tests::a_kept_file_that_has_its_old_size_again_is_read_only_once`,
   `app::outside_changes::tests::a_file_is_read_again_only_if_something_new_can_be_in_it`,
-  `tests::a_check_reports_the_size_of_the_text_it_has_read`,
-  `tests::our_own_save_is_not_mistaken_for_an_external_change`,
-  `tests::a_check_after_our_own_save_finds_nothing_new`,
-  `tests::a_new_watch_does_not_announce_our_own_save`,
-  `tests::a_new_watch_does_not_repeat_what_was_answered`,
-  `tests::a_new_watch_announces_nothing_for_a_pipe_or_a_system_file_that_stays_the_same`.
+  `outside_changes::tests::a_check_reports_the_size_of_the_text_it_has_read`,
+  `outside_changes::tests::our_own_save_is_not_mistaken_for_an_external_change`,
+  `outside_changes::tests::a_check_after_our_own_save_finds_nothing_new`,
+  `outside_changes::tests::a_new_watch_does_not_announce_our_own_save`,
+  `outside_changes::tests::a_new_watch_does_not_repeat_what_was_answered`,
+  `outside_changes::tests::a_new_watch_announces_nothing_for_a_pipe_or_a_system_file_that_stays_the_same`.
 - The text stays: `app::outside_changes::tests::what_the_watch_finds_never_changes_the_text`,
   `app::outside_changes::tests::external_change_while_clean_marks_modified_without_touching_the_buffer`,
   `app::outside_changes::tests::external_change_while_dirty_preserves_unsaved_edits`,
   `app::outside_changes::tests::a_deleted_file_is_marked_gone_and_keeps_the_buffer`.
-- The announcement: `tests::a_disk_change_marks_a_clean_tab_as_changed`,
-  `tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`,
+- The announcement: `outside_changes::tests::a_disk_change_marks_a_clean_tab_as_changed`,
+  `outside_changes::tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`,
   `tests::dialogs_writes_and_the_watcher_answer_for_their_own_tab`,
-  `tests::reload_is_not_offered_while_quitting_waits_for_a_write`,
-  `tests::reload_is_not_offered_while_another_tab_waits_for_its_write_to_close`,
-  `tests::reload_is_not_offered_while_the_tab_is_being_saved`,
-  `tests::the_file_is_looked_at_after_a_save_and_not_during_it`,
-  `tests::what_another_program_writes_during_a_save_is_announced_after_it`,
-  `tests::a_check_that_ends_after_a_save_does_not_announce_it`,
+  `outside_changes::tests::reload_is_not_offered_while_quitting_waits_for_a_write`,
+  `outside_changes::tests::reload_is_not_offered_while_another_tab_waits_for_its_write_to_close`,
+  `outside_changes::tests::reload_is_not_offered_while_the_tab_is_being_saved`,
+  `outside_changes::tests::the_file_is_looked_at_after_a_save_and_not_during_it`,
+  `outside_changes::tests::what_another_program_writes_during_a_save_is_announced_after_it`,
+  `outside_changes::tests::a_check_that_ends_after_a_save_does_not_announce_it`,
   `app::closing::tests::closing_waits_for_a_save_until_it_is_done_or_called_off`.
-- Two tabs with one file: `tests::every_tab_with_the_file_is_told_about_a_change`,
+- Two tabs with one file: `outside_changes::tests::every_tab_with_the_file_is_told_about_a_change`,
   `app::saving::tests::what_one_tab_saves_has_changed_on_disk_for_another_with_the_same_file`.
-- The announcement goes away: `tests::a_file_moved_away_and_back_is_no_longer_announced`,
-  `tests::an_announcement_goes_away_only_when_the_file_has_its_old_content_back`,
-  `tests::a_change_during_a_reload_stays_announced`,
-  `tests::a_slow_check_does_not_take_back_a_newer_announcement`,
-  `tests::a_slow_check_does_not_announce_a_change_that_is_gone_again`,
-  `tests::an_announcement_stays_if_the_file_is_gone_before_the_check_ends`,
-  `tests::a_save_after_the_look_ends_the_message_that_the_file_is_gone`.
+- The announcement goes away: `outside_changes::tests::a_file_moved_away_and_back_is_no_longer_announced`,
+  `outside_changes::tests::an_announcement_goes_away_only_when_the_file_has_its_old_content_back`,
+  `outside_changes::tests::a_change_during_a_reload_stays_announced`,
+  `outside_changes::tests::a_slow_check_does_not_take_back_a_newer_announcement`,
+  `outside_changes::tests::a_slow_check_does_not_announce_a_change_that_is_gone_again`,
+  `outside_changes::tests::an_announcement_stays_if_the_file_is_gone_before_the_check_ends`,
+  `outside_changes::tests::a_save_after_the_look_ends_the_message_that_the_file_is_gone`.
 - Answers: `app::outside_changes::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
   `app::opening::tests::a_reload_announces_the_new_text_before_anything_else`,
   `tests::buffer_sync::every_tabs_buffer_holds_its_documents_text`,
   `tests::a_reload_puts_the_caret_at_the_start`,
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
   `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,
-  `tests::a_file_that_arrives_after_its_tab_was_saved_under_another_name_is_ignored`,
+  `opening::tests::a_file_that_arrives_after_its_tab_was_saved_under_another_name_is_ignored`,
   `questions::ui_tests::cancelling_the_reload_of_a_large_file_keeps_the_text_and_the_announcement`,
   `questions::ui_tests::the_question_about_another_tab_warns_about_its_edits_and_hides_no_announcement`,
   `questions::ui_tests::load_anyway_for_a_deleted_file_shows_the_error_and_the_announcement`,
@@ -309,23 +309,23 @@ decision to the user.
   `app::outside_changes::tests::a_text_that_was_kept_is_unsaved`,
   `app::outside_changes::tests::keep_in_editor_remembers_that_the_file_is_gone`,
   `app::outside_changes::tests::keep_in_editor_holds_for_a_file_that_cannot_be_read_until_it_looks_different`,
-  `tests::keep_in_editor_ends_when_the_file_is_there_again`,
-  `tests::a_slow_check_does_not_bring_a_deleted_file_back`,
-  `tests::a_file_that_is_back_only_while_it_is_read_stays_gone`,
-  `tests::a_file_that_is_back_is_announced_although_the_drive_fails_after_that`,
-  `tests::a_file_that_is_back_but_cannot_be_read_is_announced`,
-  `tests::another_file_that_cannot_be_read_either_is_announced_again`,
-  `tests::a_file_that_cannot_be_looked_at_is_announced`,
-  `tests::a_file_that_is_back_is_announced_although_it_goes_on_changing`,
-  `tests::a_file_that_can_be_read_again_is_announced`,
-  `ui_tests::disk_changed_bar_keep_mine_button_dismisses_it`,
-  `ui_tests::deleted_file_bar_keep_in_editor_button_dismisses_it`,
-  `ui_tests::disk_changed_bar_reload_button_loads_the_file_again`,
-  `ui_tests::disk_changed_bar_buttons_answer_for_the_file_that_the_bar_names`,
-  `tests::reload_is_for_the_file_that_the_bar_names`,
-  `tests::keep_mine_is_for_the_file_that_the_bar_names`,
-  `tests::keep_mine_is_for_what_the_bar_said`,
-  `tests::save_as_in_the_bar_is_for_the_file_that_the_bar_names`,
+  `outside_changes::tests::keep_in_editor_ends_when_the_file_is_there_again`,
+  `outside_changes::tests::a_slow_check_does_not_bring_a_deleted_file_back`,
+  `outside_changes::tests::a_file_that_is_back_only_while_it_is_read_stays_gone`,
+  `outside_changes::tests::a_file_that_is_back_is_announced_although_the_drive_fails_after_that`,
+  `outside_changes::tests::a_file_that_is_back_but_cannot_be_read_is_announced`,
+  `outside_changes::tests::another_file_that_cannot_be_read_either_is_announced_again`,
+  `outside_changes::tests::a_file_that_cannot_be_looked_at_is_announced`,
+  `outside_changes::tests::a_file_that_is_back_is_announced_although_it_goes_on_changing`,
+  `outside_changes::tests::a_file_that_can_be_read_again_is_announced`,
+  `outside_changes::ui_tests::disk_changed_bar_keep_mine_button_dismisses_it`,
+  `outside_changes::ui_tests::deleted_file_bar_keep_in_editor_button_dismisses_it`,
+  `outside_changes::ui_tests::disk_changed_bar_reload_button_loads_the_file_again`,
+  `outside_changes::ui_tests::disk_changed_bar_buttons_answer_for_the_file_that_the_bar_names`,
+  `outside_changes::tests::reload_is_for_the_file_that_the_bar_names`,
+  `outside_changes::tests::keep_mine_is_for_the_file_that_the_bar_names`,
+  `outside_changes::tests::keep_mine_is_for_what_the_bar_said`,
+  `outside_changes::tests::save_as_in_the_bar_is_for_the_file_that_the_bar_names`,
   `app::outside_changes::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - Half a second before an answer: most of the tests are in the spec for [unsaved changes](unsaved-changes.md).
   `pause::tests::a_question_that_said_something_else_in_between_has_a_new_pause`.
@@ -338,9 +338,9 @@ decision to the user.
   `app::outside_changes::tests::a_growing_log_in_an_old_encoding_keeps_it_wherever_it_was_cut_off`,
   `encoding::tests::owned_and_borrowed_decoders_agree`,
   `stress::a_reload_that_keeps_the_encoding_does_not_guess_it`,
-  `tests::a_file_saved_in_another_encoding_by_another_program_survives_reload_and_save`,
-  `tests::a_reload_after_an_encoding_was_chosen_but_not_saved_shows_the_file`,
-  `tests::a_reload_keeps_the_encoding_the_file_was_reopened_in`.
+  `opening::tests::a_file_saved_in_another_encoding_by_another_program_survives_reload_and_save`,
+  `opening::tests::a_reload_after_an_encoding_was_chosen_but_not_saved_shows_the_file`,
+  `opening::tests::a_reload_keeps_the_encoding_the_file_was_reopened_in`.
 - The user and another program change one file, in random orders:
   `tests::no_content_of_another_program_is_lost_in_any_order`.
 - Saving over a change: `app::saving::tests::a_save_asks_before_it_overwrites_a_changed_file`,
@@ -442,3 +442,4 @@ decision to the user.
 | #305 | If the user saves another changed file while the app asks about overwriting one, the first question waits (ADR-0275). It no longer counts as cancelled | accepted |
 | #258 | The core itself says when it puts another text into a tab that is open, so the shell no longer has to know which message does that. The app does the same as before | accepted |
 | #616 | What the file watch reports, `Reload` and `Keep mine` are handled in a file of their own in the core, `crates/core/src/app/outside_changes.rs`, with their tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |
+| #616 | What the window does with the reports of the file watch, and the bar about a file that changed or is gone, are in a file of their own, `crates/iced/src/outside_changes.rs`, with their tests (ADR-0280). How the files are watched stays in `crates/iced/src/watch.rs`. The app does the same as before. No new test: the tests move with the code | accepted |

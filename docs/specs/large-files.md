@@ -139,7 +139,7 @@ that nobody sits in front of a frozen window and wonders why.
   `questions::tests::reading_an_open_file_again_asks_first_if_it_is_large`,
   `questions::ui_tests::cancelling_the_reload_of_a_large_file_keeps_the_text_and_the_announcement`,
   `questions::tests::saving_a_tab_withdraws_the_question_about_loading_it_again`,
-  `tests::a_file_that_arrives_after_its_tab_was_saved_under_another_name_is_ignored`,
+  `opening::tests::a_file_that_arrives_after_its_tab_was_saved_under_another_name_is_ignored`,
   `questions::tests::a_question_about_loading_again_goes_when_its_tab_has_no_use_for_it`.
 - Half a second before an answer: the tests are in the spec for [unsaved changes](unsaved-changes.md).
 - Several files: `questions::tests::a_second_large_file_waits_behind_the_first_instead_of_replacing_it`,

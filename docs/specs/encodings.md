@@ -166,7 +166,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::utf8_bom_is_detected_and_stripped`,
   `encoding::tests::utf16_le_round_trips_with_bom`,
   `encoding::tests::utf16_be_round_trips_with_bom`,
-  `tests::opening_utf16_le_bom_bytes_decodes_and_status_names_the_encoding`.
+  `opening::tests::opening_utf16_le_bom_bytes_decodes_and_status_names_the_encoding`.
 - Guessing from the first part:
   `encoding::tests::a_text_is_recognised_in_every_encoding_and_a_long_one_too`,
   `encoding::tests::a_sign_before_the_letters_does_not_decide_the_encoding`,
@@ -180,8 +180,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::a_jumble_has_ten_pairs_of_a_letter_and_a_sign_or_four_and_many_signs`,
   `app::outside_changes::tests::a_log_that_is_opened_in_the_middle_of_a_letter_is_right_after_a_reload`.
 - Every file opens: `encoding::tests::decode_never_panics`,
-  `tests::dropping_a_binary_file_opens_it`,
-  `tests::opening_non_utf8_bytes_opens_lossily_without_error`.
+  `opening::tests::dropping_a_binary_file_opens_it`,
+  `opening::tests::opening_non_utf8_bytes_opens_lossily_without_error`.
 - Bytes that cannot be read: `encoding::tests::a_decode_says_whether_it_replaced_something`,
   `encoding::tests::a_lossy_decode_is_one_that_a_strict_decode_refuses`,
   `app::opening::tests::a_file_with_unreadable_bytes_says_so_when_it_is_read`,
@@ -226,8 +226,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::an_encoding_with_one_byte_for_each_character_changes_none`.
 - Reading again: `app::opening::tests::reopen_as_on_a_titled_tab_reads_the_file_again`,
   `app::opening::tests::reopen_as_on_an_untitled_tab_does_nothing`,
-  `tests::reloading_bytes_redecodes_the_active_tab_under_the_chosen_encoding`,
-  `tests::reloading_bytes_invalid_in_the_chosen_encoding_is_blocked`,
+  `opening::tests::reloading_bytes_redecodes_the_active_tab_under_the_chosen_encoding`,
+  `opening::tests::reloading_bytes_invalid_in_the_chosen_encoding_is_blocked`,
   `questions::tests::reading_an_open_file_again_asks_first_if_it_is_large`,
   `encoding::tests::each_way_to_decode_deals_with_bytes_that_do_not_fit`,
   `encoding::tests::decode_strict_accepts_valid_bytes_and_strips_bom`,

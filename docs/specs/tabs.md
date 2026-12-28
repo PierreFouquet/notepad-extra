@@ -106,12 +106,12 @@ belongs to its file, so switching away and back changes nothing.
   `app::opening::tests::a_blank_tab_whose_encoding_was_picked_does_not_count_as_untouched`.
 - A file that is already open: `app::opening::tests::a_file_that_is_open_is_not_opened_again`,
   `app::tests::there_is_always_a_tab_and_the_active_one_exists`,
-  `tests::opening_a_file_that_is_open_goes_to_its_tab`,
-  `tests::opening_a_file_that_is_open_checks_it_on_the_disk`,
-  `tests::a_file_that_is_open_by_another_path_is_found_too`,
+  `opening::tests::opening_a_file_that_is_open_goes_to_its_tab`,
+  `opening::tests::opening_a_file_that_is_open_checks_it_on_the_disk`,
+  `opening::tests::a_file_that_is_open_by_another_path_is_found_too`,
   `tests::a_large_file_that_is_opened_twice_gets_one_tab`,
-  `tests::a_file_that_is_open_but_can_no_longer_be_read_goes_to_its_tab_too`,
-  `tests::boot_opens_a_file_that_is_named_twice_once`,
+  `opening::tests::a_file_that_is_open_but_can_no_longer_be_read_goes_to_its_tab_too`,
+  `opening::tests::boot_opens_a_file_that_is_named_twice_once`,
   `app::tests::opening_a_file_whose_tab_waits_to_close_keeps_the_tab`,
   `app::tests::a_click_on_a_tab_and_another_file_do_not_keep_a_tab_that_waits_to_close`.
 - Names: `document::tests::title_is_the_basename_or_untitled`,
@@ -122,7 +122,7 @@ belongs to its file, so switching away and back changes nothing.
   `app::tests::a_file_whose_name_is_not_utf_8_gets_its_language`.
 - The window title: `tests::title_keeps_dirty_marker_and_app_name_across_updates`,
   `tests::starts_with_one_untitled_tab`, `tests::emptying_a_new_doc_again_clears_the_dirty_dot`,
-  `tests::boot_opens_cli_files_one_tab_each_and_focuses_the_last`.
+  `opening::tests::boot_opens_cli_files_one_tab_each_and_focuses_the_last`.
 - What a tab keeps: `tests::switching_tabs_swaps_the_editor_buffer`,
   `tests::switching_tabs_restores_the_caret`,
   `app::language_and_encoding::tests::language_override_is_per_tab_and_restored_on_switch`,

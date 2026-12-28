@@ -431,6 +431,7 @@ mod tests {
     use crate::large_file::tests::{long_line, many_lines};
     use crate::test_support::*;
     use proptest::prelude::*;
+    use std::path::Path;
 
     #[test]
     fn an_answer_about_one_tab_leaves_the_question_about_another_open() {
@@ -2966,6 +2967,7 @@ mod ui_tests {
     use crate::large_file::tests::{long_line, many_lines};
     use crate::test_support::{ui::checked, ui::*, *};
     use iced_test::simulator;
+    use std::path::Path;
 
     /// Type a letter into the tab at `index`.
     fn type_into(shell: &mut Shell, index: usize) {

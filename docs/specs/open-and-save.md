@@ -194,14 +194,14 @@ How files are opened and saved. The app changes nothing in them that the user di
 ## Acceptance
 
 - Opening: `app::opening::tests::open_requested_only_asks_the_shell_for_a_path`,
-  `tests::cancelling_the_open_dialog_leaves_everything_untouched`,
-  `tests::on_window_event_maps_each_drag_phase`, `tests::the_drop_overlay_tracks_the_drag_phases`,
-  `tests::dropping_files_opens_a_tab_each`, `tests::forty_files_dropped_one_after_the_other_all_open`,
-  `tests::opening_a_file_does_not_hold_up_the_window`,
-  `tests::dropping_a_binary_file_opens_it`.
+  `opening::tests::cancelling_the_open_dialog_leaves_everything_untouched`,
+  `tests::on_window_event_maps_each_drag_phase`, `opening::tests::the_drop_overlay_tracks_the_drag_phases`,
+  `opening::tests::dropping_files_opens_a_tab_each`, `opening::tests::forty_files_dropped_one_after_the_other_all_open`,
+  `opening::tests::opening_a_file_does_not_hold_up_the_window`,
+  `opening::tests::dropping_a_binary_file_opens_it`.
 - What cannot be opened: `io::tests::read_file_bytes_still_errors_on_io_failure`,
-  `tests::dropping_a_directory_is_skipped_not_opened`,
-  `tests::a_failed_read_shows_an_error_without_touching_docs`.
+  `opening::tests::dropping_a_directory_is_skipped_not_opened`,
+  `opening::tests::a_failed_read_shows_an_error_without_touching_docs`.
 - Saving: `app::saving::tests::save_without_path_asks_for_one_then_writes`,
   `app::saving::tests::save_as_asks_for_a_path_for_the_named_tab_even_when_titled`,
   `app::saving::tests::file_saved_clears_dirty_and_updates_language`,
@@ -220,7 +220,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `io::tests::a_save_into_a_file_gives_its_time_from_before_the_wait_for_the_drive` (not on Windows),
   `io::tests::replacing::a_save_that_swaps_gives_the_time_of_the_new_file_from_before_the_swap`
   and `saving::tests::a_save_remembers_the_time_of_what_it_wrote_and_not_of_the_file_now_at_its_path` (both
-  only on Linux), `tests::our_own_save_is_not_mistaken_for_an_external_change`.
+  only on Linux), `outside_changes::tests::our_own_save_is_not_mistaken_for_an_external_change`.
 - What a save keeps:
   `io::tests::replacing::a_new_file_with_the_old_permissions_takes_the_place_of_the_old_one`,
   `io::tests::replacing::a_link_stays_and_the_file_behind_it_is_replaced`,
@@ -425,3 +425,4 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #616 | The save dialog, writing a file and what comes after it are in a file of their own, `crates/iced/src/saving.rs`, with their tests. The app does the same as before | accepted |
 | #616 | Opening a file is handled in a file of its own in the core, `crates/core/src/app/opening.rs`, with its tests: the file picker, a file that was read or read again, `Reopen as…` and the tab with the licences (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |
 | #616 | `Save`, `Save As`, what the shell reports about a write and the question about overwriting are handled in a file of their own in the core, `crates/core/src/app/saving.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code, and one is added: the helper that reports a write as done refuses if nothing asked for a write. Without it the coverage check, which holds for each file, fails for `app/test_support.rs` | accepted |
+| #616 | How files get into the app in the window (the open dialog, the files named at the start and dropped files with the overlay), and how a file is read and taken into a tab, are in a file of their own, `crates/iced/src/opening.rs`, with their tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |

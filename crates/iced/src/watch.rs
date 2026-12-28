@@ -1,13 +1,12 @@
 //! Notices when another program changes a file that is open here (#51).
 //!
-//! [`spawn_watch`] tells the shell which open files may have changed, [`look_at`] looks at
-//! their time and size, and [`fingerprint`] says how to recognise their content. What then
-//! happens is decided in [`notepad_core`].
+//! [`spawn_watch`] tells the shell which open files may have changed, and [`look_at`] looks at
+//! their time and size. What then happens is decided in [`notepad_core`].
 //!
 //! One save sets off several events, because many programs write a temporary file first
 //! and then rename it. They are collected, so that the shell checks a file only once.
 
-use notepad_core::{self as core, DiskMeta, Look};
+use notepad_core::{self as core, Look};
 use notify::{
     Config, ErrorKind, Event, EventKind, PollWatcher, RecommendedWatcher, RecursiveMode, Watcher,
 };
@@ -51,18 +50,6 @@ pub struct Watchers<W = RecommendedWatcher> {
 pub fn look_at(paths: Vec<PathBuf>) -> HashMap<PathBuf, Look> {
     let look = |path: PathBuf| core::io::look_at(&path).map(|look| (path, look));
     paths.into_iter().filter_map(look).collect()
-}
-
-/// What identifies the version of the file at `path` that was just written there: a hash and the
-/// length of its `bytes`, and the file's time on the disk. The core compares these (ADR-0044).
-/// For a file that was read, use [`core::io::read_file_bytes`]. Without a file at `path`, there
-/// is no time.
-pub fn fingerprint(path: &Path, bytes: &[u8]) -> DiskMeta {
-    DiskMeta {
-        modified: std::fs::metadata(path).and_then(|m| m.modified()).ok(),
-        len: bytes.len() as u64,
-        hash: core::io::hash_bytes(bytes),
-    }
 }
 
 /// The open files in the folders `dirs_hit`, each once, by the paths under which they were
@@ -377,18 +364,6 @@ mod tests {
             files_in_touched_dirs(&dirs_hit, &by_dir),
             vec![PathBuf::from("/t/CLAUDE.md")]
         );
-    }
-
-    #[test]
-    fn fingerprint_same_bytes_same_hash_and_len() {
-        // The same content always has the same hash, so a file that was only touched is
-        // not taken for a changed one. The files need not exist.
-        let a = fingerprint(Path::new("/does/not/exist"), b"hello");
-        let b = fingerprint(Path::new("/nor/this"), b"hello");
-        assert_eq!(a.hash, b.hash);
-        assert_eq!(a.len, 5);
-        // Other content of the same length has another one.
-        assert_ne!(a.hash, fingerprint(Path::new("/x"), b"jello").hash);
     }
 
     /// A folder with the files that `write` puts into it, and its parent, which deletes

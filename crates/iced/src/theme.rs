@@ -555,6 +555,8 @@ mod tests {
             ".style(\n    |theme: &iced::Theme| look,\n)",
             ".style(container::rounded_box)",
             ".style(my_look(t))",
+            // Only `chrome.rs` may have this one.
+            ".style(style)",
             ".menu_style(my_look)",
             ".class(my_class)",
             "chrome.button(\"Save\", button::primary)",
@@ -581,7 +583,7 @@ mod tests {
             "use iced::widget::button::{self, Status};",
             "fn label(fg: Color) {",
             "Font { style: font::Style::Italic, ..font }",
-            "// a Color in a comment",
+            "    // Color::BLACK in a comment",
             "#[cfg(test)]\nmod tests {\n    Color::BLACK\n}",
         ] {
             assert_eq!(own_styles("main.rs", fine), Vec::<String>::new(), "{fine}");
@@ -725,6 +727,8 @@ mod tests {
             }
             let window = window(t);
             check("window", window.text_color, window.background_color.into());
+            // The labels in the controls bar have no colour of their own, so they get this one.
+            check("controls bar", window.text_color, t.toolbar_bg.into());
             // The editor looks the same in every state.
             let editor = editor(t)(any, text_editor::Status::Active);
             check("editor", editor.value, editor.background);

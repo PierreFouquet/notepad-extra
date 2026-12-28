@@ -465,27 +465,21 @@ pub(crate) fn shell_to_replace(text: &str, query: &str, replacement: &str) -> Sh
 /// that belongs in another file.
 pub(crate) fn sources() -> Vec<(String, String)> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let files: Vec<_> = std::fs::read_dir(folder)
-        .expect("the sources")
-        .map(|entry| entry.expect("a file").path())
-        .map(|path| {
-            (
-                path.file_name()
-                    .expect("a name")
-                    .to_string_lossy()
-                    .into_owned(),
-                path,
-            )
-        })
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(folder).expect("the sources") {
+        let entry = entry.expect("a file");
+        let name = entry.file_name().to_string_lossy().into_owned();
         // An editor puts files with a dot in front beside the one that is open in it.
-        .filter(|(name, _)| !name.starts_with('.'))
-        .map(|(name, path)| (name, std::fs::read_to_string(path).expect("a source file")))
-        .collect();
+        if !name.starts_with('.') {
+            let text = std::fs::read_to_string(entry.path()).expect("a source file");
+            files.push((name, text));
+        }
+    }
     assert!(files.len() > 10, "only {} files", files.len());
     files
 }
 
-/// `source` without its comments and without its first test module and what follows it.
+/// The lines of `source` above its first test module, without those that are only a comment.
 pub(crate) fn code_of(source: &str) -> String {
     source
         .lines()

@@ -5,8 +5,8 @@
 //!
 //! 1. **`view`** draws the current [`core::State`] as a tree of iced widgets.
 //! 2. It carries out the [`Effect`]s that the core returns: native dialogs (`rfd`),
-//!    reading and writing files ([`core::io`]), the window title. What comes of them
-//!    goes back to the core as new messages.
+//!    reading and writing files ([`core::io`]). What comes of them goes back to the
+//!    core as new messages.
 //!
 //! Each tab has its own editor buffer ([`buffers`], #94, ADR-0041). The active tab's
 //! buffer is the one on screen. Switching tabs shows another buffer, so every tab keeps
@@ -747,7 +747,6 @@ struct Shell {
     /// [`Shell::sync_editor_cache`] keeps one for each document in `core.docs`. So
     /// there is always one for the active tab, which [`Shell::active_editor`] relies on.
     buffers: Buffers,
-    title: String,
     error: Option<String>,
     /// The text of the go-to-line field. It becomes a number only when it is submitted.
     /// Everything else about finding is in the core.
@@ -875,7 +874,6 @@ impl Shell {
         // `active_editor` needs the first buffer even before the first `apply_core` (#94).
         let mut buffers = Buffers::default();
         buffers.sync(&core.docs);
-        let title = window_title(&core);
         // The first frame is drawn before any `update`, so the readouts have to be
         // there already (#126).
         let readouts = buffers.readouts(core.active_doc());
@@ -883,7 +881,6 @@ impl Shell {
             Shell {
                 core,
                 buffers,
-                title,
                 error: None,
                 goto_input: String::new(),
                 field_history: Default::default(),
@@ -910,8 +907,13 @@ impl Shell {
         )
     }
 
+    /// The window title: "• " if the active document is unsaved, then its
+    /// [`title`](core::Document::title), then the name of the app (#93). iced asks for it after
+    /// every batch of messages, and changes the window only if it is another one (#595).
     fn title(&self) -> String {
-        self.title.clone()
+        let doc = self.core.active_doc();
+        let dot = if doc.dirty() { "\u{2022} " } else { "" };
+        format!("{dot}{} — Notepad Extra", doc.title())
     }
 
     /// Where every message from iced comes in. After [`Shell::dispatch`] has handled
@@ -2077,10 +2079,6 @@ impl Shell {
     /// [`Shell::ask`].
     fn run_effect(&mut self, effect: Effect, by_itself: bool) -> Task<Message> {
         match effect {
-            Effect::SetTitle { title, dirty } => {
-                self.title = format_title(&title, dirty);
-                Task::none()
-            }
             Effect::PickOpenPath => Task::perform(pick_open(), Message::OpenPicked),
             Effect::ReadFile(file) => Self::read_file(file),
             Effect::PickSavePath { id } => {
@@ -3651,22 +3649,6 @@ const ISSUES_URL: &str = "https://github.com/PierreFouquet/notepad-extra/issues"
 /// About panel (#40).
 const LICENSE_URL: &str = "https://github.com/PierreFouquet/notepad-extra/blob/main/LICENSE";
 
-/// The window title for a document: "• " if it is `dirty`, then its `title` (the file
-/// name or `Untitled`), then the name of the app. The first title ([`window_title`])
-/// and every later one ([`Effect::SetTitle`]) are made here, so that none lacks the
-/// marker or the app's name (#93).
-fn format_title(title: &str, dirty: bool) -> String {
-    let dot = if dirty { "\u{2022} " } else { "" };
-    format!("{dot}{title} — Notepad Extra")
-}
-
-/// The first window title, for the active document. Later ones come with
-/// [`Effect::SetTitle`].
-fn window_title(core: &core::State) -> String {
-    let doc = core.active_doc();
-    format_title(&doc.title(), doc.dirty())
-}
-
 /// In a test no file picker opens on the screen. A test that plays one sends the message
 /// with its answer itself.
 async fn pick_open() -> Option<PathBuf> {
@@ -3743,6 +3725,7 @@ mod tests {
     //! Tests of the shell without a window or a GPU: they send messages and check the
     //! state.
     use super::*;
+    use crate::keyboard::tests::{App, opened};
     use crate::large_file::tests::{long_line, many_lines};
     use crate::text_editor::Position;
 
@@ -4005,7 +3988,7 @@ mod tests {
         assert_eq!(shell.core.active_doc().title(), "Untitled");
         // The first title is complete: the name and the app's name, and no marker
         // (#93).
-        assert_eq!(shell.title, "Untitled — Notepad Extra");
+        assert_eq!(shell.title(), "Untitled — Notepad Extra");
         assert_eq!(shell.active_editor().text().trim_end(), "");
     }
 
@@ -4041,7 +4024,7 @@ mod tests {
         // The editor shows the active file, and nothing counts as changed.
         assert_eq!(shell.active_editor().text().trim_end(), "fn beta() {}");
         assert!(shell.core.docs.iter().all(|d| !d.dirty()));
-        assert!(shell.title.contains("b.rs"), "title: {}", shell.title);
+        assert!(shell.title().contains("b.rs"), "title: {}", shell.title());
     }
 
     #[test]
@@ -4134,44 +4117,48 @@ mod tests {
 
     #[test]
     fn title_keeps_dirty_marker_and_app_name_across_updates() {
-        // The `•` and the "— Notepad Extra" have to be there after a `SetTitle` too,
-        // not only in the first title (#93).
+        // iced asks `Shell::title` after every batch of messages (#595). The `•` and the
+        // "— Notepad Extra" have to be there every time, not only at the start (#93).
         let (mut shell, _) = Shell::new();
 
         // An edit makes the document dirty: the marker appears, and the app's name
         // stays.
         let _ = shell.update(Message::Edit(paste("code")));
         assert!(
-            shell.title.starts_with("\u{2022} "),
+            shell.title().starts_with("\u{2022} "),
             "dirty marker: {}",
-            shell.title
+            shell.title()
         );
         assert!(
-            shell.title.contains("Notepad Extra"),
+            shell.title().contains("Notepad Extra"),
             "app name: {}",
-            shell.title
+            shell.title()
         );
 
         // A save takes the marker away. The app's name stays, and now the file name is
         // there too.
         let id = shell.core.active_doc().id;
         saved(&mut shell, id, "/tmp/new.py", changed_meta());
-        assert_eq!(shell.title, "new.py — Notepad Extra");
+        assert_eq!(shell.title(), "new.py — Notepad Extra");
 
         // Another edit brings the marker back, and undoing it takes the marker away
         // again, because that is the saved text. So the title follows `dirty()` both
         // ways.
         let _ = shell.update(Message::Edit(paste("!")));
-        assert!(shell.title.starts_with("\u{2022} "));
+        assert!(shell.title().starts_with("\u{2022} "));
         let _ = shell.update(Message::Core(core::Message::Undo));
         assert!(!shell.core.active_doc().dirty());
-        assert_eq!(shell.title, "new.py — Notepad Extra");
+        assert_eq!(shell.title(), "new.py — Notepad Extra");
+
+        // "Save As" under another name.
+        saved(&mut shell, id, "/tmp/other.rs", changed_meta());
+        assert_eq!(shell.title(), "other.rs — Notepad Extra");
 
         // It always names the active tab.
         let _ = shell.update(Message::Core(core::Message::NewTab));
-        assert_eq!(shell.title, "Untitled — Notepad Extra");
+        assert_eq!(shell.title(), "Untitled — Notepad Extra");
         let _ = shell.update(Message::TabSelected(0));
-        assert_eq!(shell.title, "new.py — Notepad Extra");
+        assert_eq!(shell.title(), "other.rs — Notepad Extra");
     }
 
     #[test]
@@ -4180,9 +4167,9 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("hello")));
         assert!(shell.core.active_doc().dirty());
         assert!(
-            shell.title.starts_with("\u{2022} "),
+            shell.title().starts_with("\u{2022} "),
             "dot appears: {}",
-            shell.title
+            shell.title()
         );
         // Select everything and delete it: the text is empty again, as it was at the
         // start.
@@ -4196,9 +4183,9 @@ mod tests {
             "empty again == saved baseline"
         );
         assert!(
-            !shell.title.starts_with('\u{2022}'),
+            !shell.title().starts_with('\u{2022}'),
             "dot cleared: {}",
-            shell.title
+            shell.title()
         );
     }
 
@@ -4226,9 +4213,9 @@ mod tests {
             shell.core.active_doc().content(),
         );
         assert!(
-            !shell.title.starts_with('\u{2022}'),
+            !shell.title().starts_with('\u{2022}'),
             "dot cleared: {}",
-            shell.title
+            shell.title()
         );
     }
 
@@ -4707,7 +4694,7 @@ mod tests {
             Ok(changed_meta()),
         ));
         assert_eq!(shell.active_editor().text().trim_end(), "two three one");
-        assert_eq!(shell.title, "\u{2022} note.txt — Notepad Extra");
+        assert_eq!(shell.title(), "\u{2022} note.txt — Notepad Extra");
         assert_eq!(shell.asks_to_close(), Some(id));
     }
 
@@ -5671,47 +5658,40 @@ mod tests {
         assert_eq!(shell.core.find.current.map(|m| m.start), Some(8));
     }
 
+    /// The first line of the active tab that is on the screen. The caret moves there.
+    fn first_line_in_view(app: &mut App) -> usize {
+        let editor = app.shell.active_editor_mut();
+        editor.perform(text_editor::Action::Click(Point::new(5.0, 5.0)));
+        editor.cursor().position.line
+    }
+
     /// `Next` scrolls back to a match that is still selected, if it is the only one (#284).
     #[test]
     fn find_next_scrolls_back_to_the_only_match() {
-        use iced_test::runtime::user_interface::{Cache, UserInterface};
-        let (mut shell, _) = Shell::new();
+        let mut app = App::start();
         let text = format!("needle\n{}", "short\n".repeat(200));
-        let _ = shell.update(Message::Edit(paste(&text)));
-        let _ = shell.update(Message::ToggleFind);
-        let _ = shell.update(Message::FindQueryChanged("needle".into()));
+        app.send(Message::Edit(paste(&text)));
+        app.send(Message::ToggleFind);
+        app.send(Message::FindQueryChanged("needle".into()));
+        app.send(Message::Edit(text_editor::Action::Scroll { lines: 100 }));
+        app.send(Message::FindNext);
+        assert_eq!(first_line_in_view(&mut app), 0);
+    }
 
-        // The state of the widgets is kept from one frame to the next, as in the app.
-        let mut cache = Cache::default();
-        let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, iced::Pixels(16.0));
-        let mut next_frame = |shell: &Shell| {
-            let window = iced::Size::new(1024.0, 768.0);
-            let built = std::mem::take(&mut cache);
-            let mut ui = UserInterface::build(shell.view(), window, built, &mut renderer);
-            let now = std::time::Instant::now();
-            let _ = ui.update(
-                &[iced::Event::Window(iced::window::Event::RedrawRequested(
-                    now,
-                ))],
-                iced::mouse::Cursor::Unavailable,
-                &mut renderer,
-                &mut iced::advanced::clipboard::Null,
-                &mut Vec::new(),
-            );
-            cache = ui.into_cache();
-        };
-        next_frame(&shell);
-        let scroll = text_editor::Action::Scroll { lines: 100 };
-        let _ = shell.update(Message::Edit(scroll));
-        next_frame(&shell);
-        let _ = shell.update(Message::FindNext);
-        next_frame(&shell);
-
-        // A click at the top of the view puts the caret into the first line that is there.
-        shell
-            .active_editor_mut()
-            .perform(text_editor::Action::Click(Point::new(5.0, 5.0)));
-        assert_eq!(shell.active_editor().cursor().position.line, 0);
+    /// `Go` scrolls back to the line that the caret is in, whatever ends the lines (#605).
+    #[test]
+    fn go_to_line_scrolls_back_to_the_line_of_the_caret() {
+        for ending in ["\n", "\r"] {
+            let mut app = App::start();
+            app.send(opened(
+                "/tmp/lines.txt",
+                &format!("short{ending}").repeat(200),
+            ));
+            app.send(Message::Edit(text_editor::Action::Scroll { lines: 100 }));
+            app.send(Message::GoToInputChanged("1".into()));
+            app.send(Message::GoToSubmit);
+            assert_eq!(first_line_in_view(&mut app), 0, "{ending:?}");
+        }
     }
 
     /// A field of the find bar makes the same steps as the text (#426).

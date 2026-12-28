@@ -223,8 +223,8 @@ crates/iced     notepad-iced    thin iced shell: renders State, executes Effects
 ```
 
 - **The core is pure** (ADR-0004). `update` mutates `State` and returns `Effect`s that
-  *describe* side effects. The shell executes them (file I/O, dialogs, window
-  title, the file watch). Add behaviour to the core first as a `Message` →
+  *describe* side effects. The shell executes them (file I/O, dialogs, the file
+  watch). Add behaviour to the core first as a `Message` →
   `State` change with a headless test; the shell only renders and wires it.
 - **Each part has its own file** ([`docs/design/code.md`](docs/design/code.md) rule 7, ADR-0280):
   each group of commands in the core and each part of the window, with its tests.
@@ -265,7 +265,7 @@ n is the length of the document.
 
 | Path | Runs | May cost |
 | --- | --- | --- |
-| `Shell::view`; the widgets' `draw`, `layout`, `mouse_interaction` | `view` after every batch of messages, the others on every redraw, at least twice a second | What is on screen, and no more. It MUST NOT walk through the document or call anything that does. |
+| `Shell::view`, `Shell::title`; the widgets' `draw`, `layout`, `mouse_interaction` | the first two after every batch of messages, the others on every redraw, at least twice a second | What is on screen, and no more. It MUST NOT walk through the document or call anything that does. |
 | `Shell::update`, `Shell::dispatch` | on every message | O(log n) look-ups and what is on screen. On top of that come the values for the status bar, O(selection), and for the brackets, O(distance to the other bracket), which is the rest of the document if there is none. Once per message, never per frame. If the text holds a `\r`, converting between an offset and a position in the editor walks the editor's lines, O(lines) (#153, ADR-0027). |
 | Typing: `Message::Edit` → `Content::text()` → `core::Message::Edited` → `Document::commit` | on every keystroke | O(n) cannot be avoided, because the widget hands over the whole text (ADR-0028). But it may only be work as cheap as copying memory: one `text()`, one `diff` that compares both texts in blocks from the start and from the end (ADR-0125), and then updates in O(edit + touched lines + line starts after the edit). Moving those line starts copies 1.6 MB per keystroke at the top of 200,000 lines. Never count the words of the whole text or look at each of its characters. |
 | Undo, redo, replace, text operations: `Effect::ApplyEdit` → `Buffers::apply` | per command | O(n), again as cheap as copying memory, for the change in the core. The same edit is then made in the editor's buffer, where cosmic-text lays out only the touched lines. The caret and the view stay where they are, unless the command shows its result (#137, ADR-0252). The place is found through the line index in O(log n). If the document or the removed text holds a `\r`, it is found through the editor's own lines, O(lines) (#153). |

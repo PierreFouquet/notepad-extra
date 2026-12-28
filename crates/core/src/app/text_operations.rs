@@ -54,17 +54,9 @@ mod tests {
         saved(&mut s, id, "/t/a.txt");
         assert!(!s.active_doc().dirty());
 
-        let fx = text_op(&mut s, SORT_ASC);
+        text_op(&mut s, SORT_ASC);
         assert_eq!(s.active_doc().content(), "apple\nbanana\ncherry");
         assert!(s.active_doc().dirty());
-        // The window title gets its dirty marker too.
-        assert!(
-            fx.contains(&Effect::SetTitle {
-                title: "a.txt".into(),
-                dirty: true,
-            }),
-            "{fx:?}"
-        );
     }
 
     #[test]

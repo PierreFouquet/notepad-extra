@@ -125,9 +125,9 @@ impl Buffers {
         content.show_caret();
     }
 
-    /// Put the caret at the start of line `line`, counted from 1, if only the buffer
-    /// knows where the lines of `doc` are (ADR-0223). Otherwise do nothing and return
-    /// `false`: then the core is to say where the line is.
+    /// Put the caret at the start of line `line`, counted from 1, and bring it into view,
+    /// if only the buffer knows where the lines of `doc` are (ADR-0223). Otherwise do
+    /// nothing and return `false`: then the core is to say where the line is.
     pub(crate) fn go_to_line(&mut self, doc: &core::Document, line: usize) -> bool {
         if !doc.has_cr() {
             return false;
@@ -138,6 +138,7 @@ impl Buffers {
             position: Position { line, column: 0 },
             selection: None,
         });
+        content.show_caret();
         true
     }
 

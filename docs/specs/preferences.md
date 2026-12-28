@@ -72,7 +72,7 @@ button to save them: a setting is changed where it is used, and kept from then o
 - What is remembered: `prefs::tests::the_file_of_the_first_start_is_exactly_this`,
   `prefs::tests::every_changed_setting_is_saved_and_loaded`,
   `prefs::tests::a_setting_is_saved_even_if_it_stays_as_it_is`,
-  `app::settings::tests::a_setting_changes_only_itself`,
+  `app::tests::a_message_changes_at_most_one_setting`,
   `prefs::tests::round_trips_through_json`, `prefs::tests::json_round_trips_any_prefs`,
   `app::settings::tests::apply_preferences_restores_zoom_and_wrap`,
   `app::settings::tests::apply_preferences_restores_theme`,

@@ -122,43 +122,6 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
-    #[test]
-    fn a_setting_changes_only_itself() {
-        // None of them has its first value, so going back to one is noticed too.
-        let before = Preferences {
-            version: Preferences::default().version,
-            font_size: 20,
-            word_wrap: true,
-            show_line_numbers: false,
-            editor_font: "Font A".into(),
-            ui_font: "Font B".into(),
-            theme: ThemeMode::Dark,
-        };
-        type Change = fn(&mut Preferences);
-        let all: [(Message, Change); 8] = [
-            (Message::ZoomIn, |p| p.font_size = 21),
-            (Message::ZoomOut, |p| p.font_size = 19),
-            (Message::ZoomReset, |p| p.font_size = 14),
-            (Message::ToggleWordWrap, |p| p.word_wrap = false),
-            (Message::ToggleLineNumbers, |p| p.show_line_numbers = true),
-            (Message::ToggleTheme, |p| p.theme = ThemeMode::Light),
-            (Message::SetEditorFont("Font C".into()), |p| {
-                p.editor_font = "Font C".into()
-            }),
-            (Message::SetUiFont("Font C".into()), |p| {
-                p.ui_font = "Font C".into()
-            }),
-        ];
-        for (message, change) in all {
-            let mut s = State::default();
-            s.apply_preferences(&before);
-            update(&mut s, message.clone());
-            let mut after = before.clone();
-            change(&mut after);
-            assert_eq!(*s.preferences(), after, "{message:?}");
-        }
-    }
-
     // ---- Light / Dark theme (#36) -----------------------------------------
 
     #[test]

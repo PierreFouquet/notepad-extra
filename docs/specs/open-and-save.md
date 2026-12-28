@@ -302,6 +302,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `tests::overwrite_leaves_another_file_alone_that_has_changed_since_the_question`,
   `tests::overwrite_asks_again_about_another_file_that_the_app_has_not_looked_at`,
   `app::tests::overwrite_without_a_look_at_another_file_asks_again`,
+  `app::tests::one_overwrite_is_enough_while_the_first_save_as_of_a_tab_runs`,
   `pause::tests::what_takes_the_place_of_a_question_has_a_pause_of_its_own`,
   `app::tests::a_file_does_not_open_in_a_blank_tab_that_is_being_saved`,
   `app::tests::a_write_that_nothing_has_asked_for_is_a_noop`,

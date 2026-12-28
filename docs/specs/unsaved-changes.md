@@ -277,6 +277,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `tests::a_save_of_another_file_that_ends_leaves_the_question_about_overwriting`,
   `app::tests::an_older_save_leaves_the_question_while_another_tab_waits_to_write_the_file`,
   `app::tests::a_save_that_finds_a_changed_file_makes_the_loaded_text_unsaved`,
+  `app::tests::overwrite_of_another_file_that_was_held_back_leaves_the_tab_unsaved`,
+  `app::tests::overwrite_that_asks_again_takes_back_discard_all`,
   `app::tests::save_all_writes_a_file_that_was_asked_about_if_it_needs_no_answer`,
   `app::tests::discard_all_gives_up_a_text_that_waits_for_an_answer`,
   `app::tests::cancelling_the_overwrite_after_save_all_keeps_the_app_open`,

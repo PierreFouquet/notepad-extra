@@ -1069,6 +1069,12 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
                 // it, and nothing closes, as after a save that failed.
                 state.pending_close.retain(|&pending| pending != id);
                 state.pending_quit = None;
+                if held_back.id.is_some()
+                    && let Some(doc) = state.doc_mut(id)
+                    && doc.loaded <= held_back.revision
+                {
+                    doc.outdated = true; // the file does not have the text
+                }
                 bring_back(state, id, &held_back, content);
                 fx.push(Effect::ShowError(format!(
                     "Failed to save file: another program has changed {}",
@@ -1397,9 +1403,9 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             let expected = if doc.path.as_ref() == Some(&path) {
                 let known = doc.expected(&path).zip(look.or(doc.last_look()));
                 known.map(|(known, look)| Expected { look, ..known })
-            } else if look.is_none() && !state.saves.iter().any(|save| save.path == path) {
-                // Nobody has seen that file, and no save to it is on its way, which would tell
-                // this one what is there. So it could not look (#538). Ask again.
+            } else if look.is_none() {
+                // Nobody has seen that file, so the save would not know what to look for, not
+                // even behind another save to it, which can fail (#538). Ask again.
                 state.discarded.clear();
                 return Vec::from_iter(confirm_overwrite(state, id, path));
             } else {
@@ -6161,8 +6167,7 @@ mod tests {
         save_as(&mut s, other, "/t/both.txt");
         update(&mut s, Message::TabSelected(0));
         assert_eq!(asked(&update(&mut s, Message::SaveRequested)), [id]);
-        let look = None;
-        let fx = overwrite(&mut s, id, look);
+        let fx = overwrite(&mut s, id, Some(GONE_LOOK));
         assert_eq!(writes(&fx), []);
         let second = update(&mut s, write_done(&first));
         assert_eq!(expected(&second), None, "\"Save As\" does not look");
@@ -7249,20 +7254,71 @@ mod tests {
 
     #[test]
     fn overwrite_without_a_look_at_another_file_asks_again() {
-        // A write of `c.txt` with nothing expected would not look at it (#538).
+        // A write of `c.txt` with nothing expected would not look at it (#538). The save of the
+        // other tab can still fail while it runs, and then it does not say what is there.
+        for is_running in [false, true] {
+            let mut s = State::default();
+            let (id, first, _) = saved_again_behind_another_tab(&mut s, true);
+            let second = update(&mut s, write_failed(&first));
+            if !is_running {
+                update(&mut s, write_done(&second));
+            }
+            let path = PathBuf::from("/t/c.txt");
+            let answer = Message::OverwriteConfirmed {
+                id,
+                path,
+                look: None,
+            };
+            let fx = update(&mut s, answer);
+            assert_eq!(fx, [ask_to_overwrite(id, "c.txt")], "{is_running}");
+        }
+    }
+
+    #[test]
+    fn one_overwrite_is_enough_while_the_first_save_as_of_a_tab_runs() {
+        let mut s = State::default();
+        let (id, first, _) = saved_again_behind_another_tab(&mut s, false);
+        let (path, look) = (PathBuf::from("/t/c.txt"), Some(GONE_LOOK));
+        let fx = update(&mut s, Message::OverwriteConfirmed { id, path, look });
+        assert!(asked(&fx).is_empty(), "{fx:?}");
+        let second = update(&mut s, write_done(&first));
+        let third = update(&mut s, write_done(&second));
+        assert_eq!(writes(&third), [("/t/c.txt", "first")]);
+    }
+
+    #[test]
+    fn overwrite_that_asks_again_takes_back_discard_all() {
+        // Otherwise the app quits without the text, although the user has said `Overwrite`.
         let mut s = State::default();
         let (id, first, _) = saved_again_behind_another_tab(&mut s, true);
         let second = update(&mut s, write_failed(&first));
+        discard_all(&mut s);
+        let (path, look) = (PathBuf::from("/t/c.txt"), None);
+        let fx = update(&mut s, Message::OverwriteConfirmed { id, path, look });
+        assert_eq!(asked(&fx), [id]);
+        let fx = update(&mut s, write_done(&second));
+        assert!(fx.contains(&Effect::ConfirmQuit), "{fx:?}");
+    }
+
+    #[test]
+    fn overwrite_of_another_file_that_was_held_back_leaves_the_tab_unsaved() {
+        // The tab has saved its text to `new.txt`, and another tab has written over that. The
+        // question is about `old.txt`, which another program changes before the answer (#538).
+        let mut s = State::default();
+        load_lossy(&mut s, "/t/old.txt");
+        let id = s.active_doc().id;
+        let first = save_as(&mut s, id, "/t/new.txt");
+        assert_eq!(asked(&save_as(&mut s, id, "/t/old.txt")), [id]);
+        update(&mut s, Message::NewTab);
+        let other = s.active_doc().id;
+        update(&mut s, Message::Edited("theirs".into()));
+        save_as(&mut s, other, "/t/new.txt");
+        let second = update(&mut s, write_done(&first));
         update(&mut s, write_done(&second));
-        let path = PathBuf::from("/t/c.txt");
-        let answer = Message::OverwriteConfirmed {
-            id,
-            path,
-            look: None,
-        };
-        let fx = update(&mut s, answer);
-        assert_eq!(fx.first(), Some(&ask_to_overwrite(id, "c.txt")));
-        assert_eq!(written(&fx), Vec::<TabId>::new());
+        let (path, look) = (PathBuf::from("/t/old.txt"), Some(meta(1, 6).look()));
+        let fx = update(&mut s, Message::OverwriteConfirmed { id, path, look });
+        update(&mut s, held_back(&fx, Ok(meta(9, 9))));
+        assert!(s.is_unsaved(id), "its text is in no file");
     }
 
     #[test]
@@ -8002,7 +8058,7 @@ mod tests {
         update(&mut s, Message::TabSelected(0));
         assert_eq!(asked(&update(&mut s, Message::SaveRequested)), [first]);
         // It waits for the save of the second tab, and does not go to `a.txt`.
-        let fx = overwrite(&mut s, first, None);
+        let fx = overwrite(&mut s, first, Some(GONE_LOOK));
         assert_eq!((fx, s.saves.len()), (title_effect(&s), 3));
         assert!(
             s.saves

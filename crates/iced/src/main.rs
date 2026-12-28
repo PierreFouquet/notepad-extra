@@ -10441,7 +10441,8 @@ mod tests {
         late.extend(finish(shell.update(click)));
         hear_all(&mut shell, late);
         assert_eq!(std::fs::read_to_string(&a).expect("a.txt"), "theirs");
-        assert_eq!(overwrite_question(&shell), Some(id), "it is not answered");
+        let is_about_a = |q: &Question| matches!(q, Question::Overwrite(save) if save.path == a);
+        assert!(shell.questions.iter().any(is_about_a), "it is not answered");
     }
 
     #[test]
@@ -10467,32 +10468,40 @@ mod tests {
 
     #[test]
     fn overwrite_asks_again_about_another_file_that_the_app_has_not_looked_at() {
-        // Both saves fail, and the look at b.txt has not come back (#538). Another program
-        // writes b.txt before the click.
-        let (mut shell, _, dir) = open_a_real_file();
-        let b = dir.path().join("b.txt");
-        let _ = shell.update(Message::Edit(paste("mine ")));
-        let text = shell.core.active_doc().content().to_string();
-        let id = shell.core.active_doc().id;
-        let picked = Some(b.clone());
-        let running = finish(shell.update(Message::SavePicked { id, path: picked }));
-        let (_, waiting) = save_new_tab_as(&mut shell, &b, "second");
-        assert!(waiting.is_empty());
-        let _ = shell.update(Message::TabSelected(0));
-        let _late = finish(shell.update(Message::Core(core::Message::SaveRequested)));
-        let second = fail(running).into_iter();
-        let second: Vec<_> = second
-            .flat_map(|message| finish(shell.update(message)))
-            .collect();
-        hear_all(&mut shell, fail(second));
-        write_with_time(&b, "theirs", std::time::UNIX_EPOCH);
-        let look = finish(answer_overwrite(&mut shell, OverwriteChoice::Overwrite));
-        hear_all(&mut shell, look);
-        assert_eq!(std::fs::read_to_string(&b).expect("b.txt"), "theirs");
-        assert_eq!(overwrite_question(&shell), Some(id), "it asks again");
-        let written = finish(answer_overwrite(&mut shell, OverwriteChoice::Overwrite));
-        hear_all(&mut shell, written);
-        assert_eq!(std::fs::read_to_string(&b).expect("b.txt"), text);
+        // Both saves fail, and the look at b.txt has not come back (#538). The click comes
+        // before or after the second one fails, and another program writes b.txt.
+        for clicks_early in [false, true] {
+            let (mut shell, _, dir) = open_a_real_file();
+            let b = dir.path().join("b.txt");
+            let _ = shell.update(Message::Edit(paste("mine ")));
+            let text = shell.core.active_doc().content().to_string();
+            let id = shell.core.active_doc().id;
+            let picked = Some(b.clone());
+            let running = finish(shell.update(Message::SavePicked { id, path: picked }));
+            let (_, waiting) = save_new_tab_as(&mut shell, &b, "second");
+            assert!(waiting.is_empty());
+            let _ = shell.update(Message::TabSelected(0));
+            let _late = finish(shell.update(Message::Core(core::Message::SaveRequested)));
+            let second = fail(running).into_iter();
+            let second: Vec<_> = second
+                .flat_map(|message| finish(shell.update(message)))
+                .collect();
+            let mut click = || finish(answer_overwrite(&mut shell, OverwriteChoice::Overwrite));
+            let early = clicks_early.then(&mut click);
+            let second = fail(second);
+            write_with_time(&b, "theirs", std::time::UNIX_EPOCH);
+            let look = early.unwrap_or_else(click);
+            hear_all(&mut shell, second);
+            hear_all(&mut shell, look);
+            assert_eq!(std::fs::read_to_string(&b).expect("b.txt"), "theirs");
+            assert_eq!(overwrite_question(&shell), Some(id), "it asks again");
+            if clicks_early {
+                continue; // that look is older than the text of the other program (#628)
+            }
+            let written = finish(answer_overwrite(&mut shell, OverwriteChoice::Overwrite));
+            hear_all(&mut shell, written);
+            assert_eq!(std::fs::read_to_string(&b).expect("b.txt"), text);
+        }
     }
 
     #[test]
@@ -13192,6 +13201,7 @@ mod tests {
                 let both = [new_file(file), new_file(file)].concat();
                 [both, vec![SelectTab(1), Save]].concat()
             };
+            let elsewhere = vec![Type, SaveAs, Pick(0, Some(2))];
             // Another program changes the file of a tab, and the app asks. It hears of the save
             // and of the look at the file that follows it first. Then the file changes again.
             let heard = [Hear(0), Hear(0), OtherProgramWrites(1)];
@@ -13204,6 +13214,8 @@ mod tests {
                 // The first save fails while the app asks.
                 Just([two_saves(2), vec![Hear(0)]].concat()),
                 Just(two_saves(1)),
+                // The same, but the first tab has a file, and keeps it when its save fails.
+                Just([elsewhere, new_file(2).to_vec(), vec![SelectTab(0), Save]].concat()),
                 Just(changed),
                 Just(quits),
             ];

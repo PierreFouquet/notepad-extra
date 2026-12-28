@@ -410,7 +410,7 @@ impl Document {
         self.content = text;
         self.eol = eol;
         self.encoding = encoding;
-        self.history = History::new(); // the loaded text is the saved one
+        self.history = History::new();
         self.disk_status = DiskStatus::InSync;
         self.disk = disk;
         self.revision += 1;
@@ -422,7 +422,7 @@ impl Document {
     /// user types on while the file is being written (#163).
     pub(crate) fn text_to_save(&mut self) -> String {
         self.outdated = self.dirty();
-        self.history.mark_saved();
+        self.history.end_typing();
         self.content.clone()
     }
 
@@ -971,7 +971,8 @@ mod tests {
         // edit keeps that memory as the saved text (#140). So the load must give
         // back what is not needed.
         let cp1252 = FileEncoding::from_label("Windows-1252").unwrap();
-        let (text, encoding) = crate::encoding::decode_strict(b"caf\xe9", cp1252).unwrap();
+        let read = crate::Decode::Strict(cp1252).decode(b"caf\xe9".to_vec());
+        let (text, encoding, _) = read.unwrap();
         assert!(
             text.capacity() > text.len(),
             "the decode leaves slack to trim"

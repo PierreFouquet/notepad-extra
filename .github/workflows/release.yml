@@ -74,7 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: ["macos-15-intel", "macos-latest"]
+        platform: ["macos-15-intel", "macos-26"] # named by version: ADR-0282
     runs-on: ${{ matrix.platform }}
     timeout-minutes: 60
     steps:
@@ -113,7 +113,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Pinned, not windows-latest: ADR-0191.
+          # Pinned, not windows-latest: ADR-0282.
           - platform: "windows-2025"
             arch: "x86_64"
           - platform: "windows-11-arm"

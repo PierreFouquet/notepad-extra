@@ -1,6 +1,6 @@
 # ADR-0191: Windows packages are built on a machine named by its version
 
-Status: accepted
+Status: superseded by ADR-0282
 Date: 2026-05-31
 Issue: none
 Governs: .github/workflows/release.yml, .github/workflows/packaging.yml

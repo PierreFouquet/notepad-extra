@@ -327,6 +327,7 @@ fn watch_worker(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::saving::write_document;
     use crate::test_support::*;
     use crate::{CloseChoice, OverwriteChoice, QuitChoice};

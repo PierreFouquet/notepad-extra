@@ -46,6 +46,9 @@ impl Buffers {
     /// Make a new buffer for `doc`, whose text the core has replaced
     /// ([`core::Effect::TextReplaced`]). The caret is then at the start.
     pub(crate) fn load(&mut self, doc: &core::Document) {
+        // The old buffer goes before the new one is made. A buffer is the largest thing in
+        // the app, and two of a large file may not fit into memory.
+        self.0.remove(&doc.id);
         let content = text_editor::Content::with_text(doc.content());
         self.0.insert(doc.id, content);
     }

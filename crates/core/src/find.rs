@@ -135,12 +135,6 @@ impl Matcher {
         self.re.find_iter(text).map(to_match)
     }
 
-    /// How many matches there are, for "N matches" in the find bar. Matches do not
-    /// overlap. Nothing is allocated, even for a huge text.
-    pub fn count(&self, text: &str) -> usize {
-        self.re.find_iter(text).count()
-    }
-
     /// How many matches there are, and which of them starts at byte `start`, counted
     /// from 1 (`0` when `start` is `None` or no match starts there), for "3 of 10" in
     /// the find bar. While the bar is open it needs both after every edit, so they
@@ -473,18 +467,18 @@ mod tests {
     #[test]
     fn case_insensitive_is_the_default() {
         let m = literal("foo");
-        assert_eq!(m.count("Foo FOO foo"), 3);
+        assert_eq!(m.matches("Foo FOO foo").count(), 3);
         let sensitive = Matcher::new("foo", opts(true, false, false)).unwrap();
-        assert_eq!(sensitive.count("Foo FOO foo"), 1);
+        assert_eq!(sensitive.matches("Foo FOO foo").count(), 1);
     }
 
     #[test]
     fn whole_word_only_matches_bounded_words() {
         let m = Matcher::new("cat", opts(false, true, false)).unwrap();
-        assert_eq!(m.count("cat category concat cat!"), 2); // "cat" and "cat!"
+        assert_eq!(m.matches("cat category concat cat!").count(), 2); // "cat" and "cat!"
         // Both ends count for every choice in a regex.
         let m = Matcher::new("cat|dog", opts(false, true, true)).unwrap();
-        assert_eq!(m.count("cat category hotdog dog"), 2);
+        assert_eq!(m.matches("cat category hotdog dog").count(), 2);
     }
 
     #[test]
@@ -501,7 +495,7 @@ mod tests {
     fn no_match_returns_none_everywhere() {
         let m = literal("zzz");
         assert_eq!(m.find_from("abc", 0), None);
-        assert_eq!(m.count("abc"), 0);
+        assert_eq!(m.matches("abc").count(), 0);
         assert_eq!(m.count_and_ordinal("abc", Some(0)), (0, 0));
     }
 
@@ -955,7 +949,7 @@ mod tests {
             text in "[a-c ]{0,120}",
         ) {
             let m = literal(&needle);
-            let expected = m.count(&text);
+            let expected = m.matches(&text).count();
             let (out, n) = m.replace_all(&text, "X", &mut (0, 0));
             prop_assert_eq!(n, expected);
             if expected == 0 {
@@ -1061,10 +1055,10 @@ mod tests {
             start in 0usize..64,
         ) {
             let m = Matcher::new(&pattern, opts(false, false, true)).unwrap();
-            prop_assert_eq!(m.count_and_ordinal(&text, None), (m.count(&text), 0));
+            prop_assert_eq!(m.count_and_ordinal(&text, None), (m.matches(&text).count(), 0));
             prop_assert_eq!(
                 m.count_and_ordinal(&text, Some(start)),
-                (m.count(&text), reference::ordinal_of(&m, &text, start))
+                (m.matches(&text).count(), reference::ordinal_of(&m, &text, start))
             );
         }
 

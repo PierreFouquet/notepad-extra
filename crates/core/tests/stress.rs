@@ -327,12 +327,12 @@ fn catastrophic_regex_pattern_stays_linear() {
     let started = Instant::now();
     let m = Matcher::new(r"(a+)+$", regex_opts()).expect("compiles");
     let evil = format!("{}!", "a".repeat(100_000)); // the '!' defeats the `$`
-    assert_eq!(m.count(&evil), 0);
+    assert_eq!(m.matches(&evil).count(), 0);
     // Another well-known one.
     let m2 = Matcher::new(r"(x+x+)+y", regex_opts()).expect("compiles");
     let run = "x".repeat(100_000);
-    assert_eq!(m2.count(&run), 0);
-    assert_eq!(m2.count(&format!("{run}y")), 1);
+    assert_eq!(m2.matches(&run).count(), 0);
+    assert_eq!(m2.matches(&format!("{run}y")).count(), 1);
     let elapsed = started.elapsed();
     assert!(elapsed < Duration::from_secs(2), "it took {elapsed:?}");
 }
@@ -373,7 +373,7 @@ fn find_in_a_single_enormous_line() {
     // only one line.
     let line = "ab".repeat(1_000_000);
     let m = Matcher::new("ab", SearchOptions::default()).expect("compiles");
-    assert_eq!(m.count(&line), 1_000_000);
+    assert_eq!(m.matches(&line).count(), 1_000_000);
     assert_eq!(goto_line_offset(&line, 5), 0);
     // The last match ends where the text ends.
     let last = m.matches(&line).last().expect("a match");

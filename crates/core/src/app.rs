@@ -137,18 +137,20 @@ pub use crate::document::Document;
 pub enum FindOption {
     /// Upper and lower case count as different (off by default).
     CaseSensitive,
-    /// Match whole words only: a match has to begin and end at the edge of a word.
+    /// Match whole words only (see [`SearchOptions::whole_word`]).
     WholeWord,
     /// The query is a regular expression (by default it is plain text).
     Regex,
 }
 
 /// The state of the find bar (#33), for find, replace and go to line. There is one
-/// for all tabs, and `current`, `count` and `ordinal` are always about the *active*
-/// document: its matches of `query` under `options`.
+/// for all tabs. While it is open, `current`, `count` and `ordinal` are about the
+/// *active* document: its matches of `query` under `options`.
 #[derive(Debug, Clone, Default)]
 pub struct FindState {
-    /// Whether the find bar is open. Only then are the matches counted again.
+    /// Whether the find bar is open. While it is closed, an edit or another tab does
+    /// not count the matches again, so `count` and `ordinal` can be old. Find next
+    /// and previous (F3) still search and count then.
     pub open: bool,
     /// The search pattern the user typed.
     pub query: String,

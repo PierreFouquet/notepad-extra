@@ -403,8 +403,8 @@ impl Document {
     /// "•" goes if the document has not changed since [`Document::text_to_save`].
     /// `text` is taken by value, so it is not copied (#163).
     pub(crate) fn mark_saved(&mut self, text: String, encoding: FileEncoding) {
-        // `text` takes the place of the copy of the older text. `refresh_dirty` drops
-        // it again if the document still has this text (ADR-0020).
+        // The document may have changed during the save, so keep `text` to compare
+        // with (#163). `refresh_dirty` drops it again if it has not (ADR-0020).
         self.saved = Baseline {
             text: Some(text),
             encoding,

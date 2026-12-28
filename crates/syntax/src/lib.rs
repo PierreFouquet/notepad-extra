@@ -93,8 +93,9 @@ const EXT_ALIASES: &[(&str, &str)] = &[
 /// The returned `&'static str` belongs to the [`syntax_set`], so it is cheap to
 /// keep on a document and to compare.
 ///
-/// The first lookup builds an index of all languages, about 2 ms. After that, the
-/// cost does not depend on how many there are (ADR-0154).
+/// The first lookup loads the languages, if nothing has yet, and builds an index of
+/// them, which takes a few milliseconds. After that, the cost does not depend on how
+/// many there are (ADR-0154).
 pub fn detect(path: &str) -> &'static str {
     let index = index();
     let name = basename(path);
@@ -193,8 +194,9 @@ fn basename(path: &str) -> &str {
 /// name picked in the list, becomes the same `&'static str` that [`detect`]
 /// returns, so the two can be compared and kept in the same way.
 ///
-/// The first lookup builds an index of all languages, about 2 ms. After that, the
-/// cost does not depend on how many there are (ADR-0154).
+/// The first lookup loads the languages, if nothing has yet, and builds an index of
+/// them, which takes a few milliseconds. After that, the cost does not depend on how
+/// many there are (ADR-0154).
 pub fn canonical(name: &str) -> Option<&'static str> {
     if name == PLAIN_TEXT {
         return Some(PLAIN_TEXT);

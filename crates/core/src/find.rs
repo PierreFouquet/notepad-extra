@@ -34,6 +34,8 @@ pub struct SearchOptions {
     /// `true` tells upper and lower case apart. `false`, the default, does not.
     pub case_sensitive: bool,
     /// Match whole words only: a match has to begin and end at the edge of a word.
+    /// A word here is letters, digits and `_` in a row, not a word of
+    /// [`crate::Document::word_count`]: `don` is found in `don't`, `你` not in `你好`.
     pub whole_word: bool,
     /// Read the pattern as a regular expression. Otherwise it is plain text, and
     /// every character stands for itself.
@@ -308,7 +310,8 @@ fn count_newlines(bytes: &[u8]) -> usize {
 /// a character boundary.
 ///
 /// It reads the text up to that line. For a document,
-/// [`crate::Document::line_start`] has the offset ready (#126).
+/// [`crate::Document::line_start`] has the offset ready, but counts the lines from 0
+/// (#126).
 pub fn goto_line_offset(text: &str, line: usize) -> usize {
     let line = line.max(1);
     if line == 1 {

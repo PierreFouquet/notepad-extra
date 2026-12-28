@@ -38,8 +38,9 @@ render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
 3. Tests run before you submit and MUST pass. Every test is a real test: it fails
    if the behaviour it names regresses (§2 rule 5).
 4. CI MUST be green before a PR merges. A red run is fixed and pushed; never
-   skipped, disabled, quarantined or retried away. One exception: a package check that
-   failed only because of a server outside may be started again once, as §2 rule 6 says.
+   skipped, disabled, quarantined or retried away. Two exceptions, together once for a run, as
+   §2 rule 6 says: a package check that failed only because of a server outside, and a job
+   that froze on a Mac.
 5. The app is fully offline (no runtime network, ever; ADR-0001), pure Rust (no C
    dependencies, syntect on fancy-regex; ADR-0002), and `#![forbid(unsafe_code)]` in
    the core.
@@ -93,12 +94,18 @@ render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
    `main`, say so in the PR instead of retrying. A job that GitHub cancelled because
    it had no machine for it never ran, so starting it again is not a retry:
    `restart-unstarted.yml` does that by itself for the newest run of a branch (ADR-0111).
-   A package check (`packaging.yml`) that still fails after its three tries for the
-   image or the install, only because a server outside failed, may be started again
-   without asking, once for a run (ADR-0240). Its log has to show that: a download that
-   broke off, a 5xx answer, a mirror that lacks files its own index names. Use "Re-run
-   failed jobs", and only if every other red check of the run failed for the same reason
-   or never had a machine. Say so on the PR.
+   Two other kinds of red job may be started again without asking, once for a run
+   (ADR-0281):
+   - A package check (`packaging.yml`) that still fails after its three tries for the
+     image or an install, only because a server outside failed. Its log has to show that:
+     a download that broke off or was stopped at its time limit, a 5xx answer, a mirror
+     that lacks files its own index names.
+   - A job on a Mac that froze. All three have to hold: the job's time limit stopped it,
+     the step it was in takes a small part of that time in other runs, and GitHub has no
+     log of the job (its log answers 404). With a log, it is a hang or a slow test of ours.
+
+   Use "Re-run failed jobs", and only if every other red check of the run is of one of
+   these two kinds or never had a machine. Say so on the PR.
 7. **Review the change before its PR.** Two full reviews, then a review of each
    part of the change on its own, fixing what each round finds before the next
    (see "Reviews" below).
@@ -216,9 +223,11 @@ crates/iced     notepad-iced    thin iced shell: renders State, executes Effects
 ```
 
 - **The core is pure** (ADR-0004). `update` mutates `State` and returns `Effect`s that
-  *describe* side effects. The shell executes them (file I/O, dialogs, window
-  title, the file watch). Add behaviour to the core first as a `Message` →
+  *describe* side effects. The shell executes them (file I/O, dialogs, the file
+  watch). Add behaviour to the core first as a `Message` →
   `State` change with a headless test; the shell only renders and wires it.
+- **Each part has its own file** ([`docs/design/code.md`](docs/design/code.md) rule 7, ADR-0280):
+  each group of commands in the core and each part of the window, with its tests.
 - **The shell is thin.** `Shell::dispatch` maps widget messages onto core
   messages, runs effects and keeps one `text_editor::Content` per tab. No
   document logic lives there.
@@ -256,7 +265,7 @@ n is the length of the document.
 
 | Path | Runs | May cost |
 | --- | --- | --- |
-| `Shell::view`; the widgets' `draw`, `layout`, `mouse_interaction` | `view` after every batch of messages, the others on every redraw, at least twice a second | What is on screen, and no more. It MUST NOT walk through the document or call anything that does. |
+| `Shell::view`, `Shell::title`; the widgets' `draw`, `layout`, `mouse_interaction` | the first two after every batch of messages, the others on every redraw, at least twice a second | What is on screen, and no more. It MUST NOT walk through the document or call anything that does. |
 | `Shell::update`, `Shell::dispatch` | on every message | O(log n) look-ups and what is on screen. On top of that come the values for the status bar, O(selection), and for the brackets, O(distance to the other bracket), which is the rest of the document if there is none. Once per message, never per frame. If the text holds a `\r`, converting between an offset and a position in the editor walks the editor's lines, O(lines) (#153, ADR-0027). |
 | Typing: `Message::Edit` → `Content::text()` → `core::Message::Edited` → `Document::commit` | on every keystroke | O(n) cannot be avoided, because the widget hands over the whole text (ADR-0028). But it may only be work as cheap as copying memory: one `text()`, one `diff` that compares both texts in blocks from the start and from the end (ADR-0125), and then updates in O(edit + touched lines + line starts after the edit). Moving those line starts copies 1.6 MB per keystroke at the top of 200,000 lines. Never count the words of the whole text or look at each of its characters. |
 | Undo, redo, replace, text operations: `Effect::ApplyEdit` → `Buffers::apply` | per command | O(n), again as cheap as copying memory, for the change in the core. The same edit is then made in the editor's buffer, where cosmic-text lays out only the touched lines. The caret and the view stay where they are, unless the command shows its result (#137, ADR-0252). The place is found through the line index in O(log n). If the document or the removed text holds a `\r`, it is found through the editor's own lines, O(lines) (#153). |
@@ -381,12 +390,13 @@ Then add the invariant to the table above.
 
 | Change | Put it in | Test it with |
 | --- | --- | --- |
-| behaviour, state, a new `Message`/`Effect` | `crates/core/src/app.rs`; the pure algorithm in its own `crates/core/src/<topic>.rs` | unit tests + proptest in the module; `tests/stress.rs` for extremes |
+| behaviour, state, a new `Message`/`Effect` | `State`, `Message` and `Effect` in `crates/core/src/app.rs`; what a group of commands does, and the state that only it has, in its own `crates/core/src/app/<group>.rs`, such as `find_bar.rs` (ADR-0280); the pure algorithm in its own `crates/core/src/<topic>.rs` | unit tests + proptest in the module; `app/test_support.rs` for helpers that several modules use; `tests/stress.rs` for extremes |
 | anything that reads or writes document text | a `Document` method in `crates/core/src/document.rs` | `assert_derived_data_matches_recount` in a proptest, plus `dirty()` against the test's own record of the saved text (the oracle cannot check it, #140) |
 | text algorithm (search, text ops, EOL, encoding) | its `crates/core/src/*.rs` module, pure functions over `&str` / owned buffers | proptest new == reference (keep the reference body in the test module); a fuzz target if it parses bytes |
 | anything drawn or measured in the editor | `crates/iced/src/text_editor.rs`; mark each hunk `// NOTEPAD-EXTRA(#NN)`, with the reason in that issue's row in `crates/iced/VENDORED.md` | widget tests in that file; never O(document) in `draw`/`layout` |
 | the editor buffers: an edit of the core in them, and where a place in the text is in the editor | `crates/iced/src/buffers.rs` | tests in that file; `mod buffer_sync` in `main.rs` for what goes through `Shell::update` |
-| chrome, layout, wiring, effects | `crates/iced/src/main.rs` (`view`, `dispatch`, `run_effect`) | `mod tests` drives `Shell::update`; `mod ui_tests` uses the `iced_test` Simulator (headless, no GPU) |
+| a control that several parts of the window use, such as a button or a dropdown | `crates/iced/src/chrome.rs`, which gives it the interface font (ADR-0283) | tests in that file; `only_this_file_makes_a_control_that_needs_the_font` finds one that is made elsewhere |
+| chrome, layout, wiring, effects | a new part of the window in its own `crates/iced/src/<part>.rs` (ADR-0280); the parts that have not moved yet, and the wiring, in `crates/iced/src/main.rs` (`view`, `dispatch`, `run_effect`) | `mod tests` drives `Shell::update`; `mod ui_tests` uses the `iced_test` Simulator (headless, no GPU) |
 | a colour, a kind of button or panel | `crates/iced/src/theme.rs`, and `docs/design/app.md` in the same change | the test for it in `theme.rs`; `scripts/planning-docs.sh --check` finds a name that only one of them has |
 | a text size or a gap | `crates/iced/src/main.rs`, and `docs/design/app.md` in the same change | no script compares them; the interface designer does |
 | a decision, a rule for a feature | `docs/adr/`, `docs/specs/` ([`docs/README.md`](docs/README.md)) | `scripts/planning-docs.sh --check` |
@@ -420,9 +430,9 @@ installs `dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A
 clippy or coverage pass on an older toolchain is not evidence (ADR-0206). Never add
 a `schedule` trigger to a workflow that gates PRs; scheduled work gets its own
 workflow file (ADR-0109).
-On macOS, install a newer bash and GNU sed first (`brew install bash gnu-sed`, and put the
-`gnubin` folder that brew names into `PATH`): some of the scripts need bash 4.4, and macOS
-has 3.2. A clone made on Windows before #308 keeps CRLF line endings, and some checks fail
+On macOS, install a newer bash, GNU sed and coreutils first
+(`brew install bash gnu-sed coreutils`, and put the `gnubin` folders that brew names into
+`PATH`): some of the scripts need bash 4.4, and macOS has 3.2. A clone made on Windows before #308 keeps CRLF line endings, and some checks fail
 there. Commit your changes, then run `git rm -rq --cached . && git reset --hard` once.
 
 ```bash
@@ -450,7 +460,7 @@ bash scripts/editor-marks.sh                  # each difference of the editor wi
 bash scripts/editor-marks.sh --self-test      # that script's own test, offline
 bash scripts/os-floors.sh --self-test         # the floor check's own tests, offline (needs jq)
 bash packaging/smoke-matrix.sh --self-test    # every supported system leads to its CI jobs (needs jq)
-bash packaging/try-again.sh --self-test       # a system's image and the installs in it are tried three times
+bash packaging/try-again.sh --self-test       # images and installs have three tries, each with a time limit
 bash scripts/restart-unstarted-jobs.sh --self-test   # which runs restart-unstarted.yml may restart (needs jq)
 bash scripts/planning-docs.sh --check         # decision pointers, statuses, personas, design list and indexes (--write regenerates the indexes)
 bash scripts/planning-docs.sh --self-test     # that check's own tests, offline

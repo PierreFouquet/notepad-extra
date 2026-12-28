@@ -151,7 +151,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
 
 ## Acceptance
 
-- What counts as unsaved: `app::tests::edit_sets_dirty_and_emits_title_only_on_the_edge`,
+- What counts as unsaved: `app::tests::an_edit_makes_a_clean_document_unsaved`,
   `app::tests::reverting_to_the_saved_baseline_clears_the_dirty_marker`,
   `document::tests::undo_and_redo_apply_in_place_and_track_the_dirty_flag`,
   `tests::reverting_a_new_doc_to_empty_clears_the_dirty_dot`,

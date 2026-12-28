@@ -2,7 +2,7 @@
 
 Status: accepted
 Date: 2026-12-27
-Issue: #407, #437, #528, #552
+Issue: #407, #437, #528, #552, #571
 Governs: crates/core/src/io.rs
 
 ## Context
@@ -27,9 +27,9 @@ takes its place.
 
 - A save also swaps in a new file on FAT and exFAT. There it may lose "hidden" and "system", and on exFAT
   the file gets the letters with which its name was typed, such as `notes.txt` for `Notes.txt`.
-- After the swap, a save waits for the disk again before it closes the old file, first for the folder and
-  then for the new file. It does so on every type of drive on which it swaps. On Windows it waits only for
-  the new file (ADR-0262).
+- After the swap, a save waits for the disk again before it closes the old file, first for the folder of the
+  file and each folder above it on the same drive, and then for the new file. It does so on every type of drive
+  on which it swaps. On Windows it waits only for the new file (ADR-0262).
 
 ## Consequences
 
@@ -56,10 +56,10 @@ takes its place.
   for 1 KB, and 2.6 ms instead of 1.7 ms for 100 KB. For 12 MB, 35 instead of 34 ms, it hardly shows. The
   order of the two waits makes no difference there. On a virtual stick that writes 20 MB a second, the first of
   the two took 1 to 9 ms. A real stick or a hard disk takes longer.
-- If the wait for the folder fails, the save still waits for the file. On FAT, only that writes down where the
+- If the wait for a folder fails, the save still waits for the file. On FAT, only that writes down where the
   new text is, and the old text is free as soon as the save ends. When it was left out, the file could not be
   read at 116 of 262 moments after such a save, and with it at none of 259.
-- If one of the two waits fails, the save fails although the new text is in the file. The tab stays unsaved,
+- If one of these waits fails, the save fails although the new text is in the file. The tab stays unsaved,
   and the next save asks first, as after any save that has failed (ADR-0271). If the tab is gone by then, the
   text comes back as a new one (ADR-0274).
 - On FAT, exFAT, f2fs and bcachefs, the date on which a file was created becomes that of the save now, as
@@ -67,7 +67,7 @@ takes its place.
 - Desktops mount FAT in a way that shows only `.bat`, `.com` and `.exe` files as executable (`showexec`). After
   a save, such a file is no longer that, because Linux goes by the `.tmp` name that it had at first, and does
   not say that it refuses the old permissions. It is executable again when the drive is plugged in again.
-- The app takes the time of the new file before the swap, so what another program writes during the two waits
+- The app takes the time of the new file before the swap, so what another program writes during the waits
   is noticed, if the clock for the times has moved on by then (ADR-0044, #505).
 - A folder that the user may not list cannot be waited for. The save counts as done then.
 - A drive that belongs to root and that everybody may write to (`umask=000`) works too, because the save
@@ -75,22 +75,39 @@ takes its place.
   also does that if somebody has mounted a FAT drive with the type `msdos`, which knows only short names,
   and the name of the new file is cut down to that of the old one. Desktops use the type `vfat`.
 - A save is done only when the text is on the drive (ADR-0269), and a file without its name is not. So on
-  Linux, a save of a new file waits for the file, then for its folder and for each folder above it, up to `/`,
-  on every type of drive (#552).
+  Linux, a save of a new file waits for the file, then for its folder and for each folder above it, up to the
+  top folder of its drive, on every type of drive (#552, #571).
+- The folders above that are on another drive, so an error there says nothing about the text. When a save also
+  waited for them, and the computer's own disk had become read-only after an error, each save to a stick said
+  that it had failed, although the text was on the stick.
+- The save compares the number of the drive between folders and not with that of the file, because on overlay
+  drives a file can have another one than its folder. On btrfs, each subvolume has its own number, so the
+  waits stop at its top folder. If a folder with a subvolume in it has just been moved, a power cut can bring it
+  back to its old place, with the whole new text in it.
 - Without the waits for the folders, a new file could be gone, or could not be read, although the save was done:
   on FAT if a folder above it was new or had to grow. On exFAT that was only seen if one had to grow. With them
   it was whole at every moment after the save, on FAT16, FAT32, exFAT and ext4.
 - The wait for the folder of the file alone is not enough, and neither are waits for only the folders that the
   save has made. Another program, such as the file dialog, can have made a folder a moment before, and its name
   may not be on the drive yet.
-- A save that swaps still waits for the folder of the file only, so for a file that is there already, this can
-  happen too (#571).
+- The same goes for a file that is there already, so a save that swaps waits for all folders above it too
+  (#571). When a save that swaps waited only for the folder of the file, and a folder above it had just been
+  made or moved, the text was gone or could not be read at 30 of 183 moments after the save, on FAT and exFAT.
+  With all folders it was whole at each of 75. That costs about 0.1 ms on the laptop's SSD, eight folders deep,
+  and on the slow virtual drive below a save took 340 ms instead of 296 ms, two folders deep.
 - The waits cost little on the laptop's SSD with ext4. A first save of 1 KB took 0.99 ms instead of 0.94 ms,
   and 1.08 ms instead of 0.96 ms ten folders deeper. While other programs were writing to the same drive, a save
   deep down could take 15 ms. On a virtual FAT32 drive that was made slow, 20 ms for each flush, it took 192 ms
   instead of 136 ms, and 384 ms ten folders deeper: each folder above the file costs about one flush. A real
   stick or a hard disk was not measured.
-- On a drive that a program provides, the first save of a new file can report an error although the text is in
-  it, if that program answers a wait for a folder with an error. The next save works. This was tried with a
-  small drive of that kind.
-- On Windows and macOS, a save waits for no folder of a new file. Nobody has tried whether that would help there.
+- A save that writes into the old file waits for the folders too. On FAT and exFAT it does so if the name of the
+  file has more than 234 letters, because the name of the new file is 21 letters longer, and in the two rare
+  cases named above. When it waited only for the text, and a folder above the file had just been moved, a text
+  with such a long name was gone or could not be read at 11 of 25 moments after the save. With the folders it
+  was whole at each of 13.
+- There, an error of a folder is not an error of the save. Many of the drives where a save writes into the old
+  file are provided by a program. If the program answers each wait for a folder with an error, no save would
+  work. How long the waits take on a network drive was not measured.
+- On such a drive, the first save of a new file can report an error although the text is in it. The next save
+  works. This was tried with a small drive of that kind.
+- On Windows and macOS, a save waits for no folder. Nobody has tried whether that would help there.

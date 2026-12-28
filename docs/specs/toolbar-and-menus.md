@@ -87,9 +87,9 @@ the fonts and the language. There is no menu bar.
   `toolbar::tests::line_numbers_toggle_flips_core_state_and_the_view_still_builds`.
 - Text ops…: `toolbar::tests::every_text_operation_in_the_list_does_what_it_says_and_headers_do_nothing`,
   `toolbar::tests::the_widest_textop_label_matches_the_options`.
-- Controls bar: `tests::font_pickers_change_the_core_fonts_independently`,
-  `tests::picker_shows_the_auto_detected_language`, `tests::selecting_a_group_header_does_nothing`,
-  `ui_tests::the_controls_bar_wraps_a_picker_instead_of_squeezing_it_off_the_edge`.
+- Controls bar: `controls_bar::tests::font_pickers_change_the_core_fonts_independently`,
+  `controls_bar::tests::picker_shows_the_auto_detected_language`, `controls_bar::tests::selecting_a_group_header_does_nothing`,
+  `controls_bar::ui_tests::the_controls_bar_wraps_a_picker_instead_of_squeezing_it_off_the_edge`.
 - Every dropdown: `ui_tests::ctrl_and_the_wheel_only_ever_scroll`,
   `ui_tests::a_click_opens_a_dropdown_and_the_wheel_scrolls_its_list`,
   `ui_tests::a_click_beside_an_open_dropdown_only_closes_it`,

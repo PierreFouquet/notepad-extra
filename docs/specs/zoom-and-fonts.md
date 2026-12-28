@@ -65,7 +65,7 @@ window use.
   pointed at or pressed.
 - Choosing fonts: `app::settings::tests::default_fonts_are_the_bundled_defaults`,
   `app::settings::tests::set_editor_and_ui_fonts_change_independently_and_persist`,
-  `tests::font_pickers_change_the_core_fonts_independently`,
+  `controls_bar::tests::font_pickers_change_the_core_fonts_independently`,
   `app::settings::tests::unknown_font_name_is_kept_verbatim_for_the_shell_to_resolve`,
   `app::settings::tests::empty_or_whitespace_font_name_falls_back_to_default`,
   `app::settings::tests::font_name_is_trimmed`.

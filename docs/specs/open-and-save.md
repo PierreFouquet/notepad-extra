@@ -193,7 +193,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 
 ## Acceptance
 
-- Opening: `app::tests::open_requested_only_asks_the_shell_for_a_path`,
+- Opening: `app::opening::tests::open_requested_only_asks_the_shell_for_a_path`,
   `tests::cancelling_the_open_dialog_leaves_everything_untouched`,
   `tests::on_window_event_maps_each_drag_phase`, `tests::the_drop_overlay_tracks_the_drag_phases`,
   `tests::dropping_files_opens_a_tab_each`, `tests::forty_files_dropped_one_after_the_other_all_open`,
@@ -305,7 +305,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `app::tests::overwrite_without_a_look_at_another_file_asks_again`,
   `app::tests::one_overwrite_is_enough_while_the_first_save_as_of_a_tab_runs`,
   `pause::tests::what_takes_the_place_of_a_question_has_a_pause_of_its_own`,
-  `app::tests::a_file_does_not_open_in_a_blank_tab_that_is_being_saved`,
+  `app::opening::tests::a_file_does_not_open_in_a_blank_tab_that_is_being_saved`,
   `app::tests::a_write_that_nothing_has_asked_for_does_nothing`,
   `app::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
   `app::tests::no_text_is_lost_in_the_same_random_saves_as_every_time`,

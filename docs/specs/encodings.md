@@ -184,7 +184,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `tests::opening_non_utf8_bytes_opens_lossily_without_error`.
 - Bytes that cannot be read: `encoding::tests::a_decode_says_whether_it_replaced_something`,
   `encoding::tests::a_lossy_decode_is_one_that_a_strict_decode_refuses`,
-  `app::tests::a_file_with_unreadable_bytes_says_so_when_it_is_read`,
+  `app::opening::tests::a_file_with_unreadable_bytes_says_so_when_it_is_read`,
   `app::tests::saving_over_unreadable_bytes_asks_first_and_only_once`,
   `app::tests::closing_and_quitting_ask_before_they_save_over_unreadable_bytes`,
   `app::tests::only_a_save_or_reading_the_file_again_ends_the_asking`,
@@ -224,8 +224,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::a_save_reads_back_as_the_same_text_or_is_refused`,
   `encoding::tests::a_save_whose_bytes_look_like_a_bom_is_not_refused`,
   `encoding::tests::an_encoding_with_one_byte_for_each_character_changes_none`.
-- Reading again: `app::tests::reopen_as_on_a_titled_tab_reads_the_file_again`,
-  `app::tests::reopen_as_on_an_untitled_tab_does_nothing`,
+- Reading again: `app::opening::tests::reopen_as_on_a_titled_tab_reads_the_file_again`,
+  `app::opening::tests::reopen_as_on_an_untitled_tab_does_nothing`,
   `tests::reloading_bytes_redecodes_the_active_tab_under_the_chosen_encoding`,
   `tests::reloading_bytes_invalid_in_the_chosen_encoding_is_blocked`,
   `tests::reading_an_open_file_again_asks_first_if_it_is_large`,

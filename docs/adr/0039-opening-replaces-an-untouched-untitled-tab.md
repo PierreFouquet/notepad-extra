@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-07-04
 Issue: #31
-Governs: crates/core/src/app.rs, crates/core/src/document.rs
+Governs: crates/core/src/app/opening.rs, crates/core/src/document.rs
 
 ## Context
 

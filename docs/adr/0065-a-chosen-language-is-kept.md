@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-07-07
 Issue: #32
-Governs: crates/core/src/document.rs, crates/core/src/app.rs, crates/core/src/app/language_and_encoding.rs
+Governs: crates/core/src/document.rs, crates/core/src/app.rs, crates/core/src/app/opening.rs, crates/core/src/app/language_and_encoding.rs
 
 ## Context
 

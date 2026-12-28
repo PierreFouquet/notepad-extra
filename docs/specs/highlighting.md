@@ -97,7 +97,7 @@ name, and the user can choose another one.
   `app::language_and_encoding::tests::language_override_is_per_tab_and_restored_on_switch`,
   `app::language_and_encoding::tests::the_language_and_the_encoding_leave_each_other_alone`,
   `app::language_and_encoding::tests::manual_override_survives_edits_and_save_as`,
-  `app::tests::a_reloaded_file_replaces_the_text_and_its_line_ending`,
+  `app::opening::tests::a_reloaded_file_replaces_the_text_and_its_line_ending`,
   `app::language_and_encoding::tests::unknown_language_leaves_the_current_choice_untouched`,
   `app::tests::file_saved_clears_dirty_and_updates_language`,
   `tests::set_language_message_pins_then_reverts_and_status_follows`,

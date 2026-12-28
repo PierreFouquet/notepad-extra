@@ -103,3 +103,95 @@ pub(super) fn enc(label: &str) -> FileEncoding {
 pub(super) fn write_file(fx: &[Effect]) -> Option<&Effect> {
     fx.iter().find(|e| matches!(e, Effect::WriteFile { .. }))
 }
+
+/// Load `content` at `path` with this fingerprint, so that the tests about
+/// changed files know which one the tab remembers.
+pub(super) fn load_with_meta(state: &mut State, path: &str, content: &str, disk: DiskMeta) {
+    update(state, file_loaded(path, content, Some(disk)));
+}
+
+/// The file of document `id` was read again and holds `content`, as UTF-8 and without
+/// a byte that could not be read. `disk` is its fingerprint.
+pub(super) fn file_reloaded(
+    id: TabId,
+    content: impl Into<String>,
+    disk: Option<DiskMeta>,
+) -> Message {
+    Message::FileReloaded {
+        id,
+        content: content.into(),
+        encoding: FileEncoding::default(),
+        lossy: false,
+        disk,
+    }
+}
+
+/// The file of document `id` was looked at, and this is what was found.
+pub(super) fn disk_changed(id: TabId, meta: Result<DiskMeta, Look>) -> Message {
+    Message::DiskChanged { id, meta }
+}
+
+/// The file is not there.
+pub(super) const GONE: Result<DiskMeta, Look> = Err(GONE_LOOK);
+
+pub(super) const GONE_LOOK: Look = Err(ErrorKind::NotFound);
+
+/// The shell has carried out the first write in `fx`: the file holds just what it
+/// was given there.
+pub(super) fn write_done(fx: &[Effect]) -> Message {
+    write_done_as(fx, meta(3, 3))
+}
+
+/// Like [`write_done`], and `disk` is what the file looks like now.
+pub(super) fn write_done_as(fx: &[Effect], disk: DiskMeta) -> Message {
+    match write_file(fx).cloned() {
+        Some(Effect::WriteFile {
+            id,
+            path,
+            content,
+            encoding,
+            ..
+        }) => Message::FileSaved {
+            id,
+            path,
+            disk: Some(disk),
+            content,
+            encoding,
+        },
+        other => panic!("expected WriteFile, got {other:?}"),
+    }
+}
+
+/// What a click on the `×` of the tab at `index` does.
+pub(super) fn close_tab(s: &mut State, index: usize) -> Vec<Effect> {
+    let id = s.docs[index].id;
+    update(s, Message::TabClosed(id))
+}
+
+/// Open `path`, a file with a byte that could not be read. Returns the effects.
+pub(super) fn load_lossy(state: &mut State, path: &str) -> Vec<Effect> {
+    update(
+        state,
+        Message::FileLoaded {
+            path: PathBuf::from(path),
+            content: "a\u{FFFD}b".into(),
+            encoding: enc("UTF-8 BOM"),
+            lossy: true,
+            disk: Some(meta(1, 6)),
+        },
+    )
+}
+
+/// The file of document `id` was read again.
+pub(super) fn read_again(state: &mut State, id: TabId, lossy: bool) -> Vec<Effect> {
+    update(
+        state,
+        Message::FileReloaded {
+            id,
+            content: "read again".into(),
+            encoding: enc("Shift_JIS"),
+            lossy,
+            disk: Some(meta(1, 6)),
+        },
+    )
+}

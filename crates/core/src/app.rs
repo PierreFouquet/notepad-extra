@@ -135,6 +135,7 @@ pub use crate::document::Document;
 mod about;
 mod find_bar;
 mod language_and_encoding;
+mod opening;
 mod settings;
 mod text_operations;
 use find_bar::resync_find_after_doc_change;
@@ -585,9 +586,6 @@ pub enum Message {
     LicencesOpened(String),
 }
 
-/// The title of the tab with the licences (ADR-0277).
-const LICENCES_TITLE: &str = "THIRD-PARTY-LICENSES.txt";
-
 /// A file that the shell has to read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileToRead {
@@ -720,17 +718,8 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             vec![]
         }
 
-        Message::OpenRequested => vec![Effect::PickOpenPath],
-
-        // The user has asked for the file, so neither the app (#516) nor its tab (#409) waits
-        // to close any more.
-        Message::OpenPathChosen(path) => {
-            state.pending_quit = None;
-            match state.tab_of(&path) {
-                Some(index) => go_to_tab(state, index),
-                None => vec![Effect::ReadFile(FileToRead::opening(path))],
-            }
-        }
+        Message::OpenRequested => opening::pick_file(),
+        Message::OpenPathChosen(path) => opening::open_path(state, path),
 
         Message::FileLoaded {
             path,
@@ -738,23 +727,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             encoding,
             lossy,
             disk,
-        } => {
-            // It may have got a tab while it was being read (ADR-0221). `disk` may be out
-            // of date by now, so it says nothing about that tab.
-            if let Some(index) = state.tab_of(&path) {
-                return apply(state, Message::TabSelected(index));
-            }
-            state.pending_quit = None; // the user may have agreed to load it only now (#516)
-            let (eol, normalized) = EndOfLine::normalize(content);
-            let language = notepad_syntax::detect(&path.to_string_lossy());
-
-            let mut doc = Document::blank(state.alloc_id());
-            doc.path = Some(path);
-            doc.detected_lang = language;
-            doc.load(normalized, eol, encoding, lossy, disk);
-            show_new_document(state, doc);
-            Vec::from_iter(lossy_effect(state.active_doc()))
-        }
+        } => opening::loaded(state, path, content, encoding, lossy, disk),
 
         Message::FileReloaded {
             id,
@@ -762,23 +735,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             encoding,
             lossy,
             disk,
-        } => {
-            // The same file is read again, so do what a load does: replace the
-            // text, detect the line endings again, start a new undo history,
-            // remember the new fingerprint and clear a reported change on disk.
-            // Only the path and the language stay (ADR-0065).
-            let (eol, normalized) = EndOfLine::normalize(content);
-            let is_saving = state.is_being_saved(id);
-            let mut fx = Vec::new();
-            if let Some(doc) = state.doc_mut(id) {
-                doc.load(normalized, eol, encoding, lossy, disk);
-                doc.outdated = is_saving; // the file gets the text of that save
-                fx.push(Effect::TextReplaced { id });
-                fx.extend(lossy_effect(doc));
-            }
-            resync_find_after_doc_change(state);
-            fx
-        }
+        } => opening::reloaded(state, id, content, encoding, lossy, disk),
 
         Message::Edited(content) => {
             // The text comes from the editor, so its buffer needs no change.
@@ -1094,16 +1051,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
         Message::SetLanguage(choice) => language_and_encoding::set_language(state, choice),
         Message::SetEncoding(label) => language_and_encoding::set_encoding(state, label),
 
-        // "Reopen as…": read the active file again and decode it strictly with the
-        // chosen encoding, to correct a wrongly detected one. Bytes that are not
-        // valid in it are refused. An unknown label is ignored, and so is an
-        // untitled tab, because it has no file.
-        Message::ReopenAs(label) => {
-            let Some(encoding) = FileEncoding::from_label(&label) else {
-                return vec![];
-            };
-            read_again(state.active_doc(), Decode::Strict(encoding))
-        }
+        Message::ReopenAs(label) => opening::reopen_as(state, label),
 
         // ---- Files changed by another program (#51) ----
         // The watch reports the file's new fingerprint, or `Err` if the file was
@@ -1198,25 +1146,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
         Message::AboutOpened => about::open(state),
         Message::AboutClosed => about::close(state),
         Message::OpenUrl(url) => about::open_url(url),
-        Message::LicencesOpened(text) => {
-            about::close(state);
-            // The user has asked for a text, as for a file (#516).
-            state.pending_quit = None;
-            let open = state
-                .docs
-                .iter()
-                .position(|d| d.path.is_none() && d.name == Some(LICENCES_TITLE));
-            if let Some(index) = open {
-                return go_to_tab(state, index);
-            }
-            let mut doc = Document::blank(state.alloc_id());
-            doc.name = Some(LICENCES_TITLE);
-            // A checkout may have changed the line endings of the file it was made from.
-            let (eol, text) = EndOfLine::normalize(text);
-            doc.load(text, eol, FileEncoding::default(), false, None);
-            show_new_document(state, doc);
-            vec![]
-        }
+        Message::LicencesOpened(text) => opening::open_licences(state, text),
     }
 }
 
@@ -1231,19 +1161,6 @@ fn read_again(doc: &Document, decode: Decode) -> Vec<Effect> {
         tab: Some(doc.id),
         decode,
     })]
-}
-
-/// The error for a file that was just read into `doc`, if some of its bytes could not
-/// be read (#214, ADR-0224).
-fn lossy_effect(doc: &Document) -> Option<Effect> {
-    doc.lossy().then(|| {
-        Effect::ShowError(format!(
-            "Parts of \u{201c}{}\u{201d} could not be read and show as \u{FFFD}. If the encoding \
-             is wrong, close this message and choose another one under \
-             \u{201c}Reopen as\u{2026}\u{201d}.",
-            doc.title()
-        ))
-    })
 }
 
 /// What has to happen to save document `id`: [`write`] it, ask for a path if it has
@@ -1447,22 +1364,6 @@ fn go_to_tab(state: &mut State, index: usize) -> Vec<Effect> {
     apply(state, Message::TabSelected(index))
 }
 
-/// Add `doc` as the last tab and make it the active one. An untouched blank tab that is
-/// alone gives up its place (ADR-0039), and a language picked there is dropped
-/// (ADR-0132). `doc` still has an id of its own: a save dialog may be open for the
-/// blank tab.
-fn show_new_document(state: &mut State, doc: Document) {
-    let takes_place = state.docs.len() == 1
-        && state.docs[0].is_pristine_blank()
-        && !state.is_being_saved(state.docs[0].id);
-    if takes_place {
-        remove_doc(state, 0);
-    }
-    state.docs.push(doc);
-    state.active = state.docs.len() - 1;
-    resync_find_after_doc_change(state);
-}
-
 /// Close the document at `index`. If it was the only one, a blank one takes its
 /// place. `active` stays inside the list, and if an earlier tab is removed, the
 /// same document stays active. The caller updates find.
@@ -1527,29 +1428,12 @@ mod test_support;
 
 #[cfg(test)]
 mod tests {
+    use super::test_support::read_again;
     use super::test_support::*;
     use super::*;
     use crate::find::{self, Matcher};
     use proptest::prelude::*;
     use std::collections::{BTreeSet, HashMap, HashSet};
-
-    /// Load `content` at `path` with this fingerprint, so that the tests about
-    /// changed files know which one the tab remembers.
-    fn load_with_meta(state: &mut State, path: &str, content: &str, disk: DiskMeta) {
-        update(state, file_loaded(path, content, Some(disk)));
-    }
-
-    /// The file of document `id` was read again and holds `content`, as UTF-8 and without
-    /// a byte that could not be read. `disk` is its fingerprint.
-    fn file_reloaded(id: TabId, content: impl Into<String>, disk: Option<DiskMeta>) -> Message {
-        Message::FileReloaded {
-            id,
-            content: content.into(),
-            encoding: FileEncoding::default(),
-            lossy: false,
-            disk,
-        }
-    }
 
     /// The write of `content` to `path` for document `id` is done, as UTF-8. `disk` is
     /// the fingerprint of the file after that.
@@ -1568,45 +1452,12 @@ mod tests {
         }
     }
 
-    /// The file of document `id` was looked at, and this is what was found.
-    fn disk_changed(id: TabId, meta: Result<DiskMeta, Look>) -> Message {
-        Message::DiskChanged { id, meta }
-    }
-
-    /// The file is not there.
-    const GONE: Result<DiskMeta, Look> = Err(GONE_LOOK);
-    const GONE_LOOK: Look = Err(ErrorKind::NotFound);
-
     #[test]
     fn starts_with_one_blank_untitled_tab() {
         let s = State::default();
         assert_eq!(s.docs.len(), 1);
         assert_eq!(s.active, 0);
         assert_eq!(s.active_doc().title(), "Untitled");
-        assert!(!s.active_doc().dirty());
-    }
-
-    #[test]
-    fn open_requested_only_asks_the_shell_for_a_path() {
-        // Opening takes two steps: this message makes the shell show its dialog,
-        // and only the `FileLoaded` that follows changes the documents.
-        let mut s = State::default();
-        update(&mut s, Message::Edited("draft".into()));
-        assert_eq!(
-            update(&mut s, Message::OpenRequested),
-            vec![Effect::PickOpenPath]
-        );
-        assert_eq!(s.docs.len(), 1);
-        assert_eq!(s.active_doc().content(), "draft");
-    }
-
-    #[test]
-    fn opening_into_an_untouched_blank_tab_reuses_it() {
-        let mut s = State::default();
-        load(&mut s, "/tmp/hello.rs", "fn main() {}\n");
-        assert_eq!(s.docs.len(), 1, "should reuse the lone blank tab");
-        assert_eq!(s.active_doc().title(), "hello.rs");
-        assert_eq!(s.active_doc().language(), "Rust");
         assert!(!s.active_doc().dirty());
     }
 
@@ -1634,89 +1485,6 @@ mod tests {
             .map(|d| (d.title().into_owned(), d.content()))
             .collect();
         assert_eq!(tabs, [("note.txt".into(), ""), ("a.txt".into(), "a")]);
-    }
-
-    #[test]
-    fn dropping_many_files_reuses_the_blank_once_then_appends() {
-        // Each dropped file comes as its own `FileLoaded` (#42). The first one uses
-        // the blank tab and every other one gets a new tab, so N files give N tabs.
-        // The last one is active, and each tab has the text of its file.
-        let mut s = State::default();
-        let files = [
-            ("/tmp/a.rs", "fn a() {}\n"),
-            ("/tmp/b.txt", "bee\n"),
-            ("/tmp/c.md", "# cee\n"),
-        ];
-        for (path, content) in files {
-            load(&mut s, path, content);
-        }
-        assert_eq!(s.docs.len(), files.len(), "one tab per dropped file");
-        assert_eq!(s.active, files.len() - 1, "focus follows the last drop");
-        for (i, (_, content)) in files.iter().enumerate() {
-            assert_eq!(s.docs[i].content(), content.replace("\r\n", "\n"));
-        }
-        assert_eq!(s.active_doc().title(), "c.md");
-    }
-
-    #[test]
-    fn a_file_that_is_open_is_not_opened_again() {
-        // Regression (#209): it got a second tab, which knew nothing of the first.
-        let mut s = State::default();
-        load_with_meta(&mut s, "/t/a.txt", "old", meta(1, 3));
-        update(&mut s, Message::Edited("mine".into()));
-        update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
-        load(&mut s, "/t/b.txt", "bee");
-        let before = s.docs.clone();
-        let a = || PathBuf::from("/t/a.txt");
-        let read_twice = file_loaded(a(), "before the change", Some(meta(1, 3)));
-        // Another program changes the file. What was read before says nothing about that.
-        let (id, changed) = (s.docs[0].id, meta(2, 15));
-        let meta = Ok(changed);
-        update(&mut s, disk_changed(id, meta));
-        for message in [Message::OpenPathChosen(a()), read_twice] {
-            update(&mut s, Message::TabSelected(1));
-            let fx = update(&mut s, message);
-            assert_eq!(s.docs.len(), 2, "the file has got a second tab");
-            assert_eq!(s.active, 0, "its tab is the active one");
-            assert_eq!(fx, [], "nothing is read");
-            let status = s.active_doc().disk_status;
-            assert_eq!(status, DiskStatus::Modified(changed), "the change is known");
-        }
-        // The text, the unsaved edits and the encoding are as they were, and so are the
-        // undo steps.
-        for (before, now) in before.iter().zip(&s.docs) {
-            assert_eq!(before.content(), now.content());
-            assert_eq!(before.encoding, now.encoding);
-        }
-        update(&mut s, Message::Undo);
-        assert_eq!(s.active_doc().content(), "old");
-
-        let c = PathBuf::from("/t/c.txt");
-        let fx = update(&mut s, Message::OpenPathChosen(c.clone()));
-        let read = Effect::ReadFile(FileToRead::opening(c));
-        assert_eq!(fx, vec![read], "this one is not open");
-        assert_eq!(s.active, 0, "it has no tab before it is read");
-    }
-
-    #[test]
-    fn rapid_repeated_loads_never_panic_and_keep_appending() {
-        // Hundreds of files dropped at once (#42): nothing panics, no tab is
-        // missing, and only the first file uses the blank tab.
-        let mut s = State::default();
-        for i in 0..500 {
-            load(&mut s, &format!("/tmp/f{i}.txt"), &format!("line {i}\n"));
-        }
-        assert_eq!(s.docs.len(), 500);
-        assert_eq!(s.active, 499);
-    }
-
-    #[test]
-    fn opening_after_edit_adds_a_tab() {
-        let mut s = State::default();
-        update(&mut s, Message::Edited("dirty".into()));
-        load(&mut s, "/tmp/a.txt", "x");
-        assert_eq!(s.docs.len(), 2, "dirty blank must not be reused");
-        assert_eq!(s.active, 1);
     }
 
     #[test]
@@ -1802,32 +1570,6 @@ mod tests {
         assert!(!s.active_doc().dirty());
         assert_eq!(s.active_doc().language(), "Python");
         assert_eq!(s.active_doc().title(), "new.py");
-    }
-
-    /// The shell has carried out the first write in `fx`: the file holds just what it
-    /// was given there.
-    fn write_done(fx: &[Effect]) -> Message {
-        write_done_as(fx, meta(3, 3))
-    }
-
-    /// Like [`write_done`], and `disk` is what the file looks like now.
-    fn write_done_as(fx: &[Effect], disk: DiskMeta) -> Message {
-        match write_file(fx).cloned() {
-            Some(Effect::WriteFile {
-                id,
-                path,
-                content,
-                encoding,
-                ..
-            }) => Message::FileSaved {
-                id,
-                path,
-                disk: Some(disk),
-                content,
-                encoding,
-            },
-            other => panic!("expected WriteFile, got {other:?}"),
-        }
     }
 
     /// The file of document `id` was read again and holds `text`.
@@ -2003,38 +1745,6 @@ mod tests {
     }
 
     #[test]
-    fn a_blank_tab_whose_encoding_was_picked_does_not_count_as_untouched() {
-        // The other tests of `is_pristine_blank` use a tab that nobody has touched.
-        // There all three of its conditions hold, so an `||` in place of the `&&`
-        // would not fail. Picking an encoding is the only way to make a tab unsaved
-        // while it is still empty and untitled. Here one condition fails, and no
-        // file may take over this tab.
-        let mut s = State::default();
-        assert!(
-            s.active_doc().is_pristine_blank(),
-            "a new tab counts as untouched"
-        );
-
-        update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
-        assert!(
-            s.active_doc().dirty(),
-            "picking an encoding marks the tab unsaved"
-        );
-        assert!(
-            s.active_doc().content().is_empty(),
-            "…while the buffer stays empty"
-        );
-        assert!(
-            !s.active_doc().is_pristine_blank(),
-            "a blank tab that the user has changed must not be used for the file"
-        );
-
-        // So opening a file adds a tab, and the picked encoding is not lost.
-        load(&mut s, "/tmp/opened.txt", "hello");
-        assert_eq!(s.docs.len(), 2, "the touched blank tab is kept");
-    }
-
-    #[test]
     fn closing_a_tab_left_of_the_active_one_keeps_the_same_tab_active() {
         // The active tab must not be the last one. For that one the limit for
         // `active >= len` already gives the right index, so the test would pass
@@ -2128,126 +1838,6 @@ mod tests {
         assert_eq!(s.active_doc().title(), "caf\u{FFFD}.py");
     }
 
-    // ---- Character encoding selection (#50/#59/#103) ----------------------
-
-    #[test]
-    fn a_loaded_file_keeps_its_detected_encoding_and_counts_as_saved() {
-        let mut s = State::default();
-        update(
-            &mut s,
-            Message::FileLoaded {
-                path: PathBuf::from("/t/legacy.txt"),
-                content: "café".to_string(),
-                encoding: enc("Windows-1252"),
-                lossy: false,
-                disk: None,
-            },
-        );
-        assert_eq!(s.active_doc().encoding, enc("Windows-1252"));
-        assert!(!s.active_doc().dirty(), "a freshly loaded file is clean");
-    }
-
-    #[test]
-    fn reopen_as_on_a_titled_tab_reads_the_file_again() {
-        // "Reopen as…" reads the file again and decodes it strictly, to correct a
-        // wrongly detected encoding. The text only changes when `FileReloaded`
-        // comes. Until then the tab stays clean and keeps its encoding.
-        let mut s = State::default();
-        load(&mut s, "/t/mojibake.txt", "text"); // clean, has a path
-        let id = s.active_doc().id;
-        let fx = update(&mut s, Message::ReopenAs("Windows-1252".into()));
-        assert_eq!(
-            fx,
-            vec![Effect::ReadFile(FileToRead {
-                path: PathBuf::from("/t/mojibake.txt"),
-                tab: Some(id),
-                decode: Decode::Strict(enc("Windows-1252")),
-            })],
-            "a titled tab re-reads its bytes to re-decode"
-        );
-        assert_eq!(s.active_doc().encoding, FileEncoding::default());
-        assert!(
-            !s.active_doc().dirty(),
-            "the buffer is untouched until FileReloaded"
-        );
-    }
-
-    #[test]
-    fn reopen_as_on_an_untitled_tab_does_nothing() {
-        // There is no file to read again, so nothing happens: the text and its
-        // encoding stay as they are.
-        let mut s = State::default();
-        update(&mut s, Message::Edited("scratch".into())); // untitled
-        let fx = update(&mut s, Message::ReopenAs("Windows-1252".into()));
-        assert!(fx.is_empty(), "no path means no reopen");
-        assert_eq!(s.active_doc().encoding, FileEncoding::default());
-    }
-
-    #[test]
-    fn reopen_as_ignores_an_unknown_label() {
-        let mut s = State::default();
-        load(&mut s, "/t/a.txt", "plain");
-        let fx = update(&mut s, Message::ReopenAs("Not An Encoding".into()));
-        assert!(fx.is_empty(), "an unknown label does nothing");
-    }
-
-    #[test]
-    fn a_reload_announces_the_new_text_before_anything_else() {
-        // The shell builds the tab's buffer again only when it is told to (#258). The
-        // same text is announced too, so that the caret goes to the start as after any
-        // reload. A tab that is not there has no buffer.
-        let mut s = State::default();
-        load(&mut s, "/t/a.txt", "a");
-        let id = s.active_doc().id;
-        update(&mut s, Message::NewTab);
-        for text in ["b", "b"] {
-            let fx = update(&mut s, file_reloaded(id, text, None));
-            assert_eq!(fx.first(), Some(&Effect::TextReplaced { id }), "{fx:?}");
-            let again = fx[1..]
-                .iter()
-                .any(|e| matches!(e, Effect::TextReplaced { .. }));
-            assert!(!again, "{fx:?}");
-        }
-        let fx = update(&mut s, file_reloaded(TabId::MAX, "c", None));
-        assert!(
-            !fx.iter().any(|e| matches!(e, Effect::TextReplaced { .. })),
-            "{fx:?}"
-        );
-    }
-
-    #[test]
-    fn a_reloaded_file_replaces_the_text_and_its_line_ending() {
-        let mut s = State::default();
-        load(&mut s, "/t/win.txt", "a\nb"); // starts LF
-        update(&mut s, Message::SetLanguage(Some("Python".into())));
-        update(&mut s, Message::Edited("a\nb\nc".into()));
-        let id = s.active_doc().id;
-        update(
-            &mut s,
-            Message::FileReloaded {
-                id,
-                content: "x\r\ny\r\nz".to_string(), // now CRLF
-                encoding: enc("Windows-1252"),
-                lossy: false,
-                disk: None,
-            },
-        );
-        assert_eq!(s.active_doc().content(), "x\ny\nz"); // kept with LF
-        assert_eq!(s.active_doc().eol, EndOfLine::Crlf); // detected again
-        assert_eq!(s.active_doc().encoding, enc("Windows-1252"));
-        assert!(!s.active_doc().dirty(), "a reloaded text counts as saved");
-        assert_eq!(
-            s.active_doc().title(),
-            "win.txt",
-            "the path (and so the title) survives a reload"
-        );
-        assert_eq!(s.active_doc().language(), "Python", "the user's choice");
-        // The edit from before belongs to a text that is gone. Taking it back in the new
-        // one would remove something else.
-        assert_eq!(update(&mut s, Message::Undo), []);
-        assert_eq!(s.active_doc().content(), "x\ny\nz");
-    }
-
     #[test]
     fn out_of_range_tab_ops_are_ignored() {
         let mut s = State::default();
@@ -2273,12 +1863,6 @@ mod tests {
     }
 
     // ---- Closing a tab with unsaved changes (#31) ----
-
-    /// What a click on the `×` of the tab at `index` does.
-    fn close_tab(s: &mut State, index: usize) -> Vec<Effect> {
-        let id = s.docs[index].id;
-        update(s, Message::TabClosed(id))
-    }
 
     /// The tab of the `ConfirmClose` among the effects, if there is one.
     fn confirm_close(fx: &[Effect]) -> Option<TabId> {
@@ -3031,99 +2615,6 @@ mod tests {
         update(&mut s, Message::Redo);
         assert!(update(&mut s, Message::Redo).is_empty());
         assert_eq!(s.active_doc().content(), "hello");
-    }
-
-    // ---- About panel and links (#40) ----
-
-    const LICENCES: &str = "Licences\nof others\n";
-
-    fn open_licences(s: &mut State) -> Vec<Effect> {
-        update(s, Message::LicencesOpened(LICENCES.into()))
-    }
-
-    #[test]
-    fn the_licences_open_in_an_unchanged_tab_and_close_the_about_panel() {
-        let mut s = State::default();
-        update(&mut s, Message::AboutOpened);
-        let effects = open_licences(&mut s);
-        assert!(!s.about_open());
-        assert_eq!(
-            s.docs.len(),
-            1,
-            "the untouched blank tab gives up its place"
-        );
-        assert_eq!(effects, []);
-        let doc = s.active_doc();
-        assert_eq!(doc.title(), "THIRD-PARTY-LICENSES.txt");
-        assert_eq!(doc.content(), LICENCES);
-        assert_eq!(doc.path, None, "there is no file to save over");
-        assert!(!doc.dirty());
-        assert_eq!(update(&mut s, Message::Undo), [], "nothing to undo");
-        close_tab(&mut s, 0);
-        assert_eq!(
-            s.active_doc().title(),
-            "Untitled",
-            "closed without a question"
-        );
-    }
-
-    #[test]
-    fn the_licences_keep_crlf_apart_from_the_text() {
-        let mut s = State::default();
-        update(&mut s, Message::LicencesOpened("a\r\nb\r\n".into()));
-        assert_eq!(s.active_doc().content(), "a\nb\n");
-        assert_eq!(s.active_doc().eol, EndOfLine::Crlf);
-    }
-
-    #[test]
-    fn the_licences_that_are_open_are_shown_again_and_not_opened_twice() {
-        let mut s = State::default();
-        update(&mut s, Message::Edited("mine".into()));
-        open_licences(&mut s);
-        assert_eq!(s.docs.len(), 2, "a tab with text in it stays");
-        update(&mut s, Message::Edited("changed".into()));
-        update(&mut s, Message::TabSelected(0));
-        open_licences(&mut s);
-        assert_eq!(s.docs.len(), 2);
-        assert_eq!(s.active, 1);
-        assert_eq!(s.active_doc().content(), "changed", "what was typed stays");
-    }
-
-    #[test]
-    fn licences_saved_as_a_file_are_a_file_like_any_other() {
-        let mut s = State::default();
-        open_licences(&mut s);
-        let id = s.active_doc().id;
-        let fx = save_as(&mut s, id, "/tmp/mine.txt");
-        update(&mut s, write_done(&fx));
-        assert_eq!(s.active_doc().title(), "mine.txt");
-        open_licences(&mut s);
-        assert_eq!(
-            s.docs.len(),
-            2,
-            "the app's own text again, in a tab of its own"
-        );
-        assert_eq!(s.active_doc().title(), "THIRD-PARTY-LICENSES.txt");
-    }
-
-    #[test]
-    fn asking_for_the_licences_calls_off_quitting_and_closing_their_tab() {
-        let mut s = State::default();
-        open_licences(&mut s);
-        let id = s.active_doc().id;
-        s.pending_close.push(id);
-        s.pending_quit = Some(vec![id]);
-        open_licences(&mut s);
-        assert_eq!(s.pending_quit, None);
-        assert!(s.pending_close.is_empty());
-
-        let mut s = State {
-            pending_quit: Some(vec![]),
-            ..State::default()
-        };
-        let effects = open_licences(&mut s);
-        assert!(!effects.contains(&Effect::Quit), "{effects:?}");
-        assert_eq!(s.pending_quit, None);
     }
 
     // ---- Files changed by another program (#51) ----
@@ -4781,65 +4272,6 @@ mod tests {
         assert!(!s.closing_waits_for_save());
     }
 
-    /// Open `path`, a file with a byte that could not be read. Returns the effects.
-    fn load_lossy(state: &mut State, path: &str) -> Vec<Effect> {
-        update(
-            state,
-            Message::FileLoaded {
-                path: PathBuf::from(path),
-                content: "a\u{FFFD}b".into(),
-                encoding: enc("UTF-8 BOM"),
-                lossy: true,
-                disk: Some(meta(1, 6)),
-            },
-        )
-    }
-
-    /// The file of document `id` was read again.
-    fn read_again(state: &mut State, id: TabId, lossy: bool) -> Vec<Effect> {
-        update(
-            state,
-            Message::FileReloaded {
-                id,
-                content: "read again".into(),
-                encoding: enc("Shift_JIS"),
-                lossy,
-                disk: Some(meta(1, 6)),
-            },
-        )
-    }
-
-    /// The messages that the effects show as errors.
-    fn errors(fx: &[Effect]) -> Vec<&str> {
-        fx.iter()
-            .filter_map(|e| match e {
-                Effect::ShowError(message) => Some(message.as_str()),
-                _ => None,
-            })
-            .collect()
-    }
-
-    #[test]
-    fn a_file_with_unreadable_bytes_says_so_when_it_is_read() {
-        let mut s = State::default();
-        let fx = load_lossy(&mut s, "/t/old.txt");
-        assert_eq!(
-            errors(&fx),
-            [
-                "Parts of \u{201c}old.txt\u{201d} could not be read and show as \u{FFFD}. If the \
-                 encoding is wrong, close this message and choose another one under \
-                 \u{201c}Reopen as\u{2026}\u{201d}."
-            ]
-        );
-        // The message names the file that was read, also if another tab is active.
-        let id = s.active_doc().id;
-        assert!(errors(&load(&mut s, "/t/fine.txt", "fine")).is_empty());
-        let fx = read_again(&mut s, id, true);
-        assert_eq!(errors(&fx).len(), 1);
-        assert!(errors(&fx)[0].starts_with("Parts of \u{201c}old.txt\u{201d} could not be read "));
-        assert!(errors(&read_again(&mut s, id, false)).is_empty());
-    }
-
     #[test]
     fn saving_over_unreadable_bytes_asks_first_and_only_once() {
         // Regression (#214): the save wrote U+FFFD in their place, even if nothing had
@@ -6262,18 +5694,6 @@ mod tests {
             writes(&update(&mut s, write_done(&third))),
             [("/t/a.txt", "o")]
         );
-    }
-
-    #[test]
-    fn a_file_does_not_open_in_a_blank_tab_that_is_being_saved() {
-        // Otherwise the tab would get the path of the blank file in the end.
-        let mut s = State::default();
-        let blank = s.active_doc().id;
-        let save = save_as(&mut s, blank, "/t/blank.txt");
-        load(&mut s, "/t/a.txt", "a");
-        update(&mut s, write_done(&save));
-        let titles: Vec<_> = s.docs.iter().map(Document::title).collect();
-        assert_eq!(titles, ["blank.txt", "a.txt"]);
     }
 
     /// What is outside of the core in the random test below: the user, the files, the drives

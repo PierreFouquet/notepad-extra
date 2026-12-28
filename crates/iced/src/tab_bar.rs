@@ -49,7 +49,6 @@ impl Shell {
         chrome: Chrome,
     ) -> Element<'a, Message> {
         let t = chrome.tokens;
-        let fg = if active { t.tab_active_fg } else { t.tab_fg };
         let strip = container(Space::new())
             .width(Fill)
             .height(Length::Fixed(2.0))
@@ -57,7 +56,7 @@ impl Shell {
         let body = container(
             row![
                 chrome
-                    .button(name, theme::tab_label(fg))
+                    .button(name, theme::tab_label(active, t))
                     .on_press(Message::TabSelected(i)),
                 chrome
                     .button("\u{00d7}", theme::tab_close(t))

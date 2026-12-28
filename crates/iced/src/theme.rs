@@ -290,7 +290,11 @@ pub fn segment_group(t: Tokens) -> impl Fn(&iced::Theme) -> container::Style {
 
 /// The name of a tab, which is a button that selects it. Only the text has a
 /// colour. The fill comes from [`tab_body`] behind it.
-pub fn tab_label(fg: Color) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+pub fn tab_label(
+    active: bool,
+    t: Tokens,
+) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    let fg = if active { t.tab_active_fg } else { t.tab_fg };
     move |_, _status| button::Style {
         border: Border {
             color: Color::TRANSPARENT,
@@ -662,8 +666,6 @@ mod tests {
     /// Text has a contrast of at least 4.5 to 1 with what is behind it, in both themes
     /// and in every state (`docs/design/app.md`). A new style with text, or a new fill
     /// behind text, needs a line here. Another value for a colour does not.
-    ///
-    /// Not here: text that gets its colour where it is drawn, such as that of a [`tab_label`].
     #[test]
     fn the_text_of_every_style_stands_out_from_its_background() {
         let any = &iced::Theme::Light; // our styles do not look at it
@@ -705,6 +707,8 @@ mod tests {
                     ("toggle, off", toggle(t, false)(any, status)),
                     ("danger", danger(t)(any, status)),
                     ("segment", segment(t, 0.0.into())(any, status)),
+                    ("tab_label, active", tab_label(true, t)(any, status)),
+                    ("tab_label", tab_label(false, t)(any, status)),
                     ("tab_close", tab_close(t)(any, status)),
                 ] {
                     let what = format!("{what}, {status:?}");

@@ -49,8 +49,8 @@ The app has a light and a dark look, and one button to change between them.
   `highlight::tests::theme_mode_changes_the_palette`.
 - No test: the wording of the button.
 - Text that can be read: `theme::tests::the_text_of_every_style_stands_out_from_its_background`, for
-  the editor with its line numbers, buttons, fields, dropdowns, cards, pills, the status bar and the
-  message for dropped files, and for selected text in the editor and in fields. For selected code, and
+  the editor with its line numbers, buttons, tabs, fields, dropdowns, cards, pills, the status bar and
+  the message for dropped files, and for selected text in the editor and in fields. For selected code, and
   for the selection itself in the editor:
   `theme::tests::a_selection_can_be_seen_and_code_on_it_can_be_read`.
 - Styles in one place: `theme::tests::every_style_is_written_in_this_file`,
@@ -62,7 +62,7 @@ The app has a light and a dark look, and one button to change between them.
 - No test: every part of the window follows the theme, and the controls from `chrome.rs` have its colours
   (ADR-0108).
 - No test: a selection in a text field is easy to see.
-- No test: the names of tabs and the labels in the controls bar can be read.
+- No test: the labels in the controls bar can be read.
 - First contact: `evals/themes.md`.
 
 ## Changes

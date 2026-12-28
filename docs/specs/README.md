@@ -19,7 +19,7 @@ written. If the behaviour changes, the change also edits the contract. A new are
 | [Encodings](encodings.md) | accepted | #157, #50, #59, #103, #126 |
 | [Find and replace](find-and-replace.md) | accepted | #157, #33, #97, #126, #128, #153, #165 |
 | [Highlighting](highlighting.md) | accepted | #157, #25, #32, #36, #97 |
-| [Keyboard shortcuts](keyboard-shortcuts.md) | accepted | #157, #39, #69, #97, #128 |
+| [Keyboard shortcuts](keyboard-shortcuts.md) | accepted | #157, #39, #69, #97, #128, #260 |
 | [Large files](large-files.md) | accepted | #157, #80, #102, #126, #148, #260 |
 | [Opening and saving files](open-and-save.md) | accepted | #157, #29, #31, #42, #51, #69, #92, #97, #102 |
 | [Packages](packages.md) | accepted | #157, #43, #44, #110, #124, #183, #184, #186, #188, #189, #190, #191, #193, #194, #195, #198, #200, #204, #572 |
@@ -32,7 +32,7 @@ written. If the behaviour changes, the change also edits the contract. A new are
 | [Tabs](tabs.md) | accepted | #157, #31, #42, #70, #92, #94, #97 |
 | [Tests](tests.md) | accepted | #157, #25, #27, #70, #80, #98, #126, #142, #203 |
 | [Text operations](text-operations.md) | accepted | #157, #54, #137, #153, #165 |
-| [Themes](themes.md) | accepted | #157, #36, #70 |
+| [Themes](themes.md) | accepted | #157, #36, #70, #260 |
 | [Toolbar and menus](toolbar-and-menus.md) | accepted | #157, #39, #54, #70, #169, #259 |
 | [Undo and redo](undo-and-redo.md) | accepted | #157, #30, #94, #126, #137 |
 | [Unsaved changes](unsaved-changes.md) | accepted | #157, #31, #69, #93, #97, #126, #140 |

@@ -21,6 +21,6 @@ On Linux:
 - **AppImage:** unpack the `.tar.gz` and open the AppImage inside.
 - **Bazzite, Silverblue and other read-only Fedora systems:** use the AppImage, because the `.rpm` does not install there the way it does on Fedora.
 
-You don't need the `source-of-appimage-…` files to use the app. They hold the source of a small program inside the AppImage, because the licence of one of its parts, libfuse, asks for that.
+You don't need `source-of-appimage-runtime-….tar` to use the app. It holds the source of the small program that starts the AppImage, because the licence of one of its parts, libfuse, asks for that.
 
 More in the [README](https://github.com/PierreFouquet/notepad-extra#installing).

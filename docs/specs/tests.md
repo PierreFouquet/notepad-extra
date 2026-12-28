@@ -51,7 +51,8 @@ A change has every kind that applies to it (ADR-0103):
 
 - `scripts/os-floors.sh`, `scripts/restart-unstarted-jobs.sh`, `scripts/planning-docs.sh`,
   `scripts/license-audit.sh`, `scripts/packaging-deps.sh`, `scripts/no-c-code.sh`,
-  `packaging/smoke-matrix.sh` and `packaging/try-again.sh` have a `--self-test`. It runs offline and tries the script's decisions on
+  `packaging/smoke-matrix.sh`, `packaging/try-again.sh` and `packaging/appimage/fetch.sh` have a
+  `--self-test`. It runs offline and tries the script's decisions on
   recorded or made-up input.
 
 ## Out of scope

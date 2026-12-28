@@ -272,4 +272,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0276](0276-what-the-file-of-third-party-licences-holds.md) | What the file of third-party licences holds | accepted |
 | [0277](0277-a-button-in-the-about-panel-shows-the-third-party-licences.md) | A button in the About panel shows the third-party licences | accepted |
 | [0278](0278-the-linux-app-keeps-kdes-blur-protocol.md) | The Linux app keeps KDE's blur protocol, which is LGPL only | accepted |
-| [0279](0279-the-source-of-the-appimage-runtime-is-on-the-release-page.md) | The source of the AppImage's runtime and libfuse is on the release page | accepted |
+| [0279](0279-the-source-of-the-appimage-runtime-is-on-the-release-page.md) | All the source of the AppImage's runtime is on the release page | accepted |

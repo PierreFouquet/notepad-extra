@@ -48,9 +48,8 @@ GitHub in the [spec for releases](releases.md).
   it. It uses the X11, Wayland, keyboard and font libraries that a desktop normally has.
 - The AppImage starts with a small program of the AppImage project, its runtime, which has libfuse
   linked into it. libfuse is under the LGPL-2.1, so the release page also offers the source of
-  libfuse, of squashfuse, which calls it, and of the runtime, as
-  `source-of-appimage-libfuse-<version>.tar.xz`, `source-of-appimage-squashfuse-<version>.tar.gz`
-  and `source-of-appimage-runtime-<version>.tar.gz`. If they cannot be fetched and checked, there is
+  everything in the runtime, with a script that builds it again, as one file,
+  `source-of-appimage-runtime-<release>.tar`. If its files cannot be fetched and checked, there is
   no AppImage (ADR-0279).
 - All three need glibc 2.35 or newer (ADR-0086).
 
@@ -114,8 +113,11 @@ GitHub in the [spec for releases](releases.md).
 - The man page: `tests::the_man_page_names_every_shortcut`.
 - Tools: `the_packaging_tools_are_installed_at_their_pinned_versions`.
 - The source next to the AppImage: `packaging/appimage/fetch.sh --self-test`. A wrong sum, or a
-  runtime that is built with another libfuse or squashfuse, gets no source. `packaging.yml` runs it
-  on every pull request, and the AppImage build, which checks the real files.
+  runtime that is built from a file that is not listed, gives no archive, and the same files give the
+  same bytes. `packaging.yml` runs it on every pull request, and the AppImage build, which checks the
+  real files.
+- No test: that the runtime can be built again from the archive. It is tried by hand, in a container,
+  when the runtime is raised.
 - No test: the upload of the source in `release.yml`, like the rest of the upload.
 - C runtime on Windows: `the_windows_exe_carries_its_own_c_runtime`.
 - Name and icon of the window: `window_settings_carry_the_desktop_entry_app_id`,
@@ -136,4 +138,4 @@ GitHub in the [spec for releases](releases.md).
 | #276 | The two Linux package tests take the window title, the pattern for a crash and the filter for Wayland lines from one file that both read, and a test fails if one of the four package tests no longer looks for what the app writes | accepted |
 | #205 | The test of the `.dmg` mounts and unmounts the image with `diskutil`, because macOS 27 deprecates `hdiutil` | accepted |
 | #591 | A failed Linux package test also prints the lines of the Wayland protocol, which say how far the app got | accepted |
-| #572 | The source of the AppImage's runtime, of the libfuse in it and of squashfuse, which calls libfuse, is on the release page next to the AppImage, because libfuse is under the LGPL. Without it there is no AppImage (ADR-0279) | accepted |
+| #572 | The source of everything in the AppImage's runtime is on the release page next to the AppImage, as one archive with a script that builds the runtime again, because it contains libfuse, which is under the LGPL. Without it there is no AppImage. Releases that are already out stay as they are (ADR-0279) | accepted |

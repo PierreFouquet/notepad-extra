@@ -288,6 +288,9 @@ decision to the user.
   `tests::an_announcement_stays_if_the_file_is_gone_before_the_check_ends`,
   `tests::a_save_after_the_look_ends_the_message_that_the_file_is_gone`.
 - Answers: `app::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
+  `app::tests::a_reload_announces_the_new_text_before_anything_else`,
+  `tests::buffer_sync::every_tabs_buffer_holds_its_documents_text`,
+  `tests::a_reload_puts_the_caret_at_the_start`,
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
   `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,
   `tests::a_file_that_arrives_after_its_tab_was_saved_under_another_name_is_ignored`,

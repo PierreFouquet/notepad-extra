@@ -25,5 +25,7 @@ The shell keeps one buffer per open tab, under the tab's id, and shows the activ
   that out by comparing the ids, and does no more.
 - A buffer is filled again only when the core replaced that tab's text. The core says so with an
   effect that names the tab, because a reload can finish after the user has moved to another one
-  (#143, #258).
+  (#143, #258). The shell could instead compare the number that a document keeps of its last load.
+  The effect was taken because a change that the core makes to a text already reaches the shell as
+  one (`ApplyEdit`, ADR-0004), and the buffers stay stored under the tab's id alone.
 - The text of every open tab stays laid out in memory, about 37 KB per line.

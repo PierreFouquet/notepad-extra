@@ -850,8 +850,8 @@ pub enum Effect {
     RevealRange { start: usize, end: usize },
     /// The core has put another text into document `id`, which was open before and so
     /// has an editor buffer (a reload or a reopen). The shell must build that buffer
-    /// again from the document's text (ADR-0041). This comes before all other effects
-    /// of the same message. A new document needs no such effect, because it has no
+    /// again from the document's text (ADR-0041). The document need not be the active
+    /// one (#143). This comes before all other effects of the same message. A new document needs no such effect, because it has no
     /// buffer yet.
     TextReplaced { id: TabId },
     /// The core has changed the text of document `id` (undo, redo, replace or a

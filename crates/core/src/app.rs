@@ -737,6 +737,12 @@ pub enum Effect {
     /// `start == end`, only the caret moves there, as for go to line. `start` can be
     /// behind `end`, for a selection that was made backwards.
     RevealRange { start: usize, end: usize },
+    /// The core has put another text into document `id`, which was open before and so
+    /// has an editor buffer (a reload or a reopen). The shell must build that buffer
+    /// again from the document's text (ADR-0041). The document need not be the active
+    /// one (#143). This comes before all other effects of the same message. A new
+    /// document needs no such effect, because it has no buffer yet.
+    TextReplaced { id: TabId },
     /// The core has changed the text of document `id` (undo, redo, replace or a
     /// text operation). The shell must make the same `edit` in that document's editor
     /// buffer (ADR-0252). `edit.at` is a byte offset in the text *before* the edit,
@@ -862,15 +868,15 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             // Only the path and the language stay (ADR-0065).
             let (eol, normalized) = EndOfLine::normalize(content);
             let is_saving = state.is_being_saved(id);
-            let mut error = None;
+            let mut fx = Vec::new();
             if let Some(doc) = state.doc_mut(id) {
                 doc.load(normalized, eol, encoding, lossy, disk);
                 doc.outdated = is_saving; // the file gets the text of that save
-                error = lossy_effect(doc);
+                fx.push(Effect::TextReplaced { id });
+                fx.extend(lossy_effect(doc));
             }
             resync_find_after_doc_change(state);
-            let mut fx = title_effect(state);
-            fx.extend(error);
+            fx.extend(title_effect(state));
             fx
         }
 
@@ -2838,6 +2844,30 @@ mod tests {
         load(&mut s, "/t/a.txt", "plain");
         let fx = update(&mut s, Message::ReopenAs("Not An Encoding".into()));
         assert!(fx.is_empty(), "an unknown label is a no-op");
+    }
+
+    #[test]
+    fn a_reload_announces_the_new_text_before_anything_else() {
+        // The shell builds the tab's buffer again only when it is told to (#258). The
+        // same text is announced too, so that the caret goes to the start as after any
+        // reload. A tab that is not there has no buffer.
+        let mut s = State::default();
+        load(&mut s, "/t/a.txt", "a");
+        let id = s.active_doc().id;
+        update(&mut s, Message::NewTab);
+        for text in ["b", "b"] {
+            let fx = update(&mut s, file_reloaded(id, text, None));
+            assert_eq!(fx.first(), Some(&Effect::TextReplaced { id }), "{fx:?}");
+            let again = fx[1..]
+                .iter()
+                .any(|e| matches!(e, Effect::TextReplaced { .. }));
+            assert!(!again, "{fx:?}");
+        }
+        let fx = update(&mut s, file_reloaded(TabId::MAX, "c", None));
+        assert!(
+            !fx.iter().any(|e| matches!(e, Effect::TextReplaced { .. })),
+            "{fx:?}"
+        );
     }
 
     #[test]
@@ -5514,14 +5544,15 @@ mod tests {
                 fx = update(&mut s, write_done(&fx));
             }
             let title = "a.txt".into();
-            assert_eq!(
-                fx,
-                [Effect::SetTitle {
-                    title,
-                    dirty: false
-                }],
-                "{what}"
-            );
+            let title = Effect::SetTitle {
+                title,
+                dirty: false,
+            };
+            let mut expected = vec![title];
+            if what == "loaded again" {
+                expected.insert(0, Effect::TextReplaced { id });
+            }
+            assert_eq!(fx, expected, "{what}");
             let doc = s.active_doc();
             let now = (doc.disk_status, doc.dirty());
             assert_eq!(now, (DiskStatus::InSync, false), "{what}");
@@ -9120,25 +9151,38 @@ mod tests {
 
     proptest! {
         /// The shell's editor buffers stay the same as the core's texts only if the
-        /// core announces every change that it makes itself (#137). It does not
-        /// announce typing, because that text comes from the editor, nor load and
-        /// reload, because the shell builds those buffers again. For any messages,
-        /// every other change to a document's text must come with one
-        /// [`Effect::ApplyEdit`] for that document, before any reveal, and its edit
-        /// must turn the old text into the new one. A document whose text did not
-        /// change must get no edit.
+        /// core announces every change that it makes itself (#137, #258). It does not
+        /// announce typing, because that text comes from the editor, nor a new
+        /// document, which has no buffer yet. For any messages, a reload of an open
+        /// document must come with one [`Effect::TextReplaced`] before all other
+        /// effects, and no other message may send one. Every other change to the text
+        /// of a document that stays must come with one [`Effect::ApplyEdit`], before
+        /// any reveal, and its edit must turn the old text into the new one. A
+        /// document whose text did not change must get no edit.
         #[test]
         fn every_core_rewrite_is_announced_as_the_exact_edit(seq in prop::collection::vec(arb_message(), 0..80)) {
             let mut s = State::default();
             for m in seq {
                 let before: Vec<(TabId, String)> =
                     s.docs.iter().map(|d| (d.id, d.content().to_string())).collect();
-                let rebuilt_by_the_shell = matches!(
-                    m,
-                    Message::Edited(_) | Message::FileLoaded { .. } | Message::FileReloaded { .. }
-                );
+                let typed = matches!(m, Message::Edited(_));
+                let reloaded = match m {
+                    Message::FileReloaded { id, .. } if before.iter().any(|(d, _)| *d == id) => Some(id),
+                    _ => None,
+                };
                 let fx = update(&mut s, m);
                 let edits = applied_edits(&fx);
+                let replaced: Vec<TabId> = fx
+                    .iter()
+                    .filter_map(|e| match e {
+                        Effect::TextReplaced { id } => Some(*id),
+                        _ => None,
+                    })
+                    .collect();
+                prop_assert_eq!(replaced, Vec::from_iter(reloaded), "the announced new texts");
+                if let Some(id) = reloaded {
+                    prop_assert_eq!(fx.first(), Some(&Effect::TextReplaced { id }));
+                }
                 if let Some(first_reveal) = fx.iter().position(|e| matches!(e, Effect::RevealRange { .. })) {
                     let edit_after_reveal = fx[first_reveal..]
                         .iter()
@@ -9148,9 +9192,9 @@ mod tests {
                 for (id, old) in &before {
                     let Some(doc) = s.docs.iter().find(|d| d.id == *id) else { continue };
                     let mine: Vec<_> = edits.iter().filter(|(e, _)| e == id).collect();
-                    if doc.content() == old {
-                        prop_assert!(mine.is_empty(), "an edit for an unchanged document");
-                    } else if !rebuilt_by_the_shell {
+                    if doc.content() == old || reloaded == Some(*id) {
+                        prop_assert!(mine.is_empty(), "an edit that the shell must not make");
+                    } else if !typed {
                         prop_assert_eq!(mine.len(), 1, "a rewrite with no edit for the shell");
                         prop_assert!(reveal(&fx).is_some(), "an edit with no place for the caret");
                         let mut replayed = old.clone();

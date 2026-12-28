@@ -21,6 +21,18 @@ fn regex_opts() -> SearchOptions {
     }
 }
 
+/// The file at `path` was read and holds `content`, as UTF-8 and without a byte that could
+/// not be read. There is no fingerprint.
+fn file_loaded(path: impl Into<PathBuf>, content: impl Into<String>) -> Message {
+    Message::FileLoaded {
+        path: path.into(),
+        content: content.into(),
+        encoding: FileEncoding::default(),
+        lossy: false,
+        disk: None,
+    }
+}
+
 /// The message that the file of an [`Effect::WriteFile`] is written.
 fn write_done(effect: Effect) -> Message {
     match effect {
@@ -47,13 +59,10 @@ fn hundreds_of_open_operations_stay_bounded() {
     for i in 0..500 {
         update(
             &mut s,
-            Message::FileLoaded {
-                path: PathBuf::from(format!("/tmp/file{i}.txt")),
-                content: format!("contents of file {i}\n"),
-                encoding: FileEncoding::default(),
-                lossy: false,
-                disk: None,
-            },
+            file_loaded(
+                format!("/tmp/file{i}.txt"),
+                format!("contents of file {i}\n"),
+            ),
         );
         assert!(!s.docs.is_empty());
         assert!(s.active < s.docs.len());
@@ -177,13 +186,7 @@ fn rapid_tab_switch_storm_stays_consistent() {
     for i in 0..200 {
         update(
             &mut s,
-            Message::FileLoaded {
-                path: PathBuf::from(format!("/tmp/tab{i}.txt")),
-                content: format!("content {i}\n"),
-                encoding: FileEncoding::default(),
-                lossy: false,
-                disk: None,
-            },
+            file_loaded(format!("/tmp/tab{i}.txt"), format!("content {i}\n")),
         );
     }
     assert_eq!(s.docs.len(), 200);
@@ -257,13 +260,7 @@ fn save_all_quit_across_many_tabs_exits_exactly_once() {
     for i in 0..n {
         update(
             &mut s,
-            Message::FileLoaded {
-                path: PathBuf::from(format!("/tmp/q{i}.txt")),
-                content: format!("base {i}\n"),
-                encoding: FileEncoding::default(),
-                lossy: false,
-                disk: None,
-            },
+            file_loaded(format!("/tmp/q{i}.txt"), format!("base {i}\n")),
         );
         update(&mut s, Message::Edited(format!("edit {i}"))); // the active tab is unsaved now
     }
@@ -302,16 +299,7 @@ fn many_large_tabs_are_retained_then_freed() {
     let mut s = State::default();
     let big = "lorem ipsum dolor sit amet\n".repeat(2000); // ~54 KB per tab
     for i in 0..250 {
-        update(
-            &mut s,
-            Message::FileLoaded {
-                path: PathBuf::from(format!("/tmp/big{i}.txt")),
-                content: big.clone(),
-                encoding: FileEncoding::default(),
-                lossy: false,
-                disk: None,
-            },
-        );
+        update(&mut s, file_loaded(format!("/tmp/big{i}.txt"), big.clone()));
     }
     assert_eq!(s.docs.len(), 250);
     for doc in &s.docs {
@@ -430,16 +418,7 @@ fn status_on_a_huge_single_line_stays_correct() {
     // the length + 1, and with the whole line selected, every character is counted.
     let mut s = State::default();
     let huge = "x".repeat(1_000_000);
-    update(
-        &mut s,
-        Message::FileLoaded {
-            path: PathBuf::from("/tmp/big.txt"),
-            content: huge.clone(),
-            encoding: FileEncoding::default(),
-            lossy: false,
-            disk: None,
-        },
-    );
+    update(&mut s, file_loaded("/tmp/big.txt", huge.clone()));
     let doc = s.active_doc();
     let end = doc.content().len();
     let st = status(doc, end, None);
@@ -458,16 +437,7 @@ fn status_on_a_million_line_document_stays_correct() {
     // so the caret at the end of the text is in line 1,000,001, column 1.
     let mut s = State::default();
     let content = "a\n".repeat(1_000_000);
-    update(
-        &mut s,
-        Message::FileLoaded {
-            path: PathBuf::from("/tmp/lines.txt"),
-            content,
-            encoding: FileEncoding::default(),
-            lossy: false,
-            disk: None,
-        },
-    );
+    update(&mut s, file_loaded("/tmp/lines.txt", content));
     let doc = s.active_doc();
     let st = status(doc, doc.content().len(), None);
     assert_eq!(st.lines, 1_000_001);
@@ -526,16 +496,7 @@ fn monotonic_zoom_to_each_extreme_settles_exactly_on_the_bound() {
 fn two_hundred_thousand_lines() -> State {
     let mut s = State::default();
     let content = "lorem ipsum dolor sit amet\n".repeat(200_000);
-    update(
-        &mut s,
-        Message::FileLoaded {
-            path: PathBuf::from("/tmp/big.txt"),
-            content: content.clone(),
-            encoding: FileEncoding::default(),
-            lossy: false,
-            disk: None,
-        },
-    );
+    update(&mut s, file_loaded("/tmp/big.txt", content.clone()));
     update(&mut s, Message::Edited(format!("{content}x")));
     assert!(s.active_doc().dirty());
     s

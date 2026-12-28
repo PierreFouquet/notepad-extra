@@ -4523,6 +4523,78 @@ mod tests {
         }
     }
 
+    /// What the app gets when the file at `path` has been read to open it.
+    pub(super) fn file_read(
+        path: impl Into<PathBuf>,
+        result: Result<(DiskMeta, Vec<u8>), String>,
+    ) -> Message {
+        let file = FileToRead::opening(path);
+        Message::FileRead { file, result }
+    }
+
+    /// The same when the file of the open tab `id` has been read again.
+    pub(super) fn file_read_again(
+        id: TabId,
+        path: impl Into<PathBuf>,
+        decode: core::Decode,
+        result: Result<(DiskMeta, Vec<u8>), String>,
+    ) -> Message {
+        let file = FileToRead {
+            tab: Some(id),
+            decode,
+            ..FileToRead::opening(path)
+        };
+        Message::FileRead { file, result }
+    }
+
+    /// Opens a file with this content in a tab, with the `FileRead` that the app would
+    /// send. The tab then has a fingerprint to compare a change on disk with, with the time
+    /// of the file at `path`, if there is one.
+    fn open_file(shell: &mut Shell, path: &str, content: &str) -> TabId {
+        let bytes = content.as_bytes().to_vec();
+        let disk = watch::fingerprint(Path::new(path), &bytes);
+        let _ = shell.update(file_read(path, Ok((disk, bytes))));
+        shell.core.active_doc().id
+    }
+
+    /// What the app gets when the write of `content` to `path` for document `id` is done,
+    /// as UTF-8. `result` is the fingerprint of the file after it, or why it was not
+    /// written.
+    fn file_saved(
+        id: TabId,
+        path: impl Into<PathBuf>,
+        content: impl Into<String>,
+        result: Result<DiskMeta, NotSaved>,
+    ) -> Message {
+        Message::Saved {
+            id,
+            path: path.into(),
+            content: content.into(),
+            encoding: core::FileEncoding::default(),
+            result,
+        }
+    }
+
+    /// Document `id` is saved to `path`, and nothing is edited in the meantime. `disk` is
+    /// the fingerprint of the file after that.
+    fn saved(shell: &mut Shell, id: TabId, path: &str, disk: DiskMeta) {
+        let path = PathBuf::from(path);
+        let _ = shell.update(Message::SavePicked {
+            id,
+            path: Some(path.clone()),
+        });
+        let doc = shell.core.docs.iter().find(|d| d.id == id);
+        let doc = doc.expect("an open document");
+        let (content, encoding) = (doc.content().to_string(), doc.encoding);
+        let _ = shell.update(Message::Saved {
+            id,
+            path,
+            content,
+            encoding,
+            result: Ok(disk),
+        });
+    }
+
     /// What a click on the `×` of the tab at `index` sends.
     pub(super) fn close_tab(shell: &Shell, index: usize) -> Message {
         Message::TabClosed(shell.core.docs[index].id)
@@ -4856,10 +4928,7 @@ mod tests {
     fn reverting_a_saved_doc_to_its_baseline_clears_the_dirty_dot() {
         let (mut shell, _) = Shell::new();
         // Load a saved file "hello" (no trailing newline), like opening from disk.
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/greeting.txt"),
-            result: read_as("hello"),
-        });
+        let _ = shell.update(file_read("/tmp/greeting.txt", read_as("hello")));
         assert!(!shell.core.active_doc().dirty(), "freshly loaded == clean");
         // Append "goodbye" then delete it again, ending back at "hello".
         let _ = shell.update(Message::Edit(text_editor::Action::Move(
@@ -5044,10 +5113,7 @@ mod tests {
     #[test]
     fn file_read_loads_content_into_the_active_editor() {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/hello.rs"),
-            result: read_as("fn main() {}\n"),
-        });
+        let _ = shell.update(file_read("/tmp/hello.rs", read_as("fn main() {}\n")));
         assert_eq!(shell.core.active_doc().title(), "hello.rs");
         assert_eq!(shell.core.active_doc().language(), "Rust");
         assert_eq!(shell.active_editor().text().trim_end(), "fn main() {}");
@@ -5063,10 +5129,10 @@ mod tests {
         // to hold exactly the core's text (#149).
         let (mut shell, _) = Shell::new();
         let text = "abc\u{2029}\u{5e9}\u{5dc}\u{5d5}\u{5dd}\nnext line\n";
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/abc\u{2029}\u{5e9}\u{5dc}\u{5d5}\u{5dd}.txt"),
-            result: read_as(text),
-        });
+        let _ = shell.update(file_read(
+            "/tmp/abc\u{2029}\u{5e9}\u{5dc}\u{5d5}\u{5dd}.txt",
+            read_as(text),
+        ));
         assert!(shell.error.is_none());
         assert_eq!(shell.core.active_doc().content(), text);
         assert_eq!(shell.active_editor().text(), text);
@@ -5076,10 +5142,7 @@ mod tests {
     #[test]
     fn a_failed_read_surfaces_an_error_without_touching_docs() {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/nope"),
-            result: Err("boom".to_string()),
-        });
+        let _ = shell.update(file_read("/tmp/nope", Err("boom".to_string())));
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.core.active_doc().title(), "Untitled");
         assert_eq!(shell.error.as_deref(), Some("boom"));
@@ -5091,10 +5154,7 @@ mod tests {
         // that Ln/Col and the rest are back. Only moving the caret leaves it open (#97
         // item 7).
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/nope"),
-            result: Err("boom".to_string()),
-        });
+        let _ = shell.update(file_read("/tmp/nope", Err("boom".to_string())));
         assert_eq!(shell.error.as_deref(), Some("boom"));
 
         // Moving the caret is no edit, so the banner has to stay.
@@ -5117,10 +5177,7 @@ mod tests {
         // The `×` closes the banner at once (#97 item 7), and leaves the text alone.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("keep me")));
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/nope"),
-            result: Err("boom".to_string()),
-        });
+        let _ = shell.update(file_read("/tmp/nope", Err("boom".to_string())));
         assert_eq!(shell.error.as_deref(), Some("boom"));
 
         let _ = shell.update(Message::DismissError);
@@ -5256,10 +5313,7 @@ mod tests {
     #[test]
     fn switching_tabs_swaps_the_editor_buffer() {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/a.txt"),
-            result: read_as("aaa"),
-        });
+        let _ = shell.update(file_read("/tmp/a.txt", read_as("aaa")));
         let _ = shell.update(Message::NewTab);
         let _ = shell.update(Message::Edit(paste("bbb")));
         assert_eq!(shell.active_editor().text().trim_end(), "bbb");
@@ -5406,13 +5460,12 @@ mod tests {
             choice: CloseChoice::Save,
         });
         let _ = shell.update(Message::Edit(paste("three ")));
-        let _ = shell.update(Message::Saved {
+        let _ = shell.update(file_saved(
             id,
-            path: PathBuf::from("/tmp/note.txt"),
+            PathBuf::from("/tmp/note.txt"),
             content,
-            encoding: core::FileEncoding::default(),
-            result: Ok(changed_meta()),
-        });
+            Ok(changed_meta()),
+        ));
         assert_eq!(shell.active_editor().text().trim_end(), "two three one");
         assert_eq!(shell.title, "\u{2022} note.txt — Notepad Extra");
         assert_eq!(shell.asks_to_close(), Some(id));
@@ -5427,13 +5480,12 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("three ")));
         let _ = shell.update(Message::Save);
         // The first write fails, and the second one really runs.
-        let failed = Message::Saved {
+        let failed = file_saved(
             id,
-            path: path.clone(),
-            content: "two hello".into(),
-            encoding: core::FileEncoding::default(),
-            result: Err(NotSaved::Failed("disk full".into())),
-        };
+            path.clone(),
+            "two hello",
+            Err(NotSaved::Failed("disk full".into())),
+        );
         update_and_finish(&mut shell, failed);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "two three hello");
         assert!(!shell.core.active_doc().dirty());
@@ -5467,13 +5519,7 @@ mod tests {
         let _ = shell.update(Message::Save);
         let _ = shell.update(Message::Edit(paste("two ")));
         let _ = shell.update(Message::Save);
-        let first = Message::Saved {
-            id,
-            path: pipe.clone(),
-            content: "one".into(),
-            encoding: core::FileEncoding::default(),
-            result: Ok(changed_meta()),
-        };
+        let first = file_saved(id, pipe.clone(), "one", Ok(changed_meta()));
         // This starts the second write, together with other work.
         let mut work = into_stream(shell.update(first)).expect("a file to write");
         let limit = std::time::Duration::from_secs(10);
@@ -5588,10 +5634,7 @@ mod tests {
     #[test]
     fn closing_a_clean_tab_removes_it_without_asking() {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/a.txt"),
-            result: read_as("aaa"),
-        }); // doc 0, clean
+        let _ = shell.update(file_read("/tmp/a.txt", read_as("aaa"))); // doc 0, clean
         let _ = shell.update(Message::NewTab); // doc 1, pristine blank, active
         let _ = shell.update(close_tab(&shell, 0)); // close the clean loaded tab
         assert_eq!(shell.core.docs.len(), 1);
@@ -5673,10 +5716,7 @@ mod tests {
     #[test]
     fn discarding_via_the_shell_removes_the_tab_and_resyncs_the_editor() {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/keep.txt"),
-            result: read_as("keep"),
-        }); // doc 0, clean
+        let _ = shell.update(file_read("/tmp/keep.txt", read_as("keep"))); // doc 0, clean
         let _ = shell.update(Message::NewTab); // doc 1, active
         let _ = shell.update(Message::Edit(paste("throwaway"))); // doc 1 dirty
         let id = shell.core.active_doc().id;
@@ -5696,10 +5736,7 @@ mod tests {
     #[test]
     fn saving_via_the_shell_closes_the_tab_after_the_write_lands() {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/doc.txt"),
-            result: read_as("orig"),
-        }); // doc 0, clean, titled
+        let _ = shell.update(file_read("/tmp/doc.txt", read_as("orig"))); // doc 0, clean, titled
         let _ = shell.update(Message::NewTab); // doc 1 (blank), active
         let _ = shell.update(Message::Edit(paste("second"))); // doc 1 content
         let _ = shell.update(Message::TabSelected(0)); // focus doc 0
@@ -5811,10 +5848,7 @@ mod tests {
         // 100 KB is far below the limit for the size, and no line is near the one for a
         // single line.
         assert!(big.len() < LARGE_FILE_BYTES);
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/huge.log"),
-            result: read_as(big),
-        });
+        let _ = shell.update(file_read("/tmp/huge.log", read_as(big)));
         // The file waits for the answer. Nothing is loaded or shaped.
         let pending = *shell
             .asks_to_load()
@@ -5839,10 +5873,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let wide = lines_of(40_000, 256);
         assert!(wide.len() >= LARGE_FILE_BYTES && wide.len() < 2 * LARGE_FILE_BYTES);
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/wide.csv"),
-            result: read_as(wide),
-        });
+        let _ = shell.update(file_read("/tmp/wide.csv", read_as(wide)));
         let pending = *shell
             .asks_to_load()
             .first()
@@ -5870,10 +5901,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let long = "a".repeat(LARGE_FILE_LINE_BYTES);
         assert!(long.len() < LARGE_FILE_BYTES);
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/oneline.txt"),
-            result: read_as(long),
-        });
+        let _ = shell.update(file_read("/tmp/oneline.txt", read_as(long)));
         let pending = *shell
             .asks_to_load()
             .first()
@@ -5938,10 +5966,10 @@ mod tests {
     #[test]
     fn an_ordinary_file_opens_without_asking() {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/small.txt"),
-            result: read_as("just a few lines\nnothing huge\n"),
-        });
+        let _ = shell.update(file_read(
+            "/tmp/small.txt",
+            read_as("just a few lines\nnothing huge\n"),
+        ));
         assert!(
             shell.asks_to_load().is_empty(),
             "no prompt for a small file"
@@ -6011,7 +6039,10 @@ mod tests {
         // (#210). `/dev/null` is no normal file either, but reading it ends at once. So
         // this fails without the check, where a pipe would hang the test.
         let (mut shell, _) = Shell::new();
-        read_gated(&mut shell, "/dev/null", "a".repeat(LARGE_FILE_LINE_BYTES));
+        let _ = shell.update(file_read(
+            "/dev/null",
+            read_as("a".repeat(LARGE_FILE_LINE_BYTES)),
+        ));
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
         assert!(shell.asks_to_load().is_empty());
         assert!(shell.error.is_some(), "the error is shown");
@@ -6063,15 +6094,6 @@ mod tests {
         );
     }
 
-    /// Reads a file at `path` that is over a limit, with the text `big`. The text is
-    /// only counted and never shaped, unless the test then opens the file.
-    fn read_gated(shell: &mut Shell, path: &str, big: String) {
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening(path),
-            result: read_as(big),
-        });
-    }
-
     /// Opens a file called `name` in `dir` that is over the limit for a single line, as
     /// far as the question. One long line loads quickly, so a test can say yes to it.
     fn ask_about_long_line(shell: &mut Shell, dir: &Path, name: &str) -> PathBuf {
@@ -6102,7 +6124,10 @@ mod tests {
         // would neither open nor be mentioned (#148).
         let dir = tempfile::tempdir().expect("tempdir");
         let (mut shell, _) = Shell::new();
-        read_gated(&mut shell, "/tmp/many.log", "x\n".repeat(LARGE_FILE_LINES));
+        let _ = shell.update(file_read(
+            "/tmp/many.log",
+            read_as("x\n".repeat(LARGE_FILE_LINES)),
+        ));
         let wide = ask_about_long_line(&mut shell, dir.path(), "wide.txt");
         assert_eq!(queued(&shell), [Path::new("/tmp/many.log"), &wide]);
 
@@ -6124,7 +6149,10 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let (mut shell, _) = Shell::new();
         ask_about_long_line(&mut shell, dir.path(), "wide.txt");
-        read_gated(&mut shell, "/tmp/many.log", "x\n".repeat(LARGE_FILE_LINES));
+        let _ = shell.update(file_read(
+            "/tmp/many.log",
+            read_as("x\n".repeat(LARGE_FILE_LINES)),
+        ));
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
         assert_eq!(shell.core.active_doc().title(), "wide.txt");
         assert_eq!(
@@ -6185,7 +6213,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let mac = "abcdefghijk\r".repeat(LARGE_FILE_LINES);
         assert_eq!(mac.len(), 600_000);
-        read_gated(&mut shell, "/tmp/mac.txt", mac);
+        let _ = shell.update(file_read("/tmp/mac.txt", read_as(mac)));
         let pending = *shell.asks_to_load().first().expect("gated");
         assert_eq!(pending.scan.unwrap().lines, LARGE_FILE_LINES);
         assert_eq!(
@@ -6206,7 +6234,7 @@ mod tests {
         // see (#148).
         let (mut shell, _) = Shell::new();
         let mac = "abcdefghijk\r".repeat(45_000);
-        read_gated(&mut shell, "/tmp/mac.txt", mac);
+        let _ = shell.update(file_read("/tmp/mac.txt", read_as(mac)));
         let pending = *shell.asks_to_load().first().expect("gated");
         assert_eq!(pending.scan.unwrap().lines, 45_000);
         assert!(pending.scan.unwrap().cr_joined);
@@ -6300,11 +6328,10 @@ mod tests {
         // prompt begins with the size, but it also has to name the line endings,
         // because they are what makes every key press slow.
         let (mut shell, _) = Shell::new();
-        read_gated(
-            &mut shell,
+        let _ = shell.update(file_read(
             "/tmp/mac.txt",
-            format!("{}\r", "a".repeat(199)).repeat(42_000),
-        );
+            read_as(format!("{}\r", "a".repeat(199)).repeat(42_000)),
+        ));
         let pending = *shell.asks_to_load().first().expect("gated");
         assert_eq!(pending.scan.unwrap().lines, 42_000);
         assert_eq!(
@@ -6518,13 +6545,7 @@ mod tests {
                 drop_file(&mut shell, &small);
                 &small
             };
-            let done = Message::Saved {
-                id,
-                path: slow.clone(),
-                content: "edited orig".into(),
-                encoding: core::FileEncoding::default(),
-                result: Ok(changed_meta()),
-            };
+            let done = file_saved(id, slow.clone(), "edited orig", Ok(changed_meta()));
             assert!(!update_and_finish(&mut shell, done), "the app stays open");
             assert_eq!(shell.core.active_doc().path.as_ref(), Some(opened));
         }
@@ -6691,10 +6712,7 @@ mod tests {
     /// and is to write `replacement` in its place.
     fn shell_to_replace(text: &str, query: &str, replacement: &str) -> Shell {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/replace.txt"),
-            result: read_as(text),
-        });
+        let _ = shell.update(file_read("/tmp/replace.txt", read_as(text)));
         let _ = shell.update(Message::ToggleFind);
         let _ = shell.update(Message::FindQueryChanged(query.into()));
         let _ = shell.update(Message::ReplaceQueryChanged(replacement.into()));
@@ -7128,10 +7146,7 @@ mod tests {
     #[test]
     fn status_reflects_language_eol_and_encoding_after_load() {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/x.rs"),
-            result: read_as("fn main() {}\r\nok\r\n"),
-        });
+        let _ = shell.update(file_read("/tmp/x.rs", read_as("fn main() {}\r\nok\r\n")));
         let s = shell.status();
         assert_eq!(s.language, "Rust");
         assert_eq!(s.eol, "CRLF");
@@ -7145,10 +7160,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         // "hi" as UTF-16 LE with a byte-order mark.
         let bytes = vec![0xFF, 0xFE, b'h', 0x00, b'i', 0x00];
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/u16.txt"),
-            result: read_as(bytes),
-        });
+        let _ = shell.update(file_read("/tmp/u16.txt", read_as(bytes)));
         assert_eq!(shell.core.active_doc().content(), "hi");
         assert_eq!(shell.status().encoding, "UTF-16 LE");
         assert!(shell.error.is_none());
@@ -7161,10 +7173,7 @@ mod tests {
         // UTF-8. The file still has to open, without an error and not as a hex dump
         // (#59).
         let bytes = vec![b'i', b't', 0x92, b's'];
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/win.txt"),
-            result: read_as(bytes),
-        });
+        let _ = shell.update(file_read("/tmp/win.txt", read_as(bytes)));
         assert!(
             shell.error.is_none(),
             "a non-UTF-8 file opens, never errors"
@@ -7329,10 +7338,10 @@ mod tests {
     /// three.
     fn shell_with_cr_file() -> Shell {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/classic-mac.txt"),
-            result: read_as(b"one\rtwo\rthree"),
-        });
+        let _ = shell.update(file_read(
+            "/tmp/classic-mac.txt",
+            read_as(b"one\rtwo\rthree"),
+        ));
         assert_eq!(shell.active_editor().line_count(), 3);
         shell
     }
@@ -7437,10 +7446,7 @@ mod tests {
         for text in [lf.to_string(), lf.replace('\n', "\r")] {
             for (select, changed) in CLICK_SELECTIONS.into_iter().zip(["FIVE", "FOUR FIVE"]) {
                 let (mut shell, _) = Shell::new();
-                let _ = shell.update(Message::FileRead {
-                    file: FileToRead::opening("/tmp/words.txt"),
-                    result: read_as(text.clone()),
-                });
+                let _ = shell.update(file_read("/tmp/words.txt", read_as(text.clone())));
                 shell.active_editor_mut().move_to(Cursor {
                     position: Position { line: 1, column: 7 },
                     selection: None,
@@ -7559,10 +7565,10 @@ mod tests {
             ] {
                 let before = before.replace('\n', ending);
                 let (mut shell, _) = Shell::new();
-                let _ = shell.update(Message::FileRead {
-                    file: FileToRead::opening("/tmp/lines.txt"),
-                    result: read_as(before.replace('|', "")),
-                });
+                let _ = shell.update(file_read(
+                    "/tmp/lines.txt",
+                    read_as(before.replace('|', "")),
+                ));
                 let editor = shell.active_editor_mut();
                 let (position, _) = editor.position_of(before.find('|').unwrap());
                 editor.move_to(Cursor {
@@ -7734,10 +7740,7 @@ mod tests {
         let text: String = (0..10_000).map(|i| format!("line number {i}\n")).collect();
         let (mut shell, _) = Shell::new();
         let started = std::time::Instant::now();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/ten-thousand.txt"),
-            result: read_as(text),
-        });
+        let _ = shell.update(file_read("/tmp/ten-thousand.txt", read_as(text)));
         let loading = started.elapsed();
         let _ = shell.update(Message::Edit(paste("edited ")));
         let rounds = (0..10).map(|_| {
@@ -7944,18 +7947,13 @@ mod tests {
 
     /// The result of a reload (if `disk`) or a reopen for tab `id`, whose file is at
     /// `path`, as the reading in the background delivers it.
-    fn reload_result(path: &str, id: TabId, bytes: &str, disk: bool) -> Message {
-        let file = FileToRead {
-            path: PathBuf::from(path),
-            tab: Some(id),
-            decode: if disk {
-                core::Decode::Keep(core::FileEncoding::default())
-            } else {
-                core::Decode::Strict(core::FileEncoding::default())
-            },
+    fn reload_result(id: TabId, path: &str, bytes: &str, disk: bool) -> Message {
+        let decode = if disk {
+            core::Decode::Keep(core::FileEncoding::default())
+        } else {
+            core::Decode::Strict(core::FileEncoding::default())
         };
-        let result = read_as(bytes);
-        Message::FileRead { file, result }
+        file_read_again(id, path, decode, read_as(bytes))
     }
 
     #[test]
@@ -7967,17 +7965,13 @@ mod tests {
         // that old text to the core and undo the reload without telling anyone.
         for disk in [true, false] {
             let (mut shell, _) = Shell::new();
-            let _ = shell.update(Message::FileRead {
-                file: FileToRead::opening("/tmp/a.txt"),
-                result: read_as(b"old a"),
-            });
-            let a = shell.core.active_doc().id;
+            let a = open_file(&mut shell, "/tmp/a.txt", "old a");
             let _ = shell.update(Message::NewTab);
             let _ = shell.update(Message::Edit(paste("bbb\nccc")));
             let b_caret = shell.active_editor().cursor().position;
             assert_eq!((b_caret.line, b_caret.column), (1, 3));
 
-            let _ = shell.update(reload_result("/tmp/a.txt", a, "new a", disk));
+            let _ = shell.update(reload_result(a, "/tmp/a.txt", "new a", disk));
             assert_eq!(shell.core.docs[0].content(), "new a", "disk = {disk}");
             // Without a fingerprint, the next change to the file would go unnoticed.
             assert!(shell.core.docs[0].disk_meta().is_some(), "disk = {disk}");
@@ -8006,18 +8000,14 @@ mod tests {
         // The tab was closed before its file arrived. The file is ignored, and no buffer
         // is built for it or in place of another.
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/a.txt"),
-            result: read_as(b"a"),
-        });
-        let a = shell.core.active_doc().id;
+        let a = open_file(&mut shell, "/tmp/a.txt", "a");
         let _ = shell.update(Message::NewTab);
         let _ = shell.update(Message::Edit(paste("b")));
         let _ = shell.update(close_tab(&shell, 0));
         assert_eq!(shell.core.docs.len(), 1);
         let caret = shell.active_editor().cursor().position;
         assert_eq!((caret.line, caret.column), (0, 1));
-        let _ = shell.update(reload_result("/tmp/a.txt", a, "late", true));
+        let _ = shell.update(reload_result(a, "/tmp/a.txt", "late", true));
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.active_editor().text(), "b");
         let after = shell.active_editor().cursor().position;
@@ -8037,7 +8027,7 @@ mod tests {
         let id = open_file(&mut shell, path, "small");
         let _ = shell.update(Message::NewTab);
         let big = "a".repeat(LARGE_FILE_LINE_BYTES);
-        let _ = shell.update(reload_result(path, id, &big, disk));
+        let _ = shell.update(reload_result(id, path, &big, disk));
         (shell, id)
     }
 
@@ -8080,11 +8070,10 @@ mod tests {
         for path in ["/tmp/grown.log", "/tmp/other.log"] {
             let (mut shell, id) = asking_to_load_again("/tmp/grown.log", true);
             let question = front_id(&shell);
-            read_gated(
-                &mut shell,
+            let _ = shell.update(file_read(
                 "/tmp/new.log",
-                "b".repeat(LARGE_FILE_LINE_BYTES),
-            );
+                read_as("b".repeat(LARGE_FILE_LINE_BYTES)),
+            ));
             let _ = shell.update(Message::TabSelected(0));
             let _ = shell.update(Message::Edit(paste("mine ")));
             saved(&mut shell, id, path, changed_meta());
@@ -8107,7 +8096,7 @@ mod tests {
         let id = open_file(&mut shell, "/tmp/a.txt", "mine");
         saved(&mut shell, id, "/tmp/b.txt", changed_meta());
         for text in ["old".to_string(), "a".repeat(LARGE_FILE_LINE_BYTES)] {
-            let _ = shell.update(reload_result("/tmp/a.txt", id, &text, true));
+            let _ = shell.update(reload_result(id, "/tmp/a.txt", &text, true));
             assert!(shell.asks_to_load().is_empty());
             assert_eq!(shell.core.active_doc().content(), "mine");
         }
@@ -8127,7 +8116,7 @@ mod tests {
         let _ = shell.update(Message::Save);
         assert_eq!(shell.asks_to_overwrite(), Some(id));
 
-        let _ = shell.update(reload_result("/tmp/other.txt", other, "newer", true));
+        let _ = shell.update(reload_result(other, "/tmp/other.txt", "newer", true));
         assert!(shell.asks_to_overwrite().is_some(), "that was another tab");
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
         assert!(shell.asks_to_overwrite().is_none());
@@ -8137,11 +8126,10 @@ mod tests {
     fn a_question_about_loading_again_goes_when_its_tab_has_no_use_for_it() {
         // Closing the tab.
         let (mut shell, _) = asking_to_load_again("/tmp/grown.log", true);
-        read_gated(
-            &mut shell,
+        let _ = shell.update(file_read(
             "/tmp/new.log",
-            "b".repeat(LARGE_FILE_LINE_BYTES),
-        );
+            read_as("b".repeat(LARGE_FILE_LINE_BYTES)),
+        ));
         let _ = shell.update(close_tab(&shell, 0));
         assert_eq!(
             queued(&shell),
@@ -8154,22 +8142,20 @@ mod tests {
         let (mut shell, id) = asking_to_load_again("/tmp/grown.log", false);
         let old = front_id(&shell);
         let big = "b".repeat(LARGE_FILE_LINE_BYTES);
-        let _ = shell.update(reload_result("/tmp/grown.log", id, &big, false));
+        let _ = shell.update(reload_result(id, "/tmp/grown.log", &big, false));
         assert_eq!(shell.asks_to_load().len(), 1);
         assert_ne!(front_id(&shell), old);
-        let _ = shell.update(reload_result("/tmp/grown.log", id, "cut", true));
+        let _ = shell.update(reload_result(id, "/tmp/grown.log", "cut", true));
         assert!(shell.asks_to_load().is_empty());
         assert_eq!(shell.core.docs[0].content(), "cut");
 
         let (mut shell, id) = asking_to_load_again("/tmp/grown.log", false);
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead {
-                tab: Some(id),
-                decode: core::Decode::Keep(core::FileEncoding::default()),
-                ..FileToRead::opening("/tmp/grown.log")
-            },
-            result: Err("gone".to_string()),
-        });
+        let _ = shell.update(file_read_again(
+            id,
+            "/tmp/grown.log",
+            core::Decode::Keep(core::FileEncoding::default()),
+            Err("gone".to_string()),
+        ));
         assert!(shell.asks_to_load().is_empty());
         assert_eq!(shell.error.as_deref(), Some("gone"));
     }
@@ -8304,7 +8290,10 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("cafe.txt");
         let mut shell = edited_file(&path, b"caf\xe9");
-        read_gated(&mut shell, "/tmp/many.log", "x\n".repeat(LARGE_FILE_LINES));
+        let _ = shell.update(file_read(
+            "/tmp/many.log",
+            read_as("x\n".repeat(LARGE_FILE_LINES)),
+        ));
         // The second pick takes the place of the first.
         for encoding in ["ISO-8859-2", "ISO-8859-15"] {
             update_and_finish(&mut shell, Message::ReopenAs(encoding.to_string()));
@@ -8318,23 +8307,17 @@ mod tests {
     #[test]
     fn reloading_bytes_invalid_in_the_chosen_encoding_is_blocked() {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/x.txt"),
-            result: read_as("plain"),
-        });
-        let id = shell.core.active_doc().id;
+        let id = open_file(&mut shell, "/tmp/x.txt", "plain");
         // A reopen as UTF-16 LE with an odd number of bytes, which cannot be valid.
         // They are refused, so the banner says so and the buffer stays as it is. A save
         // that would lose characters is stopped in the same way.
         let utf_16 = core::FileEncoding::from_label("UTF-16 LE").unwrap();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead {
-                tab: Some(id),
-                decode: core::Decode::Strict(utf_16),
-                ..FileToRead::opening("/tmp/x.txt")
-            },
-            result: read_as(vec![0x00, 0x01, 0x02]),
-        });
+        let _ = shell.update(file_read_again(
+            id,
+            "/tmp/x.txt",
+            core::Decode::Strict(utf_16),
+            read_as(vec![0x00, 0x01, 0x02]),
+        ));
         assert!(
             shell.error.is_some(),
             "a non-decodable reopen is blocked with an error"
@@ -8377,10 +8360,7 @@ mod tests {
     #[test]
     fn set_language_message_pins_then_reverts_and_status_follows() {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/x.rs"),
-            result: read_as("fn main() {}\n"),
-        });
+        let _ = shell.update(file_read("/tmp/x.rs", read_as("fn main() {}\n")));
         assert_eq!(shell.status().language, "Rust"); // auto-detected
 
         let _ = shell.update(Message::SetLanguage("Python".to_string()));
@@ -8407,10 +8387,10 @@ mod tests {
 
         // For a file that is opened, the picker shows the detected language without any
         // choice by the user.
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/Cargo.toml"),
-            result: read_as("[package]\nname = \"x\"\n"),
-        });
+        let _ = shell.update(file_read(
+            "/tmp/Cargo.toml",
+            read_as("[package]\nname = \"x\"\n"),
+        ));
         assert_eq!(shell.core.active_doc().manual_lang, None, "still on auto");
         assert_eq!(
             shell.language_picker_selection(),
@@ -8437,10 +8417,7 @@ mod tests {
         let base = shell.repaint_nudge;
 
         // Opening a file counts.
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/x.rs"),
-            result: read_as("fn main() {}\n"),
-        });
+        let _ = shell.update(file_read("/tmp/x.rs", read_as("fn main() {}\n")));
         assert_ne!(shell.repaint_nudge, base, "opening a file must count");
         let after_open = shell.repaint_nudge;
 
@@ -8508,10 +8485,7 @@ mod tests {
     #[test]
     fn plain_text_selection_disables_highlighting_label() {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/x.rs"),
-            result: read_as("fn main() {}\n"),
-        });
+        let _ = shell.update(file_read("/tmp/x.rs", read_as("fn main() {}\n")));
         let _ = shell.update(Message::SetLanguage(notepad_syntax::PLAIN_TEXT.to_string()));
         assert_eq!(shell.core.active_doc().language(), "Plain Text");
     }
@@ -8519,10 +8493,7 @@ mod tests {
     #[test]
     fn selecting_a_group_header_is_inert() {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/x.rs"),
-            result: read_as("code"),
-        });
+        let _ = shell.update(file_read("/tmp/x.rs", read_as("code")));
         let _ = shell.update(Message::SetLanguage("Python".into()));
         let _ = shell.update(Message::SetLanguage(group_header("Popular")));
         assert_eq!(
@@ -9136,10 +9107,7 @@ mod tests {
             ] {
                 std::fs::write(&path, file).expect("seed the file");
                 let (mut shell, _) = Shell::new();
-                let _ = shell.update(Message::FileRead {
-                    file: FileToRead::opening(path.clone()),
-                    result: read_as(file),
-                });
+                let _ = shell.update(file_read(path.clone(), read_as(file)));
                 let _ = shell.update(message.clone());
                 assert_eq!(save(&mut shell, &path), saved, "{message:?} into {file:?}");
             }
@@ -9743,10 +9711,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("a.txt");
         // The last one was dropped twice, and the second read is done after the change.
-        let read_before = Message::FileRead {
-            file: FileToRead::opening(path.clone()),
-            result: read_as(b"old"),
-        };
+        let read_before = file_read(path.clone(), read_as(b"old"));
         for message in [
             Message::FileDropped(path.clone()),
             Message::OpenPicked(Some(path.clone())),
@@ -9893,7 +9858,7 @@ mod tests {
         // Neither has a real path any more, and that does not make them one file.
         let (mut shell, _) = Shell::new();
         for path in ["/nowhere/a.txt", "/nowhere/b.txt"] {
-            read_gated(&mut shell, path, "a".repeat(LARGE_FILE_LINE_BYTES));
+            let _ = shell.update(file_read(path, read_as("a".repeat(LARGE_FILE_LINE_BYTES))));
         }
         assert_eq!(shell.asks_to_load().len(), 2);
     }
@@ -9935,10 +9900,7 @@ mod tests {
         assert_eq!(shell.core.active_doc().id, id, "its tab is the active one");
         assert_eq!(shell.error, None);
         // If it was being read a second time, the failure changes nothing in the tab.
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening(gone),
-            result: core::io::read_file_bytes(gone),
-        });
+        let _ = shell.update(file_read(gone, core::io::read_file_bytes(gone)));
         assert_eq!(shell.core.docs.len(), 2);
         assert_eq!(shell.core.active_doc().content(), "text");
     }
@@ -10722,38 +10684,6 @@ mod tests {
 
     // ---- External-change watch (#51) ----
 
-    /// Opens a file with this content in a tab, with the `FileRead` that the app would
-    /// send. The tab then has a fingerprint to compare a change on disk with, with the time
-    /// of the file at `path`, if there is one.
-    fn open_file(shell: &mut Shell, path: &str, content: &str) -> TabId {
-        let bytes = content.as_bytes().to_vec();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening(path),
-            result: Ok((watch::fingerprint(Path::new(path), &bytes), bytes)),
-        });
-        shell.core.active_doc().id
-    }
-
-    /// Document `id` is saved to `path`, and nothing is edited in the meantime. `disk` is
-    /// the fingerprint of the file after that.
-    fn saved(shell: &mut Shell, id: TabId, path: &str, disk: DiskMeta) {
-        let path = PathBuf::from(path);
-        let _ = shell.update(Message::SavePicked {
-            id,
-            path: Some(path.clone()),
-        });
-        let doc = shell.core.docs.iter().find(|d| d.id == id);
-        let doc = doc.expect("an open document");
-        let (content, encoding) = (doc.content().to_string(), doc.encoding);
-        let _ = shell.update(Message::Saved {
-            id,
-            path,
-            content,
-            encoding,
-            result: Ok(disk),
-        });
-    }
-
     /// A fingerprint for a file that another program has changed. It is different from
     /// any that [`open_file`] leaves.
     fn changed_meta() -> DiskMeta {
@@ -11053,7 +10983,9 @@ mod tests {
             let (mut shell, _) = Shell::new();
             let id = open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "old");
             let encoding = shell.core.active_doc().encoding;
-            let text = "new".to_string();
+            // Not as long as "old". Both writes can get the same time, and then only the length
+            // tells them apart (#583).
+            let text = "newer".to_string();
             let _ = shell.update(Message::SavePicked {
                 id,
                 path: Some(path.clone()),
@@ -11120,24 +11052,17 @@ mod tests {
 
     /// The write of document `id` is done, and it was this `text`.
     fn written_as(shell: &mut Shell, id: TabId, text: &str) {
-        let _ = shell.update(Message::Saved {
-            id,
-            path: path_of(shell, id),
-            content: text.into(),
-            encoding: core::FileEncoding::default(),
-            result: Ok(changed_meta()),
-        });
+        let _ = shell.update(file_saved(id, path_of(shell, id), text, Ok(changed_meta())));
     }
 
     /// The write of document `id` has failed.
     fn write_failed(shell: &mut Shell, id: TabId) {
-        let _ = shell.update(Message::Saved {
+        let _ = shell.update(file_saved(
             id,
-            path: path_of(shell, id),
-            content: String::new(),
-            encoding: core::FileEncoding::default(),
-            result: Err(NotSaved::Failed("disk full".into())),
-        });
+            path_of(shell, id),
+            String::new(),
+            Err(NotSaved::Failed("disk full".into())),
+        ));
     }
 
     fn is_open(shell: &Shell, id: TabId) -> bool {
@@ -11233,13 +11158,7 @@ mod tests {
             let _ = shell.update(Message::Save);
             check_file(&mut shell, &path);
             assert_eq!(status(&shell), DiskStatus::InSync);
-            let done = Message::Saved {
-                id,
-                path,
-                content: "one".into(),
-                encoding: core::FileEncoding::default(),
-                result,
-            };
+            let done = file_saved(id, path, "one", result);
             update_and_finish(&mut shell, done);
             assert_eq!(
                 status(&shell),
@@ -11265,16 +11184,15 @@ mod tests {
                     path: Some(path.clone()),
                 });
                 std::fs::write(path, on_disk).expect("a file");
-                let done = Message::Saved {
+                let done = file_saved(
                     id,
-                    path: path.clone(),
-                    content: "one".into(),
-                    encoding: core::FileEncoding::default(),
-                    result: Ok(DiskMeta {
+                    path.clone(),
+                    "one",
+                    Ok(DiskMeta {
                         modified: None,
                         ..watch::fingerprint(path, b"one")
                     }),
-                };
+                );
                 update_and_finish(&mut shell, done);
                 assert_eq!(offers_reload(&shell), is_change);
             }
@@ -11294,13 +11212,7 @@ mod tests {
         let id = open_file(&mut shell, path.to_str().unwrap(), "one");
         let _ = shell.update(Message::Save);
         let _ = shell.update(Message::QuitRequested);
-        let task = shell.update(Message::Saved {
-            id,
-            path,
-            content: "one".into(),
-            encoding: core::FileEncoding::default(),
-            result: Ok(changed_meta()),
-        });
+        let task = shell.update(file_saved(id, path, "one", Ok(changed_meta())));
         let mut work = into_stream(task).expect("a window to close");
         assert!(matches!(block_on(work.next()), Some(Action::Window(_))));
         let look = block_on(work.next());
@@ -11568,10 +11480,7 @@ mod tests {
 
     /// Opens a file with a BOM and a byte that is not valid UTF-8 (#214).
     fn open_unreadable(shell: &mut Shell, path: &str) -> TabId {
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening(path),
-            result: read_as(b"\xEF\xBB\xBFa\xFFb\n"),
-        });
+        let _ = shell.update(file_read(path, read_as(b"\xEF\xBB\xBFa\xFFb\n")));
         shell.core.active_doc().id
     }
 
@@ -11637,7 +11546,7 @@ mod tests {
         assert_eq!(task.units(), 1, "one answer is enough");
         written(&mut shell, id);
         // Only the change on disk is left when all bytes could be read.
-        let _ = shell.update(reload_result("/tmp/old.txt", id, "ab", true));
+        let _ = shell.update(reload_result(id, "/tmp/old.txt", "ab", true));
         checked(&mut shell, id, Some(changed_meta()));
         let _ = shell.update(Message::Save);
         assert!(shows(
@@ -11665,7 +11574,7 @@ mod tests {
                 // Another file that is read does not matter.
                 open_file(&mut shell, "/tmp/other.txt", "other");
                 assert_eq!(overwrite_question(&shell), Some(id), "{step}");
-                let _ = shell.update(reload_result(path, id, "all of it", disk));
+                let _ = shell.update(reload_result(id, path, "all of it", disk));
                 if !disk {
                     // "Reopen as…" asks first, because of the unsaved changes (#212).
                     assert_eq!(shell.questions.len(), 2, "{step}");
@@ -11686,7 +11595,7 @@ mod tests {
         let id = open_unreadable(&mut shell, "/tmp/old.txt");
         let _ = shell.update(Message::Save);
         for disk in [true, false] {
-            let _ = shell.update(reload_result("/tmp/other.txt", other, "other again", disk));
+            let _ = shell.update(reload_result(other, "/tmp/other.txt", "other again", disk));
             assert_eq!(overwrite_question(&shell), Some(id), "disk = {disk}");
         }
     }
@@ -11696,14 +11605,13 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let id = open_unreadable(&mut shell, "/tmp/old.txt");
         let _ = shell.update(Message::Save);
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead {
-                path: "/tmp/old.txt".into(),
-                tab: Some(id),
-                decode: core::Decode::Strict(core::FileEncoding::default()),
-            },
-            result: read_as(b"a\xFFb"),
-        });
+        let strict = core::Decode::Strict(core::FileEncoding::default());
+        let _ = shell.update(file_read_again(
+            id,
+            "/tmp/old.txt",
+            strict,
+            read_as(b"a\xFFb"),
+        ));
         assert!(shell.error.is_some());
         assert_eq!(overwrite_question(&shell), Some(id));
     }
@@ -11893,13 +11801,9 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/note.txt", "\u{fc} caf\u{e9}");
         assert!(shell.error.is_none());
-        let read = |decode| Message::FileRead {
-            file: FileToRead {
-                path: "/tmp/note.txt".into(),
-                tab: Some(id),
-                decode,
-            },
-            result: read_as(b"\xC3\xBC caf\xC3"),
+        let read = |decode| {
+            let bytes = read_as(b"\xC3\xBC caf\xC3");
+            file_read_again(id, "/tmp/note.txt", decode, bytes)
         };
         let utf_8 = core::FileEncoding::default();
         let _ = shell.update(read(core::Decode::Keep(utf_8)));
@@ -12874,7 +12778,10 @@ mod tests {
             update_and_finish(&mut shell, Message::Save);
             assert_eq!(overwrite_question(&shell), Some(first));
             if waits {
-                read_gated(&mut shell, "/tmp/a.log", "x\n".repeat(LARGE_FILE_LINES));
+                let _ = shell.update(file_read(
+                    "/tmp/a.log",
+                    read_as("x\n".repeat(LARGE_FILE_LINES)),
+                ));
             }
             let ended = finish(slow);
             assert_eq!(text_in(&path).as_deref(), Some("a second tab!"));
@@ -12901,7 +12808,10 @@ mod tests {
             std::fs::write(&path, "their newer text").expect("change the file");
             // Another question comes before the app has looked at the file.
             let look = shell.update(Message::Save);
-            read_gated(&mut shell, "/tmp/a.log", "x\n".repeat(LARGE_FILE_LINES));
+            let _ = shell.update(file_read(
+                "/tmp/a.log",
+                read_as("x\n".repeat(LARGE_FILE_LINES)),
+            ));
             let look = finish(look);
             deliver(&mut shell, look);
             if changes_again {
@@ -13537,10 +13447,7 @@ mod tests {
             let (mut shell, _) = Shell::new();
             let opened = PathBuf::from(&path);
             let result = core::io::read_file_bytes(&opened);
-            let _ = shell.update(Message::FileRead {
-                file: FileToRead::opening(opened),
-                result,
-            });
+            let _ = shell.update(file_read(opened, result));
             assert!(!shell.core.active_doc().content().is_empty());
             start_watch(&mut shell);
             // A watch that had to start again reads the files (#355), but not a pipe.
@@ -13566,10 +13473,7 @@ mod tests {
         assert_eq!(&shell.watched[..], [PathBuf::from("/tmp/a.txt")]);
         // With a second file the list is longer. iced tells the subscriptions apart by
         // this list, so it starts a new watcher for both files.
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/b.txt"),
-            result: read_as(b"b"),
-        });
+        let _ = shell.update(file_read("/tmp/b.txt", read_as(b"b")));
         assert_eq!(
             &shell.watched[..],
             [PathBuf::from("/tmp/a.txt"), PathBuf::from("/tmp/b.txt")]
@@ -13590,10 +13494,7 @@ mod tests {
             Arc::ptr_eq(&before, &shell.watched),
             "an edit and an untitled tab leave the watched set untouched: no rebuild"
         );
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/b.txt"),
-            result: read_as(b"b"),
-        });
+        let _ = shell.update(file_read("/tmp/b.txt", read_as(b"b")));
         assert!(
             !Arc::ptr_eq(&before, &shell.watched),
             "a new titled tab re-keys the watch"
@@ -13692,14 +13593,14 @@ mod tests {
 
         /// `Reopen as…` has read the file of tab `id`.
         fn reopened(shell: &Shell, id: TabId) -> Message {
-            reload_result(path_of(shell, id).to_str().unwrap(), id, "text", false)
+            reload_result(id, path_of(shell, id).to_str().unwrap(), "text", false)
         }
 
         fn large(name: &str) -> Message {
-            Message::FileRead {
-                file: FileToRead::opening(format!("/tmp/{name}")),
-                result: read_as("x\n".repeat(LARGE_FILE_LINES)),
-            }
+            file_read(
+                format!("/tmp/{name}"),
+                read_as("x\n".repeat(LARGE_FILE_LINES)),
+            )
         }
 
         /// Tab `id` is closed with `Save`, and nothing asks about its file.
@@ -13819,13 +13720,12 @@ mod tests {
             });
             let _ = shell.update(Message::TabClosed(a));
             let _ = shell.update(Message::Save);
-            let _ = shell.update(Message::Saved {
-                id: b,
-                path: path_of(&shell, b),
-                content: "!text".into(),
-                encoding: core::FileEncoding::default(),
-                result: Err(NotSaved::Changed(Ok(changed_meta()))),
-            });
+            let _ = shell.update(file_saved(
+                b,
+                path_of(&shell, b),
+                "!text",
+                Err(NotSaved::Changed(Ok(changed_meta()))),
+            ));
             assert_eq!(asked(&shell), ["overwrite b.txt", "close a.txt"]);
         }
 
@@ -13861,7 +13761,7 @@ mod tests {
             let is_saved: Ends = |shell, id| written(shell, id);
             let is_read: Ends = |shell, id| {
                 let path = path_of(shell, id);
-                let _ = shell.update(reload_result(path.to_str().unwrap(), id, "new", true));
+                let _ = shell.update(reload_result(id, path.to_str().unwrap(), "new", true));
             };
             for (what, ends, left) in [
                 ("its tab is closed", closes, &["open large.log"][..]),
@@ -14279,7 +14179,7 @@ mod tests {
                     36 if doc.path.is_some() => {
                         let path = path_of(&self.shell, id);
                         let text = "x\n".repeat(LARGE_FILE_LINES);
-                        reload_result(path.to_str().unwrap(), id, &text, true)
+                        reload_result(id, path.to_str().unwrap(), &text, true)
                     }
                     37 if active.path.is_some() => Message::ReopenAs("UTF-8".into()),
                     38 if doc.disk_status.is_announced() => Message::ReloadChangedFile(id),
@@ -14379,7 +14279,9 @@ mod tests {
 /// sends the wrong message or none, nothing changes, and the check after it fails.
 #[cfg(test)]
 mod ui_tests {
-    use super::tests::{GONE, close_tab, keep, read_as, update_and_finish, watched};
+    use super::tests::{
+        GONE, close_tab, file_read, file_read_again, keep, read_as, update_and_finish, watched,
+    };
     use super::*;
     use iced::window;
     use iced_test::runtime::user_interface::{Cache, UserInterface};
@@ -14409,10 +14311,24 @@ mod ui_tests {
         }
     }
 
-    // Each test has its own loop that gives the messages to `update`, and there is no
-    // helper like `drain(&mut shell, ui)` for it. `ui` borrows `shell` through
-    // `shell.view()`, so one call could not take both. `ui.into_messages()` uses up the
-    // simulator. That ends the borrow, and then `shell` can be changed.
+    // `send` and `send_and_finish` take the messages and not the simulator: `ui` borrows
+    // `shell` through `shell.view()`, so one call could not take both.
+    // `ui.into_messages()` uses up the simulator. That ends the borrow, and then `shell`
+    // can be changed. So the messages have to be the first argument.
+
+    /// Gives each of `messages` to the shell.
+    fn send(messages: impl IntoIterator<Item = Message>, shell: &mut Shell) {
+        for message in messages {
+            let _ = shell.update(message);
+        }
+    }
+
+    /// The same with [`update_and_finish`]. Returns whether the app has ended.
+    fn send_and_finish(messages: impl IntoIterator<Item = Message>, shell: &mut Shell) -> bool {
+        messages.into_iter().fold(false, |ended, message| {
+            ended | update_and_finish(shell, message)
+        })
+    }
 
     #[test]
     fn clicking_new_opens_a_second_tab() {
@@ -14421,9 +14337,7 @@ mod ui_tests {
 
         let mut ui = simulator(shell.view());
         ui.click("New").expect("the New toolbar button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
 
         assert_eq!(shell.core.docs.len(), 2, "New opened a second tab");
     }
@@ -14545,9 +14459,7 @@ mod ui_tests {
         let mut ui = simulator(shell.view());
         // The first `×` in the view is the one that closes the first tab.
         ui.click("\u{00d7}").expect("an in-tab close glyph");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
 
         assert_eq!(shell.core.docs.len(), 1, "the close glyph closed a tab");
     }
@@ -14559,9 +14471,7 @@ mod ui_tests {
 
         let mut ui = simulator(shell.view());
         ui.click("Find").expect("the Find toolbar button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
         assert!(shell.core.find.open, "Find opened the bar");
 
         // Build the view again. Now the find and replace bar is there.
@@ -14611,9 +14521,7 @@ mod ui_tests {
 
         let mut ui = simulator(shell.view());
         ui.click("About").expect("the About toolbar button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
         assert!(shell.core.about_open(), "About opened the panel");
 
         // Build the view again. Now the buttons with the links are there.
@@ -14900,10 +14808,7 @@ mod ui_tests {
     fn shell_with_ten_files() -> Shell {
         let (mut shell, _) = Shell::new();
         for i in 0..10 {
-            let _ = shell.update(Message::FileRead {
-                file: FileToRead::opening(format!("/tmp/file-{i}.txt")),
-                result: read_as(b"text"),
-            });
+            let _ = shell.update(file_read(format!("/tmp/file-{i}.txt"), read_as(b"text")));
         }
         let _ = shell.update(Message::OpenFind(FindField::Find));
         shell
@@ -14951,9 +14856,7 @@ mod ui_tests {
                         ),
                         "{context}"
                     );
-                    for message in messages {
-                        let _ = shell.update(message);
-                    }
+                    send(messages, &mut shell);
                     assert!(
                         shell.context_menu.is_none() && !shell.tabs_menu_open,
                         "{context}"
@@ -15147,10 +15050,7 @@ mod ui_tests {
     /// was dropped, or be out of sight in a smaller window and still take a click.
     #[test]
     fn a_question_an_error_a_drag_or_a_resize_closes_an_open_menu() {
-        let read = |result| Message::FileRead {
-            file: FileToRead::opening("/tmp/other.txt"),
-            result,
-        };
+        let read = |result| file_read("/tmp/other.txt", result);
         let back = tempfile::NamedTempFile::new().expect("a file that is there again");
         for open in [Message::ContextMenuOpened, Message::ToggleTabsMenu] {
             let mut shell = shell_with_ten_files();
@@ -15159,10 +15059,7 @@ mod ui_tests {
             let _ = shell.update(Message::Edit(text_editor::Action::Edit(
                 text_editor::Edit::Insert('x'),
             )));
-            let _ = shell.update(Message::FileRead {
-                file: FileToRead::opening(back.path()),
-                result: read_as(b"text"),
-            });
+            let _ = shell.update(file_read(back.path(), read_as(b"text")));
             let changed = DiskMeta {
                 modified: None,
                 len: 9,
@@ -15247,9 +15144,7 @@ mod ui_tests {
 
         let mut ui = simulator(shell.view());
         let _ = ui.typewrite("hello");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
 
         assert!(
             shell.core.active_doc().dirty(),
@@ -15262,18 +15157,13 @@ mod ui_tests {
         // Real clicks (#220). Below the text, a click goes to the end of the last line.
         for (clicks, want) in [(2, "first\nhello AGAIN"), (3, "first\nHELLO AGAIN")] {
             let (mut shell, _) = Shell::new();
-            let _ = shell.update(Message::FileRead {
-                file: FileToRead::opening("/tmp/hello.txt"),
-                result: read_as(b"first\nhello again"),
-            });
+            let _ = shell.update(file_read("/tmp/hello.txt", read_as(b"first\nhello again")));
             let mut ui = simulator(shell.view());
             ui.point_at(Point::new(400.0, 400.0)); // in the editor, as above
             for _ in 0..clicks {
                 let _ = ui.simulate(simulator::click());
             }
-            for message in ui.into_messages() {
-                let _ = shell.update(message);
-            }
+            send(ui.into_messages(), &mut shell);
             let _ = shell.update(Message::SelectTextOp("UPPERCASE".into()));
             assert_eq!(shell.core.active_doc().content(), want, "{clicks} clicks");
         }
@@ -15287,9 +15177,7 @@ mod ui_tests {
         let (mut shell, _) = Shell::new();
         let mut ui = simulator(shell.view());
         let _ = ui.typewrite("abc\u{2029}\u{5e9}");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
         assert_eq!(shell.core.active_doc().content(), "abc\u{2029}\u{5e9}");
         assert_eq!(shell.active_editor().text(), "abc\u{2029}\u{5e9}");
         let _ui = simulator(shell.view()); // lays out the typed line
@@ -15308,10 +15196,7 @@ mod ui_tests {
         // although the limit and the Cancel button are the real ones.
         let (mut shell, _) = Shell::new();
         let big = "x\n".repeat(LARGE_FILE_LINES);
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/huge.log"),
-            result: read_as(big),
-        });
+        let _ = shell.update(file_read("/tmp/huge.log", read_as(big)));
         assert!(
             !shell.asks_to_load().is_empty(),
             "the big file armed the bar"
@@ -15324,9 +15209,7 @@ mod ui_tests {
             "the confirm bar offers an Open anyway button"
         );
         ui.click("Cancel").expect("the large-file Cancel button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
 
         assert!(shell.asks_to_load().is_empty(), "Cancel dismissed the bar");
         assert_eq!(shell.core.docs.len(), 1, "nothing was opened");
@@ -15347,10 +15230,7 @@ mod ui_tests {
         let long = "a".repeat(LARGE_FILE_LINE_BYTES);
         std::fs::write(&path, &long).expect("write the file");
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening(path),
-            result: read_as(long),
-        });
+        let _ = shell.update(file_read(path, read_as(long)));
         assert!(
             !shell.asks_to_load().is_empty(),
             "the long line armed the bar"
@@ -15359,9 +15239,7 @@ mod ui_tests {
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Open anyway")
             .expect("the large-file Open anyway button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
 
         assert!(
             shell.asks_to_load().is_empty(),
@@ -15383,10 +15261,7 @@ mod ui_tests {
             ("/tmp/huge.log", "x\n".repeat(LARGE_FILE_LINES)),
             ("/tmp/oneline.txt", "a".repeat(LARGE_FILE_LINE_BYTES)),
         ] {
-            let _ = shell.update(Message::FileRead {
-                file: FileToRead::opening(path),
-                result: read_as(big),
-            });
+            let _ = shell.update(file_read(path, read_as(big)));
         }
         let front = load_prompt(shell.asks_to_load()[0], false, 1);
         let back = load_prompt(shell.asks_to_load()[1], false, 1);
@@ -15412,25 +15287,18 @@ mod ui_tests {
             (Path::new("/tmp/huge.log"), "x\n".repeat(LARGE_FILE_LINES)),
             (&path, long),
         ] {
-            let _ = shell.update(Message::FileRead {
-                file: FileToRead::opening(path),
-                result: read_as(big),
-            });
+            let _ = shell.update(file_read(path, read_as(big)));
         }
 
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Cancel").expect("the first file's Cancel button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
         assert_eq!(shell.core.docs.len(), 1, "the first file was not opened");
 
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Open anyway")
             .expect("the bar is back for the second file");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
         assert!(shell.asks_to_load().is_empty(), "nothing left waiting");
         assert_eq!(shell.core.active_doc().title(), "oneline.txt");
     }
@@ -15441,22 +15309,13 @@ mod ui_tests {
     /// again and found `text` in it.
     fn shell_asking_to_reopen(path: &str, text: String) -> Shell {
         let (mut shell, _) = Shell::new();
-        let file = FileToRead::opening(path);
-        let _ = shell.update(Message::FileRead {
-            file: file.clone(),
-            result: read_as(b"hello"),
-        });
+        let _ = shell.update(file_read(path, read_as(b"hello")));
         let _ = shell.update(Message::Edit(text_editor::Action::Edit(
             text_editor::Edit::Insert('x'),
         )));
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead {
-                tab: Some(shell.core.active_doc().id),
-                decode: core::Decode::Strict(core::FileEncoding::default()),
-                ..file
-            },
-            result: read_as(text),
-        });
+        let id = shell.core.active_doc().id;
+        let strict = core::Decode::Strict(core::FileEncoding::default());
+        let _ = shell.update(file_read_again(id, path, strict, read_as(text)));
         shell
     }
 
@@ -15473,9 +15332,7 @@ mod ui_tests {
             let question = ui.find(prompt).expect("the question").bounds();
             let button = ui.click(answer).expect("the button").bounds();
             assert_eq!(button.y, question.y, "it is beside the text");
-            for message in ui.into_messages() {
-                let _ = shell.update(message);
-            }
+            send(ui.into_messages(), &mut shell);
             assert_eq!(shell.core.active_doc().content(), text, "{answer}");
             assert_eq!(shell.active_editor().text(), text, "{answer}");
             let mut ui = simulator(shell.view());
@@ -15536,10 +15393,7 @@ mod ui_tests {
     /// `view` shows the disk-changed bar with real buttons.
     fn shell_with_disk_change(path: &str) -> (Shell, TabId) {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening(path),
-            result: read_as(b"hello"),
-        });
+        let _ = shell.update(file_read(path, read_as(b"hello")));
         let changed = DiskMeta {
             modified: None,
             len: 9,
@@ -15561,9 +15415,7 @@ mod ui_tests {
             "the disk-changed bar offers Reload"
         );
         ui.click("Keep mine").expect("the Keep mine button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
         for len in [9, 10, 11] {
             let grown = DiskMeta {
                 modified: None,
@@ -15584,18 +15436,13 @@ mod ui_tests {
         // The file must really not be there, so it is one in an empty folder.
         let dir = tempfile::tempdir().expect("tempdir");
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening(dir.path().join("a.txt")),
-            result: read_as(b"hello"),
-        });
+        let _ = shell.update(file_read(dir.path().join("a.txt"), read_as(b"hello")));
         let _ = shell.update(checked(&shell, None));
 
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Keep in editor")
             .expect("the Keep in editor button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
         let _ = shell.update(checked(&shell, None));
         assert!(simulator(shell.view()).find("Keep in editor").is_err());
 
@@ -15616,10 +15463,7 @@ mod ui_tests {
         };
         let (mut shell, _) = Shell::new();
         for path in ["/tmp/first.txt", "/tmp/second.txt"] {
-            let _ = shell.update(Message::FileRead {
-                file: FileToRead::opening(path),
-                result: read_as(b"hello"),
-            });
+            let _ = shell.update(file_read(path, read_as(b"hello")));
         }
         for tab in [0, 1] {
             let _ = shell.update(Message::TabSelected(tab));
@@ -15658,14 +15502,12 @@ mod ui_tests {
     /// large (#236). Only a test that says yes needs a real file at `path`.
     fn shell_asking_to_reload(path: &str) -> Shell {
         let (mut shell, id) = shell_with_disk_change(path);
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead {
-                tab: Some(id),
-                decode: core::Decode::Keep(core::FileEncoding::default()),
-                ..FileToRead::opening(path)
-            },
-            result: read_as("a".repeat(LARGE_FILE_LINE_BYTES)),
-        });
+        let _ = shell.update(file_read_again(
+            id,
+            path,
+            core::Decode::Keep(core::FileEncoding::default()),
+            read_as("a".repeat(LARGE_FILE_LINE_BYTES)),
+        ));
         shell
     }
 
@@ -15678,9 +15520,7 @@ mod ui_tests {
             "the question takes the place of the announcement"
         );
         ui.click("Cancel").expect("the large-file Cancel button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
         assert_eq!(shell.active_editor().text(), "hello");
         assert_eq!(shell.core.active_doc().content(), "hello");
         let mut ui = simulator(shell.view());
@@ -15696,9 +15536,7 @@ mod ui_tests {
         let mut shell = shell_asking_to_reload(path.to_str().unwrap());
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Load anyway").expect("the Load anyway button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
         assert_eq!(shell.active_editor().text().len(), LARGE_FILE_LINE_BYTES);
         let mut ui = simulator(shell.view());
         assert!(ui.find("Load anyway").is_err(), "the question is gone");
@@ -15714,9 +15552,7 @@ mod ui_tests {
         let _ = shell.update(checked(&shell, None));
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Load anyway").expect("the Load anyway button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
         assert_eq!(shell.active_editor().text(), "hello");
         let error = format!("Error: {}", shell.error.as_ref().expect("an error"));
         let mut ui = simulator(shell.view());
@@ -15732,10 +15568,7 @@ mod ui_tests {
     fn the_question_about_another_tab_warns_about_its_edits_and_hides_no_announcement() {
         // The app asks about note.txt, while other.txt is active and has changed too.
         let mut shell = shell_asking_to_reload("/tmp/note.txt");
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/other.txt"),
-            result: read_as(b"other"),
-        });
+        let _ = shell.update(file_read("/tmp/other.txt", read_as(b"other")));
         let _ = shell.update(checked(&shell, None));
         let warns = |shell: &Shell| {
             let prompt = load_prompt(shell.asks_to_load()[0], true, 0);
@@ -15770,9 +15603,7 @@ mod ui_tests {
 
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Reload").expect("the Reload button");
-        for message in ui.into_messages() {
-            update_and_finish(&mut shell, message);
-        }
+        send_and_finish(ui.into_messages(), &mut shell);
         assert_eq!(shell.active_editor().text(), "changed ÿ");
         // The next change has to be noticed as well, so the tab remembers this one.
         let doc = shell.core.active_doc();
@@ -15801,9 +15632,7 @@ mod ui_tests {
         let mut shell = shell_with_overwrite_question(&path);
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Cancel").expect("the overwrite Cancel button");
-        for message in ui.into_messages() {
-            update_and_finish(&mut shell, message);
-        }
+        send_and_finish(ui.into_messages(), &mut shell);
         assert!(shell.asks_to_overwrite().is_none());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "theirs");
     }
@@ -15848,9 +15677,7 @@ mod ui_tests {
         update_and_finish(&mut shell, Message::FileDropped(other));
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Overwrite").expect("the Overwrite button");
-        for message in ui.into_messages() {
-            update_and_finish(&mut shell, message);
-        }
+        send_and_finish(ui.into_messages(), &mut shell);
         assert!(shell.asks_to_overwrite().is_none());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "ours");
     }
@@ -15890,9 +15717,7 @@ mod ui_tests {
             None::<()>
         });
         click_at(&mut ui, save);
-        for message in sent(ui) {
-            update_and_finish(&mut shell, message);
-        }
+        send_and_finish(sent(ui), &mut shell);
 
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "xhello");
         assert_eq!(
@@ -15911,9 +15736,7 @@ mod ui_tests {
 
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Cancel").expect("the Cancel button");
-        for message in ui.into_messages() {
-            update_and_finish(&mut shell, message);
-        }
+        send_and_finish(ui.into_messages(), &mut shell);
 
         assert!(shell.asks_to_close().is_none(), "the question is gone");
         assert_eq!(shell.core.active_doc().content(), "xhello");
@@ -15930,10 +15753,7 @@ mod ui_tests {
 
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Save all").expect("the Save all button");
-        let mut ended = false;
-        for message in ui.into_messages() {
-            ended |= update_and_finish(&mut shell, message);
-        }
+        let ended = send_and_finish(ui.into_messages(), &mut shell);
 
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "xhello");
         assert!(ended, "the app quit");
@@ -15948,10 +15768,7 @@ mod ui_tests {
 
         let mut ui = after_the_pause(simulator(shell.view()));
         ui.click("Cancel").expect("the Cancel button");
-        let mut ended = false;
-        for message in ui.into_messages() {
-            ended |= update_and_finish(&mut shell, message);
-        }
+        let ended = send_and_finish(ui.into_messages(), &mut shell);
 
         assert!(!ended, "the app goes on");
         assert!(shell.asks_to_quit().is_none(), "the question is gone");
@@ -15968,9 +15785,7 @@ mod ui_tests {
 
         let mut ui = simulator(shell.view());
         ui.click("Save").expect("the Save toolbar button");
-        for message in ui.into_messages() {
-            update_and_finish(&mut shell, message);
-        }
+        send_and_finish(ui.into_messages(), &mut shell);
 
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "xhello");
         assert_eq!(shell.status().column, 2, "the caret is still behind the x");
@@ -16011,9 +15826,7 @@ mod ui_tests {
         let size = iced::Size::new(600.0, 768.0);
         let mut ui = Simulator::with_size(iced::Settings::default(), size, shell.view());
         ui.click(more.as_str()).expect("the button");
-        for message in ui.into_messages() {
-            let _ = shell.update(message);
-        }
+        send(ui.into_messages(), &mut shell);
         assert!(shows(&shell, "file-2.txt"), "the menu lists it");
     }
 

@@ -391,7 +391,7 @@ Then add the invariant to the table above.
 | a decision, a rule for a feature | `docs/adr/`, `docs/specs/` ([`docs/README.md`](docs/README.md)) | `scripts/planning-docs.sh --check` |
 | a feature the user can see | also a first-contact check in `evals/` | a user persona runs it ([`evals/README.md`](evals/README.md)) |
 | languages | `crates/syntax` (the syntect set is the single source of truth) | its tests |
-| packaging, desktop identity | `packaging/`, `crates/iced/Cargo.toml` metadata | `packaging.yml` smoke tests (`packaging/smoke-linux.sh`, `smoke-desktop.sh`, `smoke-windows.ps1`, `smoke-macos.sh`), run on every system `packaging/smoke-matrix.sh` derives from the floors file, and on Windows (#190): they must take away what the test machine has and a user may not, and see the editor's window (#183); `appstreamcli validate --no-net`, `desktop-file-validate` |
+| packaging, desktop identity | `packaging/`, `crates/iced/Cargo.toml` metadata | `crates/iced/src/packaging.rs` for what the files say; `packaging.yml` smoke tests (`packaging/smoke-linux.sh`, `smoke-desktop.sh`, `smoke-windows.ps1`, `smoke-macos.sh`), run on every system `packaging/smoke-matrix.sh` derives from the floors file, and on Windows (#190): they must take away what the test machine has and a user may not, and see the editor's window (#183); `appstreamcli validate --no-net`, `desktop-file-validate` |
 
 Write the test first. Behaviour lives in the pure core so a test is a synthetic
 `Message` stream asserted against `State`, with no window or GPU. The PR
@@ -547,8 +547,9 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   vendor has dropped.
   - **The floors** and their review dates live in `packaging/support-floors.toml`; the
     bundle metadata, the `.msi` launch condition, the Linux build runner and the
-    README are copies of it, and a shell test
-    (`declared_os_floors_match_the_support_floors_file`) fails when any copy drifts.
+    README are copies of it, and a test
+    (`declared_os_floors_match_the_support_floors_file` in `crates/iced/src/packaging.rs`)
+    fails when any copy drifts.
     Re-check every floor at each release and on each review date; raising a floor is
     its own issue, never part of another change.
     [`docs/supported-systems.md`](docs/supported-systems.md) has the sources and the

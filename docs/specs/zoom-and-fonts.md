@@ -76,6 +76,10 @@ window use.
 - `Iced-Icons`: `fonts::tests::the_font_for_iceds_symbols_is_not_offered`,
   `prefs_file::tests::saved_settings_with_the_font_for_iceds_symbols_get_the_built_in_one`.
 - Remembering: `tests::preferences_persist_across_a_simulated_restart`.
+- The whole window in the chosen font: `ui_tests::every_text_of_the_window_is_in_the_picked_font`,
+  `chrome::tests::every_control_is_laid_out_in_the_chosen_font`,
+  `chrome::tests::only_this_file_makes_a_control_that_needs_the_font`,
+  `chrome::tests::a_control_that_is_made_by_hand_is_noticed`.
 - No test: which font is shown when the remembered one is missing.
 - No test: `UI font:` leaves the editor alone on screen, and the size leaves the toolbar alone.
 - First contact: `evals/zoom-and-fonts.md`.

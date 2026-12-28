@@ -3460,6 +3460,6 @@ pub(crate) mod tests {
         app.place_of("15 pt");
         app.place_of("\u{2600} Light");
         assert_eq!(app.shell.tokens().app_bg, crate::theme::DARK.app_bg);
-        assert_eq!(app.shell.ui_font(), crate::fonts::resolve("Two"));
+        assert_eq!(app.shell.core.preferences().ui_font, "Two");
     }
 }

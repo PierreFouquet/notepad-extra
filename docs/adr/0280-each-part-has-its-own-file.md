@@ -59,8 +59,9 @@ In the shell:
 
 ## Consequences
 
-The files move one part at a time, one pull request each, and only code moves. A new part or group starts
-in its own file. A group that is added to `app.rs` and not to its own file is a breach of this decision.
+The files move one part at a time, and only code moves. Each part has commits and reviews of its own, but
+several parts may share a pull request: on 28 December 2026 the maintainer agreed to three of them for the
+nineteen parts after find and replace. A new part or group starts in its own file. A group that is added to `app.rs` and not to its own file is a breach of this decision.
 
 Two other ways were looked at.
 

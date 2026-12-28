@@ -181,31 +181,10 @@ pub struct State {
     /// Whether the About panel is open (#40). Read with [`State::about_open`],
     /// changed by [`Message::AboutOpened`] and [`Message::AboutClosed`]. Not saved.
     about_open: bool,
-    /// The font size of the text in points, one for all tabs (#35). It is always
-    /// within `[MIN_FONT_SIZE, MAX_FONT_SIZE]`, so change it only through
-    /// [`State::set_font_size`], which makes sure of that. Read with
-    /// [`State::font_size`]. Saved (#38).
-    font_size: u16,
-    /// Whether word wrap is on, for all tabs (#34). Off by default. Read with
-    /// [`State::word_wrap`], changed by [`Message::ToggleWordWrap`]. Saved (#38).
-    word_wrap: bool,
-    /// Whether line numbers are shown, for all tabs (#41). On by default. Read with
-    /// [`State::show_line_numbers`], changed by [`Message::ToggleLineNumbers`].
-    /// Saved (#38).
-    show_line_numbers: bool,
-    /// The name of the font of the text (#61), for all tabs. Never empty (see
-    /// [`State::set_editor_font`]). Read with [`State::editor_font`], changed by
-    /// [`Message::SetEditorFont`]. Saved (#38).
-    editor_font: String,
-    /// The name of the font of the interface (#61). It is set separately from
-    /// `editor_font` and never empty. Read with [`State::ui_font`], changed by
-    /// [`Message::SetUiFont`]. Saved (#38).
-    ui_font: String,
-    /// The theme of the app, light or dark (#36). Light by default. The shell takes
-    /// the colours of the interface from it and, through
-    /// [`notepad_syntax::highlight_theme`], those of the code. Read with
-    /// [`State::theme`], changed by [`Message::ToggleTheme`]. Saved (#38).
-    theme: ThemeMode,
+    /// The settings that are kept from one run to the next (#38), one set for all
+    /// tabs. Read with [`State::preferences`]. Only [`State::apply_preferences`] and
+    /// [`State::change_preference`] change them, and both make them valid.
+    preferences: Preferences,
     /// The documents whose tabs close as soon as their own save is done (#31, #234).
     /// [`Message::TabCloseSave`] puts one in, and [`Message::FileSaved`] uses it.
     /// [`Message::SaveAbandoned`] and [`Message::SaveFailed`] take it out if that save is
@@ -244,12 +223,7 @@ impl Default for State {
             active: 0,
             find: FindState::default(),
             about_open: false,
-            font_size: State::DEFAULT_FONT_SIZE,
-            word_wrap: false,
-            show_line_numbers: true,
-            editor_font: State::DEFAULT_EDITOR_FONT.to_string(),
-            ui_font: State::DEFAULT_UI_FONT.to_string(),
-            theme: ThemeMode::default(),
+            preferences: Preferences::default(),
             pending_close: Vec::new(),
             pending_quit: None,
             saves_all: false,
@@ -289,12 +263,6 @@ impl State {
         id
     }
 
-    /// The current editor font size in points, always within
-    /// `[MIN_FONT_SIZE, MAX_FONT_SIZE]`.
-    pub fn font_size(&self) -> u16 {
-        self.font_size
-    }
-
     /// Whether a tab or the app is about to close and waits for a save first.
     pub fn closing_waits_for_save(&self) -> bool {
         self.pending_quit.is_some() || !self.pending_close.is_empty()
@@ -317,111 +285,30 @@ impl State {
         self.saving_to(id).is_some()
     }
 
-    /// Whether word wrap is on (#34). The shell chooses how the editor wraps lines
-    /// by it.
-    pub fn word_wrap(&self) -> bool {
-        self.word_wrap
-    }
-
-    /// Whether line numbers are shown (#41).
-    pub fn show_line_numbers(&self) -> bool {
-        self.show_line_numbers
-    }
-
-    /// The name of the font of the text (#61). Never empty, but it may not be
-    /// installed.
-    pub fn editor_font(&self) -> &str {
-        &self.editor_font
-    }
-
-    /// The name of the font of the interface (#61). Never empty, but it may not be
-    /// installed.
-    pub fn ui_font(&self) -> &str {
-        &self.ui_font
-    }
-
-    /// The current theme, light or dark (#36). The shell takes the colours of the
-    /// interface and of the code from it.
-    pub fn theme(&self) -> ThemeMode {
-        self.theme
-    }
-
     /// Whether the About panel is open (#40).
     pub fn about_open(&self) -> bool {
         self.about_open
     }
 
-    /// The settings as they are now, for the shell to write to disk (#38). Sent
-    /// with [`Effect::SavePreferences`] whenever one of them changes.
-    pub fn preferences(&self) -> Preferences {
-        Preferences {
-            version: crate::prefs::CURRENT_VERSION,
-            font_size: self.font_size,
-            word_wrap: self.word_wrap,
-            show_line_numbers: self.show_line_numbers,
-            editor_font: self.editor_font.clone(),
-            ui_font: self.ui_font.clone(),
-            theme: self.theme,
-        }
+    /// The settings as they are now (#38). The shell draws by them.
+    pub fn preferences(&self) -> &Preferences {
+        &self.preferences
     }
 
     /// Apply the settings that were loaded at the start (#38). The file may have
-    /// been edited by hand, so the font size goes through [`State::set_font_size`],
-    /// which brings it into its range. This does not ask for a save, because
-    /// nothing has changed.
+    /// been edited by hand, so they are made valid. This does not ask for a save,
+    /// because nothing has changed.
     pub fn apply_preferences(&mut self, prefs: &Preferences) {
-        self.set_font_size(prefs.font_size);
-        self.word_wrap = prefs.word_wrap;
-        self.show_line_numbers = prefs.show_line_numbers;
-        self.set_editor_font(&prefs.editor_font);
-        self.set_ui_font(&prefs.ui_font);
-        self.theme = prefs.theme;
+        self.preferences = prefs.clone();
+        self.preferences.make_valid();
     }
 
-    /// Make the font of the text one step larger, up to `MAX_FONT_SIZE` (Ctrl+ +).
-    /// With `saturating_add` the sum cannot overflow before the limit is applied.
-    fn zoom_in(&mut self) {
-        self.set_font_size(self.font_size.saturating_add(Self::FONT_SIZE_STEP));
-    }
-
-    /// Make the font of the text one step smaller, down to `MIN_FONT_SIZE`
-    /// (Ctrl+ -).
-    fn zoom_out(&mut self) {
-        self.set_font_size(self.font_size.saturating_sub(Self::FONT_SIZE_STEP));
-    }
-
-    /// Restore the default font size (Ctrl+0).
-    fn zoom_reset(&mut self) {
-        self.set_font_size(Self::DEFAULT_FONT_SIZE);
-    }
-
-    /// Every change of `font_size` goes through here, from zooming and from the
-    /// saved settings, so it is always in the allowed range.
-    fn set_font_size(&mut self, size: u16) {
-        self.font_size = size.clamp(Self::MIN_FONT_SIZE, Self::MAX_FONT_SIZE);
-    }
-
-    /// Every change of the font of the text goes through here (#61). Spaces around
-    /// the name are cut off, and an empty name becomes
-    /// [`Self::DEFAULT_EDITOR_FONT`], so neither the picker nor a settings file
-    /// edited by hand can leave it empty. A name that is not installed is kept.
-    fn set_editor_font(&mut self, name: &str) {
-        let name = name.trim();
-        self.editor_font = if name.is_empty() {
-            Self::DEFAULT_EDITOR_FONT.to_string()
-        } else {
-            name.to_string()
-        };
-    }
-
-    /// The same for the font of the interface (#61); see [`Self::set_editor_font`].
-    fn set_ui_font(&mut self, name: &str) {
-        let name = name.trim();
-        self.ui_font = if name.is_empty() {
-            Self::DEFAULT_UI_FONT.to_string()
-        } else {
-            name.to_string()
-        };
+    /// Change a setting and ask the shell to save them all (#38), also if the value
+    /// stays as it was.
+    fn change_preference(&mut self, change: impl FnOnce(&mut Preferences)) -> Vec<Effect> {
+        change(&mut self.preferences);
+        self.preferences.make_valid();
+        vec![Effect::SavePreferences(self.preferences.clone())]
     }
 
     /// The document in the active tab.
@@ -1357,60 +1244,29 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
 
         Message::TextOperation { op, selection } => text_operation(state, op, selection),
 
-        // ---- Editor zoom / font size (#35) ----
-        // Zooming only changes the font size, which the shell reads from
-        // `font_size()` when it draws. The text and the title stay. The size is a
-        // saved setting, so each change asks the shell to save it (#38).
-        Message::ZoomIn => {
-            state.zoom_in();
-            vec![Effect::SavePreferences(state.preferences())]
-        }
-        Message::ZoomOut => {
-            state.zoom_out();
-            vec![Effect::SavePreferences(state.preferences())]
-        }
-        Message::ZoomReset => {
-            state.zoom_reset();
-            vec![Effect::SavePreferences(state.preferences())]
-        }
-
-        // ---- Word wrap (#34) ----
-        // As with zooming, only a setting changes, which the shell reads from
-        // `word_wrap()` when it draws. Each change is saved (#38).
-        Message::ToggleWordWrap => {
-            state.word_wrap = !state.word_wrap;
-            vec![Effect::SavePreferences(state.preferences())]
-        }
-
-        // ---- Line numbers (#41) ----
-        // As with word wrap, only a setting changes, which the shell reads from
-        // `show_line_numbers()` when it draws. Each change is saved (#38).
+        // ---- Settings (#38) ----
+        // Zoom (#35), word wrap (#34), line numbers (#41), theme (#36) and fonts
+        // (#61). Each only changes a setting, which the shell reads when it draws.
+        // The text and the title stay.
+        Message::ZoomIn => state.change_preference(|p| {
+            p.font_size = p.font_size.saturating_add(State::FONT_SIZE_STEP);
+        }),
+        Message::ZoomOut => state.change_preference(|p| {
+            p.font_size = p.font_size.saturating_sub(State::FONT_SIZE_STEP);
+        }),
+        Message::ZoomReset => state.change_preference(|p| p.font_size = State::DEFAULT_FONT_SIZE),
+        Message::ToggleWordWrap => state.change_preference(|p| p.word_wrap = !p.word_wrap),
         Message::ToggleLineNumbers => {
-            state.show_line_numbers = !state.show_line_numbers;
-            vec![Effect::SavePreferences(state.preferences())]
+            state.change_preference(|p| p.show_line_numbers = !p.show_line_numbers)
         }
-
-        // ---- Light / Dark theme (#36) ----
-        // The shell takes the colours of the interface and of the code from the new
-        // theme.
-        Message::ToggleTheme => {
-            state.theme = match state.theme {
+        Message::ToggleTheme => state.change_preference(|p| {
+            p.theme = match p.theme {
                 ThemeMode::Light => ThemeMode::Dark,
                 ThemeMode::Dark => ThemeMode::Light,
             };
-            vec![Effect::SavePreferences(state.preferences())]
-        }
-
-        // ---- Font family selection (#61) ----
-        // An empty name becomes the default font there.
-        Message::SetEditorFont(name) => {
-            state.set_editor_font(&name);
-            vec![Effect::SavePreferences(state.preferences())]
-        }
-        Message::SetUiFont(name) => {
-            state.set_ui_font(&name);
-            vec![Effect::SavePreferences(state.preferences())]
-        }
+        }),
+        Message::SetEditorFont(name) => state.change_preference(|p| p.editor_font = name),
+        Message::SetUiFont(name) => state.change_preference(|p| p.ui_font = name),
 
         // ---- Language selection (#32) ----
         // The language the user picks for the *active* document. `None` goes back
@@ -3122,7 +2978,7 @@ mod tests {
 
     #[test]
     fn theme_defaults_to_light() {
-        assert_eq!(State::default().theme(), ThemeMode::Light);
+        assert_eq!(State::default().preferences().theme, ThemeMode::Light);
     }
 
     #[test]
@@ -3131,17 +2987,17 @@ mod tests {
         // Each toggle switches the theme and asks the shell to save the new
         // settings.
         let fx = update(&mut s, Message::ToggleTheme);
-        assert_eq!(s.theme(), ThemeMode::Dark);
-        assert_eq!(fx, vec![Effect::SavePreferences(s.preferences())]);
+        assert_eq!(s.preferences().theme, ThemeMode::Dark);
+        assert_eq!(fx, vec![Effect::SavePreferences(s.preferences().clone())]);
         assert_eq!(s.preferences().theme, ThemeMode::Dark);
 
         let fx = update(&mut s, Message::ToggleTheme);
         assert_eq!(
-            s.theme(),
+            s.preferences().theme,
             ThemeMode::Light,
             "a second toggle returns to light"
         );
-        assert_eq!(fx, vec![Effect::SavePreferences(s.preferences())]);
+        assert_eq!(fx, vec![Effect::SavePreferences(s.preferences().clone())]);
     }
 
     #[test]
@@ -3152,7 +3008,7 @@ mod tests {
             ..Preferences::default()
         };
         s.apply_preferences(&prefs);
-        assert_eq!(s.theme(), ThemeMode::Dark);
+        assert_eq!(s.preferences().theme, ThemeMode::Dark);
     }
 
     #[test]
@@ -4690,21 +4546,21 @@ mod tests {
     #[test]
     fn fresh_state_opens_at_the_default_font_size() {
         let s = State::default();
-        assert_eq!(s.font_size(), State::DEFAULT_FONT_SIZE);
+        assert_eq!(s.preferences().font_size, State::DEFAULT_FONT_SIZE);
     }
 
     #[test]
     fn zoom_in_and_out_step_by_a_point_and_persist() {
         let mut s = State::default();
-        let base = s.font_size();
+        let base = s.preferences().font_size;
         let fx = update(&mut s, Message::ZoomIn);
-        assert_eq!(s.font_size(), base + 1);
+        assert_eq!(s.preferences().font_size, base + 1);
         // The font size is a saved setting (#38). Each change asks the shell to
         // save the settings as they are now.
-        assert_eq!(fx, vec![Effect::SavePreferences(s.preferences())]);
+        assert_eq!(fx, vec![Effect::SavePreferences(s.preferences().clone())]);
         update(&mut s, Message::ZoomOut);
         update(&mut s, Message::ZoomOut);
-        assert_eq!(s.font_size(), base - 1);
+        assert_eq!(s.preferences().font_size, base - 1);
     }
 
     #[test]
@@ -4713,15 +4569,15 @@ mod tests {
         for _ in 0..10 {
             update(&mut s, Message::ZoomIn);
         }
-        assert!(s.font_size() > State::DEFAULT_FONT_SIZE);
+        assert!(s.preferences().font_size > State::DEFAULT_FONT_SIZE);
         update(&mut s, Message::ZoomReset);
-        assert_eq!(s.font_size(), State::DEFAULT_FONT_SIZE);
+        assert_eq!(s.preferences().font_size, State::DEFAULT_FONT_SIZE);
         for _ in 0..10 {
             update(&mut s, Message::ZoomOut);
         }
-        assert!(s.font_size() < State::DEFAULT_FONT_SIZE);
+        assert!(s.preferences().font_size < State::DEFAULT_FONT_SIZE);
         update(&mut s, Message::ZoomReset);
-        assert_eq!(s.font_size(), State::DEFAULT_FONT_SIZE);
+        assert_eq!(s.preferences().font_size, State::DEFAULT_FONT_SIZE);
     }
 
     #[test]
@@ -4731,8 +4587,8 @@ mod tests {
         for _ in 0..1000 {
             update(&mut s, Message::ZoomOut);
         }
-        assert_eq!(s.font_size(), State::MIN_FONT_SIZE);
-        assert!(s.font_size() > 0);
+        assert_eq!(s.preferences().font_size, State::MIN_FONT_SIZE);
+        assert!(s.preferences().font_size > 0);
     }
 
     #[test]
@@ -4743,7 +4599,7 @@ mod tests {
         for _ in 0..100_000 {
             update(&mut s, Message::ZoomIn);
         }
-        assert_eq!(s.font_size(), State::MAX_FONT_SIZE);
+        assert_eq!(s.preferences().font_size, State::MAX_FONT_SIZE);
     }
 
     // ---- Word wrap (#34) ----
@@ -4751,19 +4607,19 @@ mod tests {
     #[test]
     fn word_wrap_is_off_by_default() {
         let s = State::default();
-        assert!(!s.word_wrap(), "wrap starts off by default");
+        assert!(!s.preferences().word_wrap, "wrap starts off by default");
     }
 
     #[test]
     fn toggle_word_wrap_flips_and_persists() {
         let mut s = State::default();
         let fx = update(&mut s, Message::ToggleWordWrap);
-        assert!(s.word_wrap());
+        assert!(s.preferences().word_wrap);
         // Word wrap is a saved setting (#38), so the toggle asks the shell to save
         // it.
-        assert_eq!(fx, vec![Effect::SavePreferences(s.preferences())]);
+        assert_eq!(fx, vec![Effect::SavePreferences(s.preferences().clone())]);
         update(&mut s, Message::ToggleWordWrap);
-        assert!(!s.word_wrap(), "a second toggle returns to off");
+        assert!(!s.preferences().word_wrap, "a second toggle returns to off");
     }
 
     #[test]
@@ -4772,12 +4628,12 @@ mod tests {
         // it, not editing and not switching tabs.
         let mut s = State::default();
         update(&mut s, Message::ToggleWordWrap);
-        assert!(s.word_wrap());
+        assert!(s.preferences().word_wrap);
         update(&mut s, Message::Edited("hello\nworld".into()));
         update(&mut s, Message::NewTab);
         update(&mut s, Message::TabSelected(0));
         assert!(
-            s.word_wrap(),
+            s.preferences().word_wrap,
             "editing and switching tabs leave wrap untouched"
         );
     }
@@ -4787,19 +4643,25 @@ mod tests {
     #[test]
     fn line_numbers_are_on_by_default() {
         let s = State::default();
-        assert!(s.show_line_numbers(), "line numbers start on by default");
+        assert!(
+            s.preferences().show_line_numbers,
+            "line numbers start on by default"
+        );
     }
 
     #[test]
     fn toggle_line_numbers_flips_and_persists() {
         let mut s = State::default();
         let fx = update(&mut s, Message::ToggleLineNumbers);
-        assert!(!s.show_line_numbers());
+        assert!(!s.preferences().show_line_numbers);
         // Whether line numbers are shown is a saved setting (#38), so the toggle
         // asks the shell to save it.
-        assert_eq!(fx, vec![Effect::SavePreferences(s.preferences())]);
+        assert_eq!(fx, vec![Effect::SavePreferences(s.preferences().clone())]);
         update(&mut s, Message::ToggleLineNumbers);
-        assert!(s.show_line_numbers(), "a second toggle returns to on");
+        assert!(
+            s.preferences().show_line_numbers,
+            "a second toggle returns to on"
+        );
     }
 
     #[test]
@@ -4808,7 +4670,7 @@ mod tests {
         for _ in 0..1001 {
             update(&mut s, Message::ToggleWordWrap);
         }
-        assert!(s.word_wrap(), "an odd toggle count ends on");
+        assert!(s.preferences().word_wrap, "an odd toggle count ends on");
     }
 
     // ---- Font family selection (#61) ----
@@ -4816,24 +4678,28 @@ mod tests {
     #[test]
     fn default_fonts_are_the_bundled_defaults() {
         let s = State::default();
-        assert_eq!(s.editor_font(), State::DEFAULT_EDITOR_FONT);
-        assert_eq!(s.ui_font(), State::DEFAULT_UI_FONT);
+        assert_eq!(s.preferences().editor_font, State::DEFAULT_EDITOR_FONT);
+        assert_eq!(s.preferences().ui_font, State::DEFAULT_UI_FONT);
     }
 
     #[test]
     fn set_editor_and_ui_fonts_change_independently_and_persist() {
         let mut s = State::default();
         let fx = update(&mut s, Message::SetEditorFont("Iosevka".into()));
-        assert_eq!(s.editor_font(), "Iosevka");
+        assert_eq!(s.preferences().editor_font, "Iosevka");
         // Unchanged: the two pickers are independent.
-        assert_eq!(s.ui_font(), State::DEFAULT_UI_FONT);
+        assert_eq!(s.preferences().ui_font, State::DEFAULT_UI_FONT);
         // The font is a saved setting (#38).
-        assert_eq!(fx, vec![Effect::SavePreferences(s.preferences())]);
+        assert_eq!(fx, vec![Effect::SavePreferences(s.preferences().clone())]);
 
         let fx = update(&mut s, Message::SetUiFont("Inter".into()));
-        assert_eq!(s.ui_font(), "Inter");
-        assert_eq!(s.editor_font(), "Iosevka", "editor font untouched");
-        assert_eq!(fx, vec![Effect::SavePreferences(s.preferences())]);
+        assert_eq!(s.preferences().ui_font, "Inter");
+        assert_eq!(
+            s.preferences().editor_font,
+            "Iosevka",
+            "editor font untouched"
+        );
+        assert_eq!(fx, vec![Effect::SavePreferences(s.preferences().clone())]);
     }
 
     #[test]
@@ -4843,17 +4709,17 @@ mod tests {
         let mut s = State::default();
         update(&mut s, Message::SetEditorFont("Hack".into()));
         update(&mut s, Message::SetEditorFont(String::new()));
-        assert_eq!(s.editor_font(), State::DEFAULT_EDITOR_FONT);
+        assert_eq!(s.preferences().editor_font, State::DEFAULT_EDITOR_FONT);
 
         update(&mut s, Message::SetUiFont("   ".into()));
-        assert_eq!(s.ui_font(), State::DEFAULT_UI_FONT);
+        assert_eq!(s.preferences().ui_font, State::DEFAULT_UI_FONT);
     }
 
     #[test]
     fn font_name_is_trimmed() {
         let mut s = State::default();
         update(&mut s, Message::SetEditorFont("  JetBrains Mono  ".into()));
-        assert_eq!(s.editor_font(), "JetBrains Mono");
+        assert_eq!(s.preferences().editor_font, "JetBrains Mono");
     }
 
     #[test]
@@ -4861,7 +4727,7 @@ mod tests {
         // The core does not know which fonts are installed.
         let mut s = State::default();
         update(&mut s, Message::SetEditorFont("Nonexistent Face".into()));
-        assert_eq!(s.editor_font(), "Nonexistent Face");
+        assert_eq!(s.preferences().editor_font, "Nonexistent Face");
     }
 
     // ---- Saved settings (#38) ----
@@ -4872,7 +4738,7 @@ mod tests {
         update(&mut s, Message::ToggleWordWrap);
         update(&mut s, Message::ZoomIn);
         let prefs = s.preferences();
-        assert_eq!(prefs.font_size, s.font_size());
+        assert_eq!(prefs.font_size, s.preferences().font_size);
         assert!(prefs.word_wrap);
         assert_eq!(prefs.version, crate::prefs::CURRENT_VERSION);
     }
@@ -4892,16 +4758,20 @@ mod tests {
         };
         let mut s = State::default();
         s.apply_preferences(&prefs);
-        assert_eq!(s.font_size(), 25);
-        assert!(s.word_wrap());
+        assert_eq!(s.preferences().font_size, 25);
+        assert!(s.preferences().word_wrap);
         assert!(
-            !s.show_line_numbers(),
+            !s.preferences().show_line_numbers,
             "the off gutter must be restored too"
         );
-        assert_eq!(s.editor_font(), "Fira Code", "editor font restored");
-        assert_eq!(s.ui_font(), "Noto Sans", "UI font restored");
-        assert_eq!(s.theme(), ThemeMode::Dark, "theme restored");
-        assert_eq!(s.preferences(), prefs);
+        assert_eq!(
+            s.preferences().editor_font,
+            "Fira Code",
+            "editor font restored"
+        );
+        assert_eq!(s.preferences().ui_font, "Noto Sans", "UI font restored");
+        assert_eq!(s.preferences().theme, ThemeMode::Dark, "theme restored");
+        assert_eq!(*s.preferences(), prefs);
     }
 
     #[test]
@@ -4914,14 +4784,14 @@ mod tests {
             font_size: u16::MAX,
             ..Preferences::default()
         });
-        assert_eq!(s.font_size(), State::MAX_FONT_SIZE);
+        assert_eq!(s.preferences().font_size, State::MAX_FONT_SIZE);
 
         s.apply_preferences(&Preferences {
             version: 1,
             font_size: 0,
             ..Preferences::default()
         });
-        assert_eq!(s.font_size(), State::MIN_FONT_SIZE);
+        assert_eq!(s.preferences().font_size, State::MIN_FONT_SIZE);
     }
 
     // ---- About panel and links (#40) ----
@@ -9275,8 +9145,8 @@ mod tests {
                 );
                 // However zooming in, out and reset are mixed, the font size stays
                 // in its range (#35).
-                prop_assert!(s.font_size() >= State::MIN_FONT_SIZE);
-                prop_assert!(s.font_size() <= State::MAX_FONT_SIZE);
+                prop_assert!(s.preferences().font_size >= State::MIN_FONT_SIZE);
+                prop_assert!(s.preferences().font_size <= State::MAX_FONT_SIZE);
                 // The language is always one that the shell can find (#32).
                 prop_assert!(notepad_syntax::is_known(s.active_doc().language()));
             }
@@ -9362,10 +9232,10 @@ mod tests {
                 };
                 let is_reset = matches!(msg, Message::ZoomReset);
                 update(&mut s, msg);
-                prop_assert!(s.font_size() >= State::MIN_FONT_SIZE);
-                prop_assert!(s.font_size() <= State::MAX_FONT_SIZE);
+                prop_assert!(s.preferences().font_size >= State::MIN_FONT_SIZE);
+                prop_assert!(s.preferences().font_size <= State::MAX_FONT_SIZE);
                 if is_reset {
-                    prop_assert_eq!(s.font_size(), State::DEFAULT_FONT_SIZE);
+                    prop_assert_eq!(s.preferences().font_size, State::DEFAULT_FONT_SIZE);
                 }
             }
         }
@@ -9381,7 +9251,7 @@ mod tests {
                     toggles += 1;
                 }
                 update(&mut s, m);
-                prop_assert_eq!(s.word_wrap(), toggles % 2 == 1);
+                prop_assert_eq!(s.preferences().word_wrap, toggles % 2 == 1);
             }
         }
 

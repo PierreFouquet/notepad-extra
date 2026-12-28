@@ -12,87 +12,48 @@ use serde::{Deserialize, Serialize};
 
 /// The version number written to the file. Raise it only when an existing field
 /// changes its meaning and [`Preferences::migrated`] has to convert it. A new field
-/// with a `#[serde(default)]` needs no new number (ADR-0050).
+/// needs no new number, because an older file gets its default (ADR-0050).
 pub const CURRENT_VERSION: u32 = 1;
 
-/// The settings as they are saved in a JSON file. Every field needs a `serde`
-/// default. Without one, a file that lacks the field cannot be read at all, and all
-/// the other settings in it are lost too (ADR-0050).
+/// The settings, as [`State`] holds them and as they are saved in a JSON file. A new
+/// one is a field here and its first value in [`Preferences::default`]. A file that
+/// lacks a field gets that value, and keeps all the others (ADR-0050).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Preferences {
-    /// Version number of the file, always [`CURRENT_VERSION`] after loading. Used
-    /// by [`Preferences::migrated`].
-    #[serde(default = "default_version")]
+    /// The version of the file's format, [`CURRENT_VERSION`] in a [`State`] and so
+    /// in every file that is saved, whatever the loaded file said.
     pub version: u32,
-    /// Editor font size in points (#35). [`State::apply_preferences`] moves a value
-    /// outside the zoom range into it, so a file edited by hand cannot set a size
-    /// that is not allowed.
-    #[serde(default = "default_font_size")]
+    /// Editor font size in points (#35), within the zoom range in a [`State`].
     pub font_size: u16,
     /// Whether long lines wrap (#34).
-    #[serde(default = "default_word_wrap")]
     pub word_wrap: bool,
-    /// Whether the line numbers are shown (#41). On, if an older file does not have
-    /// this setting.
-    #[serde(default = "default_show_line_numbers")]
+    /// Whether the line numbers are shown (#41).
     pub show_line_numbers: bool,
     /// The font of the text (#61, ADR-0061): the name of the bundled font or of one
-    /// installed on the system. An unknown name is not an error, the text is then
-    /// drawn in another font. [`State::apply_preferences`] turns an empty name into
-    /// the default.
-    #[serde(default = "default_editor_font")]
+    /// installed on the system. Never empty in a [`State`]. An unknown name is not
+    /// an error, the text is then drawn in another font.
     pub editor_font: String,
     /// The font of the interface (#61), chosen separately from `editor_font`. The
     /// same rules apply.
-    #[serde(default = "default_ui_font")]
     pub ui_font: String,
-    /// The light or dark theme (#36), which also sets the colours of the code.
-    /// Light, if an older file does not have this setting (ADR-0060). Saved as
-    /// `"light"` or `"dark"` (see [`ThemeMode`]).
-    #[serde(default = "default_theme")]
+    /// The light or dark theme (#36), which also sets the colours of the code. Saved
+    /// as `"light"` or `"dark"` (see [`ThemeMode`]).
     pub theme: ThemeMode,
 }
 
-fn default_version() -> u32 {
-    CURRENT_VERSION
-}
-
-fn default_font_size() -> u16 {
-    State::DEFAULT_FONT_SIZE
-}
-
-fn default_word_wrap() -> bool {
-    false
-}
-
-fn default_show_line_numbers() -> bool {
-    true
-}
-
-fn default_editor_font() -> String {
-    State::DEFAULT_EDITOR_FONT.to_string()
-}
-
-fn default_ui_font() -> String {
-    State::DEFAULT_UI_FONT.to_string()
-}
-
-fn default_theme() -> ThemeMode {
-    ThemeMode::default()
-}
-
 impl Default for Preferences {
-    /// The values a new [`State`] starts with, so a missing or unreadable file
-    /// gives the same as the first run.
+    /// The settings of the first start: what a new [`State`] has, and what stands in
+    /// for whatever a file does not give.
     fn default() -> Self {
         Preferences {
-            version: default_version(),
-            font_size: default_font_size(),
-            word_wrap: default_word_wrap(),
-            show_line_numbers: default_show_line_numbers(),
-            editor_font: default_editor_font(),
-            ui_font: default_ui_font(),
-            theme: default_theme(),
+            version: CURRENT_VERSION,
+            font_size: State::DEFAULT_FONT_SIZE,
+            word_wrap: false,
+            show_line_numbers: true,
+            editor_font: State::DEFAULT_EDITOR_FONT.to_string(),
+            ui_font: State::DEFAULT_UI_FONT.to_string(),
+            theme: ThemeMode::Light, // ADR-0060
         }
     }
 }
@@ -115,6 +76,27 @@ impl Preferences {
         serde_json::from_str::<Preferences>(text)
             .unwrap_or_default()
             .migrated()
+    }
+
+    /// Correct what a file edited by hand, or a change, may have made of a value. A
+    /// [`State`] does this to everything it takes (ADR-0050). The font size moves
+    /// into the zoom range. Spaces around a font name are cut off, and an empty name
+    /// becomes the default font.
+    pub(crate) fn make_valid(&mut self) {
+        self.version = CURRENT_VERSION;
+        self.font_size = self
+            .font_size
+            .clamp(State::MIN_FONT_SIZE, State::MAX_FONT_SIZE);
+        for (name, default) in [
+            (&mut self.editor_font, State::DEFAULT_EDITOR_FONT),
+            (&mut self.ui_font, State::DEFAULT_UI_FONT),
+        ] {
+            *name = match name.trim() {
+                "" => default,
+                trimmed => trimmed,
+            }
+            .to_string();
+        }
     }
 
     /// Bring settings from an older file up to the current version. No field has
@@ -159,20 +141,6 @@ mod tests {
             "dark theme should persist as \"theme\": \"dark\", got: {json}"
         );
         assert_eq!(Preferences::from_json(&json).theme, ThemeMode::Dark);
-    }
-
-    #[test]
-    fn default_matches_a_fresh_state() {
-        // Without a file, everything has to be as on the first run, so the defaults
-        // must equal what a new `State` reports.
-        let state = State::default();
-        let prefs = Preferences::default();
-        assert_eq!(prefs.font_size, state.font_size());
-        assert_eq!(prefs.word_wrap, state.word_wrap());
-        assert_eq!(prefs.show_line_numbers, state.show_line_numbers());
-        assert_eq!(prefs.editor_font, state.editor_font());
-        assert_eq!(prefs.ui_font, state.ui_font());
-        assert_eq!(prefs.theme, state.theme());
     }
 
     /// The file of the first start, byte for byte. Files that users already have look
@@ -310,14 +278,14 @@ mod tests {
         // defaults, and the rest of the file still loads.
         let prefs = Preferences::from_json(r#"{"word_wrap":true}"#);
         assert!(prefs.word_wrap);
-        assert_eq!(prefs.font_size, default_font_size());
+        assert_eq!(prefs.font_size, State::DEFAULT_FONT_SIZE);
         assert_eq!(prefs.version, CURRENT_VERSION);
         // A file from before the line numbers has them on.
         assert!(prefs.show_line_numbers);
         // A file from before the font settings (#61) gets the default fonts, not
         // empty names.
-        assert_eq!(prefs.editor_font, default_editor_font());
-        assert_eq!(prefs.ui_font, default_ui_font());
+        assert_eq!(prefs.editor_font, State::DEFAULT_EDITOR_FONT);
+        assert_eq!(prefs.ui_font, State::DEFAULT_UI_FONT);
         // A file from before the themes (#36) gets the light one, and can still be
         // read.
         assert_eq!(prefs.theme, ThemeMode::Light);

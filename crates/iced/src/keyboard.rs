@@ -1770,12 +1770,12 @@ pub(crate) mod tests {
         let mut app = App::start();
         app.send(opened("/tmp/notes.txt", "a cat"));
         let dropdown = app.place_of("Language:") + Vector::new(80.0, 0.0);
-        let size = app.shell.core.font_size();
+        let size = app.shell.core.preferences().font_size;
         let zooms = |app: &mut App, when: &str| {
             app.shortcut("=");
-            assert_eq!(app.shell.core.font_size(), size + 1, "{when}");
+            assert_eq!(app.shell.core.preferences().font_size, size + 1, "{when}");
             app.shortcut("0");
-            assert_eq!(app.shell.core.font_size(), size, "{when}");
+            assert_eq!(app.shell.core.preferences().font_size, size, "{when}");
         };
         zooms(&mut app, "at the start");
         app.clicks_at(dropdown);
@@ -1800,9 +1800,9 @@ pub(crate) mod tests {
     #[test]
     fn ctrl_and_0_on_the_number_pad_bring_the_normal_size_back() {
         let mut app = App::start();
-        let size = app.shell.core.font_size();
+        let size = app.shell.core.preferences().font_size;
         app.shortcut("=");
-        assert_ne!(app.shell.core.font_size(), size);
+        assert_ne!(app.shell.core.preferences().font_size, size);
         app.holds(
             Modifiers::COMMAND,
             Event::Keyboard(KeyEvent::KeyPressed {
@@ -1815,7 +1815,7 @@ pub(crate) mod tests {
                 repeat: false,
             }),
         );
-        assert_eq!(app.shell.core.font_size(), size);
+        assert_eq!(app.shell.core.preferences().font_size, size);
         assert_eq!(app.text(), "");
     }
 

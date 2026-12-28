@@ -334,9 +334,8 @@ impl State {
             .position(|d| d.path.as_deref() == Some(path))
     }
 
-    /// The file that a save of `doc` goes to, and that a question about overwriting is about.
-    /// While "Save As" is on its way, that is the new one.
-    pub fn file_of<'a>(&'a self, doc: &'a Document) -> Option<&'a PathBuf> {
+    /// The file of `doc`. While "Save As" is on its way, that is the new one.
+    fn file_of<'a>(&'a self, doc: &'a Document) -> Option<&'a PathBuf> {
         self.saving_to(doc.id).or(doc.path.as_ref())
     }
 
@@ -784,7 +783,12 @@ pub enum Effect {
     /// [`Message::SaveAsRequested`] to save under another name, or
     /// [`Message::SaveAbandoned`] to cancel. `title` is the document's name, for the
     /// question.
-    ConfirmOverwrite { id: TabId, title: String },
+    ConfirmOverwrite {
+        id: TabId,
+        title: String,
+        /// The file that the question is about.
+        path: PathBuf,
+    },
     /// Show this message where errors from reading and saving are shown (ADR-0166).
     ShowError(String),
     /// The app can exit now: nothing is unsaved, the user chose to discard the
@@ -924,7 +928,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             let asks = state.docs.iter().any(|d| d.id == id && is_lost(&d))
                 && !state.saves.iter().any(is_saved);
             Vec::from_iter(if asks {
-                confirm_overwrite(state, id)
+                confirm_overwrite(state, id, path)
             } else {
                 write(state, id, path, false, None)
             })
@@ -1081,7 +1085,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
                 }
                 pending.push(id);
             }
-            fx.extend(confirm_overwrite(state, id));
+            fx.extend(confirm_overwrite(state, id, path));
             fx
         }
 
@@ -1476,10 +1480,8 @@ fn lossy_effect(doc: &Document) -> Option<Effect> {
 fn save(state: &mut State, id: TabId) -> Option<Effect> {
     state.discarded.clear();
     let doc = state.docs.iter().find(|d| d.id == id)?;
-    if needs_an_answer(state, doc) {
-        return confirm_overwrite(state, id);
-    }
     match state.file_of(doc).cloned() {
+        Some(path) if needs_an_answer(state, doc) => confirm_overwrite(state, id, path),
         Some(path) => {
             let expected = doc.expected(&path);
             write(state, id, path, true, expected)
@@ -1524,12 +1526,13 @@ fn bring_back(state: &mut State, id: TabId, save: &Save, content: String) {
 /// counts as unsaved, so that neither its tab nor the app closes without a question
 /// (#575). Every answer ends that ([`write`] and [`Message::SaveAbandoned`]), and so does a
 /// save after which there is nothing to ask any more ([`Message::FileSaved`]).
-fn confirm_overwrite(state: &mut State, id: TabId) -> Option<Effect> {
+fn confirm_overwrite(state: &mut State, id: TabId, path: PathBuf) -> Option<Effect> {
     let doc = state.doc_mut(id)?;
     doc.asks_to_overwrite = true;
     Some(Effect::ConfirmOverwrite {
         id,
         title: doc.title().into_owned(),
+        path,
     })
 }
 
@@ -1544,10 +1547,11 @@ fn go_on_quitting(state: &mut State) -> Vec<Effect> {
     let is_left = |d: &&Document| d.dirty() && needs_an_answer(state, d);
     if state.saves_all
         && let Some(doc) = state.docs.iter().find(is_left)
+        && let Some(path) = state.file_of(doc).cloned()
     {
         let id = doc.id;
         state.pending_quit = Some(vec![id]);
-        return Vec::from_iter(confirm_overwrite(state, id));
+        return Vec::from_iter(confirm_overwrite(state, id, path));
     }
     // The user can go on typing while a question is open, so ask again if something
     // is unsaved now.
@@ -5687,6 +5691,7 @@ mod tests {
             vec![Effect::ConfirmOverwrite {
                 id,
                 title: "a.txt".into(),
+                path: "/t/a.txt".into(),
             }],
             "a stale save warns instead of writing straight over the newer copy"
         );
@@ -5728,6 +5733,7 @@ mod tests {
         Effect::ConfirmOverwrite {
             id,
             title: name.into(),
+            path: Path::new("/t").join(name),
         }
     }
 
@@ -6853,6 +6859,18 @@ mod tests {
         assert_eq!(asked(&update(&mut s, Message::SaveRequested)), [id]);
         read_again(&mut s, id, false);
         assert_eq!(written(&update(&mut s, Message::SaveRequested)), [id]);
+    }
+
+    #[test]
+    fn the_question_names_the_path_of_the_file_that_was_picked() {
+        // The tab is on its way to another file, and goes back to its own, whose bytes could
+        // not be read. The question is about that one (#609).
+        let mut s = State::default();
+        load_lossy(&mut s, "/t/old.txt");
+        let id = s.active_doc().id;
+        save_as(&mut s, id, "/t/new.txt");
+        let fx = save_as(&mut s, id, "/t/old.txt");
+        assert_eq!(fx, [ask_to_overwrite(id, "old.txt")]);
     }
 
     #[test]

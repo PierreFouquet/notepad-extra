@@ -1,7 +1,7 @@
 # Preferences
 
 Status: accepted
-Issue: #157, #38, #61, #96
+Issue: #157, #38, #61, #96, #262
 
 The app remembers a few settings from one start to the next. There is no settings window and no
 button to save them: a setting is changed where it is used, and kept from then on.
@@ -99,3 +99,4 @@ button to save them: a setting is changed where it is used, and kept from then o
 | Issue | Change | Status |
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
+| #262 | The core keeps the settings in one place: a new one needs its field, its first value and the message that changes it. The app and the file do not change | accepted |

@@ -89,8 +89,8 @@ pub struct Document {
     /// The `revision` of the last load. The text of an older save is not in the tab any more,
     /// and not in its undo history either (#211).
     pub(crate) loaded: u64,
-    /// Whether the app asks whether to overwrite a file with this text, and has no
-    /// answer yet.
+    /// Set while the app waits for an answer: may this text go over a file? After "Save
+    /// As…" in that question, it is set until the file picker is closed.
     pub(crate) asks_to_overwrite: bool,
 }
 

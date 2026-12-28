@@ -1076,13 +1076,6 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             }
             let mut question = None;
             let saved = state.saves.remove(index).id;
-            // Nobody has to answer a question about this tab any more if the file that it
-            // has now is the written one. One about another file stays (#575).
-            if let Some(doc) = state.doc_mut(id)
-                && (saved == Some(id) || doc.path.as_ref() == Some(&path))
-            {
-                doc.asks_to_overwrite = false;
-            }
             // What has waited for this save may write over it.
             for save in state.saves.iter_mut().filter(|save| save.path == path) {
                 if let Some(Effect::WriteFile { expected, .. }) = &mut save.waiting {
@@ -1108,7 +1101,14 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
                     doc.disk_status = DiskStatus::InSync;
                     doc.disk = disk;
                 }
-                if !is_saving {
+                // Another tab can still be about to write over the same file. Otherwise nobody
+                // has to answer a question about this tab any more (#575).
+                let is_asked = (state.docs.iter())
+                    .any(|d| d.id == id && d.asks_to_overwrite && needs_an_answer(state, d));
+                if let Some(doc) = state.doc_mut(id) {
+                    doc.asks_to_overwrite = is_asked;
+                }
+                if !is_saving && !is_asked {
                     // If the tab was waiting for this save to close (#31), close it now, or
                     // ask again if something was typed while the file was being written.
                     if state.pending_close.contains(&id)
@@ -1661,8 +1661,8 @@ fn bring_back(state: &mut State, id: TabId, save: &Save, content: String) {
 
 /// Ask whether to overwrite the file of document `id`. Until the answer, the document
 /// counts as unsaved, so that neither its tab nor the app closes without a question
-/// (#575). Every answer ends that: [`write`], [`Message::SaveAbandoned`] and, if the
-/// shell takes the question back, [`Message::FileSaved`].
+/// (#575). Every answer ends that ([`write`] and [`Message::SaveAbandoned`]), and so does a
+/// save after which there is nothing to ask any more ([`Message::FileSaved`]).
 fn confirm_overwrite(state: &mut State, id: TabId) -> Option<Effect> {
     let doc = state.doc_mut(id)?;
     doc.asks_to_overwrite = true;
@@ -7007,6 +7007,37 @@ mod tests {
             update(&mut s, Message::QuitRequested),
             [Effect::ConfirmQuit]
         );
+    }
+
+    #[test]
+    fn an_older_save_leaves_the_question_while_another_tab_waits_to_write_the_file() {
+        // Both tabs have `a.txt`, and the first one saves it before and after the second.
+        for closes in [false, true] {
+            let mut s = State::default();
+            load_with_meta(&mut s, "/t/a.txt", "old", meta(1, 3));
+            let id = s.active_doc().id;
+            let slow = type_and_save(&mut s, "mine");
+            update(&mut s, Message::NewTab);
+            let other = s.active_doc().id;
+            update(&mut s, Message::Edited("theirs".into()));
+            assert_eq!(save_as(&mut s, other, "/t/a.txt"), [], "it waits");
+            update(&mut s, Message::TabSelected(0));
+            let save = if closes {
+                Message::TabCloseSave(id)
+            } else {
+                Message::SaveRequested
+            };
+            assert_eq!(asked(&update(&mut s, save)), [id]);
+            let theirs = update(&mut s, write_done(&slow));
+            assert_eq!(writes(&theirs), [("/t/a.txt", "theirs")]);
+            update(&mut s, write_done(&theirs));
+            assert!(s.is_unsaved(id), "the file has the text of the other tab");
+            let answer = Message::OverwriteConfirmed { id, look: None };
+            let last = update(&mut s, answer);
+            assert_eq!(writes(&last), [("/t/a.txt", "mine")]);
+            update(&mut s, write_done(&last));
+            assert_eq!(s.docs.iter().all(|d| d.id != id), closes);
+        }
     }
 
     #[test]

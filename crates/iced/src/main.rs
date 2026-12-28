@@ -14135,6 +14135,18 @@ mod tests {
                         prop_assert!(is_covered, "{} can close after {sent}", save.title);
                     }
                 }
+                // The other way round, no tab waits for a question that is not there. There is no
+                // file picker here, which could take the place of one.
+                for doc in core.docs.iter().filter(|doc| doc.asks_to_overwrite()) {
+                    let is_it =
+                        |q: &Question| matches!(q, Question::Overwrite(save) if save.id == doc.id);
+                    let is_asked = self.shell.questions.iter().any(is_it);
+                    prop_assert!(
+                        is_asked,
+                        "{} waits for no question after {sent}",
+                        doc.title()
+                    );
+                }
                 for question in before.iter().filter(|q| !after.contains(q)) {
                     if is_answer && *question == before[0] {
                         continue;

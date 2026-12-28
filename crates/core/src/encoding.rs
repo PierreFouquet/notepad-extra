@@ -410,9 +410,6 @@ fn count_malformed(mut bytes: &[u8], enc: &'static Encoding) -> usize {
 /// lacks a character of the text, with its name and how many are missing. The
 /// caller then **must not write the file** (ADR-0036). No encoding lacks a character
 /// that a file in it can be read with (#425, ADR-0243).
-///
-/// `encoding_rs` cannot write UTF-16, so that is done here with
-/// [`str::encode_utf16`].
 pub fn encode_for_save(text: &str, encoding: FileEncoding) -> Result<Vec<u8>, String> {
     let enc = encoding.enc;
     if enc == UTF_8 {
@@ -433,6 +430,7 @@ pub fn encode_for_save(text: &str, encoding: FileEncoding) -> Result<Vec<u8>, St
                 &[0xFF, 0xFE]
             });
         }
+        // `encoding_rs` cannot write UTF-16, so it is done here.
         for unit in text.encode_utf16() {
             let pair = if big_endian {
                 unit.to_be_bytes()

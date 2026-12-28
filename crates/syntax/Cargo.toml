@@ -2,7 +2,7 @@
 name = "notepad-syntax"
 version.workspace = true
 edition = "2024"
-description = "Shared syntect-backed language catalogue for notepad-extra: extension detection, the grouped picker list, and the SyntaxSet/ThemeSet the render shell highlights with (#32)."
+description = "The languages that Notepad Extra knows, taken from syntect: which one a file name stands for, the grouped list to pick from, and the syntaxes and themes for highlighting (#32)."
 authors = ["Pierre Fouquet"]
 license = "GPL-3.0-or-later"
 repository = "https://github.com/PierreFouquet/notepad-extra"

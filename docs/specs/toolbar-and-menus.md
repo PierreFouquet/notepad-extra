@@ -122,3 +122,4 @@ the fonts and the language. There is no menu bar.
 | #259 | A button, a list or a shortcut that only asks the core for something sends the core's own message, so the shell no longer names that command a second time. The app does the same as before | accepted |
 | #616 | The toolbar, with the list `Text ops…` and the zoom buttons, is in a file of its own, `crates/iced/src/toolbar.rs`, with its tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |
 | #616 | The controls bar, with the pickers for the fonts and the language, is in a file of its own, `crates/iced/src/controls_bar.rs`, with its tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |
+| #616 | The right-click menu of the text is in a file of its own, `crates/iced/src/context_menu.rs`, with its tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |

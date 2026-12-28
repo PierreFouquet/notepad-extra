@@ -5631,14 +5631,15 @@ mod tests {
                 fx = update(&mut s, write_done(&fx));
             }
             let title = "a.txt".into();
-            assert_eq!(
-                fx,
-                [Effect::SetTitle {
-                    title,
-                    dirty: false
-                }],
-                "{what}"
-            );
+            let title = Effect::SetTitle {
+                title,
+                dirty: false,
+            };
+            let mut expected = vec![title];
+            if what == "loaded again" {
+                expected.insert(0, Effect::TextReplaced { id });
+            }
+            assert_eq!(fx, expected, "{what}");
             let doc = s.active_doc();
             let now = (doc.disk_status, doc.dirty());
             assert_eq!(now, (DiskStatus::InSync, false), "{what}");

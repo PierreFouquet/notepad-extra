@@ -1814,6 +1814,10 @@ mod tests {
     fn the_app_listens_to_the_watch_as_soon_as_a_file_is_open() {
         let (mut shell, _) = Shell::new();
         let without_a_file = shell.subscription().units();
+        assert_eq!(
+            without_a_file, 1,
+            "only to keys, the pointer and the window"
+        );
         open_file(&mut shell, "/tmp/a.txt", "a");
         assert_eq!(shell.subscription().units(), without_a_file + 1);
     }

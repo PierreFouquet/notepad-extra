@@ -73,6 +73,7 @@ file is stored. An error is shown there too.
   `status::tests::trailing_newline_counts_a_final_empty_line`,
   `status::tests::a_selection_around_the_caret_counts_in_full`,
   `status_bar::tests::status_reports_the_caret_line_and_column`, `status_bar::tests::status_reports_the_selection_length`,
+  `status_bar::ui_tests::the_status_bar_says_how_much_is_selected`,
   `status_bar::tests::a_double_clicked_word_and_a_triple_clicked_line_count_in_the_status_bar`.
 - The lines beside the text:
   `tests::the_status_bar_and_go_to_line_count_the_editors_lines_in_text_with_a_cr`,
@@ -103,4 +104,4 @@ file is stored. An error is shown there too.
 | #157 | Written down as it is today | accepted |
 | #155 | In text with single carriage returns, the status bar and `Go to line:` count the lines that the editor shows | accepted |
 | #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). That is so for the `×` of an error too | accepted |
-| #616 | The row at the bottom of the window is in a file of its own, `crates/iced/src/status_bar.rs`, with its tests (ADR-0280). The app does the same as before. The tests move with the code. One is new, because no test noticed if the row did not wrap in a narrow window (ADR-0056) | accepted |
+| #616 | The row at the bottom of the window is in a file of its own, `crates/iced/src/status_bar.rs`, with its tests (ADR-0280). The app does the same as before. The tests move with the code. Two are new, because no test noticed if the row did not wrap in a narrow window (ADR-0056), or if it did not show how much is selected | accepted |

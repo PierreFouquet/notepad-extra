@@ -925,6 +925,25 @@ mod tests {
     }
 
     #[test]
+    fn a_save_as_that_fails_leaves_the_question_that_came_up_meanwhile() {
+        let (mut shell, path, _dir) = open_a_real_file();
+        let id = shell.core.active_doc().id;
+        let _ = shell.update(Message::Edit(paste("mine, ")));
+        std::fs::write(&path, "their text").expect("change the file");
+        let _ = shell.update(Message::SaveTabAs(id));
+        update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
+        assert_eq!(overwrite_question(&shell), Some(id));
+        // A file cannot be a folder.
+        let picked = Some(path.join("b.txt"));
+        update_and_finish(&mut shell, Message::SavePicked { id, path: picked });
+        assert!(shell.error.is_some(), "that save has failed");
+        let choice = OverwriteChoice::Overwrite;
+        let click = overwrite_click(&shell, id, choice);
+        update_and_finish(&mut shell, click);
+        assert_eq!(text_in(&path).as_deref(), Some("mine, hello"));
+    }
+
+    #[test]
     fn a_closed_file_picker_calls_off_closing_and_quitting_although_the_question_stays() {
         // Regression (#575): the tab closed, and the app quit, although the picker had
         // been closed without a choice.

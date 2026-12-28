@@ -354,6 +354,14 @@ mod tests {
     use iced::Point;
 
     #[test]
+    fn a_key_for_a_field_opens_the_bar_if_that_has_just_been_closed() {
+        // Escape closed the bar while the app was busy, and the key came right after (#432).
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::GoToField(FindField::Replace));
+        assert!(shell.core.find.open);
+    }
+
+    #[test]
     fn toggling_find_opens_and_closes_the_bar() {
         let (mut shell, _) = Shell::new();
         assert!(!shell.core.find.open);
@@ -783,15 +791,20 @@ mod tests {
         }
 
         // After the last match, the new text is selected (#547). The user has not selected it,
-        // until they double-click it.
-        let mut shell = shell_to_replace("one cat two", "cat", "cow");
-        let _ = shell.update(Message::ReplaceOne);
-        let selected = shell.active_editor().selection();
-        assert_eq!(selected.as_deref(), Some("cow"));
-        assert_eq!(open(&mut shell, FindField::Replace), "cat");
-        let _ = shell.update(Message::Edit(Action::SelectWord));
-        let taken = shell.active_editor().selection();
-        assert_eq!(Some(open(&mut shell, FindField::Find)), taken);
+        // until they double-click it, also if they had double-clicked the match.
+        for by_the_user in [false, true] {
+            let mut shell = shell_to_replace("one cat two", "cat", "cow");
+            if by_the_user {
+                let _ = shell.update(Message::Edit(Action::SelectWord));
+            }
+            let _ = shell.update(Message::ReplaceOne);
+            let selected = shell.active_editor().selection();
+            assert_eq!(selected.as_deref(), Some("cow"));
+            assert_eq!(open(&mut shell, FindField::Replace), "cat");
+            let _ = shell.update(Message::Edit(Action::SelectWord));
+            let taken = shell.active_editor().selection();
+            assert_eq!(Some(open(&mut shell, FindField::Find)), taken);
+        }
 
         // The next match is selected by the search again.
         let mut shell = shell_to_replace("cat dog cow dug", "d.g", "");

@@ -122,6 +122,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `find_bar::ui_tests::the_fields_of_the_find_bar_have_the_ids_that_the_shortcuts_focus`,
   `keyboard::tests::a_shortcut_selects_the_text_that_is_in_its_field`,
   `keyboard::tests::a_find_shortcut_right_after_escape_opens_the_bar_again`,
+  `find_bar::tests::a_key_for_a_field_opens_the_bar_if_that_has_just_been_closed`,
   `tests::escape_closes_about_then_find_then_does_nothing`,
   `find_bar::tests::opening_find_prefills_from_a_single_line_selection`,
   `find_bar::tests::opening_find_takes_over_a_double_clicked_word`,
@@ -253,4 +254,4 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 | #530 | With the button still down after a double-click in a field, a key that changes the text there no longer makes the app close at the next move of the pointer. Such a key ends the selecting with the pointer, as letting go of the button does | accepted |
 | #544 | After a tap on a field with a finger, what is typed goes only into that field and not into the text too | accepted |
 | #605 | In a file with old Mac line endings, `Go` scrolls back to the line also if the caret is already in it, as it does with other line endings | accepted |
-| #616 | What the app does with the bar for find, replace and go to line is in a file of its own, `crates/iced/src/find_bar.rs`, with its tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |
+| #616 | What the app does with the bar for find, replace and go to line is in a file of its own, `crates/iced/src/find_bar.rs`, with its tests (ADR-0280). The app does the same as before. The tests move with the code. One is new and one checks more, because no test noticed if a key for a field did nothing right after the bar was closed, or if the text after the last `Replace` counted as selected by the user | accepted |

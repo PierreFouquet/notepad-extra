@@ -140,6 +140,8 @@ belongs to its file, so switching away and back changes nothing.
   `ui_tests::a_click_beside_an_open_menu_only_closes_it`,
   `tab_bar::ui_tests::the_wheel_scrolls_a_long_list_of_tabs`,
   `tab_bar::ui_tests::closing_a_saved_tab_in_the_list_leaves_the_list_open`,
+  `tab_bar::ui_tests::choosing_a_tab_in_the_list_closes_the_list`,
+  `tab_bar::ui_tests::the_active_tab_is_on_the_strip_even_if_it_is_the_last_one`,
   `ui_tests::a_question_an_error_a_drag_or_a_resize_closes_an_open_menu`.
 - Many tabs: `stress::hundreds_of_opened_files_get_a_tab_each`.
 - A window of another size, and `▾ N more`:
@@ -163,4 +165,4 @@ belongs to its file, so switching away and back changes nothing.
 | #199 | A file whose name is not valid UTF-8 is shown with its name and a replacement character, and gets its language | accepted |
 | #529 | A click on the `×` of a tab names its document, so a double-click on the strip in a busy app no longer closes the next tab too | accepted |
 | #595 | The window works out its title from the active tab itself, and the core no longer sends it. The title says the same as before | accepted |
-| #616 | The row of tabs and the menu of those that do not fit are in a file of their own, `crates/iced/src/tab_bar.rs`, with their tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |
+| #616 | The row of tabs and the menu of those that do not fit are in a file of their own, `crates/iced/src/tab_bar.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code. Two are new, because no test noticed if the active tab was not on the strip, or if the menu stayed open after a choice | accepted |

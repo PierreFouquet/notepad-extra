@@ -277,7 +277,8 @@ mod tests {
 #[cfg(test)]
 mod ui_tests {
     use super::*;
-    use crate::test_support::ui::*;
+    use crate::test_support::{paste, ui::*};
+    use crate::text_editor;
     use iced_test::simulator;
 
     #[test]
@@ -289,6 +290,16 @@ mod ui_tests {
         let mut ui = simulator(shell.view());
         assert!(ui.find("3 lines").is_ok(), "the lines of the file");
         assert!(ui.find("Rust").is_ok(), "and its language");
+    }
+
+    #[test]
+    fn the_status_bar_says_how_much_is_selected() {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::Edit(paste("hello")));
+        let shows = |shell: &Shell| simulator(shell.view()).find("Sel 5").is_ok();
+        assert!(!shows(&shell), "nothing is selected");
+        let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
+        assert!(shows(&shell), "the whole text is selected");
     }
 
     #[test]

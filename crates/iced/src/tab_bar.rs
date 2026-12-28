@@ -350,6 +350,24 @@ mod ui_tests {
         assert!(chosen_after(vec![wheel(-3.0)]) > hidden);
     }
 
+    #[test]
+    fn the_active_tab_is_on_the_strip_even_if_it_is_the_last_one() {
+        let shell = shell_with_ten_files();
+        let split = shell.tab_split();
+        assert!(!split.overflow.is_empty(), "not all of them fit");
+        assert!(split.visible.contains(&shell.core.active));
+    }
+
+    #[test]
+    fn choosing_a_tab_in_the_list_closes_the_list() {
+        let mut shell = shell_with_ten_files();
+        let _ = shell.update(Message::ToggleTabsMenu);
+        let hidden = shell.tab_split().overflow[0];
+        let _ = shell.update(Message::TabSelected(hidden));
+        assert_eq!(shell.core.active, hidden);
+        assert!(!shell.tabs_menu_open);
+    }
+
     /// So that several tabs can be closed one after the other. When the last one is gone, no
     /// list is left that could take a click.
     #[test]

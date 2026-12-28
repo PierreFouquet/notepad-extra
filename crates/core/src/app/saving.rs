@@ -4,10 +4,10 @@
 //! The saves that have not ended are kept here, and only this module changes them. So a file is
 //! written by one save at a time (ADR-0249). "Save", closing a tab and quitting all start with
 //! [`save`]. Closing tabs and quitting are in
-//! [`closing`](super::closing). What another program does to a file is not
+//! [`closing`]. What another program does to a file is not
 //! here either: that is [`Message::DiskChanged`].
 
-use super::closing::close_or_ask;
+use super::closing::{self, close_or_ask};
 use super::{DiskMeta, DiskStatus, Document, Effect, Expected, Look, Message, State, TabId, apply};
 use crate::encoding::FileEncoding;
 use crate::text::EndOfLine;
@@ -60,7 +60,7 @@ pub(super) fn save_requested(state: &mut State) -> Vec<Effect> {
 pub(super) fn save_as_requested(state: &mut State, id: TabId) -> Vec<Effect> {
     match state.doc_mut(id) {
         Some(_) => {
-            state.discarded.clear();
+            closing::take_back_discard_all(state);
             vec![Effect::PickSavePath { id }]
         }
         None => vec![],
@@ -73,7 +73,7 @@ pub(super) fn save_path_chosen(state: &mut State, id: TabId, path: PathBuf) -> V
     // file, and not about the path that was just chosen (ADR-0271). But if that is
     // the same file, bytes that could not be read are lost as with "Save"
     // (ADR-0224), unless a save has replaced them already or is just doing so.
-    state.discarded.clear(); // also if it only asks
+    closing::take_back_discard_all(state); // also if it only asks
     let is_lost = |doc: &&Document| doc.lossy() && doc.path.as_ref() == Some(&path);
     let is_saved = |save: &Save| save.id == Some(id) && save.path == path;
     let asks =
@@ -147,9 +147,7 @@ pub(super) fn save_done(
                 question = close_or_ask(state, index);
             }
             // If quitting was waiting for it (#69), take it off the list.
-            if let Some(pending) = &mut state.pending_quit {
-                pending.retain(|&pid| pid != id);
-            }
+            closing::stop_waiting_for(state, id);
         }
     }
     let mut fx = Vec::from_iter(next_write(state, &path));
@@ -177,8 +175,8 @@ pub(super) fn save_failed(
     // is a newer one of the same document, that one decides.
     let next = state.saves.iter().find(|save| save.path == path);
     if next.is_none_or(|next| next.id != failed.id) {
-        state.pending_close.retain(|&pending| pending != id);
-        state.pending_quit = None;
+        closing::keep_tab_open(state, id);
+        closing::keep_app_open(state);
     }
     bring_back(state, id, &failed, content);
     Vec::from_iter(next_write(state, &path))
@@ -224,8 +222,8 @@ pub(super) fn save_held_back(
         // There is no tab to ask about, or the text that was saved is not in it any more,
         // because the file was loaded again. The file stays as the other program has left
         // it, and nothing closes, as after a save that failed.
-        state.pending_close.retain(|&pending| pending != id);
-        state.pending_quit = None;
+        closing::keep_tab_open(state, id);
+        closing::keep_app_open(state);
         if held_back.id.is_some()
             && let Some(doc) = state.doc_mut(id)
             && doc.loaded <= held_back.revision
@@ -240,13 +238,13 @@ pub(super) fn save_held_back(
         return fx;
     };
     let can_wait = state.saves_all && doc.dirty() && !state.pending_close.contains(&id);
-    if let Some(pending) = &mut state.pending_quit {
+    if state.pending_quit.is_some() {
         if can_wait {
             // "Save all" asks about one file after the other.
-            pending.retain(|&pid| pid != id);
+            closing::stop_waiting_for(state, id);
             return fx;
         }
-        pending.push(id);
+        closing::wait_for(state, id);
     }
     fx.extend(confirm_overwrite(state, id, path));
     fx
@@ -254,7 +252,7 @@ pub(super) fn save_held_back(
 
 /// [`Message::SaveAbandoned`].
 pub(super) fn save_abandoned(state: &mut State, id: TabId, asks_still: bool) -> Vec<Effect> {
-    state.pending_close.retain(|&pending| pending != id);
+    closing::keep_tab_open(state, id);
     // If a save is cancelled while all documents are saved for quitting (#69), the app
     // does not quit, and every tab stays open (ADR-0042). That goes for one that "Save
     // all" has not come to yet, too: its question can be older (ADR-0275).
@@ -265,7 +263,7 @@ pub(super) fn save_abandoned(state: &mut State, id: TabId, asks_still: bool) -> 
             .as_ref()
             .is_some_and(|pending| pending.contains(&id))
     {
-        state.pending_quit = None;
+        closing::keep_app_open(state);
     }
     if !asks_still && let Some(doc) = state.doc_mut(id) {
         doc.asks_to_overwrite = false;
@@ -297,7 +295,7 @@ pub(super) fn overwrite_confirmed(
     } else if look.is_none() {
         // Nobody has seen that file, so the save would not know what to look for, not
         // even behind another save to it, which can fail (#538). Ask again.
-        state.discarded.clear();
+        closing::take_back_discard_all(state);
         return Vec::from_iter(confirm_overwrite(state, id, path));
     } else {
         look.map(|look| Expected { look, hash: None })
@@ -310,7 +308,7 @@ pub(super) fn overwrite_confirmed(
 /// closing a tab and quitting all start here, so none of them does that without a
 /// question.
 pub(super) fn save(state: &mut State, id: TabId) -> Option<Effect> {
-    state.discarded.clear();
+    closing::take_back_discard_all(state);
     let doc = state.docs.iter().find(|d| d.id == id)?;
     match file_of(state, doc).cloned() {
         Some(path) if needs_an_answer(state, doc) => confirm_overwrite(state, id, path),
@@ -381,7 +379,7 @@ fn write(
     looks: bool,
     expected: Option<Expected>,
 ) -> Option<Effect> {
-    state.discarded.clear();
+    closing::take_back_discard_all(state);
     let doc = state.docs.iter_mut().find(|d| d.id == id)?;
     doc.asks_to_overwrite = false;
     // The newest one of the document counts too: after "Save As" it can have to come back

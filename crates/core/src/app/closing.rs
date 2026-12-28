@@ -5,6 +5,8 @@
 //! wait for the saves that have not ended. The writing itself, and the question about
 //! overwriting a file, are in [`saving`](super::saving).
 
+#[cfg(doc)]
+use super::Message;
 use super::saving::{confirm_overwrite, file_of, needs_an_answer, save};
 use super::{Document, Effect, State, TabId, about, remove_doc, resync_find_after_doc_change};
 
@@ -80,6 +82,35 @@ pub(super) fn quit_save_all(state: &mut State) -> Vec<Effect> {
     state.pending_quit = Some(pending);
     state.saves_all = true;
     effects
+}
+
+/// The tab of document `id` does not close any more when a save of it is done.
+pub(super) fn keep_tab_open(state: &mut State, id: TabId) {
+    state.pending_close.retain(|&pending| pending != id);
+}
+
+/// The app does not quit any more when the saves are done.
+pub(super) fn keep_app_open(state: &mut State) {
+    state.pending_quit = None;
+}
+
+/// If the app is quitting, it waits for document `id` too.
+pub(super) fn wait_for(state: &mut State, id: TabId) {
+    if let Some(pending) = &mut state.pending_quit {
+        pending.push(id);
+    }
+}
+
+/// If the app is quitting, it does not wait for document `id` any more.
+pub(super) fn stop_waiting_for(state: &mut State, id: TabId) {
+    if let Some(pending) = &mut state.pending_quit {
+        pending.retain(|&pending| pending != id);
+    }
+}
+
+/// An earlier [`Message::QuitDiscardAll`] no longer counts.
+pub(super) fn take_back_discard_all(state: &mut State) {
+    state.discarded.clear();
 }
 
 /// Close the tab at `index`. If it has unsaved changes, it stays, and this returns the

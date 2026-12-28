@@ -961,16 +961,14 @@ fn lossy_effect(doc: &Document) -> Option<Effect> {
 /// waits for that (#313). A save that is running already goes on (ADR-0249).
 fn remove_doc(state: &mut State, index: usize) {
     let id = state.docs.remove(index).id;
-    state.pending_close.retain(|&pending| pending != id);
-    if let Some(pending) = &mut state.pending_quit {
-        pending.retain(|&pending| pending != id);
-    }
+    closing::keep_tab_open(state, id);
+    closing::stop_waiting_for(state, id);
 }
 
 /// Select the tab at `index`, which the user has asked for, so it no longer waits to close (#409).
 fn go_to_tab(state: &mut State, index: usize) -> Vec<Effect> {
     let id = state.docs[index].id;
-    state.pending_close.retain(|&pending| pending != id);
+    closing::keep_tab_open(state, id);
     apply(state, Message::TabSelected(index))
 }
 

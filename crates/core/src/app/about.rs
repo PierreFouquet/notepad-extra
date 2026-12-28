@@ -45,10 +45,15 @@ mod tests {
     fn about_panel_opens_and_closes_without_side_effects() {
         let mut s = State::default();
         assert!(!s.about_open(), "starts hidden");
-        assert!(update(&mut s, Message::AboutOpened).is_empty());
-        assert!(s.about_open());
-        assert!(update(&mut s, Message::AboutClosed).is_empty());
-        assert!(!s.about_open());
+        // The same message twice, as a double click can send it, changes nothing more.
+        for _ in 0..2 {
+            assert!(update(&mut s, Message::AboutOpened).is_empty());
+            assert!(s.about_open());
+        }
+        for _ in 0..2 {
+            assert!(update(&mut s, Message::AboutClosed).is_empty());
+            assert!(!s.about_open());
+        }
     }
 
     #[test]

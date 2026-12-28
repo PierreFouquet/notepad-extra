@@ -73,8 +73,8 @@ button to save them: a setting is changed where it is used, and kept from then o
   `prefs::tests::every_changed_setting_is_saved_and_loaded`,
   `prefs::tests::a_setting_is_saved_even_if_it_stays_as_it_is`,
   `prefs::tests::round_trips_through_json`, `prefs::tests::json_round_trips_any_prefs`,
-  `app::tests::apply_preferences_restores_zoom_and_wrap`,
-  `app::tests::apply_preferences_restores_theme`,
+  `app::settings::tests::apply_preferences_restores_zoom_and_wrap`,
+  `app::settings::tests::apply_preferences_restores_theme`,
   `tests::boot_with_no_files_keeps_the_single_untitled_tab`,
   `tests::preferences_persist_across_a_simulated_restart`,
   `keyboard::tests::the_window_goes_by_the_right_settings`.
@@ -88,7 +88,7 @@ button to save them: a setting is changed where it is used, and kept from then o
   `prefs::tests::each_missing_field_gets_its_first_value`,
   `prefs::tests::nothing_gets_into_the_state_as_the_file_has_it`,
   `prefs::tests::parsing_arbitrary_text_never_panics`,
-  `app::tests::apply_preferences_clamps_out_of_range_font_size`,
+  `app::settings::tests::apply_preferences_clamps_out_of_range_font_size`,
   `prefs_file::tests::a_corrupt_config_loads_defaults_without_panicking`.
 - Saving safely: `io::tests::atomic_write_overwrites_and_leaves_no_temp`,
   `io::tests::replacing::a_save_that_ends_halfway_leaves_the_old_file_whole` (only on Linux),

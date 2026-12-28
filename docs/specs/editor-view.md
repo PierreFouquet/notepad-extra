@@ -163,9 +163,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 
 ## Acceptance
 
-- Wrapping: `app::tests::word_wrap_is_off_by_default`,
-  `app::tests::toggle_word_wrap_flips_and_persists`,
-  `app::tests::word_wrap_survives_edits_and_tab_changes`,
+- Wrapping: `app::settings::tests::word_wrap_is_off_by_default`,
+  `app::settings::tests::toggle_word_wrap_flips_and_persists`,
+  `app::settings::tests::word_wrap_survives_edits_and_tab_changes`,
   `tests::wrap_toggle_flips_core_state_without_touching_the_buffer`,
   `text_editor::tests::no_wrap_layout_width_ratchets_and_wrapping_restores_the_viewport`.
 - Scrollbars: `geometry::tests::thumb_is_at_least_the_minimum_length`,
@@ -198,8 +198,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - Tab characters: `text_editor::tests::a_tab_is_drawn_as_wide_as_the_text_operations_count_it`.
 - The text stays inside: `text_editor::tests::a_row_of_text_is_cut_off_at_the_edge_of_the_text_area`,
   `text_editor::tests::a_letter_may_reach_a_pixel_over_the_left_edge`.
-- Line numbers: `app::tests::line_numbers_are_on_by_default`,
-  `app::tests::toggle_line_numbers_flips_and_persists`,
+- Line numbers: `app::settings::tests::line_numbers_are_on_by_default`,
+  `app::settings::tests::toggle_line_numbers_flips_and_persists`,
   `tests::line_numbers_toggle_flips_core_state_and_the_view_still_builds`,
   `geometry::tests::gutter_is_zero_when_disabled`,
   `geometry::tests::gutter_grows_with_the_line_count_digits`,

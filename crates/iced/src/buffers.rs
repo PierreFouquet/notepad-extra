@@ -360,14 +360,6 @@ fn splice_buffer(
 }
 
 #[cfg(test)]
-impl Buffers {
-    /// For a test that takes a buffer away or adds one.
-    pub(crate) fn map(&mut self) -> &mut HashMap<TabId, text_editor::Content> {
-        &mut self.0
-    }
-}
-
-#[cfg(test)]
 pub(crate) mod tests {
     use super::*;
     use crate::tests::content_of;
@@ -459,6 +451,55 @@ pub(crate) mod tests {
         let _ = core::update(&mut state, core::Message::TabClosed(first));
         assert!(buffers.sync(&state.docs), "a closed tab");
         assert!(!buffers.sync(&state.docs));
+    }
+
+    #[test]
+    fn the_editor_cache_reconciles_whenever_its_keys_drift_from_the_docs() {
+        // `sync` runs with every message to the core (#126). It does nothing when there
+        // is already one buffer for each document, and only then. This test breaks that
+        // in each possible way. In the app, a new tab leaves a buffer missing.
+        let mut state = core::State::default();
+        let first = state.active_doc().id;
+        let _ = core::update(&mut state, core::Message::NewTab);
+        let second = state.active_doc().id;
+        let ids = |buffers: &Buffers| {
+            let mut ids: Vec<TabId> = buffers.0.keys().copied().collect();
+            ids.sort_unstable();
+            ids
+        };
+        let mut buffers = Buffers::default();
+        buffers.sync(&state.docs);
+        assert_eq!(ids(&buffers), vec![first, second]);
+
+        // A buffer without a document is removed.
+        buffers.0.insert(u64::MAX, content_of("ghost"));
+        assert!(buffers.sync(&state.docs));
+        assert_eq!(ids(&buffers), vec![first, second], "an orphan is pruned");
+
+        // A missing buffer is made again from the document's text.
+        buffers.0.remove(&first);
+        assert!(buffers.sync(&state.docs));
+        assert_eq!(
+            ids(&buffers),
+            vec![first, second],
+            "a missing one is recreated"
+        );
+
+        // As many buffers as documents, but one belongs to no document and one is
+        // missing. Comparing only the numbers would not notice that.
+        buffers.0.remove(&first);
+        buffers.0.insert(u64::MAX, content_of("stray"));
+        assert!(buffers.sync(&state.docs));
+        assert_eq!(
+            ids(&buffers),
+            vec![first, second],
+            "a swapped key is reconciled, not mistaken for in-step"
+        );
+        assert_eq!(
+            buffers.get(first).text().trim_end(),
+            "",
+            "the buffer comes back from the (blank) document, not the stray"
+        );
     }
 
     #[test]

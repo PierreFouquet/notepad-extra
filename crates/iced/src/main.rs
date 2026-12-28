@@ -4928,55 +4928,6 @@ mod tests {
     }
 
     #[test]
-    fn the_editor_cache_reconciles_whenever_its_keys_drift_from_the_docs() {
-        // `sync_editor_cache` runs with every message to the core (#126). It skips its
-        // two steps when there is already one buffer for each document, and only then.
-        // This test breaks that in each possible way and checks that the steps run
-        // again. In the app, a new tab and a reload leave a buffer missing.
-        let (mut shell, _) = Shell::new();
-        let first = shell.core.active_doc().id;
-        let _ = shell.update(Message::Core(core::Message::NewTab));
-        let second = shell.core.active_doc().id;
-        let ids = |shell: &mut Shell| {
-            let mut ids: Vec<TabId> = shell.buffers.map().keys().copied().collect();
-            ids.sort_unstable();
-            ids
-        };
-        assert_eq!(ids(&mut shell), vec![first, second]);
-
-        // A buffer without a document is removed with the next message. `FindClosed`
-        // changes nothing in the core here, but it goes through all of `apply_core`.
-        shell.buffers.map().insert(u64::MAX, content_of("ghost"));
-        let _ = shell.update(Message::Core(core::Message::FindClosed));
-        assert_eq!(ids(&mut shell), vec![first, second], "an orphan is pruned");
-
-        // A missing buffer is made again from the document's text.
-        shell.buffers.map().remove(&first);
-        let _ = shell.update(Message::Core(core::Message::FindClosed));
-        assert_eq!(
-            ids(&mut shell),
-            vec![first, second],
-            "a missing one is recreated"
-        );
-
-        // As many buffers as documents, but one belongs to no document and one is
-        // missing. Comparing only the numbers would not notice that.
-        let stray = shell.buffers.map().remove(&first).expect("recreated above");
-        shell.buffers.map().insert(u64::MAX, stray);
-        let _ = shell.update(Message::Core(core::Message::FindClosed));
-        assert_eq!(
-            ids(&mut shell),
-            vec![first, second],
-            "a swapped key is reconciled, not mistaken for in-step"
-        );
-        assert_eq!(
-            shell.buffers.get(first).text().trim_end(),
-            "",
-            "the buffer comes back from the (blank) document, not the stray"
-        );
-    }
-
-    #[test]
     fn switching_tabs_restores_the_caret() {
         // Switching back to a tab restores its caret, and with it its scroll position,
         // which is in the same buffer. It does not go back to the top (#94).
@@ -7522,7 +7473,8 @@ mod tests {
                             Some(id)
                         }
                     };
-                    prop_assert_eq!(shell.buffers.map().len(), shell.core.docs.len(), "after {}", shown);
+                    // One buffer for each document and no other.
+                    prop_assert!(!shell.buffers.sync(&shell.core.docs), "after {}", shown);
                     for doc in &shell.core.docs {
                         let buffer = shell.buffers.get(doc.id);
                         prop_assert_eq!(buffer.text(), doc.content(), "after {}", shown);
@@ -7589,19 +7541,26 @@ mod tests {
 
     #[test]
     fn an_edit_by_the_core_goes_into_the_buffer_of_the_tab_it_names() {
-        // Today the core only changes the text of the active tab, so the shell gets the
-        // effect from the test here (ADR-0252).
+        // Today the core only changes the text of the active tab. So the test switches the
+        // tab before the shell gets the effect (ADR-0252).
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/a.txt", "one");
+        let _ = shell.update(Message::Edit(paste("X")));
         let _ = shell.update(Message::Core(core::Message::NewTab));
         let _ = shell.update(Message::Edit(paste("two")));
-        let edit = core::Edit {
-            at: 3,
-            removed: String::new(),
-            inserted: "!".to_string(),
-        };
-        let _ = shell.run_effect(Effect::ApplyEdit { id, edit }, false);
-        assert_eq!(shell.buffers.get(id).text(), "one!");
+        let _ = core::update(&mut shell.core, core::Message::TabSelected(0));
+        let effects = core::update(&mut shell.core, core::Message::Undo);
+        let _ = core::update(&mut shell.core, core::Message::TabSelected(1));
+        let edits: Vec<_> = effects
+            .into_iter()
+            .filter(|effect| matches!(effect, Effect::ApplyEdit { .. }))
+            .collect();
+        assert_eq!(edits.len(), 1, "the undo");
+        for edit in edits {
+            let _ = shell.run_effect(edit, false);
+        }
+        assert_eq!(shell.core.docs[0].content(), "one");
+        assert_eq!(shell.buffers.get(id).text(), "one");
         assert_eq!(shell.active_editor().text(), "two");
     }
 
@@ -7640,7 +7599,10 @@ mod tests {
             (0, 1),
             "the surviving tab's buffer was not rebuilt"
         );
-        assert_eq!(shell.buffers.map().len(), 1, "no buffer for the closed tab");
+        assert!(
+            !shell.buffers.sync(&shell.core.docs),
+            "no buffer for the closed tab"
+        );
     }
 
     /// A shell with two tabs, the file at `path` and an active blank one. The first tab's

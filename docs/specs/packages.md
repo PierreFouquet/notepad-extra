@@ -1,7 +1,7 @@
 # Packages
 
 Status: accepted
-Issue: #157, #43, #44, #110, #124, #183, #184, #186, #188, #189, #190, #191, #193, #194, #195, #198, #200, #204, #572
+Issue: #157, #43, #44, #110, #124, #183, #184, #186, #188, #189, #190, #191, #193, #194, #195, #198, #200, #204, #572, #650
 
 What a user can download, what is in each file, and what is tested before it ships. Which systems
 they are for is in the [spec for supported systems](supported-systems.md), and how they get onto
@@ -144,3 +144,4 @@ GitHub in the [spec for releases](releases.md).
 | #559 | A download or an install in a package test that hangs is stopped after some minutes and counts as a failed try, on every Linux system ("Yes"). A try may take 20 minutes, for the image and for an install, and 5 in the checks with a desktop | accepted |
 | #564 | The `.dmg` for Apple's own chips is built on `macos-26`, and every package is built on a machine named by its version. A test fails if a build job, or any Mac or Windows job in `packaging.yml` or `release.yml`, is on a name that can move by itself | accepted |
 | #296 | The description of the Windows installer has a colon instead of a long dash: "Notepad Extra: small, fast, fully offline text and code editor". It says the same as before. The message about a missing build of the app when the AppImage is made is in plain words too | accepted |
+| #650 | `THIRD-PARTY-LICENSES.txt` also has the licence texts of the themes and languages that are built in and that `two-face` does not list, such as InspiredGitHub. A test fails for a theme or language whose source nobody has looked up | accepted |

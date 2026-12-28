@@ -22,7 +22,7 @@ written. If the behaviour changes, the change also edits the contract. A new are
 | [Keyboard shortcuts](keyboard-shortcuts.md) | accepted | #157, #39, #69, #97, #128, #260 |
 | [Large files](large-files.md) | accepted | #157, #80, #102, #126, #148, #260 |
 | [Opening and saving files](open-and-save.md) | accepted | #157, #29, #31, #42, #51, #69, #92, #97, #102 |
-| [Packages](packages.md) | accepted | #157, #43, #44, #110, #124, #183, #184, #186, #188, #189, #190, #191, #193, #194, #195, #198, #200, #204, #572 |
+| [Packages](packages.md) | accepted | #157, #43, #44, #110, #124, #183, #184, #186, #188, #189, #190, #191, #193, #194, #195, #198, #200, #204, #572, #650 |
 | [Planning and decision docs](planning-docs.md) | accepted | #157, #206, #265, #303, #626 |
 | [Preferences](preferences.md) | accepted | #157, #38, #61, #96, #260, #262 |
 | [Releases](releases.md) | accepted | #157, #45, #99, #110, #123, #180, #189, #204 |

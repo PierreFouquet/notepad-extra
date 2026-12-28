@@ -11398,7 +11398,7 @@ mod tests {
         let id = open_file(&mut shell, "/tmp/note.txt", "hello");
         checked(&mut shell, id, Some(changed_meta()));
         let _ = shell.update(Message::Save);
-        let _ = shell.update(reload_result("/tmp/note.txt", id, "other", false));
+        let _ = shell.update(reload_result(id, "/tmp/note.txt", "other", false));
         assert_eq!(shell.asks_to_load().len(), 1);
         assert_eq!(shell.core.active_doc().content(), "hello");
     }
@@ -11420,13 +11420,7 @@ mod tests {
         checked(&mut shell, id, Some(theirs));
         let _ = shell.update(Message::Save);
         assert_eq!(overwrite_question(&shell), Some(id));
-        let _ = shell.update(Message::Saved {
-            id,
-            path: "/tmp/a.txt".into(),
-            content: "1old".into(),
-            encoding: core::FileEncoding::default(),
-            result: Ok(changed_meta()),
-        });
+        let _ = shell.update(file_saved(id, "/tmp/a.txt", "1old", Ok(changed_meta())));
         assert_eq!(overwrite_question(&shell), Some(id));
         assert!(shell.core.is_unsaved(id));
     }
@@ -14406,10 +14400,7 @@ mod ui_tests {
     #[test]
     fn a_tab_does_not_close_while_the_window_asks_about_overwriting_its_file() {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            file: FileToRead::opening("/tmp/a.txt"),
-            result: read_as("mine"),
-        });
+        let _ = shell.update(file_read("/tmp/a.txt", read_as("mine")));
         let changed = DiskMeta {
             hash: 1,
             ..watch::fingerprint(Path::new(""), b"other")

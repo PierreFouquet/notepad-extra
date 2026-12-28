@@ -6774,7 +6774,7 @@ mod tests {
         load_with_meta(state, "/t/a.txt", "mine", meta(1, 4));
         let id = state.active_doc().id;
         let meta = Ok(meta(2, 9));
-        update(state, Message::DiskChanged { id, meta });
+        update(state, disk_changed(id, meta));
         assert!(!state.is_unsaved(id), "nothing to lose yet");
         assert_eq!(asked(&update(state, Message::SaveRequested)), [id]);
         id
@@ -6821,7 +6821,7 @@ mod tests {
         let mut s = State::default();
         load_with_meta(&mut s, "/t/a.txt", "mine", meta(1, 4));
         let (id, meta) = (s.active_doc().id, Ok(meta(2, 9)));
-        update(&mut s, Message::DiskChanged { id, meta });
+        update(&mut s, disk_changed(id, meta));
         let title = |dirty| Effect::SetTitle {
             title: "a.txt".into(),
             dirty,
@@ -6935,7 +6935,7 @@ mod tests {
         let elsewhere = save_as(&mut s, id, "/t/b.txt");
         update(&mut s, write_done(&elsewhere));
         let meta = Ok(meta(2, 9));
-        update(&mut s, Message::DiskChanged { id, meta });
+        update(&mut s, disk_changed(id, meta));
         assert_eq!(asked(&update(&mut s, Message::SaveRequested)), [id]);
         update(&mut s, write_done(&slow));
         assert!(s.is_unsaved(id));
@@ -7000,7 +7000,7 @@ mod tests {
         let mut s = State::default();
         let id = asked_about_the_loaded_text(&mut s);
         let meta = Ok(meta(1, 4));
-        update(&mut s, Message::DiskChanged { id, meta });
+        update(&mut s, disk_changed(id, meta));
         update(&mut s, Message::QuitRequested);
         let fx = update(&mut s, Message::QuitSaveAll);
         assert_eq!(written(&fx), [id]);

@@ -74,8 +74,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - When the caret touches `(`, `)`, `[`, `]`, `{` or `}`, that bracket and its partner are both
   marked. If there is one on each side of the caret, the one before it counts.
 - Partners are found over any distance and over nested brackets.
-- A bracket with no partner, or closed by the wrong kind as in `(]`, is marked in another colour, on
-  its own.
+- A bracket with no partner, or closed by the wrong kind as in `(]`, is marked on its own, in another
+  colour and with a solid line under it.
 - Brackets inside strings and comments count like any other.
 - No bracket is marked while something is selected.
 
@@ -217,7 +217,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `tests::active_bracket_highlights_the_pair_next_to_the_caret`,
   `tests::active_bracket_marks_an_unbalanced_bracket_with_no_partner`,
   `tests::active_bracket_is_none_when_the_caret_touches_no_bracket`,
-  `tests::active_bracket_is_none_while_something_is_selected`.
+  `tests::active_bracket_is_none_while_something_is_selected`,
+  `text_editor::tests::only_a_bracket_without_a_partner_has_a_line_under_it`.
 - Scrolled sideways: `text_editor::tests::a_click_on_a_line_number_goes_to_the_start_of_the_row`,
   `text_editor::tests::dragging_after_scrolling_sideways_selects_what_is_drawn_under_the_pointer`,
   `text_editor::tests::the_input_method_opens_at_the_caret_after_scrolling_sideways`,

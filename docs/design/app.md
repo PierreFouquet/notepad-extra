@@ -44,7 +44,7 @@ own. Everything is checked in both themes.
 | Name | Used for |
 | --- | --- |
 | `accent`, `accent_hover`, `accent_fg` | What is switched on, active or focused, and the main button of a question; the text on it |
-| `danger` | Only a button that can lose something, and closing a tab. The text on it is `accent_fg` too |
+| `danger` | A button that can lose something, closing a tab, and a bracket without a partner. The text on it is `accent_fg` too |
 | `app_bg`, `text`, `text_muted` | The editor's background; normal text; secondary text, such as the line numbers, and placeholders |
 | `selection` | The background of selected text, in the editor and in text fields. A match of the search is selected text too. In the editor, a selected line break shows as a narrow block at the end of its line |
 | `toolbar_bg`, `toolbar_border`, `divider` | Toolbar and controls bar; the line under them; the line between button groups |
@@ -59,7 +59,8 @@ own. Everything is checked in both themes.
   state, including button text and selected text. Text of 22 px and up needs 3 to 1.
 - Highlighted code keeps the colours of its own theme. While it is selected it still needs 3 to 1.
 - Colour is never the only sign. Whatever it says is also said by a word, a filled shape or a
-  position.
+  position. So a bracket without a partner has a solid line in `danger` under it, besides its
+  colour.
 
 ## Text sizes and spacing
 

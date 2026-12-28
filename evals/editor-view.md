@@ -39,6 +39,8 @@ line on the screen, then `12. שלום עולם`, then `last`.
 12. Put an empty line between two of the short lines. Select that empty line and nothing else, using only
     the keyboard.
 13. Click with the right button of the mouse in the bottom right corner of the text.
+14. At the end of the file, type `(` on a line of its own, and say whether the app found a partner for
+    it, without going by colours.
 
 ## Expected
 
@@ -66,3 +68,4 @@ line on the screen, then `12. שלום עולם`, then `last`.
     on the tabs.
 12. A narrow block shows that the empty line is selected.
 13. A menu opens beside the pointer, and all of its entries can be read.
+14. The bracket has a line under it, which a bracket with a partner does not have.

@@ -2202,17 +2202,14 @@ where
         if let Some(bracket) = self.bracket {
             // The theme's colour for success, or the one for danger if the bracket has
             // no partner. A theme without a palette gets the text colour or a red.
-            let (matched, unmatched) = match theme.palette() {
-                Some(p) => (faint(p.success, 0.30), faint(p.danger, 0.30)),
-                None => (
-                    faint(style.value, 0.25),
-                    Color::from_rgba(0.9, 0.3, 0.3, 0.3),
-                ),
+            let (matched, danger) = match theme.palette() {
+                Some(p) => (faint(p.success, 0.30), p.danger),
+                None => (faint(style.value, 0.25), Color::from_rgb(0.9, 0.3, 0.3)),
             };
             let color = if bracket.partner.is_some() {
                 matched
             } else {
-                unmatched
+                faint(danger, 0.30)
             };
             for pos in std::iter::once(bracket.here).chain(bracket.partner) {
                 if let Some((gx, top, w)) = internal.editor.glyph_bounds(pos.line, pos.column) {
@@ -2230,6 +2227,25 @@ where
                                 ..renderer::Quad::default()
                             },
                             color,
+                        );
+                    }
+                    // NOTEPAD-EXTRA(#251)
+                    // A line along the bottom of the box, so that the colour is not the
+                    // only sign of a bracket without a partner.
+                    let line = Rectangle {
+                        y: box_bounds.y + box_bounds.height - 2.0,
+                        height: 2.0,
+                        ..box_bounds
+                    };
+                    if bracket.partner.is_none()
+                        && let Some(clipped) = text_bounds.intersection(&line)
+                    {
+                        renderer.fill_quad(
+                            renderer::Quad {
+                                bounds: clipped,
+                                ..renderer::Quad::default()
+                            },
+                            danger,
                         );
                     }
                 }
@@ -3077,14 +3093,14 @@ mod tests {
         // documents (#126), `move_to` (#137), positions in text with a `\r` (#153), where
         // the selection starts and ends (#220), where the parts of the widget are (#228),
         // following the caret sideways (#229), the colour of the line numbers (#239), cutting
-        // them off (#283), showing the caret when it has not moved (#284), the place of the
+        // them off (#283), the line under a bracket without a partner (#251), showing the caret when it has not moved (#284), the place of the
         // bottom scrollbar (#285), a double-click on a word (#307), a click on a line number
         // (#318), a double-click on an empty line (#322), selected line breaks (#374), where
         // the caret is (#381), cutting off the text (#411), room for wide digits (#427), the
         // licence text (#77) and these tests (#78).
         for expected in [
-            25u32, 33, 34, 41, 77, 78, 79, 126, 137, 153, 220, 228, 229, 239, 283, 284, 285, 307,
-            318, 322, 374, 381, 411, 427,
+            25u32, 33, 34, 41, 77, 78, 79, 126, 137, 153, 220, 228, 229, 239, 251, 283, 284, 285,
+            307, 318, 322, 374, 381, 411, 427,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -3159,6 +3175,89 @@ mod tests {
             })
             .collect();
         assert_eq!(numbers, [("1", muted), ("2", text), ("3", muted)]);
+    }
+
+    /// A bracket without a partner has a solid line under it, inside its box, so that its
+    /// colour is not the only sign (#251). The two of a pair have their boxes and no line.
+    #[test]
+    fn only_a_bracket_without_a_partner_has_a_line_under_it() {
+        use crate::theme::Tokens;
+        use notepad_syntax::ThemeMode;
+        let at = |column| Position { line: 0, column };
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let theme = Tokens::iced_theme(mode);
+            let tokens = Tokens::of(mode);
+            // The smallest and the largest size of the editor's text (6 and 96 pt).
+            for size in [8.0, 16.0, 128.0] {
+                let quads = |partner| {
+                    let content = content_of("()");
+                    let mut element: Element<'_, (), iced::Theme, iced::Renderer> =
+                        text_editor(&content)
+                            .size(size)
+                            .bracket_match(Some(BracketHighlight {
+                                here: at(0),
+                                partner,
+                            }))
+                            .into();
+                    let mut renderer = iced::Renderer::new(iced::Font::MONOSPACE, 16.0.into());
+                    let mut tree = widget::Tree::new(&element);
+                    let window = Size::new(600.0, 300.0);
+                    let node = element.as_widget_mut().layout(
+                        &mut tree,
+                        &renderer,
+                        &layout::Limits::new(Size::ZERO, window),
+                    );
+                    element.as_widget().draw(
+                        &tree,
+                        &mut renderer,
+                        &theme,
+                        &renderer::Style::default(),
+                        Layout::new(&node),
+                        mouse::Cursor::Unavailable,
+                        &Rectangle::with_size(window),
+                    );
+                    let layers = renderer.layers().iter();
+                    let quads = layers.flat_map(|layer| &layer.quads);
+                    // The boxes, which are faint, and what has a solid colour of danger.
+                    let mut boxes = Vec::new();
+                    let mut lines = Vec::new();
+                    for (quad, background) in quads {
+                        let iced::Background::Color(color) = *background else {
+                            continue;
+                        };
+                        if color == faint(tokens.accent, 0.30)
+                            || color == faint(tokens.danger, 0.30)
+                        {
+                            boxes.push((quad.bounds, color));
+                        } else if color == tokens.danger {
+                            lines.push(quad.bounds);
+                        }
+                    }
+                    (boxes, lines)
+                };
+                let label = format!("{mode:?} at {size} px");
+
+                let (boxes, lines) = quads(Some(at(1)));
+                let colours: Vec<_> = boxes.iter().map(|(_, color)| *color).collect();
+                assert_eq!(colours, [faint(tokens.accent, 0.30); 2], "{label}");
+                assert_eq!(lines, [], "{label}");
+
+                let (boxes, lines) = quads(None);
+                let [(box_bounds, color)] = boxes[..] else {
+                    panic!("{label}: {boxes:?}");
+                };
+                assert_eq!(color, faint(tokens.danger, 0.30), "{label}");
+                let [line] = lines[..] else {
+                    panic!("{label}: {lines:?}");
+                };
+                assert_eq!((line.x, line.width), (box_bounds.x, box_bounds.width));
+                assert_eq!(line.height, 2.0, "{label}");
+                assert!(
+                    (line.y + line.height - box_bounds.y - box_bounds.height).abs() < 0.01,
+                    "{label}: {line:?} is not along the bottom of {box_bounds:?}"
+                );
+            }
+        }
     }
 
     #[test]

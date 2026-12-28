@@ -307,8 +307,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   `pause::tests::what_takes_the_place_of_a_question_has_a_pause_of_its_own`,
   `app::tests::a_file_does_not_open_in_a_blank_tab_that_is_being_saved`,
   `app::saving::tests::a_write_that_nothing_has_asked_for_does_nothing`,
-  `app::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
-  `app::tests::no_text_is_lost_in_the_same_random_saves_as_every_time`,
+  `app::closing::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
+  `app::closing::tests::no_text_is_lost_in_the_same_random_saves_as_every_time`,
   `tests::a_save_that_waits_for_another_is_written_even_if_that_one_fails`,
   `tests::a_drive_that_hangs_holds_up_neither_the_window_nor_other_files`.
 - The same bytes: `app::tests::load_then_save_round_trips_bytes`,
@@ -335,7 +335,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `app::saving::tests::a_saved_text_comes_back_if_the_file_that_had_it_can_be_cut_off`,
   `app::saving::tests::of_two_saves_that_are_given_up_the_newer_text_comes_back`,
   `tests::the_question_about_quitting_counts_a_text_that_comes_back`,
-  `app::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
+  `app::closing::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
   `tests::a_saved_text_whose_tab_is_closed_is_shown_in_a_new_tab`.
 - `Save` in the toolbar: `ui_tests::save_in_the_toolbar_writes_the_file_and_leaves_the_caret`.
 - A failed save shows its message:

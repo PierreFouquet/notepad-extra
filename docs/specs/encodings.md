@@ -186,7 +186,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::a_lossy_decode_is_one_that_a_strict_decode_refuses`,
   `app::tests::a_file_with_unreadable_bytes_says_so_when_it_is_read`,
   `app::saving::tests::saving_over_unreadable_bytes_asks_first_and_only_once`,
-  `app::tests::closing_and_quitting_ask_before_they_save_over_unreadable_bytes`,
+  `app::closing::tests::closing_and_quitting_ask_before_they_save_over_unreadable_bytes`,
   `app::saving::tests::only_a_save_or_reading_the_file_again_ends_the_asking`,
   `app::saving::tests::save_as_asks_about_unreadable_bytes_only_for_the_same_file`,
   `app::saving::tests::a_save_that_has_waited_asks_before_bytes_that_could_not_be_read_are_lost`,

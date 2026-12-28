@@ -284,7 +284,7 @@ decision to the user.
   `tests::the_file_is_looked_at_after_a_save_and_not_during_it`,
   `tests::what_another_program_writes_during_a_save_is_announced_after_it`,
   `tests::a_check_that_ends_after_a_save_does_not_announce_it`,
-  `app::tests::closing_waits_for_a_save_until_it_is_done_or_called_off`.
+  `app::closing::tests::closing_waits_for_a_save_until_it_is_done_or_called_off`.
 - Two tabs with one file: `tests::every_tab_with_the_file_is_told_about_a_change`,
   `app::saving::tests::what_one_tab_saves_has_changed_on_disk_for_another_with_the_same_file`.
 - The announcement goes away: `tests::a_file_moved_away_and_back_is_no_longer_announced`,

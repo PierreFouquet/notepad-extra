@@ -80,7 +80,7 @@ the libraries in the app, and leads to the project's pages.
   `licences::tests::the_licences_are_built_in_compressed`.
 - The buttons in a narrow window: `ui_tests::the_buttons_of_the_about_panel_wrap_in_a_narrow_window`.
 - The wheel while it is open: `ui_tests::the_wheel_does_not_scroll_the_text_beside_an_open_menu`.
-- Closing the window while it is open: `app::tests::quitting_closes_the_about_panel`,
+- Closing the window while it is open: `app::closing::tests::quitting_closes_the_about_panel`,
   `keyboard::tests::the_question_about_quitting_is_not_behind_the_about_panel`.
 - A click outside the panel: `keyboard::tests::a_click_beside_the_about_panel_only_closes_it`.
 - The version: `tests::about_version_is_resolved_from_the_workspace_version`,

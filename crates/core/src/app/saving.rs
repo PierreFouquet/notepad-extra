@@ -3,13 +3,12 @@
 //!
 //! The saves that have not ended are kept here, and only this module changes them. So a file is
 //! written by one save at a time (ADR-0249). "Save", closing a tab and quitting all start with
-//! [`save`]. Closing tabs and quitting are not here. What another program does to a file is not
+//! [`save`]. Closing tabs and quitting are in
+//! [`closing`](super::closing). What another program does to a file is not
 //! here either: that is [`Message::DiskChanged`].
 
-use super::{
-    DiskMeta, DiskStatus, Document, Effect, Expected, Look, Message, State, TabId, apply,
-    close_or_ask,
-};
+use super::closing::close_or_ask;
+use super::{DiskMeta, DiskStatus, Document, Effect, Expected, Look, Message, State, TabId, apply};
 use crate::encoding::FileEncoding;
 use crate::text::EndOfLine;
 use std::path::{Path, PathBuf};

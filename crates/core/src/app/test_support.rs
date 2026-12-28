@@ -1,6 +1,7 @@
 //! What the tests of `app` and of its modules share: messages that the shell would send
 //! and what the effects say.
 
+use super::saving::file_of;
 use super::*;
 
 /// The file at `path` was read and holds `content`, as UTF-8 and without a byte that

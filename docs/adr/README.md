@@ -203,7 +203,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0188](0188-only-the-msi-and-the-macos-app-refuse-an-old-system.md) | Only the .msi and the macOS app refuse an old system | accepted |
 | [0189](0189-windows-server-is-not-refused.md) | The .msi does not check Windows Server | accepted |
 | [0190](0190-windows-also-gets-a-portable-exe.md) | Windows also gets a portable .exe | accepted |
-| [0191](0191-the-windows-build-machine-is-named-by-version.md) | Windows packages are built on a machine named by its version | accepted |
+| [0191](0191-the-windows-build-machine-is-named-by-version.md) | Windows packages are built on a machine named by its version | superseded by ADR-0282 |
 | [0192](0192-publishing-a-github-release-builds-its-packages.md) | Publishing a GitHub release builds its packages | accepted |
 | [0193](0193-both-windows-chips-get-an-msi.md) | Windows on Arm gets its own .msi, built with WiX 3 | accepted |
 | [0194](0194-open-files-are-watched-with-notify.md) | Open files are watched with the notify crate | accepted |
@@ -273,3 +273,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0277](0277-a-button-in-the-about-panel-shows-the-third-party-licences.md) | A button in the About panel shows the third-party licences | accepted |
 | [0278](0278-the-linux-app-keeps-kdes-blur-protocol.md) | The Linux app keeps KDE's blur protocol, which is LGPL only | accepted |
 | [0280](0280-each-part-has-its-own-file.md) | Each part of the window and each group of commands has a file of its own | accepted |
+| [0282](0282-packages-are-built-on-machines-named-by-version.md) | Packages are built on machines named by their version | accepted |

@@ -129,6 +129,7 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Effect, Message, update};
 
     #[test]
     fn round_trips_through_json() {
@@ -172,6 +173,108 @@ mod tests {
         assert_eq!(prefs.editor_font, state.editor_font());
         assert_eq!(prefs.ui_font, state.ui_font());
         assert_eq!(prefs.theme, state.theme());
+    }
+
+    /// The file of the first start, byte for byte. Files that users already have look
+    /// like this, so a change of a name or of the order is a change of the format.
+    const FIRST_START: &str = r#"{
+  "version": 1,
+  "font_size": 14,
+  "word_wrap": false,
+  "show_line_numbers": true,
+  "editor_font": "DejaVu Sans Mono",
+  "ui_font": "DejaVu Sans Mono",
+  "theme": "light"
+}"#;
+
+    /// The file after every setting has been changed.
+    const ALL_CHANGED: &str = r#"{
+  "version": 1,
+  "font_size": 15,
+  "word_wrap": true,
+  "show_line_numbers": false,
+  "editor_font": "Fira Code",
+  "ui_font": "Inter",
+  "theme": "dark"
+}"#;
+
+    #[test]
+    fn the_file_of_the_first_start_is_exactly_this() {
+        assert_eq!(Preferences::default().to_json(), FIRST_START);
+        assert_eq!(State::default().preferences().to_json(), FIRST_START);
+    }
+
+    #[test]
+    fn every_changed_setting_is_saved_and_loaded() {
+        let mut state = State::default();
+        let mut saved = String::new();
+        for message in [
+            Message::ZoomIn,
+            Message::ToggleWordWrap,
+            Message::ToggleLineNumbers,
+            Message::SetEditorFont("Fira Code".into()),
+            Message::SetUiFont("Inter".into()),
+            Message::ToggleTheme,
+        ] {
+            match &update(&mut state, message)[..] {
+                [Effect::SavePreferences(prefs)] => saved = prefs.to_json(),
+                other => panic!("no save: {other:?}"),
+            }
+        }
+        assert_eq!(saved, ALL_CHANGED);
+
+        let mut next_start = State::default();
+        next_start.apply_preferences(&Preferences::from_json(&saved));
+        assert_eq!(next_start.preferences().to_json(), ALL_CHANGED);
+    }
+
+    #[test]
+    fn a_setting_is_saved_even_if_it_stays_as_it_is() {
+        let mut state = State::default();
+        for _ in 0..100 {
+            update(&mut state, Message::ZoomIn);
+        }
+        // The size is at its largest, and the font is the one that is set already.
+        for message in [
+            Message::ZoomIn,
+            Message::SetUiFont(State::DEFAULT_UI_FONT.into()),
+        ] {
+            let effects = update(&mut state, message);
+            assert!(matches!(effects[..], [Effect::SavePreferences(_)]));
+        }
+    }
+
+    #[test]
+    fn each_missing_field_gets_its_first_value() {
+        let changed: serde_json::Value = serde_json::from_str(ALL_CHANGED).unwrap();
+        let first: serde_json::Value = serde_json::from_str(FIRST_START).unwrap();
+        for name in first.as_object().unwrap().keys() {
+            let mut file = changed.clone();
+            file.as_object_mut().unwrap().remove(name);
+            let mut expected = changed.clone();
+            expected[name] = first[name].clone();
+            let loaded = Preferences::from_json(&file.to_string());
+            let loaded: serde_json::Value = serde_json::from_str(&loaded.to_json()).unwrap();
+            assert_eq!(loaded, expected, "without {name}");
+        }
+    }
+
+    #[test]
+    fn nothing_gets_into_the_state_as_the_file_has_it() {
+        // Values that only a file or a caller can hold.
+        let mut state = State::default();
+        state.apply_preferences(&Preferences {
+            version: 9,
+            font_size: 0,
+            editor_font: "  ".to_string(),
+            ui_font: " Inter ".to_string(),
+            ..Preferences::default()
+        });
+        let prefs = state.preferences();
+        assert_eq!(prefs.version, CURRENT_VERSION);
+        assert_eq!(prefs.font_size, State::MIN_FONT_SIZE);
+        assert_eq!(prefs.editor_font, State::DEFAULT_EDITOR_FONT);
+        assert_eq!(prefs.ui_font, "Inter");
     }
 
     #[test]

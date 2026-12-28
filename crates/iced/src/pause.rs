@@ -229,11 +229,11 @@ mod tests {
     use super::PAUSE;
     use crate::keyboard::tests::{App, changed_on_disk, click_at, moved, opened, tap};
     use crate::tests::{keep, read_as};
-    use crate::{CloseChoice, LARGE_FILE_LINE_BYTES, Message, OverwriteChoice, QuitChoice, core};
+    use crate::{CloseChoice, LARGE_FILE_LINE_BYTES, Message, OverwriteChoice, QuitChoice};
     use iced::{Event, Point, Vector, window};
     use iced_test::simulator::click;
     use notepad_core::io::NotSaved;
-    use notepad_core::{Decode, DiskMeta, FileEncoding, FileToRead, TabId};
+    use notepad_core::{self as core, Decode, DiskMeta, FileEncoding, FileToRead, TabId};
     use std::path::PathBuf;
     use std::time::Duration;
 

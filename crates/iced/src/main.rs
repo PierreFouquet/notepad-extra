@@ -432,8 +432,9 @@ fn window_icon() -> Option<iced::window::Icon> {
 /// reports, and the results of the effects that the core asked for.
 #[derive(Debug, Clone)]
 enum Message {
-    /// What only the core has to carry out, such as `Undo` (#259). A message of the shell's
-    /// own is for what the shell does something about.
+    /// Goes straight to the core, such as `Undo` (#259). Where the shell has a message of its
+    /// own for the same thing, as it has [`Message::TabSelected`] for choosing a tab, send
+    /// that one: it does more.
     Core(core::Message),
     SaveAs,
     TabSelected(usize),

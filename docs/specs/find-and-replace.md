@@ -220,6 +220,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - Going to a line: `app::tests::go_to_line_reveals_a_clamped_caret_without_opening_the_bar`,
   `find::tests::goto_line_clamps_both_ends`, `tests::go_to_line_moves_the_editor_cursor`,
   `tests::the_status_bar_and_go_to_line_count_the_editors_lines_in_text_with_a_cr`,
+  `tests::go_to_line_scrolls_back_to_the_line_of_the_caret`,
   `tests::line_numbers_follow_the_editor_where_the_text_alone_does_not_tell`,
   `tests::non_numeric_go_to_input_is_ignored`.
 - No test: F3 with the bar closed searches for the last search text.
@@ -248,3 +249,4 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 | #547 | After `Replace` of the last match, Ctrl+F and Ctrl+H leave the search text alone, although the new text is selected | accepted |
 | #530 | With the button still down after a double-click in a field, a key that changes the text there no longer makes the app close at the next move of the pointer. Such a key ends the selecting with the pointer, as letting go of the button does | accepted |
 | #544 | After a tap on a field with a finger, what is typed goes only into that field and not into the text too | accepted |
+| #605 | In a file with old Mac line endings, `Go` scrolls back to the line also if the caret is already in it, as it does with other line endings | accepted |

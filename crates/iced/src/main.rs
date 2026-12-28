@@ -8043,6 +8043,20 @@ mod tests {
     }
 
     #[test]
+    fn a_reload_puts_the_caret_at_the_start() {
+        // Also when the file holds the same text as before.
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, "/tmp/a.txt", "one\ntwo");
+        for text in ["one\ntwo", "other"] {
+            let end = text_editor::Motion::DocumentEnd;
+            let _ = shell.update(Message::Edit(text_editor::Action::Move(end)));
+            assert_ne!(caret_of(shell.active_editor()).0, (0, 0));
+            let _ = shell.update(reload_result(id, "/tmp/a.txt", text, true));
+            assert_eq!(caret_of(shell.active_editor()), ((0, 0), None), "{text:?}");
+        }
+    }
+
+    #[test]
     fn a_reload_for_a_tab_closed_meanwhile_touches_no_buffer() {
         // The tab was closed before its file arrived. The file is ignored, and no buffer
         // is built for it or in place of another.

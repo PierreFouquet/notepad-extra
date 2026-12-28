@@ -70,6 +70,17 @@ mod tests {
     }
 
     #[test]
+    fn the_language_and_the_encoding_leave_each_other_alone() {
+        let mut s = State::default();
+        load(&mut s, "/tmp/main.rs", "fn main() {}\n");
+        update(&mut s, Message::SetLanguage(Some("Python".into())));
+        update(&mut s, Message::SetEncoding("Windows-1252".into()));
+        assert_eq!(s.active_doc().language(), "Python");
+        update(&mut s, Message::SetLanguage(None));
+        assert_eq!(s.active_doc().encoding, enc("Windows-1252"));
+    }
+
+    #[test]
     fn set_language_none_reverts_to_auto_detect() {
         let mut s = State::default();
         load(&mut s, "/tmp/main.rs", "code");

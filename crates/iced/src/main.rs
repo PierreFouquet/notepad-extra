@@ -637,9 +637,6 @@ enum Message {
     // ---- About dialog + external links (#40) ----
     /// Show or hide the About panel.
     ToggleAbout,
-    /// Show the licences of the libraries in the app, which closes the About panel
-    /// (ADR-0277).
-    OpenLicences,
     /// An external-link open finished. The result is ignored, also a failure
     /// (ADR-0170).
     LinkOpened,
@@ -2031,9 +2028,6 @@ impl Shell {
                     core::Message::AboutOpened
                 };
                 self.apply_core(msg)
-            }
-            Message::OpenLicences => {
-                self.apply_core(core::Message::LicencesOpened(licences::text()))
             }
             // The link has been opened, or could not be. Either way there is nothing to
             // do (see `Message::LinkOpened`).
@@ -3772,7 +3766,10 @@ impl Shell {
                         ))),
                     button(text("Third-party licenses").font(ui))
                         .style(theme::ghost(t))
-                        .on_press(Message::OpenLicences),
+                        // Unpacked on the click, and not each time the panel is drawn.
+                        .on_press_with(|| {
+                            Message::Core(core::Message::LicencesOpened(licences::text()))
+                        }),
                     button(text("Report an issue").font(ui))
                         .style(theme::ghost(t))
                         .on_press(Message::Core(core::Message::OpenUrl(

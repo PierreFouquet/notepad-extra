@@ -240,6 +240,8 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `tests::quitting_clean_exits_without_a_prompt`, `tests::discarding_all_on_quit_exits`,
   `tests::saving_all_on_quit_writes_each_dirty_doc`,
   `tests::cancelling_a_save_picker_during_quit_keeps_the_app`.
+- Saving new tabs, with late file pickers:
+  `tests::pickers::no_text_is_lost_with_new_tabs_and_late_file_pickers` (random orders).
 - Several questions:
   `tests::questions::what_the_user_asks_for_comes_first_and_the_open_question_comes_back`,
   `tests::questions::a_question_that_comes_up_by_itself_waits_for_the_answer_to_the_open_one`,

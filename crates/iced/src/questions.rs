@@ -4,9 +4,10 @@
 //! and the tests.
 //!
 //! [`Question`] and its choices stay in `main.rs`, with `Shell` itself, and so do the
-//! effects with which the core asks for a question. Reading a file, which can find that it
-//! has to ask, is in `opening.rs`. The bar about a file that has changed on disk is not one
-//! of the questions. It is in `outside_changes.rs`.
+//! effects with which the core asks for a question. The arm of `LoadCancelled` is short and
+//! stays in `dispatch`. Reading a file, which can find that it has to ask, is in
+//! `opening.rs`. The bar about a file that has changed on disk is not one of the questions.
+//! It is in `outside_changes.rs`.
 
 #[cfg(doc)]
 use super::Effect;
@@ -123,8 +124,7 @@ impl Shell {
         }
     }
 
-    /// The answer to the quit bar (#69), which the shell shows for the core's
-    /// `ConfirmQuit`.
+    /// Carry out the answer to the question about quitting (#69).
     pub(super) fn quit_answered(&mut self, choice: QuitChoice) -> Task<Message> {
         self.take_question(|q| matches!(q, Question::Quit(_)));
         match choice {
@@ -159,11 +159,11 @@ impl Shell {
         }
     }
 
-    /// The stale-save bar. A cancel has to reach the core, as from the save
-    /// dialog, so that a close or a quit that waited for this save is called off
-    /// (#207). A click may come after the bar has moved on to a question about another
-    /// tab, or about another file of the same one (#609), and then it counts for
-    /// nothing (ADR-0007).
+    /// Carry out the answer to the question about overwriting the file at `path` with
+    /// document `id`. A cancel has to reach the core, as from the save dialog, so that a
+    /// close or a quit that waited for this save is called off (#207). A click may come
+    /// after the bar has moved on to a question about another tab, or about another file of
+    /// the same one (#609), and then it counts for nothing (ADR-0007).
     pub(super) fn overwrite_answered(
         &mut self,
         id: TabId,
@@ -448,6 +448,8 @@ mod tests {
     use std::path::Path;
     use std::sync::atomic::Ordering;
 
+    // ---- Closing with unsaved changes (#31) ----
+
     #[test]
     fn an_answer_about_one_tab_leaves_the_question_about_another_open() {
         // The app can ask about another tab just before a click on the first question is
@@ -468,8 +470,6 @@ mod tests {
         assert!(!is_open(&shell, first));
         assert_eq!(shell.asks_to_close(), Some(second));
     }
-
-    // ---- Closing with unsaved changes (#31) ----
 
     #[test]
     fn closing_a_dirty_tab_asks_before_removing_it() {
@@ -3034,7 +3034,8 @@ mod tests {
             }
             self.run(task);
             // A text whose save has failed can come back in a tab of its own (ADR-0274). The
-            // user does not want it. Saving it needs a file picker, which `pickers` plays.
+            // user does not want it. Saving it needs a file picker, which `pickers` in
+            // `saving.rs` plays.
             let docs = &self.shell.core.docs;
             if let Some(doc) = docs.iter().find(|doc| doc.path.is_none() && doc.dirty())
                 && self.shell.asks_to_close() != Some(doc.id)
@@ -3047,7 +3048,7 @@ mod tests {
         }
 
         /// Do what the app has asked for. It hears of the result later. This test has no file
-        /// picker (see `pickers`), so one must not be asked for.
+        /// picker (see `pickers` in `saving.rs`), so one must not be asked for.
         fn run(&mut self, task: Task<Message>) {
             let (messages, closes) = outcome(task);
             let picks = |m: &Message| matches!(m, Message::SavePicked { .. });

@@ -7,8 +7,7 @@
 //! Ctrl or Alt from typing (ADR-0227).
 
 use crate::text_editor::{Binding, KeyPress, Status};
-use crate::{Message, core, on_key, on_window_event};
-use core::TabId;
+use crate::{Message, on_key, on_window_event};
 use iced::advanced::widget::operation::{Focusable, focusable::focus};
 use iced::advanced::widget::{Id, Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Overlay, Shell, Widget, clipboard};
@@ -16,6 +15,7 @@ use iced::advanced::{input_method, layout, mouse, overlay, renderer};
 use iced::keyboard::{self, Key, Modifiers, key::Named};
 use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
 use iced::{touch, window};
+use notepad_core::{self as core, TabId};
 use std::env::consts::OS;
 
 /// The id of the text.
@@ -575,7 +575,7 @@ pub(crate) mod tests {
     use super::{follow, types};
     use crate::pause::PAUSE;
     use crate::tests::keep;
-    use crate::{FindField, Message, Shell, core, on_event};
+    use crate::{FindField, Message, Shell, on_event};
     use iced::advanced::renderer::{Headless, Style};
     use iced::advanced::{Clipboard, InputMethod, clipboard, input_method};
     use iced::event::Status;
@@ -590,7 +590,7 @@ pub(crate) mod tests {
     use iced_test::runtime::{Action, task};
     use iced_test::selector::{Bounded, Selector};
     use iced_test::{Simulator, simulator};
-    use notepad_core::{DiskMeta, FileToRead};
+    use notepad_core::{self as core, DiskMeta, FileToRead};
     use proptest::collection::vec;
     use proptest::prelude::*;
     use proptest::{option, sample};
@@ -1977,7 +1977,16 @@ pub(crate) mod tests {
     #[test]
     fn a_shortcut_that_is_held_does_not_wait_for_each_step_to_be_drawn() {
         let f3 = simulator::press_key(Named::F3, None);
-        for press in [ctrl("="), ctrl("-"), ctrl("z"), ctrl("y"), f3] {
+        let back = with(Modifiers::SHIFT, f3.clone());
+        for press in [
+            ctrl("="),
+            ctrl("-"),
+            ctrl("0"),
+            ctrl("z"),
+            ctrl("y"),
+            f3,
+            back,
+        ] {
             assert_eq!(App::start().messages(&vec![press; 9]).len(), 9);
         }
     }

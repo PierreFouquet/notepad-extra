@@ -437,8 +437,9 @@ fn window_icon() -> Option<iced::window::Icon> {
 /// reports, and the results of the effects that the core asked for.
 #[derive(Debug, Clone)]
 enum Message {
-    /// What only the core has to carry out, such as `Undo` (#259). A message of the shell's
-    /// own is for what the shell does something about.
+    /// Goes straight to the core, such as `Undo` (#259). Where the shell has a message of its
+    /// own for the same thing, as it has [`Message::TabSelected`] for choosing a tab, send
+    /// that one: it does more.
     Core(core::Message),
     SaveAs,
     TabSelected(usize),
@@ -636,9 +637,6 @@ enum Message {
     // ---- About dialog + external links (#40) ----
     /// Show or hide the About panel.
     ToggleAbout,
-    /// Show the licences of the libraries in the app, which closes the About panel
-    /// (ADR-0277).
-    OpenLicences,
     /// An external-link open finished. The result is ignored, also a failure
     /// (ADR-0170).
     LinkOpened,
@@ -1793,9 +1791,6 @@ impl Shell {
                     core::Message::AboutOpened
                 };
                 self.apply_core(msg)
-            }
-            Message::OpenLicences => {
-                self.apply_core(core::Message::LicencesOpened(licences::text()))
             }
             // The link has been opened, or could not be. Either way there is nothing to
             // do (see `Message::LinkOpened`).
@@ -3438,7 +3433,10 @@ impl Shell {
                         ))),
                     button(text("Third-party licenses").font(ui))
                         .style(theme::ghost(t))
-                        .on_press(Message::OpenLicences),
+                        // Unpacked on the click, and not each time the panel is drawn.
+                        .on_press_with(|| {
+                            Message::Core(core::Message::LicencesOpened(licences::text()))
+                        }),
                     button(text("Report an issue").font(ui))
                         .style(theme::ghost(t))
                         .on_press(Message::Core(core::Message::OpenUrl(
@@ -13214,8 +13212,10 @@ mod ui_tests {
         assert_eq!(shell.core.docs.len(), 2, "New opened a second tab");
     }
 
-    /// Every button and list whose command the core carries out sends the message for that
-    /// command (#259).
+    /// The toolbar, the lists, the find bar and the About panel send the core's message for
+    /// each command, and a list sends what was chosen (#259). The `×` of a tab in the list
+    /// of tabs is held by `a_click_on_an_entry_of_an_open_menu_chooses_it`, and `Reload` by
+    /// `disk_changed_bar_buttons_answer_for_the_file_that_the_bar_names`.
     #[test]
     fn each_button_and_list_sends_the_message_for_its_command() {
         let (mut shell, _) = Shell::new();
@@ -13255,17 +13255,23 @@ mod ui_tests {
         let editor_font = dropdown_at(&mut ui, "Editor font:");
         let ui_font = dropdown_at(&mut ui, "UI font:");
         drop(ui);
+        let family = &fonts::available_families()[0];
+        // The entry of the list of encodings that is right above its picker.
+        let chosen = "GBK";
         for (list, below, message) in [
-            (editor_font, 40.0, "[Core(SetEditorFont("),
-            (ui_font, 40.0, "[Core(SetUiFont("),
-            (encoding, -40.0, "[Core(SetEncoding("),
-            (reopen, -40.0, "[Core(ReopenAs("),
+            (
+                editor_font,
+                29.0,
+                format!("[Core(SetEditorFont({family:?}))]"),
+            ),
+            (ui_font, 29.0, format!("[Core(SetUiFont({family:?}))]")),
+            (encoding, -29.0, format!("[Core(SetEncoding({chosen:?}))]")),
+            (reopen, -29.0, format!("[Core(ReopenAs({chosen:?}))]")),
         ] {
             let mut ui = simulator(shell.view());
             click_at(&mut ui, list);
             click_at(&mut ui, list + Vector::new(0.0, below));
-            let messages = format!("{:?}", sent(ui));
-            assert!(messages.starts_with(message), "{message}: {messages}");
+            assert_eq!(format!("{:?}", sent(ui)), message);
         }
 
         let _ = shell.update(Message::ToggleFind);
@@ -13279,7 +13285,7 @@ mod ui_tests {
         // The `\u{00d7}` of the find bar is right after `.*`.
         let close = clicked(&shell, &|ui| {
             let regex = ui.find(".*").expect(".*").bounds();
-            Point::new(regex.x + regex.width + 24.0, regex.center_y())
+            Point::new(regex.x + regex.width + 36.0, regex.center_y())
         });
         assert_eq!(close, "[Core(FindClosed)]");
 
@@ -13491,6 +13497,29 @@ mod ui_tests {
         ui.find("THIRD-PARTY-LICENSES.txt").expect("the tab");
     }
 
+    /// `view` runs with every movement of the mouse, so it must not unpack the licences. In
+    /// a debug build a view takes 0.6 ms and unpacking 10 ms, so both are about four times
+    /// away from the limit. A busy computer gets three tries.
+    #[test]
+    fn the_about_panel_unpacks_the_licences_only_on_the_click() {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::ToggleAbout);
+        let mut times = Vec::new();
+        let is_quick = (0..3).any(|_| {
+            let start = Instant::now();
+            std::hint::black_box(licences::text());
+            let once = start.elapsed();
+            let start = Instant::now();
+            for _ in 0..40 {
+                std::hint::black_box(shell.view());
+            }
+            let views = start.elapsed();
+            times.push((views, once));
+            views < once * 10
+        });
+        assert!(is_quick, "40 views, and unpacking once: {times:?}");
+    }
+
     /// The app has no smallest size. So the buttons have to be whole in every window
     /// that is wide enough for the widest one of them.
     #[test]
@@ -13579,13 +13608,16 @@ mod ui_tests {
         let messages = sent(ui);
         assert!(messages.is_empty(), "a click on the panel: {messages:?}");
 
-        let mut ui = simulator(shell.view());
-        click_at(&mut ui, Point::new(close.x + close.width + 40.0, close.y));
-        let messages = sent(ui);
-        assert!(
-            matches!(messages[..], [Message::Core(core::Message::AboutClosed)]),
-            "a click beside the panel: {messages:?}"
-        );
+        for button in [Button::Left, Button::Right] {
+            let mut ui = simulator(shell.view());
+            let beside = Point::new(close.x + close.width + 40.0, close.y);
+            click_with(&mut ui, beside, button);
+            let messages = sent(ui);
+            assert!(
+                matches!(messages[..], [Message::Core(core::Message::AboutClosed)]),
+                "a click beside the panel with {button:?}: {messages:?}"
+            );
+        }
     }
 
     fn wheel(y: f32) -> iced::Event {

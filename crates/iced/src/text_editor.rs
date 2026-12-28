@@ -3388,7 +3388,8 @@ mod tests {
     /// the view would jump to the top.
     #[test]
     fn rewrites_in_place_keep_the_scroll_position() {
-        use crate::{Message, Shell, core};
+        use crate::{Message, Shell};
+        use notepad_core as core;
         let text: String = (0..2_000).map(|i| format!("line {i}\n")).collect();
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {

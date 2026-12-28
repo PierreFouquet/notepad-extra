@@ -4,7 +4,7 @@
 //! a `String` and back. The shell reads and writes the file itself (ADR-0004).
 //!
 //! Callers can rely on three things:
-//! - **No bytes cause a panic.** [`decode`] always returns some text, with U+FFFD
+//! - **No bytes cause a panic.** [`Decode::Detect`] always returns some text, with U+FFFD
 //!   for what is not valid, so a binary file opens too (ADR-0034).
 //! - **UTF-8 comes back byte for byte.** A valid UTF-8 file without a BOM is
 //!   written back as it was (#103).
@@ -53,8 +53,8 @@ struct Entry {
 }
 
 /// The encodings in the list, in this order. More are to come (#299, ADR-0143).
-/// UTF-16 has a BOM here (ADR-0142), the ones after it never do. `decode` can also
-/// find encodings that are not in the list.
+/// UTF-16 has a BOM here (ADR-0142), the ones after it never do. [`Decode::Detect`]
+/// can also find encodings that are not in the list.
 static ENCODINGS: &[Entry] = &[
     Entry {
         label: "UTF-8",
@@ -153,20 +153,21 @@ const GUESSED_FROM: usize = 1024 * 1024;
 /// How to turn the bytes of a file into text (ADR-0037).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decode {
-    /// In the encoding that [`decode`] detects, as when a file is opened.
+    /// In the encoding that is detected from the bytes, as when a file is opened.
     Detect,
     /// In this encoding, which the file had before another program changed it, unless
     /// the bytes show a different one. Then as in [`Decode::Detect`] (ADR-0247).
     Keep(FileEncoding),
-    /// In this encoding, and only if all bytes are valid in it ([`decode_strict`]).
+    /// In this encoding, and only if all bytes are valid in it (ADR-0037).
     Strict(FileEncoding),
 }
 
 impl Decode {
     /// Decode `bytes` this way and return the text with the encoding it had. Only
     /// [`Decode::Strict`] can fail. The bytes are taken over, so valid UTF-8 becomes
-    /// the text without a copy (ADR-0145), unless the file keeps UTF-16. The `bool` is
-    /// that of [`decode`]. It is never `true` for [`Decode::Strict`].
+    /// the text without a copy (ADR-0145), unless the file keeps UTF-16. The `bool` says
+    /// whether bytes that are not valid were replaced. It is never `true` for
+    /// [`Decode::Strict`].
     pub fn decode(self, bytes: Vec<u8>) -> Result<(String, FileEncoding, bool), String> {
         match self {
             Decode::Detect => Ok(decode_owned(bytes, None)),
@@ -195,15 +196,9 @@ impl Decode {
 /// Bytes that are not valid in that encoding become U+FFFD, and the `bool` is `true`.
 /// Saving the text over the file then loses those bytes (ADR-0224).
 ///
-/// This copies `bytes` once. If you already have the file as a `Vec<u8>`, use
-/// [`Decode::Detect`] (ADR-0145).
-pub fn decode(bytes: &[u8]) -> (String, FileEncoding, bool) {
-    decode_owned(bytes.to_vec(), None)
-}
-
-/// Like [`decode`], but takes the bytes over (ADR-0145). Valid UTF-8, which most
-/// files are, becomes the `String` without a copy, even with a BOM. Any other
-/// encoding needs new memory for the text.
+/// It takes the bytes over (ADR-0145). Valid UTF-8, which most files are, becomes the
+/// `String` without a copy, even with a BOM. Any other encoding needs new memory for
+/// the text.
 ///
 /// `had` is the encoding that the file had before, if that is known. It comes before the
 /// guess, and before UTF-8 if all bytes are ASCII ([`Decode::Keep`]).
@@ -342,15 +337,10 @@ fn looks_cut_off(bytes: &[u8]) -> bool {
 /// bytes are not valid in that encoding (ADR-0037). In the encodings with one byte for
 /// each character every byte is valid, so those never fail.
 ///
-/// This copies `bytes` once, [`Decode::Strict`] does not (#126).
-pub fn decode_strict(bytes: &[u8], want: FileEncoding) -> Result<(String, FileEncoding), String> {
-    decode_strict_owned(bytes.to_vec(), want)
-}
-
-/// Like [`decode_strict`], but takes the bytes over (#126). Valid UTF-8 is not
-/// copied. The standard library and `encoding_rs` agree on what valid UTF-8 is, and
-/// a random test checks that both ways give the same.
-pub(crate) fn decode_strict_owned(
+/// It takes the bytes over, and valid UTF-8 is not copied (#126). The standard library
+/// and `encoding_rs` agree on what valid UTF-8 is, and a random test checks that both
+/// ways give the same.
+fn decode_strict_owned(
     bytes: Vec<u8>,
     want: FileEncoding,
 ) -> Result<(String, FileEncoding), String> {
@@ -583,6 +573,19 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
             let bytes = save(&text, enc).expect("the encoding has these letters");
             (FileEncoding { enc, bom: false }, text, bytes)
         })
+    }
+
+    /// [`Decode::Detect`], as the app opens a file.
+    fn decode(bytes: &[u8]) -> (String, FileEncoding, bool) {
+        Decode::Detect
+            .decode(bytes.to_vec())
+            .expect("detecting never fails")
+    }
+
+    /// [`Decode::Strict`], as the app reopens a file in `want`.
+    fn decode_strict(bytes: &[u8], want: FileEncoding) -> Result<(String, FileEncoding), String> {
+        let read = Decode::Strict(want).decode(bytes.to_vec());
+        read.map(|(text, encoding, _)| (text, encoding))
     }
 
     /// The simple decoders that copy, to compare the others with for any bytes
@@ -1561,9 +1564,9 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
             }
         }
 
-        /// The decoders that take the bytes over, the ones that borrow them and the
-        /// simple ones all give the same text, encoding and error, for any bytes
-        /// and every encoding in the list. Many of the random bytes start with a BOM, or
+        /// The app's decoders, which take the bytes over, and the simple ones, which
+        /// borrow them, give the same text, encoding and error, for any bytes and
+        /// every encoding in the list. Many of the random bytes start with a BOM, or
         /// are UTF-8 that may be cut off, so that every branch is reached often.
         #[test]
         fn owned_and_borrowed_decoders_agree(
@@ -1601,10 +1604,6 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
                         reference::keep(&bytes, had)
                     );
                 }
-                prop_assert_eq!(
-                    decode_strict_owned(bytes.clone(), want),
-                    decode_strict(&bytes, want)
-                );
                 prop_assert_eq!(
                     decode_strict_owned(bytes.clone(), want),
                     reference::decode_strict(&bytes, want)

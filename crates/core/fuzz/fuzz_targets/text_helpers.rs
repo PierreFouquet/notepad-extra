@@ -8,8 +8,7 @@ use notepad_core::{find, text};
 use std::path::Path;
 
 fuzz_target!(|s: String| {
-    let _ = EndOfLine::detect(&s);
-    let canonical = EndOfLine::to_lf(&s);
+    let (_, canonical) = EndOfLine::normalize(s.clone());
     let _ = EndOfLine::Lf.join(&canonical);
     let _ = EndOfLine::Crlf.join(&canonical);
     let _ = text::basename(Path::new(&s));

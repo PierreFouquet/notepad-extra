@@ -7166,6 +7166,8 @@ mod tests {
         let (id, first) = asked_while_its_save_as_runs(&mut s);
         let second = update(&mut s, write_failed(&first));
         update(&mut s, write_done(&second));
+        // The answer is about the tab in the question, also while another one is active.
+        update(&mut s, Message::TabSelected(1));
         let fx = update(&mut s, Message::OverwriteConfirmed { id, look: None });
         assert_eq!(fx, [Effect::PickSavePath { id }]);
         let third = save_as(&mut s, id, "/t/d.txt");
@@ -8830,13 +8832,16 @@ mod tests {
 
     #[test]
     fn no_mark_stays_behind_when_the_save_as_fails_while_the_app_asks_about_overwriting() {
-        // The shortest order that the random test above has found (#558).
+        // The shortest order that the random test above has found (#558). A new tab is saved as
+        // `c.txt`, and so is a second one. The first is closed with `Save`, and then its save
+        // fails.
         let steps = [(33, 0), (8, 2), (11, 0), (8, 2), (11, 0), (10, 0), (21, 0)];
         play(&steps).unwrap();
     }
 
     #[test]
     fn no_text_is_lost_when_overwrite_takes_back_discard_all_after_the_save_as_has_failed() {
+        // The same with Ctrl+S, `Discard all`, `Overwrite`, and then the end of the second save.
         // The random test reaches this about once in 150,000 cases (#558).
         let steps = [
             (33, 0),

@@ -129,9 +129,9 @@ check_specs() {
   declare -A known=()
   mapfile -t list < <(entries docs/specs)
   # A test is the function after a #[test], with nothing but attributes and comments between. It is
-  # known by its name and by its path. The path is the one that cargo test prints, and starts with
-  # the name of the file for a test in tests/. rustfmt gives the } of a module the indentation of
-  # its first line.
+  # known by its name and by its path. The path is the one that cargo test prints, with the name of
+  # the file in front for a test in tests/. rustfmt gives the } of a module the indentation of its
+  # first line.
   while IFS= read -r name; do known[$name]=1; done < <(files | grep '\.rs$' | grep -v '^vendor/' | tr '\n' '\0' | xargs -0r awk '
     FNR == 1 {
       path = "/" FILENAME; sub(/^(\/crates\/[^\/]+)?(\/(src|tests))?\//, "/", path)
@@ -274,12 +274,16 @@ mod tests {
     #[test]
     fn one_after_it() {}
 }
+
 mod more {
     #[test]
     fn one_more() {}
 }
 E
-  printf 'mod tests {\n    #[test]\n    fn one_of_main() {}\n}\n' >crates/iced/src/main.rs
+  mkdir -p src/b tests
+  for n in src/b/mod crates/iced/src/lib crates/iced/src/main tests/stress; do
+    printf 'mod tests {\n    #[test]\n    fn one_of_%s() {}\n}\n' "${n##*/}" >"$n.rs"
+  done
   cat >"$PLAN" <<'E'
 # Plan
 
@@ -310,7 +314,7 @@ Status: an example, not a status
 
 ## Acceptance
 
-- `a::tests::a_test_of_it`, `a::more::one_more`, `a::tests::inner::an_inner_one`, `a::tests::one_after_it`, `one_more`, `tests::one_of_main` and `src/a.rs --all` and `plain`
+- `a::tests::a_test_of_it`, `a::more::one_more`, `a::tests::inner::an_inner_one`, `a::tests::one_after_it`, `one_more`, `tests::one_of_main`, `tests::one_of_lib`, `b::tests::one_of_mod`, `stress::tests::one_of_stress` and `src/a.rs --all` and `plain`
 
 ## Changes
 
@@ -353,7 +357,7 @@ self_test() {
   unnumbered() { sed 's/ADR-0002/Two/' docs/adr/0002-number.md >docs/adr/two.md && write; }
   retire() { swap docs/adr/0001-number.md 'accepted' "$1" && write; }
 
-  expect 'src/a.rs:19: ADR-0009 does not exist' put src/a.rs '// ADR-0009'
+  expect 'src/a.rs:20: ADR-0009 does not exist' put src/a.rs '// ADR-0009'
   expect 'docs/adr/0009-gone.md does not exist' put docs/design/app.md '[x](../adr/0009-gone.md)'
   expect 'ADR-0001 is superseded by ADR-0002' retire 'superseded by ADR-0002'
   expect 'ADR-0001 is rejected' retire rejected
@@ -384,7 +388,7 @@ self_test() {
   expect 'accent from crates/iced/src/theme.rs is not on the list' swap "$DESIGN" '^| Main.*' ''
   expect 'src/ö.rs:1: ADR-0009 does not exist' put src/ö.rs '// ADR-0009'
   expect '"q".rs:1: ADR-0009 does not exist' put '"q".rs' '// ADR-0009'
-  expect 'src/a.rs:19: ADR-0009 does not exist' dashed
+  expect 'src/a.rs:20: ADR-0009 does not exist' dashed
   expect 'the name does not start with' unnumbered
   expect 'docs/adr/0003-x.md: the file is empty' touch docs/adr/0003-x.md
   expect 'no Governs: line' swap docs/adr/0002-number.md '^Governs.*' ''

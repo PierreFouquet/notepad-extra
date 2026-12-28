@@ -900,8 +900,9 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
     let mut effects = apply(state, message);
     // Any message can end what quitting waits for (#313).
     effects.extend(go_on_quitting(state));
-    // The one place for the "•" in the title: a message that only changes `dirty()` sends no
-    // title of its own. It does where the tab or the name changes, which is not seen here.
+    // Send the title if the "•" changes, so that a message need not send it for that (some
+    // still do, #595). A message has to send it if another tab becomes active or the name
+    // changes, because neither is looked at here.
     let told = effects.iter().rev().find_map(|effect| match effect {
         Effect::SetTitle { dirty, .. } => Some(*dirty),
         _ => None,

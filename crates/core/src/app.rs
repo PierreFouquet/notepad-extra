@@ -358,8 +358,9 @@ struct Save {
     /// The line ending and the encoding that it has. The text comes back from the shell.
     eol: EndOfLine,
     encoding: FileEncoding,
-    /// Whether it looks at the file before it writes. All saves do but those of "Save As",
-    /// whose dialog has asked (ADR-0271).
+    /// Whether it looks at the file before it writes, if something is known about it. "Save As"
+    /// does not, because its dialog has asked (ADR-0271). Nor does a save that waited for a
+    /// "Save As" which failed, because nothing is known about the file.
     looks: bool,
     /// What it expects to find. The shell gets it with the write.
     expected: Option<Expected>,

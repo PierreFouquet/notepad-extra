@@ -54,6 +54,8 @@ The app has a light and a dark look, and one button to change between them.
   editor: `theme::tests::a_selection_can_be_seen_and_code_on_it_can_be_read`.
 - Styles in one place: `theme::tests::every_style_is_written_in_this_file`,
   `theme::tests::a_style_that_is_written_elsewhere_is_noticed`.
+- The corners of the `×` and of the message for dropped files:
+  `theme::tests::the_cross_of_a_tab_has_the_corners_of_controls_and_the_drop_message_those_of_cards`.
 - No test: every part of the window follows the theme, and the controls from `chrome.rs` have its colours
   (ADR-0108).
 - No test: a selection in a text field is easy to see.

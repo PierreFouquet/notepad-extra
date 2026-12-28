@@ -312,7 +312,7 @@ pub fn tab_close(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::
             border: Border {
                 color: Color::TRANSPARENT,
                 width: 0.0,
-                radius: 4.0.into(),
+                radius: 6.0.into(),
             },
             ..button_base(bg, fg, Color::TRANSPARENT)
         }
@@ -334,7 +334,7 @@ pub fn drop_message(t: Tokens) -> impl Fn(&iced::Theme) -> container::Style {
     move |_| container::Style {
         text_color: Some(t.accent_fg),
         background: Some(t.accent.into()),
-        border: border::rounded(8),
+        border: border::rounded(10),
         ..container::Style::default()
     }
 }
@@ -665,6 +665,18 @@ mod tests {
             }
         }
         found
+    }
+
+    /// The corners that `docs/design/app.md` gives controls and cards.
+    #[test]
+    fn the_cross_of_a_tab_has_the_corners_of_controls_and_the_drop_message_those_of_cards() {
+        let any = &iced::Theme::Light; // our styles do not look at it
+        for t in [LIGHT, DARK] {
+            for status in [button::Status::Active, button::Status::Hovered] {
+                assert_eq!(tab_close(t)(any, status).border.radius, 6.0.into());
+            }
+            assert_eq!(drop_message(t)(any).border.radius, 10.0.into());
+        }
     }
 
     /// `top` as it looks when it is drawn over `below`.

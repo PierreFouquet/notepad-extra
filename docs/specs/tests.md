@@ -26,8 +26,8 @@ A change has every kind that applies to it (ADR-0103):
 | Stress | Extreme use: millions of lines, thousands of tabs, hostile search patterns | `crates/core/tests/stress.rs` |
 | Edges and errors | Cancelled dialogs, missing files, input out of range, bytes that are no text | `mod tests` |
 | Fuzz | Nothing that parses or decodes crashes, whatever it is given (ADR-0106, ADR-0107) | `crates/core/fuzz/fuzz_targets` |
-| Shell | A message reaches the core, its effects are carried out, the editor holds the text | `mod tests` in `crates/iced/src/main.rs` |
-| Interface | The real buttons and fields exist and do what they say (ADR-0108) | `mod ui_tests` in `crates/iced/src/main.rs` |
+| Shell | A message reaches the core, its effects are carried out, the editor holds the text | `mod tests` in the files of `crates/iced/src` |
+| Interface | The real buttons and fields exist and do what they say (ADR-0108) | `mod ui_tests` in the files of `crates/iced/src` |
 | Window | The editor's window appears, on X11 and on Wayland (ADR-0093) | `packaging/smoke-linux.sh binary` |
 
 - These have a fuzz target: streams of messages to the core, edits, search and replace, preferences,

@@ -11,11 +11,11 @@ display and no graphics card. Most tests are there.
 
 | Kind | Where | Run it |
 | --- | --- | --- |
-| Unit tests | `mod tests` in each `crates/core/src/*.rs` | `cargo test -p notepad-core` |
+| Unit tests | `mod tests` in each file of `crates/core/src` | `cargo test -p notepad-core` |
 | Property tests (`proptest`) | the same `mod tests`, and the one in `crates/syntax/src/lib.rs` | `cargo test -p notepad-core -p notepad-syntax` |
 | Stress tests | `crates/core/tests/stress.rs` | `cargo test -p notepad-core --test stress` |
 | Fuzzing (`cargo-fuzz`) | `crates/core/fuzz/` | see below, needs nightly Rust |
-| The shell, without a window | `mod tests` and `mod ui_tests` in `crates/iced/src/main.rs` | `cargo test -p notepad-iced` |
+| The shell, without a window | `mod tests` and `mod ui_tests` in the files of `crates/iced/src` | `cargo test -p notepad-iced` |
 | The real window | `packaging/smoke-linux.sh` | on Linux, with the tools named in `AGENTS.md` §6: `cargo build -p notepad-iced`, then `packaging/smoke-linux.sh binary target/debug/notepad-extra` |
 | What goes into the packages | `crates/iced/src/packaging.rs` | `cargo test -p notepad-iced` |
 | The packages | `packaging/smoke-*` (#44, #190) | see `AGENTS.md` §6 |

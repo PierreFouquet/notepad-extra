@@ -161,3 +161,4 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 | #339 | If only blank lines at the end of a text without a final line ending are selected, `Remove Blank Lines` leaves no empty line behind | accepted |
 | #466 | After an operation on a selection, the caret is at the same end of it as before, so the view stays there | accepted |
 | #340 | If an operation leaves an empty line at the end of what was selected, the next one works on that line too, except at the end of a text without a final line ending | accepted |
+| #263 | What has to happen after a command changed the text is written down in one place for Undo, Redo, `Replace`, `All` and the text operations. The app does the same as before | accepted |

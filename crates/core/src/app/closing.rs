@@ -818,6 +818,25 @@ mod tests {
     }
 
     #[test]
+    fn a_save_that_was_held_back_does_not_end_the_wait_for_another_tab() {
+        let mut s = State::default();
+        load_with_meta(&mut s, "/t/clean.txt", "old", meta(1, 3));
+        let clean = s.active_doc().id;
+        let of_clean = update(&mut s, Message::SaveRequested);
+        update(&mut s, Message::NewTab);
+        update(&mut s, Message::Edited("scratch".into()));
+        let untitled = s.active_doc().id;
+        let fx = update(&mut s, Message::QuitSaveAll);
+        assert_eq!(fx, [Effect::PickSavePath { id: untitled }]);
+        let fx = update(&mut s, held_back(&of_clean, Ok(meta(2, 9))));
+        assert_eq!(asked(&fx), [clean]);
+        // The file picker is still open, so the app does not ask about its tab again.
+        let save = overwrite(&mut s, clean, None);
+        assert_eq!(update(&mut s, write_done(&save)), []);
+        assert!(has_quit(&saved(&mut s, untitled, "/t/new.txt")));
+    }
+
+    #[test]
     fn saving_before_close_asks_before_overwriting_a_changed_file() {
         let mut s = State::default();
         let id = edited_and_changed_on_disk(&mut s, "/t/a.txt");

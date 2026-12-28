@@ -213,6 +213,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::closing::tests::quitting_leaves_out_a_waiting_file_that_was_closed_or_saved_in_the_meantime`,
   `app::closing::tests::closing_the_tab_that_quitting_waits_for_goes_on_with_the_next_file`,
   `app::closing::tests::closing_a_tab_does_not_quit_before_the_other_tabs_are_done`,
+  `app::closing::tests::a_save_that_was_held_back_does_not_end_the_wait_for_another_tab`,
   `app::opening::tests::a_file_that_is_opened_while_the_app_waits_to_close_keeps_it_open`,
   `tests::a_file_that_is_dropped_or_agreed_to_while_the_app_waits_to_close_keeps_it_open`,
   `tests::the_overwrite_question_goes_away_with_its_tab_and_quitting_goes_on`,
@@ -329,4 +330,4 @@ The app shows which files have unsaved changes and asks before it throws any of 
 | #305 | The window shows one question at a time (ADR-0275). What the user has just asked for comes first. A question that comes up by itself waits until the open one is answered, and no question takes the place of another one any more | accepted |
 | #575 | While the app asks whether to overwrite a file, its tab counts as unsaved. So closing the tab, quitting and `Save all` wait for the answer, also if the text is the loaded one. After `Cancel` all is as it was before the save | accepted |
 | #558 | If the `Save As…` of an `Untitled` tab fails while the app asks whether to overwrite that file, `Overwrite` asks for a place, like `Save` on an `Untitled` tab. Until now it did nothing, and after `Discard all` the app then quit without the text | accepted |
-| #616 | Closing a tab and quitting are handled in a file of their own in the core, `crates/core/src/app/closing.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code. Three of the random tests that stay in `app.rs` now also run the same random steps every time, because with one case the coverage check fails for that file (ADR-0105). One test is new, for the find bar after a tab closes or a file is read again, which only random tests noticed | accepted |
+| #616 | Closing a tab and quitting are handled in a file of their own in the core, `crates/core/src/app/closing.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code. Three of the random tests that stay in `app.rs` now also run the same random steps every time, because with one case the coverage check fails for that file (ADR-0105). Two tests are new: one for the find bar after a tab closes or a file is read again, which only random tests noticed, and one that the app still waits for the other tabs after a save was held back | accepted |

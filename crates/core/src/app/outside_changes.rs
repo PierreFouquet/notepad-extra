@@ -558,6 +558,35 @@ mod tests {
     }
 
     #[test]
+    fn the_newest_report_is_remembered_whatever_was_answered() {
+        for answered in [false, true] {
+            let mut s = State::default();
+            load_with_meta(&mut s, "/t/a.txt", "abc", meta(1, 3));
+            let id = s.active_doc().id;
+            for file in [meta(2, 9), meta(3, 12)] {
+                update(&mut s, disk_changed(id, Ok(file)));
+                assert_eq!(s.active_doc().disk_meta(), Some(&file), "{answered}");
+                if answered {
+                    update(&mut s, Message::KeepMine { id });
+                }
+            }
+        }
+
+        let mut s = State::default();
+        load_with_meta(&mut s, "/t/a.txt", "abc", meta(1, 3));
+        let id = s.active_doc().id;
+        for look in [GONE_LOOK, Err(ErrorKind::TimedOut)] {
+            update(&mut s, disk_changed(id, Err(look)));
+            assert_eq!(s.active_doc().last_look(), Some(look));
+        }
+
+        // The file is back before "Keep in editor" gets here, so there is nothing to answer.
+        update(&mut s, disk_changed(id, Ok(meta(1, 3))));
+        update(&mut s, Message::KeepMine { id });
+        assert_eq!(s.active_doc().disk_status, DiskStatus::InSync);
+    }
+
+    #[test]
     fn after_keep_mine_nothing_is_announced_but_a_save_asks() {
         // Regression (#329): each new line in a log brought the message back.
         let mut s = State::default();

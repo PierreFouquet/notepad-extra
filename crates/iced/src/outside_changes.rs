@@ -1810,6 +1810,14 @@ mod tests {
     }
 
     #[test]
+    fn the_app_listens_to_the_watch_as_soon_as_a_file_is_open() {
+        let (mut shell, _) = Shell::new();
+        let without_a_file = shell.subscription().units();
+        open_file(&mut shell, "/tmp/a.txt", "a");
+        assert_eq!(shell.subscription().units(), without_a_file + 1);
+    }
+
+    #[test]
     fn the_watched_set_is_shared_until_a_tab_changes_it() {
         // iced asks for `subscription()` after every update (#126). While the open
         // files stay the same, the list has to be the very same `Arc`. As soon as they

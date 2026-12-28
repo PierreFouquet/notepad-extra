@@ -222,7 +222,8 @@ decision to the user.
   `watch::tests::a_directory_refused_at_the_native_watch_limit_is_polled_instead`,
   `watch::tests::a_change_is_found_by_polling_when_the_native_watcher_cannot_start`,
   `watch::tests::every_directory_is_polled_when_the_native_watcher_cannot_start`,
-  `outside_changes::tests::the_watched_files_are_those_of_the_open_titled_tabs`.
+  `outside_changes::tests::the_watched_files_are_those_of_the_open_titled_tabs`,
+  `outside_changes::tests::the_app_listens_to_the_watch_as_soon_as_a_file_is_open`.
 - The look at all open files: `outside_changes::tests::a_change_right_before_a_new_watch_is_announced`,
   `outside_changes::tests::a_change_while_the_file_is_loaded_is_announced`,
   `outside_changes::tests::a_change_that_keeps_the_size_is_announced_even_if_the_file_is_just_being_loaded`,
@@ -443,4 +444,4 @@ decision to the user.
 | #305 | If the user saves another changed file while the app asks about overwriting one, the first question waits (ADR-0275). It no longer counts as cancelled | accepted |
 | #258 | The core itself says when it puts another text into a tab that is open, so the shell no longer has to know which message does that. The app does the same as before | accepted |
 | #616 | What the file watch reports, `Reload` and `Keep mine` are handled in a file of their own in the core, `crates/core/src/app/outside_changes.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code. One is new, because no test noticed if a report was not remembered, or if `Keep in editor` changed a tab whose file was there again | accepted |
-| #616 | What the window does with the reports of the file watch, and the bar about a file that changed or is gone, are in a file of their own, `crates/iced/src/outside_changes.rs`, with their tests (ADR-0280). How the files are watched stays in `crates/iced/src/watch.rs`. The app does the same as before. No new test: the tests move with the code | accepted |
+| #616 | What the window does with the reports of the file watch, and the bar about a file that changed or is gone, are in a file of their own, `crates/iced/src/outside_changes.rs`, with their tests (ADR-0280). How the files are watched stays in `crates/iced/src/watch.rs`. The app does the same as before. The tests move with the code. One is new, because no test noticed if the app did not listen to the watch | accepted |

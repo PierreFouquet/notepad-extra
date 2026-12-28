@@ -483,7 +483,8 @@ mod tests {
         // tab, no error, and the text is still there.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("in progress")));
-        let _ = shell.update(Message::Core(core::Message::OpenRequested)); // would show the picker
+        let picker = shell.update(Message::Core(core::Message::OpenRequested));
+        assert_eq!(picker.units(), 1, "the file picker opens");
         let _ = shell.update(Message::OpenPicked(None)); // user cancels
         assert_eq!(shell.core.docs.len(), 1);
         assert!(shell.error.is_none());

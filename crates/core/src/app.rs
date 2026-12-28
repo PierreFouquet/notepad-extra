@@ -1635,7 +1635,7 @@ mod tests {
         let strategy = prop::collection::vec(arb_message(), 0..80);
         for _ in 0..60 {
             let seq = strategy.new_tree(&mut runner).unwrap().current();
-            check_the_announced_edits(seq).unwrap();
+            check_the_announced_edits(seq.clone()).unwrap_or_else(|e| panic!("{e} after {seq:?}"));
         }
     }
 
@@ -1647,7 +1647,7 @@ mod tests {
         let strategy = prop::collection::vec(arb_find_message(), 0..80);
         for _ in 0..60 {
             let seq = strategy.new_tree(&mut runner).unwrap().current();
-            check_the_find_bar(seq).unwrap();
+            check_the_find_bar(seq.clone()).unwrap_or_else(|e| panic!("{e} after {seq:?}"));
         }
     }
 
@@ -2096,7 +2096,7 @@ mod tests {
         let strategy = prop::collection::vec(arb_rewrite(), 0..40);
         for _ in 0..60 {
             let steps = strategy.new_tree(&mut runner).unwrap().current();
-            check_the_totals(steps).unwrap();
+            check_the_totals(steps.clone()).unwrap_or_else(|e| panic!("{e} after {steps:?}"));
         }
     }
 

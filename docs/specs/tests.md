@@ -72,7 +72,8 @@ A change has every kind that applies to it (ADR-0103):
 - Time limits: `status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame`,
   `undo_and_redo_between_unsaved_states_copy_nothing`,
   `typing_at_the_top_of_a_200k_line_document_diffs_at_memory_speed`,
-  `undo_redo_on_a_large_document_does_not_rebuild_the_buffer`.
+  `undo_redo_on_a_large_document_does_not_rebuild_the_buffer`,
+  `catastrophic_regex_pattern_stays_linear`.
 - Every kind of message is among the random ones that the contract names:
   `the_random_message_stream_reaches_every_kind_of_message`,
   `the_fuzz_target_makes_every_kind_of_message`.
@@ -117,3 +118,9 @@ A change has every kind that applies to it (ADR-0103):
 | #512 | macOS can merge the change that a test of the file watch makes with what the test wrote before the watch began. The test no longer fails when that happens | accepted |
 | #504 | The window tests use only the fonts that the app brings, so they also pass on a computer without fonts | accepted |
 | #570 | The time limit for a line of characters that no font has is a multiple of the time that the same line takes with one font on the same machine, so it does not fail on a slow one | accepted |
+| #264 | The parts of the core that only tests used are gone, or live in the tests that compare with them. Tests and fuzz targets call what the app runs. `offset_at`, `line_col_of` and `goto_line_offset` in `find` stay (`AGENTS.md` §3), as the simple versions that the line index is compared with. The app does the same as before | accepted |
+| #442 | The buttons, messages and window sizes that the issue names each have a test that fails when they break, with a real click where a button is meant. Older tests that have never been seen to fail are tried by breaking the app: one that notices nothing gets a real check or goes | accepted |
+| #269 | The setup that the tests write out again and again, such as an opened file, a finished save or a click that goes back to the shell, has one helper of each kind at the top of the test module that uses it | accepted |
+| #583 | The test that the app does not take its own save for a change by another program saves a text of another length, so that it notices this bug in every run | accepted |
+| #593 | The test for the guess in a large file times the small and the large text in turns, so that a computer that gets busier in the middle does not make it fail | accepted |
+| #260 | One part of the issue: the tests of the packages are in a file of their own, `crates/iced/src/packaging.rs`, not in `main.rs`. They check the same. The other parts of the issue come later | accepted |

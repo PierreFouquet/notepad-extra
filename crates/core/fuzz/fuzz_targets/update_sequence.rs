@@ -116,7 +116,10 @@ const MESSAGES: &[Make] = &[
     // Closing an unsaved tab (#31): discard, save and close, or give up saving.
     |u| Ok(Message::TabCloseDiscard(arb_id(u)?)),
     |u| Ok(Message::TabCloseSave(arb_id(u)?)),
-    |u| Ok(Message::SaveAbandoned { id: arb_id(u)? }),
+    |u| {
+        let (id, asks_still) = (arb_id(u)?, u.arbitrary()?);
+        Ok(Message::SaveAbandoned { id, asks_still })
+    },
     // Zoom (#35), mixed with everything else, so that the limits of the font
     // size are tested too.
     |_| Ok(Message::ZoomIn),
@@ -176,6 +179,7 @@ const MESSAGES: &[Make] = &[
     |_| Ok(Message::AboutOpened),
     |_| Ok(Message::AboutClosed),
     |u| Ok(Message::OpenUrl(arb_name(u, &["https://example.com"])?)),
+    |u| Ok(Message::LicencesOpened(arb_name(u, &["MIT\n"])?)),
 ];
 
 /// The id of an open document, or of none.
@@ -255,8 +259,8 @@ fuzz_target!(|data: &[u8]| {
             "active index must stay in bounds"
         );
         // Zoom (#35) must always leave the font size inside its limits.
-        assert!(state.font_size() >= State::MIN_FONT_SIZE);
-        assert!(state.font_size() <= State::MAX_FONT_SIZE);
+        assert!(state.preferences().font_size >= State::MIN_FONT_SIZE);
+        assert!(state.preferences().font_size <= State::MAX_FONT_SIZE);
         // The highlighted match must never reach past the end of the text.
         if let Some(hit) = state.find.current {
             let content = state.active_doc().content();

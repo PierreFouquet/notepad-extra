@@ -110,7 +110,8 @@ name, and the user can choose another one.
   `highlight::tests::resuming_from_a_checkpoint_reproduces_a_fresh_run_for_every_line`,
   `highlight::tests::malformed_input_does_not_panic`,
   `highlight::tests::huge_input_highlights_without_panic`.
-- No test: a chosen language is lost when a file opens into the untouched `Untitled` tab.
+- A file that takes the place of the untouched `Untitled` tab:
+  `app::tests::a_language_chosen_in_the_untouched_tab_is_dropped_when_a_file_takes_its_place`.
 - No test: words are never bold or italic.
 - First contact: `evals/highlighting.md`.
 

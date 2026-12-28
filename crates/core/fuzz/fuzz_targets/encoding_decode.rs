@@ -1,12 +1,12 @@
 #![no_main]
-//! Fuzz decoding (#50, with #59 and #103). When a file is opened, `decode` gets its
-//! raw bytes, whatever they are: text, an old code page, UTF-16 or a binary file.
+//! Fuzz decoding (#50, with #59 and #103). When a file is opened, `Decode::Detect`
+//! gets its raw bytes, whatever they are: text, an old code page, UTF-16 or a binary file.
 //! When another program changed an open file, `Decode::Keep` gets the new bytes and the
 //! encoding that the file had. Neither may panic or fail, because every file has to open
 //! (ADR-0034). So for any bytes:
 //!
 //! * the text they return can always be saved as UTF-8 again;
-//! * the text of `decode` can also be saved in the encoding that was detected, and is
+//! * the text of `Decode::Detect` can also be saved in the encoding that was detected, and is
 //!   then read as the same text again (#425);
 //! * if the list of encodings has the label of the reported encoding, `from_label`
 //!   gives that same encoding back, so `label` and `from_label` agree;
@@ -18,8 +18,10 @@ use notepad_core::encoding::{self, Decode, FileEncoding};
 
 fuzz_target!(|bytes: &[u8]| {
     // Opening: the encoding is detected.
-    let (text, enc, lossy) = encoding::decode(bytes);
-    assert_eq!(lossy, encoding::decode_strict(bytes, enc).is_err());
+    let detect = Decode::Detect.decode(bytes.to_vec());
+    let (text, enc, lossy) = detect.expect("every file opens");
+    let strict = |want| Decode::Strict(want).decode(bytes.to_vec());
+    assert_eq!(lossy, strict(enc).is_err());
 
     // Any decoded text can be written as UTF-8, so this save is never refused for
     // losing characters (#103).
@@ -33,7 +35,7 @@ fuzz_target!(|bytes: &[u8]| {
     // the library never writes is slow in this build.
     let readable = text.replace('\u{FFFD}', "?");
     let saved = encoding::encode_for_save(&readable, enc).expect("all of it was read");
-    let read = encoding::decode_strict(&saved, enc).expect("just saved in it");
+    let read = Decode::Strict(enc).decode(saved).expect("just saved in it");
     assert_eq!(read.0, readable, "{}", enc.label());
 
     // If the list has this label, reading it back must give the same encoding. An
@@ -54,7 +56,7 @@ fuzz_target!(|bytes: &[u8]| {
         let (reloaded, got, lossy) = Decode::Keep(want)
             .decode(bytes.to_vec())
             .expect("every file opens");
-        assert_eq!(lossy, encoding::decode_strict(bytes, got).is_err());
+        assert_eq!(lossy, strict(got).is_err());
         assert!(
             encoding::encode_for_save(&reloaded, FileEncoding::default()).is_ok(),
             "text of a file that was in {opt} failed to re-encode as UTF-8",
@@ -62,9 +64,9 @@ fuzz_target!(|bytes: &[u8]| {
 
         // Reopening in another encoding (#50): either text or an error, never a
         // panic. The text can be saved as UTF-8 too.
-        if let Ok((strict, _)) = encoding::decode_strict(bytes, want) {
+        if let Ok((reopened, ..)) = strict(want) {
             assert!(
-                encoding::encode_for_save(&strict, FileEncoding::default()).is_ok(),
+                encoding::encode_for_save(&reopened, FileEncoding::default()).is_ok(),
                 "strict-decoded text ({opt}) failed to re-encode as UTF-8",
             );
         }

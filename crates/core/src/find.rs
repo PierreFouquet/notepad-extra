@@ -26,11 +26,6 @@ impl Match {
     pub fn is_empty(self) -> bool {
         self.start == self.end
     }
-
-    /// The match's length in bytes.
-    pub fn len(self) -> usize {
-        self.end - self.start
-    }
 }
 
 /// How a pattern is read. These are the options in the find bar.
@@ -38,7 +33,9 @@ impl Match {
 pub struct SearchOptions {
     /// `true` tells upper and lower case apart. `false`, the default, does not.
     pub case_sensitive: bool,
-    /// Match whole words only, by putting `\b` on both sides of the pattern.
+    /// Match whole words only: a match has to begin and end at the edge of a word.
+    /// A word here is letters, digits and `_` in a row, not a word of
+    /// [`crate::Document::word_count`]: `don` is found in `don't`, `你` not in `你好`.
     pub whole_word: bool,
     /// Read the pattern as a regular expression. Otherwise it is plain text, and
     /// every character stands for itself.
@@ -140,34 +137,11 @@ impl Matcher {
         self.re.find_iter(text).map(to_match)
     }
 
-    /// How many matches there are, for "N matches" in the find bar. Matches do not
-    /// overlap. Nothing is allocated, even for a huge text.
-    pub fn count(&self, text: &str) -> usize {
-        self.re.find_iter(text).count()
-    }
-
-    /// Which match starts at byte `start`, counted from 1, for "3 of 10" in the
-    /// find bar. `0` if none starts there.
-    pub fn ordinal_of(&self, text: &str, start: usize) -> usize {
-        let mut n = 0;
-        for m in self.re.find_iter(text) {
-            n += 1;
-            if m.start() == start {
-                return n;
-            }
-            if m.start() > start {
-                break;
-            }
-        }
-        0
-    }
-
-    /// [`Matcher::count`] and [`Matcher::ordinal_of`] in one pass (#126): how many
-    /// matches there are, and which of them starts at byte `start`, counted from 1
-    /// (`0` when `start` is `None` or no match starts there). While the find bar is
-    /// open it needs both after every edit, and two calls would search the whole
-    /// document twice.
+    /// How many matches there are, and which of them starts at byte `start`, counted
+    /// from 1 (`0` when `start` is `None` or no match starts there), for "3 of 10" in
+    /// the find bar. It gives both in one pass over the text.
     pub fn count_and_ordinal(&self, text: &str, start: Option<usize>) -> (usize, usize) {
+        // The find bar needs both after every edit, so do not count twice (#126).
         let mut count = 0usize;
         let mut ordinal = 0usize;
         for m in self.re.find_iter(text) {
@@ -179,13 +153,6 @@ impl Matcher {
         (count, ordinal)
     }
 
-    /// Every match from first to last, without overlaps. This builds the whole
-    /// list, so for a text that may be huge use [`Matcher::count`] and
-    /// [`Matcher::find_from`].
-    pub fn find_all(&self, text: &str) -> Vec<Match> {
-        self.matches(text).collect()
-    }
-
     /// Replace every match. Returns the new text and the number of replacements.
     /// For a regular expression, `replacement` can use groups (`$1`, `${name}`);
     /// for plain text it is inserted as it is.
@@ -195,7 +162,7 @@ impl Matcher {
     /// If only a match or a part of one is selected, both do, so that nothing is
     /// selected any more (#281).
     ///
-    /// Works in one pass and writes straight into the new text (ADR-0136).
+    /// It takes one pass over the text (ADR-0136).
     pub fn replace_all(
         &self,
         text: &str,
@@ -305,9 +272,8 @@ pub fn resume_after(text: &str, m: Match) -> usize {
 /// line, and a `\n` at the end starts one more, empty line, because the caret can
 /// go there.
 ///
-/// The app itself reads the count from [`crate::Document::line_count`] (#126). This
-/// one counts from scratch: when a document is loaded, to reserve memory in
-/// `Remove Duplicate Lines`, and in the tests and fuzz targets.
+/// It costs O(length of the text). For a document,
+/// [`crate::Document::line_count`] has the number ready (#126).
 pub fn line_count(text: &str) -> usize {
     count_newlines(text.as_bytes()) + 1
 }
@@ -337,8 +303,9 @@ fn count_newlines(bytes: &[u8]) -> usize {
 /// line, and a number that is too large gives the last one. The offset is always on
 /// a character boundary.
 ///
-/// Whole blocks of [`NEWLINE_BLOCK`] bytes are only counted. Just the block with
-/// the right `\n` is searched byte by byte (ADR-0135).
+/// It reads the text up to that line. For a document,
+/// [`crate::Document::line_start`] has the offset ready, but counts the lines from 0
+/// (#126).
 pub fn goto_line_offset(text: &str, line: usize) -> usize {
     let line = line.max(1);
     if line == 1 {
@@ -350,6 +317,8 @@ pub fn goto_line_offset(text: &str, line: usize) -> usize {
     let mut pos = 0usize;
     // The last block with a `\n`, in case there are not enough lines.
     let mut last_with_newline: Option<(usize, &[u8])> = None;
+    // Whole blocks are only counted. Just the block with the right `\n` is searched
+    // byte by byte (ADR-0135).
     for block in bytes.chunks(NEWLINE_BLOCK) {
         let n = newlines_in_block(block);
         if seen + n >= want {
@@ -382,8 +351,10 @@ pub fn goto_line_offset(text: &str, line: usize) -> usize {
 }
 
 /// The 0-based line and byte column of `offset` in `text`. An offset past the end
-/// or inside a character is moved back to a valid one. The app itself uses
-/// [`crate::Document::line_col_of`].
+/// or inside a character is moved back to a valid one.
+///
+/// It costs O(length of the text). For a document,
+/// [`crate::Document::line_col_of`] is faster, O(log lines) (#126).
 pub fn line_col_of(text: &str, offset: usize) -> (usize, usize) {
     let offset = floor_boundary(text, offset);
     let prefix = &text[..offset];
@@ -396,8 +367,10 @@ pub fn line_col_of(text: &str, offset: usize) -> (usize, usize) {
 
 /// The byte offset of a 0-based `line` and byte `column`, the reverse of
 /// [`line_col_of`]. Any numbers are allowed: the result is always a valid offset,
-/// and the column never reaches into the next line. The app itself uses
-/// [`crate::Document::offset_at`].
+/// and the column never reaches into the next line.
+///
+/// It costs O(length of the text). For a document,
+/// [`crate::Document::offset_at`] is O(1) (#126).
 pub fn offset_at(text: &str, line: usize, column: usize) -> usize {
     let line_start = goto_line_offset(text, line.saturating_add(1));
     let line_end = text[line_start..]
@@ -456,6 +429,11 @@ mod tests {
         Matcher::new(pattern, SearchOptions::default()).expect("compiles")
     }
 
+    /// All matches in a list.
+    fn find_all(m: &Matcher, text: &str) -> Vec<Match> {
+        m.matches(text).collect()
+    }
+
     // ---- compilation & errors ------------------------------------------------
 
     #[test]
@@ -479,7 +457,7 @@ mod tests {
     fn literal_mode_escapes_metacharacters() {
         // As plain text, `a.c` must not match `abc`, only "a.c".
         let m = literal("a.c");
-        assert_eq!(m.find_all("abc a.c"), vec![Match { start: 4, end: 7 }]);
+        assert_eq!(find_all(&m, "abc a.c"), vec![Match { start: 4, end: 7 }]);
     }
 
     #[test]
@@ -495,18 +473,18 @@ mod tests {
     #[test]
     fn case_insensitive_is_the_default() {
         let m = literal("foo");
-        assert_eq!(m.count("Foo FOO foo"), 3);
+        assert_eq!(m.matches("Foo FOO foo").count(), 3);
         let sensitive = Matcher::new("foo", opts(true, false, false)).unwrap();
-        assert_eq!(sensitive.count("Foo FOO foo"), 1);
+        assert_eq!(sensitive.matches("Foo FOO foo").count(), 1);
     }
 
     #[test]
     fn whole_word_only_matches_bounded_words() {
         let m = Matcher::new("cat", opts(false, true, false)).unwrap();
-        assert_eq!(m.count("cat category concat cat!"), 2); // "cat" and "cat!"
+        assert_eq!(m.matches("cat category concat cat!").count(), 2); // "cat" and "cat!"
         // Both ends count for every choice in a regex.
         let m = Matcher::new("cat|dog", opts(false, true, true)).unwrap();
-        assert_eq!(m.count("cat category hotdog dog"), 2);
+        assert_eq!(m.matches("cat category hotdog dog").count(), 2);
     }
 
     #[test]
@@ -523,18 +501,8 @@ mod tests {
     fn no_match_returns_none_everywhere() {
         let m = literal("zzz");
         assert_eq!(m.find_from("abc", 0), None);
-        assert_eq!(m.count("abc"), 0);
-        assert_eq!(m.ordinal_of("abc", 0), 0);
-    }
-
-    #[test]
-    fn ordinal_reports_position_within_matches() {
-        let m = literal("x");
-        let text = "x_x_x"; // matches at 0, 2, 4
-        assert_eq!(m.ordinal_of(text, 0), 1);
-        assert_eq!(m.ordinal_of(text, 2), 2);
-        assert_eq!(m.ordinal_of(text, 4), 3);
-        assert_eq!(m.ordinal_of(text, 1), 0); // not a match start
+        assert_eq!(m.matches("abc").count(), 0);
+        assert_eq!(m.count_and_ordinal("abc", Some(0)), (0, 0));
     }
 
     #[test]
@@ -548,6 +516,11 @@ mod tests {
         assert_eq!(m.count_and_ordinal(text, None), (3, 0)); // no current match
         assert_eq!(m.count_and_ordinal("abc", Some(0)), (0, 0)); // no matches at all
         assert_eq!(literal("zzz").count_and_ordinal("", None), (0, 0));
+        // The simple version that the random test compares with (ADR-0105).
+        for start in 0..=text.len() {
+            let ordinal = reference::ordinal_of(&m, text, start);
+            assert_eq!(m.count_and_ordinal(text, Some(start)), (3, ordinal));
+        }
     }
 
     #[test]
@@ -559,7 +532,7 @@ mod tests {
         let m = Matcher::new("a*", opts(false, false, true)).unwrap();
         let text = "xaax";
         assert_eq!(
-            m.find_all(text),
+            find_all(&m, text),
             vec![
                 Match { start: 0, end: 0 },
                 Match { start: 1, end: 3 },
@@ -644,7 +617,7 @@ mod tests {
         // multi_line(true): `^` matches at the start of every line.
         let m = Matcher::new("^b", opts(false, false, true)).unwrap();
         assert_eq!(
-            m.find_all("a\nb\nb"),
+            find_all(&m, "a\nb\nb"),
             vec![Match { start: 2, end: 3 }, Match { start: 4, end: 5 },]
         );
     }
@@ -653,7 +626,7 @@ mod tests {
     fn a_single_cr_ends_a_line_in_a_regex() {
         let find = |pattern, text| {
             let m = Matcher::new(pattern, opts(false, false, true)).unwrap();
-            let hits = m.find_all(text);
+            let hits = find_all(&m, text);
             hits.iter().map(|h| (h.start, h.end)).collect::<Vec<_>>()
         };
         let cr = "one\rtwo\rthree";
@@ -669,7 +642,7 @@ mod tests {
     fn unicode_matches_on_char_boundaries() {
         let m = literal("é");
         let text = "café éclair"; // 'é' is two bytes
-        let hits = m.find_all(text);
+        let hits = find_all(&m, text);
         assert_eq!(hits.len(), 2);
         for h in hits {
             assert!(text.is_char_boundary(h.start) && text.is_char_boundary(h.end));
@@ -811,9 +784,16 @@ mod tests {
         assert_eq!(goto_line_offset("a\n", 2), 2);
     }
 
-    /// The simple versions that the ones working in blocks are compared with
-    /// (ADR-0137).
+    /// The simple versions that the faster ones are compared with (ADR-0137).
     mod reference {
+        use super::super::Matcher;
+
+        /// Which match starts at byte `start`, counted from 1, or `0` (#126).
+        pub fn ordinal_of(m: &Matcher, text: &str, start: usize) -> usize {
+            let found = m.matches(text).position(|hit| hit.start == start);
+            found.map_or(0, |i| i + 1)
+        }
+
         pub fn line_count(text: &str) -> usize {
             text.bytes().filter(|&b| b == b'\n').count() + 1
         }
@@ -904,13 +884,11 @@ mod tests {
     }
 
     #[test]
-    fn match_helpers_report_shape() {
+    fn a_match_is_empty_if_it_ends_where_it_starts() {
         let m = Match { start: 3, end: 3 };
         assert!(m.is_empty());
-        assert_eq!(m.len(), 0);
         let n = Match { start: 3, end: 6 };
         assert!(!n.is_empty());
-        assert_eq!(n.len(), 3);
     }
 
     // ---- property-based invariants (ADR-0103) -------------------------------
@@ -927,7 +905,7 @@ mod tests {
             regex in any::<bool>(),
         ) {
             if let Ok(m) = Matcher::new(&pattern, opts(case_sensitive, whole_word, regex)) {
-                for hit in m.find_all(&text) {
+                for hit in find_all(&m, &text) {
                     prop_assert!(hit.start <= hit.end);
                     prop_assert!(hit.end <= text.len());
                     prop_assert!(text.is_char_boundary(hit.start));
@@ -977,7 +955,7 @@ mod tests {
             text in "[a-c ]{0,120}",
         ) {
             let m = literal(&needle);
-            let expected = m.count(&text);
+            let expected = m.matches(&text).count();
             let (out, n) = m.replace_all(&text, "X", &mut (0, 0));
             prop_assert_eq!(n, expected);
             if expected == 0 {
@@ -995,10 +973,10 @@ mod tests {
             regex in any::<bool>(),
         ) {
             let m = Matcher::new("(a)|(b)@", opts(false, false, regex)).unwrap();
-            // The reference: build the text by hand from `find_all`.
+            // The reference: build the text by hand from all matches.
             let mut expected = String::new();
             let mut last = 0;
-            let hits = m.find_all(&text);
+            let hits = find_all(&m, &text);
             for hit in &hits {
                 expected.push_str(&text[last..hit.start]);
                 let caps = m.re.captures_at(&text, hit.start).unwrap();
@@ -1032,7 +1010,7 @@ mod tests {
             let m = Matcher::new("ba*", opts(false, false, true)).unwrap();
             let mut place = place.min(text.len());
             // Inside a match, it is moved as the match's end.
-            if let Some(hit) = m.find_all(&text).iter().find(|m| m.start < place && place < m.end) {
+            if let Some(hit) = find_all(&m, &text).iter().find(|m| m.start < place && place < m.end) {
                 let mut moved = (hit.end, place);
                 m.replace_all(&text, &replacement, &mut moved);
                 prop_assert_eq!(moved.0, moved.1);
@@ -1083,10 +1061,10 @@ mod tests {
             start in 0usize..64,
         ) {
             let m = Matcher::new(&pattern, opts(false, false, true)).unwrap();
-            prop_assert_eq!(m.count_and_ordinal(&text, None), (m.count(&text), 0));
+            prop_assert_eq!(m.count_and_ordinal(&text, None), (m.matches(&text).count(), 0));
             prop_assert_eq!(
                 m.count_and_ordinal(&text, Some(start)),
-                (m.count(&text), m.ordinal_of(&text, start))
+                (m.matches(&text).count(), reference::ordinal_of(&m, &text, start))
             );
         }
 

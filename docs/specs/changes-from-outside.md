@@ -128,9 +128,11 @@ decision to the user.
   [encodings](encodings.md).
 - The question goes away when the file is read again, and then it counts as cancelled. It also goes
   away when a save of the file that was still running is done, and then closing or quitting goes on.
-  What was typed since that save began stays unsaved.
+  What was typed since that save began stays unsaved. The question stays if the tab has another file by
+  now, for example after `Save As…`, or if another tab is about to write over the same one.
 - Each answer is about the tab the question names, even if another one is active. `Overwrite` writes
-  its text, and `Save As…` shows the file picker for it.
+  its text, and `Save As…` shows the file picker for it. If the tab has no file any more, `Overwrite` asks
+  for a place; see [unsaved changes](unsaved-changes.md).
 - `Overwrite` is about the file as it was when the question came up. If another program has changed it
   again since then, or has only touched it, the app asks again. So `Overwrite` does nothing for a file that
   changes faster than the user can answer, such as a log that gets a line each second. `Save As…` with the
@@ -287,6 +289,9 @@ decision to the user.
   `tests::an_announcement_stays_if_the_file_is_gone_before_the_check_ends`,
   `tests::a_save_after_the_look_ends_the_message_that_the_file_is_gone`.
 - Answers: `app::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
+  `app::tests::a_reload_announces_the_new_text_before_anything_else`,
+  `tests::buffer_sync::every_tabs_buffer_holds_its_documents_text`,
+  `tests::a_reload_puts_the_caret_at_the_start`,
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
   `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,
   `tests::a_file_that_arrives_after_its_tab_was_saved_under_another_name_is_ignored`,
@@ -378,6 +383,7 @@ decision to the user.
   `tests::a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question`.
 - Saving over a change when closing or quitting: see [unsaved changes](unsaved-changes.md).
 - The question: `tests::one_question_names_both_reasons_not_to_overwrite_a_file`.
+- Reading a file is no change: `watch::tests::reading_a_file_is_not_a_change`.
 - No test: the wording of most announcements.
 - No test: the look at all open files comes after the new watch has started, and not before. Otherwise a
   change between the two would be missed.
@@ -428,3 +434,4 @@ decision to the user.
 | #313 | The question about overwriting a file goes away with its tab, and quitting goes on | accepted |
 | #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). So a double click on `Overwrite` no longer overwrites the next file, nor presses `Reload` in the announcement for another one | accepted |
 | #305 | If the user saves another changed file while the app asks about overwriting one, the first question waits (ADR-0275). It no longer counts as cancelled | accepted |
+| #258 | The core itself says when it puts another text into a tab that is open, so the shell no longer has to know which message does that. The app does the same as before | accepted |

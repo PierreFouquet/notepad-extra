@@ -62,15 +62,15 @@ fuzz_target!(|input: Input| {
         return;
     };
 
-    for hit in m.find_all(&input.text) {
+    for hit in m.matches(&input.text) {
         check(&input.text, hit);
     }
-    let _ = m.count(&input.text);
+    let _ = m.count_and_ordinal(&input.text, Some(input.offset));
 
     if let Some(first) = m.find_from(&input.text, input.offset) {
         check(&input.text, first);
         let _ = resume_after(&input.text, first);
-        let _ = m.ordinal_of(&input.text, first.start);
+        let _ = m.count_and_ordinal(&input.text, Some(first.start));
     }
     let mut selection = (off, input.offset);
     let (text, _) = m.replace_all(&input.text, &input.replacement, &mut selection);

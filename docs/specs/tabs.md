@@ -31,7 +31,9 @@ belongs to its file, so switching away and back changes nothing.
   file has hard links, or if it is opened by another path after another program has changed it. An
   edit in one of the two does not show in the other. Both are told when the app notices that the file
   has changed.
-- A tab shows the file name without its folder (ADR-0040), or `Untitled`.
+- A tab shows the file name without its folder (ADR-0040), or `Untitled`. The tab of the licences
+  is called `THIRD-PARTY-LICENSES.txt`, although it has no file
+  ([About and links](about-and-links.md), ADR-0277).
 - On Linux a name can hold bytes that are not valid UTF-8. The tab and the window show `�` where
   it cannot be read. Some names in old encodings are also cut short (#515).
 - An unsaved tab shows ` •` after the name. The window title is the name of the active file, then
@@ -136,6 +138,8 @@ belongs to its file, so switching away and back changes nothing.
   `ui_tests::closing_a_saved_tab_in_the_list_leaves_the_list_open`,
   `ui_tests::a_question_an_error_a_drag_or_a_resize_closes_an_open_menu`.
 - Many tabs: `stress::hundreds_of_open_operations_stay_bounded`.
+- A window of another size, and `▾ N more`:
+  `ui_tests::the_tabs_follow_the_size_of_the_window_and_more_lists_the_others`.
 - No test: the tab on the right becomes active when the active tab in the middle closes.
 - No test: the system is asked for real paths only if a file has the same time and size as that of a
   tab, or if the file of a tab is known to have changed. Other capital letters are tested only on a disk

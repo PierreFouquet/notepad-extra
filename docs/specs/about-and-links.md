@@ -1,10 +1,10 @@
 # About and links
 
 Status: accepted
-Issue: #157, #4, #40
+Issue: #157, #4, #40, #204
 
-A small panel says which version of the app this is and under which licence, and leads to the
-project's pages.
+A small panel says which version of the app this is and under which licence, shows the licences of
+the libraries in the app, and leads to the project's pages.
 
 ## Contract
 
@@ -14,7 +14,8 @@ project's pages.
 - It shows `Notepad Extra` with the version, such as `Notepad Extra 0.6.1`, and the licence,
   `GPL-3.0-or-later`.
 - The version is that of the installed release.
-- Its buttons are `Homepage`, `License`, `Report an issue` and `Close`.
+- Its buttons are `Homepage`, `License`, `Third-party licenses`, `Report an issue` and `Close`. In a
+  narrow window they go on to the next row.
 - `Close`, Escape, or a click outside the panel closes it. A click on its text or its empty space
   does nothing.
 - While it is open, clicks, typing and shortcuts do not reach the rest of the window. So Ctrl+Q does
@@ -28,6 +29,18 @@ project's pages.
   bar.
 - Opening and closing it changes nothing in the documents or in the preferences.
 
+### The licences of the libraries
+
+- `Third-party licenses` closes the panel and opens the licence texts of the libraries in the app, in
+  a tab named `THIRD-PARTY-LICENSES.txt` (ADR-0277). The text is that of the file of the same name in
+  the packages (ADR-0276), and it is built into the program, so no file and no network is needed.
+- The tab is like that of a file that has just been opened: it has no unsaved changes, and it takes
+  the place of an untouched `Untitled` tab. It has no file, so `Save` asks where to.
+- If the tab is there already, the button goes to it, with whatever has been typed into it. Once it
+  has been saved, it is a file like any other, and the button opens a new tab.
+- Like opening a file, it calls off a quit that is waiting for a save, and the closing of its own tab
+  that is waiting for one.
+
 ### The links
 
 - `Homepage` leads to the project on GitHub, `License` to the text of the licence there, and
@@ -40,8 +53,8 @@ project's pages.
 ## Out of scope
 
 - Looking for a newer version.
-- Naming the authors, and listing the libraries the app is made of with their licences.
-- Showing the licence text without a browser.
+- Naming the authors.
+- Showing the app's own licence without a browser.
 - Opening links that are in a document.
 
 ## Acceptance
@@ -55,12 +68,23 @@ project's pages.
   `keyboard::tests::typing_goes_into_the_text_once_the_about_panel_is_closed`.
 - Shortcuts while it is open: `keyboard::tests::no_shortcut_does_anything_behind_the_about_panel`,
   `keyboard::tests::keys_right_after_the_escape_that_closes_the_about_panel_are_not_lost`.
+- The licences of the libraries:
+  `ui_tests::the_button_in_the_about_panel_shows_the_licences_in_a_tab`,
+  `ui_tests::the_about_panel_unpacks_the_licences_only_on_the_click`,
+  `app::tests::the_licences_open_in_an_unchanged_tab_and_close_the_about_panel`,
+  `app::tests::the_licences_keep_crlf_apart_from_the_text`,
+  `app::tests::the_licences_that_are_open_are_shown_again_and_not_opened_twice`,
+  `app::tests::licences_saved_as_a_file_are_a_file_like_any_other`,
+  `app::tests::asking_for_the_licences_calls_off_quitting_and_closing_their_tab`,
+  `licences::tests::the_text_in_the_program_is_the_packaged_file`,
+  `licences::tests::the_licences_are_built_in_compressed`.
+- The buttons in a narrow window: `ui_tests::the_buttons_of_the_about_panel_wrap_in_a_narrow_window`.
 - The wheel while it is open: `ui_tests::the_wheel_does_not_scroll_the_text_beside_an_open_menu`.
 - Closing the window while it is open: `app::tests::quitting_closes_the_about_panel`,
   `keyboard::tests::the_question_about_quitting_is_not_behind_the_about_panel`.
 - A click outside the panel: `keyboard::tests::a_click_beside_the_about_panel_only_closes_it`.
 - The version: `tests::about_version_is_resolved_from_the_workspace_version`,
-  `tests::shipped_metadata_matches_the_crate_version`.
+  `packaging::shipped_metadata_matches_the_crate_version`.
 - The links: `app::tests::open_url_emits_an_effect_only_for_a_safe_https_link`,
   `app::tests::open_url_drops_unsafe_links_in_the_core`, `io::tests::safe_url_accepts_https_only`,
   `io::tests::opener_argv_builds_a_command_for_safe_https`,
@@ -80,3 +104,4 @@ project's pages.
 | #293 | A click on the text or the empty space of the panel does nothing. Only `Close`, Escape and a click outside the panel close it | accepted |
 | #388 | While the panel is open, nothing behind it reacts to the pointer: no button lights up, and the wheel does not scroll the text | accepted |
 | #460 | Closing the window while the panel is open closes the panel too, so the question about unsaved changes is in front | accepted |
+| #204 | A button `Third-party licenses` in the panel opens the licence texts of the libraries in the app in a new tab (ADR-0277) | accepted |

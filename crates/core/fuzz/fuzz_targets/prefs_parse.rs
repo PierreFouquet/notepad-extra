@@ -20,10 +20,10 @@ fuzz_target!(|text: String| {
     // value was in the file.
     let mut state = State::default();
     state.apply_preferences(&prefs);
-    assert!(state.font_size() >= State::MIN_FONT_SIZE);
-    assert!(state.font_size() <= State::MAX_FONT_SIZE);
+    assert!(state.preferences().font_size >= State::MIN_FONT_SIZE);
+    assert!(state.preferences().font_size <= State::MAX_FONT_SIZE);
 
     // Writing the applied preferences and reading them again changes nothing.
     let reparsed = Preferences::from_json(&state.preferences().to_json());
-    assert_eq!(reparsed, state.preferences());
+    assert_eq!(&reparsed, state.preferences());
 });

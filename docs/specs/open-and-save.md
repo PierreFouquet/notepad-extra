@@ -290,7 +290,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `tests::a_drive_that_hangs_holds_up_neither_the_window_nor_other_files`.
 - The same bytes: `app::tests::load_then_save_round_trips_bytes`,
   `encoding::tests::valid_utf8_round_trips_byte_identically`.
-- Line endings: `text::tests::detect_prefers_crlf_when_present`,
+- Line endings: `text::tests::a_text_with_any_crlf_counts_as_crlf`,
   `text::tests::crlf_round_trips_through_lf_and_join`, `text::tests::lf_join_is_identity`,
   `app::tests::crlf_document_is_written_back_with_crlf`,
   `tests::text_pasted_with_windows_line_endings_is_saved_with_the_files_own`,
@@ -313,7 +313,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   `tests::the_question_about_quitting_counts_a_text_that_comes_back`,
   `app::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
   `tests::a_saved_text_whose_tab_is_closed_is_shown_in_a_new_tab`.
-- No test: a failed save shows its message.
+- `Save` in the toolbar: `ui_tests::save_in_the_toolbar_writes_the_file_and_leaves_the_caret`.
+- A failed save shows its message:
+  `ui_tests::a_save_that_the_encoding_refuses_says_so_in_the_window`.
 - No test: a save fails with a message if the system has no thread for it.
 - No test: a save through a link of another user in `/tmp`, which needs a second user and a setting of
   the system.

@@ -109,6 +109,8 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
   `app::tests::text_operation_is_a_single_undo_step_that_restores_exactly`,
   `app::tests::a_no_op_text_operation_records_nothing`,
   `app::tests::a_text_operation_resets_the_stale_find_highlight`,
+  `app::tests::a_change_of_the_text_reaches_the_editor_the_title_and_the_search`,
+  `app::tests::the_find_bar_and_the_title_are_right_after_any_message`,
   `tests::a_text_operation_on_a_selection_in_text_with_a_cr_changes_the_selected_text`,
   `tests::a_text_operation_changes_only_the_word_or_line_that_was_clicked`,
   `tests::a_line_operation_keeps_whole_lines_selected_for_the_next_one`,
@@ -161,3 +163,4 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 | #339 | If only blank lines at the end of a text without a final line ending are selected, `Remove Blank Lines` leaves no empty line behind | accepted |
 | #466 | After an operation on a selection, the caret is at the same end of it as before, so the view stays there | accepted |
 | #340 | If an operation leaves an empty line at the end of what was selected, the next one works on that line too, except at the end of a text without a final line ending | accepted |
+| #263 | What has to happen after a command changed the text is written down in one place for Undo, Redo, `Replace`, `All` and the text operations. The app does the same as before | accepted |

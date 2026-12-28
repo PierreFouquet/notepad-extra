@@ -1,7 +1,7 @@
 # Planning and decision docs
 
 Status: accepted
-Issue: #157, #206, #303
+Issue: #157, #206, #265, #303
 
 Notepad Extra gets the planning scaffolding that
 [Folio](https://github.com/tinpotnick/folio/tree/main/docs) uses: decisions, specs, reviewer
@@ -239,5 +239,6 @@ Reviewers check that.
 | --- | --- | --- |
 | #157 | Add the scaffolding and the design lists, and move existing decisions into it | accepted |
 | #206 | Move decisions out of code comments, one commit per area | accepted |
+| #265 | A comment on a public item in the core or the syntax crate says what the caller can rely on, not how it works inside (`docs/design/code.md`, "Comments"). What a reader of the body needs moves inside it. Only comments change. No test: as for #206, reviewers check comments | accepted |
 | #157 | All wording is simple, clear and sounds human | accepted |
 | #303 | Write the simplest code that does the whole job, and make it fast. The performance reviewer looks at every change to Rust code or to a dependency | accepted |

@@ -8009,6 +8009,24 @@ mod tests {
     }
 
     #[test]
+    fn an_edit_by_the_core_goes_into_the_buffer_of_the_tab_it_names() {
+        // Today the core only changes the text of the active tab, so the shell gets the
+        // effect from the test here (ADR-0252).
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, "/tmp/a.txt", "one");
+        let _ = shell.update(Message::Core(core::Message::NewTab));
+        let _ = shell.update(Message::Edit(paste("two")));
+        let edit = core::Edit {
+            at: 3,
+            removed: String::new(),
+            inserted: "!".to_string(),
+        };
+        let _ = shell.run_effect(Effect::ApplyEdit { id, edit }, false);
+        assert_eq!(shell.editors[&id].text(), "one!");
+        assert_eq!(shell.active_editor().text(), "two");
+    }
+
+    #[test]
     fn a_reload_puts_the_caret_at_the_start() {
         // Also when the file holds the same text as before.
         let (mut shell, _) = Shell::new();

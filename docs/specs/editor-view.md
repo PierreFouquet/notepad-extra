@@ -166,7 +166,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - Wrapping: `app::settings::tests::word_wrap_is_off_by_default`,
   `app::settings::tests::toggle_word_wrap_flips_and_persists`,
   `app::settings::tests::word_wrap_survives_edits_and_tab_changes`,
-  `tests::wrap_toggle_flips_core_state_without_touching_the_buffer`,
+  `toolbar::tests::wrap_toggle_flips_core_state_without_touching_the_buffer`,
   `text_editor::tests::without_wrapping_the_editor_does_not_get_narrower_and_wrapping_restores_its_width`.
 - Scrollbars: `geometry::tests::thumb_is_at_least_the_minimum_length`,
   `geometry::tests::thumb_sits_at_the_track_start_when_unscrolled`,
@@ -200,7 +200,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::a_letter_may_reach_a_pixel_over_the_left_edge`.
 - Line numbers: `app::settings::tests::line_numbers_are_on_by_default`,
   `app::settings::tests::toggle_line_numbers_flips_and_persists`,
-  `tests::line_numbers_toggle_flips_core_state_and_the_view_still_builds`,
+  `toolbar::tests::line_numbers_toggle_flips_core_state_and_the_view_still_builds`,
   `geometry::tests::gutter_is_zero_when_disabled`,
   `geometry::tests::gutter_grows_with_the_line_count_digits`,
   `geometry::tests::gutter_scales_with_font_size`,

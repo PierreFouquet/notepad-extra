@@ -22,10 +22,10 @@
 
 use iced::widget::text::Wrapping;
 use iced::widget::{
-    Column, Row, Space, column, container, mouse_area, opaque, pick_list, row, scrollable, stack,
+    Row, Space, column, container, mouse_area, opaque, pick_list, row, scrollable, stack,
     text_input,
 };
-use iced::{Element, Fill, Length, Point, Subscription, Task, Vector, border};
+use iced::{Element, Fill, Length, Point, Subscription, Task, Vector};
 use notepad_core as core;
 use notepad_core::io::NotSaved;
 use notepad_core::{DiskMeta, DiskStatus, Effect, FileToRead, FindOption, Look, TabId};
@@ -114,6 +114,9 @@ mod test_support;
 // `notify` and reports the changed ones as `Message::DiskEvent`. What a change means is
 // decided in `notepad_core` (ADR-0004).
 mod watch;
+
+// The toolbar: the row of buttons at the top of the window.
+mod toolbar;
 
 /// The app's id on Linux: the Wayland app-id and the X11 `WM_CLASS` (ADR-0017). It has
 /// to be the name of `packaging/linux/io.github.PierreFouquet.NotepadExtra.desktop`
@@ -1581,14 +1584,7 @@ impl Shell {
                 }
             }
 
-            // Line and text operations (#54). A group heading or an unknown label does
-            // nothing. The core changes the selection, or the whole text if there is
-            // none. Its `ApplyEdit` makes the same change in the buffer (#137). Its
-            // `RevealRange` then selects the changed text, or only moves the caret (#344).
-            Message::SelectTextOp(label) => match textop_from_label(&label) {
-                Some(op) => self.text_operation(op),
-                None => Task::none(),
-            },
+            Message::SelectTextOp(label) => self.select_text_op(&label),
             // What is selected is looked up here and not when the key is pressed, because
             // the app may be busy, and an older key may still change it.
             Message::TabKeyPressed { shift: true } => self.text_operation(core::TextOp::Unindent {
@@ -2254,38 +2250,6 @@ impl Shell {
         self.core.active_doc().language().to_string()
     }
 
-    /// The zoom control (`A− │ A │ A+`, #35): three [`theme::segment`] buttons side by
-    /// side within one rounded border ([`theme::segment_group`]). The middle one shows
-    /// the font size. A click on it sets the normal size again, like Ctrl+0 (#39).
-    fn zoom_group(&self, chrome: Chrome) -> Element<'_, Message> {
-        let t = chrome.tokens;
-        let seg = |label: String, msg: Message, corners: border::Radius| {
-            chrome
-                .button(label, theme::segment(t, corners))
-                .padding([4, 9])
-                .on_press(msg)
-        };
-        let size = format!("{} pt", self.core.preferences().font_size);
-        let left = border::left(theme::SEGMENT_CORNER);
-        let right = border::right(theme::SEGMENT_CORNER);
-        container(
-            row![
-                seg(
-                    "A\u{2212}".to_owned(),
-                    Message::Core(core::Message::ZoomOut),
-                    left
-                ),
-                seg(size, Message::Core(core::Message::ZoomReset), 0.into()),
-                seg("A+".to_owned(), Message::Core(core::Message::ZoomIn), right),
-            ]
-            .spacing(0),
-        )
-        .padding(1)
-        .style(theme::segment_group(t))
-        .clip(true)
-        .into()
-    }
-
     /// One tab (#70): a button to choose it, a `×` to close it, and a line of 2px along
     /// the top, which has the accent colour on the active tab. The two buttons only
     /// look like one, because iced does not allow a button inside a button. The active
@@ -2462,157 +2426,7 @@ impl Shell {
         // `Copy`, so it is passed around by value.
         let chrome = self.chrome();
         let t = chrome.tokens;
-        // The theme button (#36) names the theme it switches *to* (ADR-0167). Both
-        // symbols, moon and sun, are in the built-in DejaVu Sans Mono. The 🌙 emoji is
-        // not, so the moon is ☾.
-        let theme_label = if self.core.preferences().theme == core::ThemeMode::Dark {
-            "\u{2600} Light" // ☀, a click switches to light
-        } else {
-            "\u{263E} Dark" // ☾, a click switches to dark
-        };
-        // New, Open and Save are filled buttons, most others are plain ones (ghost).
-        // The toggles below have the accent colour while they are on.
-        let tb = |label: &'static str| chrome.button(label, theme::btn(t));
-        let gh = |label: &'static str| chrome.button(label, theme::ghost(t));
-        // A thin vertical line between groups of buttons.
-        let sep = || {
-            container(Space::new())
-                .width(Length::Fixed(1.0))
-                .height(Length::Fixed(20.0))
-                .style(theme::bar(t.divider))
-        };
-        // The toolbar has two groups: file and edit actions, and the view toggles. Each
-        // control comes with an estimate of its width, `GLYPH_W` for each character, as
-        // on the tab strip. If the window is wide enough, both groups are in one row,
-        // with the view group at the right end. If not, the controls go on in further
-        // rows (ADR-0056).
-        const GLYPH_W: f32 = 9.5;
-        const BTN_CHROME: f32 = 28.0;
-        const SEP_W: f32 = 13.0;
-        const ZOOM_W: f32 = 168.0; // the three-button "A− 16 pt A+" group
-        const PICKER_CHROME: f32 = 46.0; // pick_list padding + the arrow
-        const SPACING: f32 = 6.0;
-        let bw = |chars: usize| chars as f32 * GLYPH_W + BTN_CHROME;
-        // A pick_list is as wide as its widest option, even while it shows the
-        // placeholder.
-        let picker_w = textop_widest_label() as f32 * GLYPH_W + PICKER_CHROME;
-        let edit_items: Vec<(f32, Element<'_, Message>)> = vec![
-            (
-                bw(3),
-                tb("New")
-                    .on_press(Message::Core(core::Message::NewTab))
-                    .into(),
-            ),
-            (
-                bw(4),
-                tb("Open")
-                    .on_press(Message::Core(core::Message::OpenRequested))
-                    .into(),
-            ),
-            (
-                bw(4),
-                tb("Save")
-                    .on_press(Message::Core(core::Message::SaveRequested))
-                    .into(),
-            ),
-            (bw(7), gh("Save As").on_press(Message::SaveAs).into()),
-            (SEP_W, sep().into()),
-            (
-                bw(4),
-                tb("Undo")
-                    .on_press(Message::Core(core::Message::Undo))
-                    .into(),
-            ),
-            (
-                bw(4),
-                tb("Redo")
-                    .on_press(Message::Core(core::Message::Redo))
-                    .into(),
-            ),
-            (
-                // Find (#33), in the accent colour while the find bar is open.
-                bw(4),
-                chrome
-                    .button("Find", theme::toggle(t, self.core.find.open))
-                    .on_press(Message::ToggleFind)
-                    .into(),
-            ),
-            (
-                // Line and text operations (#54). Every entry is an action, so none is
-                // ever shown as chosen and the placeholder stays. The action changes
-                // the selection, or the whole document if nothing is selected.
-                picker_w,
-                chrome.dropdown(
-                    pick_list(textop_options(), None::<String>, Message::SelectTextOp)
-                        .placeholder(TEXT_OPS_PLACEHOLDER),
-                ),
-            ),
-        ];
-        let view_items: Vec<(f32, Element<'_, Message>)> = vec![
-            // Zoom (#35): smaller, back to the normal size, larger, as one control.
-            (ZOOM_W, self.zoom_group(chrome)),
-            (
-                // Word wrap (#34), in the accent colour while it is on.
-                bw(4),
-                chrome
-                    .button("Wrap", theme::toggle(t, self.core.preferences().word_wrap))
-                    .on_press(Message::Core(core::Message::ToggleWordWrap))
-                    .into(),
-            ),
-            (
-                // Line numbers (#41), in the accent colour while they show.
-                bw(1),
-                chrome
-                    .button(
-                        "#",
-                        theme::toggle(t, self.core.preferences().show_line_numbers),
-                    )
-                    .on_press(Message::Core(core::Message::ToggleLineNumbers))
-                    .into(),
-            ),
-            (
-                // The theme button (#36), named after the theme it switches *to*.
-                bw(theme_label.chars().count()),
-                gh(theme_label)
-                    .on_press(Message::Core(core::Message::ToggleTheme))
-                    .into(),
-            ),
-            (
-                // The About panel (#40), in the accent colour while it is open.
-                bw(5),
-                chrome
-                    .button("About", theme::toggle(t, self.core.about_open()))
-                    .on_press(Message::ToggleAbout)
-                    .into(),
-            ),
-        ];
-        // The width of a group in one row, with the gaps between its items.
-        let group_w = |items: &[(f32, Element<'_, Message>)]| -> f32 {
-            items.iter().map(|(w, _)| *w).sum::<f32>()
-                + SPACING * items.len().saturating_sub(1) as f32
-        };
-        // Do both fit in one row? With a little to spare, so that the bar wraps just
-        // before something would be cut off.
-        let one_row = group_w(&edit_items) + SPACING + group_w(&view_items) + 20.0
-            <= self.window_width.max(1.0);
-        let toolbar_rows: Element<'_, Message> = if one_row {
-            let edit = Row::with_children(edit_items.into_iter().map(|(_, e)| e))
-                .spacing(SPACING)
-                .align_y(iced::Alignment::Center);
-            let view = Row::with_children(view_items.into_iter().map(|(_, e)| e))
-                .spacing(SPACING)
-                .align_y(iced::Alignment::Center);
-            row![edit, Space::new().width(Fill), view]
-                .align_y(iced::Alignment::Center)
-                .into()
-        } else {
-            let mut all = edit_items;
-            all.extend(view_items);
-            wrap_items(all, self.window_width.max(1.0) - 20.0, SPACING)
-        };
-        let toolbar = container(container(toolbar_rows).padding([6, 8]).width(Fill))
-            .style(theme::bar(t.toolbar_bg))
-            .width(Fill);
+        let toolbar = self.toolbar(chrome);
 
         // The names of the tabs and which of them fit, worked out once per frame
         // (ADR-0162) for the strip, for the overflow menu and for the check below
@@ -3492,133 +3306,6 @@ fn float<'a>(under: Element<'a, Message>, over: Vec<Element<'a, Message>>) -> El
     }
 }
 
-/// Put the controls of the toolbar into as many rows as `available` makes necessary,
-/// each filled from the left (ADR-0056). Each item comes with an *estimate* of its
-/// width, a little on the wide side, so that a row ends just before something would be
-/// cut off. If everything fits, there is one row.
-fn wrap_items<'a>(
-    items: Vec<(f32, Element<'a, Message>)>,
-    available: f32,
-    spacing: f32,
-) -> Element<'a, Message> {
-    let mut rows: Vec<Element<'a, Message>> = Vec::new();
-    let mut current: Vec<Element<'a, Message>> = Vec::new();
-    let mut used = 0.0f32;
-    for (w, el) in items {
-        let extra = if current.is_empty() { w } else { spacing + w };
-        if !current.is_empty() && used + extra > available {
-            rows.push(
-                Row::with_children(std::mem::take(&mut current))
-                    .spacing(spacing)
-                    .align_y(iced::Alignment::Center)
-                    .into(),
-            );
-            used = w;
-            current.push(el);
-        } else {
-            used += extra;
-            current.push(el);
-        }
-    }
-    if !current.is_empty() {
-        rows.push(
-            Row::with_children(current)
-                .spacing(spacing)
-                .align_y(iced::Alignment::Center)
-                .into(),
-        );
-    }
-    Column::with_children(rows).spacing(spacing).into()
-}
-
-// ---- Line & text operations picker (#54) ----
-
-/// The placeholder of the picker for line and text operations. Every entry is an action
-/// and none stays chosen, so the picker looks like a menu and not like a setting.
-const TEXT_OPS_PLACEHOLDER: &str = "Text ops…";
-
-/// The entries of that picker: group headings, as in the language picker
-/// ([`group_header`]), and the labels that [`textop_from_label`] knows. Built once,
-/// because `pick_list` wants its own `String`s.
-fn textop_options() -> &'static [String] {
-    static OPTS: OnceLock<Vec<String>> = OnceLock::new();
-    OPTS.get_or_init(|| {
-        [
-            &group_header("Sort") as &str,
-            "Sort Lines A→Z",
-            "Sort Lines Z→A",
-            "Sort Lines A→Z (ignore case)",
-            "Sort Lines Z→A (ignore case)",
-            &group_header("Lines"),
-            "Reverse Lines",
-            "Remove Duplicate Lines",
-            "Remove Blank Lines",
-            &group_header("Case"),
-            "UPPERCASE",
-            "lowercase",
-            "Title Case",
-            "tOGGLE cASE",
-            &group_header("Whitespace"),
-            "Trim Trailing Whitespace",
-            "Tabs → Spaces",
-            "Spaces → Tabs",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect()
-    })
-}
-
-/// The length of the longest [`textop_options`] label, in characters. The `pick_list`
-/// is as wide as that label. Counted once (ADR-0162).
-fn textop_widest_label() -> usize {
-    static WIDEST: OnceLock<usize> = OnceLock::new();
-    *WIDEST.get_or_init(|| {
-        textop_options()
-            .iter()
-            .map(|s| s.chars().count())
-            .max()
-            .unwrap_or(0)
-    })
-}
-
-/// The [`core::TextOp`] for a label of that picker. A group heading or an unknown label
-/// gives `None` and so does nothing. A new label has to be added here and in
-/// [`textop_options`].
-fn textop_from_label(label: &str) -> Option<core::TextOp> {
-    use core::TextOp::*;
-    let width = core::textops::DEFAULT_TAB_WIDTH;
-    Some(match label {
-        "Sort Lines A→Z" => SortLines {
-            descending: false,
-            case_insensitive: false,
-        },
-        "Sort Lines Z→A" => SortLines {
-            descending: true,
-            case_insensitive: false,
-        },
-        "Sort Lines A→Z (ignore case)" => SortLines {
-            descending: false,
-            case_insensitive: true,
-        },
-        "Sort Lines Z→A (ignore case)" => SortLines {
-            descending: true,
-            case_insensitive: true,
-        },
-        "Reverse Lines" => ReverseLines,
-        "Remove Duplicate Lines" => RemoveDuplicateLines,
-        "Remove Blank Lines" => RemoveBlankLines,
-        "UPPERCASE" => Uppercase,
-        "lowercase" => Lowercase,
-        "Title Case" => TitleCase,
-        "tOGGLE cASE" => ToggleCase,
-        "Trim Trailing Whitespace" => TrimTrailingWhitespace,
-        "Tabs → Spaces" => TabsToSpaces { width },
-        "Spaces → Tabs" => SpacesToTabs { width },
-        _ => return None,
-    })
-}
-
 /// The display name in the About panel (#40) and of the two iced themes.
 const APP_NAME: &str = "Notepad Extra";
 /// The licence of the project, shown in the About panel. The crate metadata and the
@@ -4063,24 +3750,6 @@ mod tests {
         // menu.
         assert_eq!(split.visible, vec![0, 1]);
         assert!(split.overflow.is_empty());
-    }
-
-    #[test]
-    fn the_widest_textop_label_matches_the_options() {
-        // The toolbar works out the width of the text-ops picker from this number,
-        // which is only counted once (#126). It has to be the length of the picker's
-        // longest option.
-        let expected = textop_options()
-            .iter()
-            .map(|s| s.chars().count())
-            .max()
-            .expect("the picker has options");
-        assert_eq!(textop_widest_label(), expected);
-        assert_eq!(
-            textop_widest_label(),
-            "Sort Lines A\u{2192}Z (ignore case)".chars().count(),
-            "the widest entry today"
-        );
     }
 
     #[test]
@@ -7319,105 +6988,6 @@ mod tests {
         assert!(opts.iter().any(|o| is_group_header(o)), "has group headers");
         assert!(opts.iter().any(|o| o == "Rust"), "lists real languages");
         assert!(!is_group_header("Rust"), "a language is not a header");
-    }
-
-    #[test]
-    fn every_text_operation_in_the_list_does_what_it_says_and_headers_do_nothing() {
-        // Every entry of the picker does what it says.
-        let ops = [
-            ("Sort Lines A→Z", "b\nC\na", "C\na\nb"),
-            ("Sort Lines Z→A", "b\nC\na", "b\na\nC"),
-            ("Sort Lines A→Z (ignore case)", "b\nC\na", "a\nb\nC"),
-            ("Sort Lines Z→A (ignore case)", "b\nC\na", "C\nb\na"),
-            ("Reverse Lines", "b\nC\na", "a\nC\nb"),
-            ("Remove Duplicate Lines", "a\n\na", "a\n"),
-            ("Remove Blank Lines", "a\n\na", "a\na"),
-            ("UPPERCASE", "aBc d", "ABC D"),
-            ("lowercase", "aBc d", "abc d"),
-            ("Title Case", "aBc d", "Abc D"),
-            ("tOGGLE cASE", "aBc d", "AbC D"),
-            ("Trim Trailing Whitespace", " a ", " a"),
-            ("Tabs → Spaces", "\ta", "    a"),
-            ("Spaces → Tabs", "    a", "\ta"),
-        ];
-        let (headers, labels): (Vec<&str>, Vec<&str>) = textop_options()
-            .iter()
-            .map(String::as_str)
-            .partition(|label| is_group_header(label));
-        assert_eq!(labels, ops.map(|(label, ..)| label));
-        for (label, text, result) in ops {
-            let op = textop_from_label(label).expect(label);
-            assert_eq!(op.apply(text), result, "{label}");
-        }
-        // A heading and an unknown label do nothing.
-        for label in headers.into_iter().chain(["not a real op"]) {
-            assert_eq!(textop_from_label(label), None);
-        }
-    }
-
-    #[test]
-    fn zoom_messages_change_the_core_font_size_without_touching_the_buffer() {
-        // Zooming only changes the font size in the core (#35). The editor buffer must
-        // not be built again or emptied, so text that was typed is still there
-        // afterwards.
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("keep me")));
-        let base = shell.core.preferences().font_size;
-
-        let _ = shell.update(Message::Core(core::Message::ZoomIn));
-        assert_eq!(shell.core.preferences().font_size, base + 1);
-        let _ = shell.update(Message::Core(core::Message::ZoomReset));
-        assert_eq!(
-            shell.core.preferences().font_size,
-            core::State::DEFAULT_FONT_SIZE
-        );
-
-        // The text and the dirty flag are as before.
-        assert_text_and_caret_kept(&shell);
-        assert!(shell.core.active_doc().dirty());
-    }
-
-    #[test]
-    fn wrap_toggle_flips_core_state_without_touching_the_buffer() {
-        // The Wrap button only changes the setting in the core (#34). As with zooming,
-        // the text that was typed has to stay.
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("keep me")));
-        assert!(!shell.core.preferences().word_wrap, "starts off");
-
-        let _ = shell.update(Message::Core(core::Message::ToggleWordWrap));
-        assert!(shell.core.preferences().word_wrap);
-        let _ = shell.update(Message::Core(core::Message::ToggleWordWrap));
-        assert!(!shell.core.preferences().word_wrap);
-
-        // The text and the dirty flag are as before, and the view can be built with and
-        // without word wrap.
-        assert_text_and_caret_kept(&shell);
-        assert!(shell.core.active_doc().dirty());
-        let _ = shell.view();
-        let _ = shell.update(Message::Core(core::Message::ToggleWordWrap));
-        let _ = shell.view();
-    }
-
-    // ---- Line numbers and brackets (#41) ----
-
-    #[test]
-    fn line_numbers_toggle_flips_core_state_and_the_view_still_builds() {
-        // The "#" button only changes the setting in the core, like Wrap, and the text
-        // has to stay. At the start the line numbers show.
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("keep me")));
-        assert!(shell.core.preferences().show_line_numbers, "starts on");
-
-        let _ = shell.update(Message::Core(core::Message::ToggleLineNumbers));
-        assert!(!shell.core.preferences().show_line_numbers);
-        let _ = shell.view(); // the view without line numbers can be built
-        let _ = shell.update(Message::Core(core::Message::ToggleLineNumbers));
-        assert!(shell.core.preferences().show_line_numbers);
-        let _ = shell.view(); // the view with line numbers can be built
-
-        assert_text_and_caret_kept(&shell);
-        assert!(shell.core.active_doc().dirty());
     }
 
     // ---- Light / Dark theme (#36) ----
@@ -12727,18 +12297,6 @@ mod ui_tests {
     use iced_test::{Simulator, simulator};
     use std::time::Instant;
 
-    #[test]
-    fn clicking_new_opens_a_second_tab() {
-        let (mut shell, _) = Shell::new();
-        assert_eq!(shell.core.docs.len(), 1, "starts with one tab");
-
-        let mut ui = simulator(shell.view());
-        ui.click("New").expect("the New toolbar button");
-        send(ui.into_messages(), &mut shell);
-
-        assert_eq!(shell.core.docs.len(), 2, "New opened a second tab");
-    }
-
     /// The toolbar, the lists, the find bar and the About panel send the core's message for
     /// each command, and a list sends what was chosen (#259). The `×` of a tab in the list
     /// of tabs is held by `a_click_on_an_entry_of_an_open_menu_chooses_it`, and `Reload` by
@@ -14478,35 +14036,6 @@ mod ui_tests {
                 assert_ne!(size, other, "{state}: {text:?} is not in the picked font");
             }
         }
-    }
-
-    /// The zoom buttons start inside the outline around them, and the ones at its ends
-    /// follow its round corners. Otherwise they cover it (#253).
-    #[test]
-    fn the_zoom_buttons_leave_their_outline_visible() {
-        use iced::widget::button::Status;
-        use iced_test::selector::Candidate;
-
-        let t = theme::LIGHT;
-        let outline = theme::segment_group(t)(&iced::Theme::Light).border;
-
-        // Goes through all widgets and keeps the boxes: the outline is the first one, and
-        // the row of buttons in it the second.
-        let mut boxes = Vec::new();
-        let (shell, _) = Shell::new();
-        let _ = simulator(shell.zoom_group(shell.chrome())).find(|found: Candidate<'_>| {
-            if let Candidate::Container { bounds, .. } = found {
-                boxes.push(bounds);
-            }
-            None::<()>
-        });
-        let inset = boxes[1].position() - boxes[0].position();
-        assert_eq!(inset, iced::Vector::new(outline.width, outline.width));
-
-        let corners = border::left(theme::SEGMENT_CORNER);
-        let button = theme::segment(t, corners)(&iced::Theme::Light, Status::Active);
-        let inside = border::left(outline.radius.top_left - outline.width);
-        assert_eq!(button.border.radius, inside);
     }
 
     #[test]

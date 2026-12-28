@@ -5,7 +5,7 @@
 
 #[cfg(doc)]
 use super::Message;
-use super::{Effect, State, title_effect};
+use super::{Effect, State};
 use crate::encoding::FileEncoding;
 
 /// [`Message::SetLanguage`].
@@ -39,7 +39,7 @@ pub(super) fn set_encoding(state: &mut State, label: String) -> Vec<Effect> {
     let doc = &mut state.docs[state.active];
     doc.encoding = encoding;
     doc.revision += 1;
-    title_effect(state)
+    vec![]
 }
 
 #[cfg(test)]
@@ -177,10 +177,7 @@ mod tests {
         let mut s = State::default();
         load(&mut s, "/t/mojibake.txt", "text"); // clean, has a path
         let fx = update(&mut s, Message::SetEncoding("Windows-1252".into()));
-        assert!(
-            matches!(fx.as_slice(), [Effect::SetTitle { .. }]),
-            "a convert only retitles, never reads the file: {fx:?}"
-        );
+        assert_eq!(fx, [], "a convert never reads the file");
         assert_eq!(s.active_doc().encoding, enc("Windows-1252"));
         assert!(
             s.active_doc().dirty(),
@@ -198,10 +195,7 @@ mod tests {
         // stays unsaved.
         assert_eq!(s.active_doc().encoding, enc("Windows-1252"));
         assert!(s.active_doc().dirty());
-        assert!(
-            matches!(fx.as_slice(), [Effect::SetTitle { .. }]),
-            "a convert only retitles, never reopens: {fx:?}"
-        );
+        assert_eq!(fx, [], "a convert never reopens");
         // The next save uses the new encoding.
         let save = update(&mut s, Message::SaveRequested);
         assert!(

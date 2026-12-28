@@ -120,6 +120,9 @@ belongs to its file, so switching away and back changes nothing.
   `tests::title_keeps_dirty_marker_and_app_name_across_updates`,
   `document::tests::a_name_that_is_not_utf_8_is_shown_with_a_replacement_character`,
   `app::tests::a_file_whose_name_is_not_utf_8_gets_its_language`.
+- The window title: `tests::title_keeps_dirty_marker_and_app_name_across_updates`,
+  `tests::starts_with_one_untitled_tab`, `tests::reverting_a_new_doc_to_empty_clears_the_dirty_dot`,
+  `tests::boot_opens_cli_files_one_tab_each_and_focuses_the_last`.
 - What a tab keeps: `tests::switching_tabs_swaps_the_editor_buffer`,
   `tests::switching_tabs_restores_the_caret`,
   `app::language_and_encoding::tests::language_override_is_per_tab_and_restored_on_switch`,
@@ -144,6 +147,8 @@ belongs to its file, so switching away and back changes nothing.
 - No test: the system is asked for real paths only if a file has the same time and size as that of a
   tab, or if the file of a tab is known to have changed. Other capital letters are tested only on a disk
   that does not tell them apart.
+- No test: the window of the running app follows the title after a change. The window check looks at
+  the title only at the start, and `evals/unsaved-changes.md` looks at the `•`.
 - First contact: `evals/tabs.md`.
 
 ## Changes
@@ -156,3 +161,4 @@ belongs to its file, so switching away and back changes nothing.
 | #409 | Opening a file whose tab waits for a save to close it keeps the tab open | accepted |
 | #199 | A file whose name is not valid UTF-8 is shown with its name and a replacement character, and gets its language | accepted |
 | #529 | A click on the `×` of a tab names its document, so a double-click on the strip in a busy app no longer closes the next tab too | accepted |
+| #595 | The window works out its title from the active tab itself, and the core no longer sends it. The title says the same as before | accepted |

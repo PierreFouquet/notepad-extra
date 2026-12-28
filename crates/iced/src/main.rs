@@ -13480,19 +13480,6 @@ mod tests {
                     }
                     Step::OtherProgramWrites(file) => {
                         let path = self.dir.path().join(FILES[file]);
-                        // Left out, #609: it writes to another file while the app asks and has
-                        // not looked at a file for that question. A question that came up before
-                        // the tab had a file never gets that look, and then "Overwrite" writes
-                        // over what has come since.
-                        let is_unseen = |question: &Question| match question {
-                            Question::Overwrite(save) => {
-                                save.look.is_none() && save.path.as_ref() != Some(&path)
-                            }
-                            _ => false,
-                        };
-                        if self.shell.questions.iter().any(is_unseen) {
-                            return Ok(());
-                        }
                         // A time of its own, however coarse the clock of the drive is.
                         let time = std::time::Duration::from_secs(n as u64);
                         write_with_time(&path, &format!("other {n}"), std::time::UNIX_EPOCH + time);

@@ -11,10 +11,10 @@
 //! Each tab has its own editor buffer, a [`text_editor::Content`] stored by
 //! [`TabId`] (#94, ADR-0041). The active tab's buffer is the one on screen. Switching
 //! tabs shows another buffer, so every tab keeps its caret and its scroll position. A
-//! buffer is only rebuilt when the core loads another text into the document (open,
-//! reload, reopen): see [`Shell::sync_editor_cache`]. Undo, redo, replace and the text
-//! operations change the buffer in place: see [`Shell::apply_edit_to_buffer`] (#137,
-//! ADR-0252).
+//! buffer is only rebuilt when the core says that it has put another text into the
+//! document ([`Effect::TextReplaced`], after a reload or a reopen). Undo, redo, replace
+//! and the text operations change the buffer in place: see
+//! [`Shell::apply_edit_to_buffer`] (#137, ADR-0252).
 //!
 //! The shell never decides what happens, so [`Shell::apply_core`] and most of the rest
 //! can be tested below without a window.
@@ -854,19 +854,6 @@ struct LargeFileScan {
     cr_joined: bool,
 }
 
-/// Which editor buffer [`Shell::apply_core`] rebuilds from the core's text after a
-/// message (#143). Usually none, because the text came from the editor, or the document
-/// is new and gets a buffer anyway. A reload and a reopen put another text into a
-/// document in the core, and then its buffer has to follow.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Resync {
-    /// Nothing to build: the text came from the editor, or did not change.
-    No,
-    /// This document: a reload or reopen, whose file may only arrive after the user has
-    /// switched to another tab.
-    Doc(TabId),
-}
-
 /// The (line, byte column) just after `text`, if `text` begins at `start`. Only for
 /// text without a `\r`, where the core and the buffer have the same lines.
 fn end_of(start: Position, text: &str) -> Position {
@@ -1532,46 +1519,36 @@ impl Shell {
 
     fn dispatch(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::NewTab => self.apply_core(core::Message::NewTab, Resync::No),
-            Message::Open => self.apply_core(core::Message::OpenRequested, Resync::No),
-            Message::Save => self.apply_core(core::Message::SaveRequested, Resync::No),
+            Message::NewTab => self.apply_core(core::Message::NewTab),
+            Message::Open => self.apply_core(core::Message::OpenRequested),
+            Message::Save => self.apply_core(core::Message::SaveRequested),
             Message::SaveAs => self.dispatch(Message::SaveTabAs(self.core.active_doc().id)),
             Message::SaveTabAs(id) => {
                 // The file picker takes the place of a question about overwriting this
                 // tab's file (#51). If the user picks the same file, the core asks again
                 // if it has to (#214). A question about another tab stays.
                 self.take_overwrite(id);
-                self.apply_core(core::Message::SaveAsRequested { id }, Resync::No)
+                self.apply_core(core::Message::SaveAsRequested { id })
             }
             // Undo and redo change the text in the core. It returns the exact edit
             // (`Effect::ApplyEdit`), and the shell makes the same edit in the buffer
             // (#137). The toolbar sends these, and Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y
             // (#39), unless the caret is in a field of the find bar (#224).
-            Message::Undo => self.apply_core(core::Message::Undo, Resync::No),
-            Message::Redo => self.apply_core(core::Message::Redo, Resync::No),
-            // `Resync::No`: this tab's buffer is kept, so its caret and its scroll
-            // position are still there (#94).
+            Message::Undo => self.apply_core(core::Message::Undo),
+            Message::Redo => self.apply_core(core::Message::Redo),
             Message::TabSelected(i) => {
                 // The tab may have been chosen in the overflow menu, so close that. The
                 // tab is now the active one and so has a place on the strip (#70).
                 self.tabs_menu_open = false;
-                self.apply_core(core::Message::TabSelected(i), Resync::No)
+                self.apply_core(core::Message::TabSelected(i))
             }
-            // `Resync::No`: when a tab closes, another one becomes active and keeps its
-            // own buffer, caret and scroll position (see `sync_editor_cache`). A tab
-            // with unsaved changes does not close yet, there is only a question
-            // (`ConfirmClose`). Until the user answers, the caret must not move.
-            Message::TabClosed(id) => self.apply_core(core::Message::TabClosed(id), Resync::No),
+            Message::TabClosed(id) => self.apply_core(core::Message::TabClosed(id)),
             Message::CloseChoiceMade { id, choice } => {
                 // The bar may be about another tab by now. That question stays.
                 self.take_question(|q| matches!(q, Question::Close(tab) if *tab == id));
                 match choice {
-                    CloseChoice::Save => {
-                        self.apply_core(core::Message::TabCloseSave(id), Resync::No)
-                    }
-                    CloseChoice::Discard => {
-                        self.apply_core(core::Message::TabCloseDiscard(id), Resync::No)
-                    }
+                    CloseChoice::Save => self.apply_core(core::Message::TabCloseSave(id)),
+                    CloseChoice::Discard => self.apply_core(core::Message::TabCloseDiscard(id)),
                     CloseChoice::Cancel => Task::none(),
                 }
             }
@@ -1579,13 +1556,13 @@ impl Shell {
             // Quitting (#69). If nothing is unsaved, the core lets the app close at
             // once. Otherwise it sends `ConfirmQuit`, the shell shows the quit bar, and
             // the answer goes back to the core.
-            Message::QuitRequested => self.apply_core(core::Message::QuitRequested, Resync::No),
+            Message::QuitRequested => self.apply_core(core::Message::QuitRequested),
             Message::QuitChoiceMade(choice) => {
                 self.take_question(|q| matches!(q, Question::Quit(_)));
                 match choice {
-                    QuitChoice::SaveAll => self.apply_core(core::Message::QuitSaveAll, Resync::No),
+                    QuitChoice::SaveAll => self.apply_core(core::Message::QuitSaveAll),
                     QuitChoice::DiscardAll { counted } => {
-                        self.apply_core(core::Message::QuitDiscardAll { counted }, Resync::No)
+                        self.apply_core(core::Message::QuitDiscardAll { counted })
                     }
                     QuitChoice::Cancel => Task::none(),
                 }
@@ -1612,9 +1589,7 @@ impl Shell {
                     // …) is back (#97 item 7, ADR-0166).
                     self.error = None;
                     let text = self.active_editor().text();
-                    // This text comes from the editor, so its buffer must not be built
-                    // again.
-                    self.apply_core(core::Message::Edited(text), Resync::No)
+                    self.apply_core(core::Message::Edited(text))
                 } else {
                     Task::none()
                 }
@@ -1689,7 +1664,7 @@ impl Shell {
                     real.is_some() && real == own.canonicalize().ok()
                 });
                 let path = own.unwrap_or(path);
-                self.apply_core(core::Message::SavePathChosen { id, path }, Resync::No)
+                self.apply_core(core::Message::SavePathChosen { id, path })
             }
             // The save dialog was cancelled. The core has to know, so that it forgets a
             // "save before closing". Otherwise a later, unrelated save would close the
@@ -1700,7 +1675,7 @@ impl Shell {
                 let asks = |q: &Question| matches!(q, Question::Overwrite(save) if save.id == id);
                 let asks_still = self.questions.iter().any(asks);
                 let closed = core::Message::SaveAbandoned { id, asks_still };
-                self.apply_core(closed, Resync::No)
+                self.apply_core(closed)
             }
 
             Message::Saved {
@@ -1749,7 +1724,7 @@ impl Shell {
                         core::Message::SaveFailed { id, path, content }
                     }
                 };
-                let next = self.apply_core(ended, Resync::No);
+                let next = self.apply_core(ended);
                 // A question about overwriting goes when the core does not wait for it any
                 // more (#575).
                 let asks = |d: &core::Document| d.id == id && d.asks_to_overwrite();
@@ -1801,7 +1776,7 @@ impl Shell {
                         // save would overwrite it. There is nothing to hash.
                         Err(_) => {
                             let meta = Err(look);
-                            self.apply_core(core::Message::DiskChanged { id, meta }, Resync::No)
+                            self.apply_core(core::Message::DiskChanged { id, meta })
                         }
                         // Changed, or there again: hash it in the background, then report.
                         Ok(_) => self.compare_file(id, base, path),
@@ -1846,7 +1821,7 @@ impl Shell {
                 let told = if is_out_of_date {
                     Task::none()
                 } else {
-                    self.apply_core(core::Message::DiskChanged { id, meta }, Resync::No)
+                    self.apply_core(core::Message::DiskChanged { id, meta })
                 };
                 if reported_again {
                     told.chain(look_at_file(Some(path)))
@@ -1856,16 +1831,14 @@ impl Shell {
             }
             // "Reload" on the disk-changed bar: lose the edits and take the file from
             // disk.
-            Message::ReloadChangedFile(id) => {
-                self.apply_core(core::Message::ReloadFromDisk { id }, Resync::No)
-            }
+            Message::ReloadChangedFile(id) => self.apply_core(core::Message::ReloadFromDisk { id }),
             // "Keep mine" or "Keep in editor" on the same bar: keep the text and close the
             // bar. If the bar says something else by now, nobody has read that, and it stays.
             Message::KeepMyChanges(id, said) => {
                 let said = (id, discriminant(&said));
                 let mut docs = self.core.docs.iter();
                 if docs.any(|doc| (doc.id, discriminant(&doc.disk_status)) == said) {
-                    self.apply_core(core::Message::KeepMine { id }, Resync::No)
+                    self.apply_core(core::Message::KeepMine { id })
                 } else {
                     Task::none()
                 }
@@ -1886,7 +1859,7 @@ impl Shell {
                         asks_still: false,
                     },
                 };
-                self.apply_core(answer, Resync::No)
+                self.apply_core(answer)
             }
 
             // Close the error banner (#97 item 7). Only the shell knows about the
@@ -1991,7 +1964,7 @@ impl Shell {
             // caret goes into the find field, as with Ctrl+F (#128, ADR-0164).
             Message::ToggleFind => {
                 if self.core.find.open {
-                    self.apply_core(core::Message::FindClosed, Resync::No)
+                    self.apply_core(core::Message::FindClosed)
                 } else {
                     self.dispatch(Message::OpenFind(FindField::Find))
                 }
@@ -2012,7 +1985,7 @@ impl Shell {
                         self.field_history[FindField::Find as usize].record_alone(edit);
                         self.replaced = None;
                     }
-                    self.apply_core(core::Message::FindOpenedWith(text), Resync::No)
+                    self.apply_core(core::Message::FindOpenedWith(text))
                 } else {
                     Task::none()
                 };
@@ -2026,7 +1999,7 @@ impl Shell {
             // caret at the end, so it comes before the selection.
             Message::GoToField(field) => iced::widget::operation::focus(field.id())
                 .chain(iced::widget::operation::select_all(field.id())),
-            Message::CloseFind => self.apply_core(core::Message::FindClosed, Resync::No),
+            Message::CloseFind => self.apply_core(core::Message::FindClosed),
             Message::FindQueryChanged(q) => self.typed_into(FindField::Find, q),
             Message::ReplaceQueryChanged(r) => self.typed_into(FindField::Replace, r),
             Message::GoToInputChanged(s) => self.typed_into(FindField::GoTo, s),
@@ -2037,11 +2010,11 @@ impl Shell {
             Message::RedoIn(field) => self.step_in(field, core::History::redo),
             Message::FindNext => {
                 let selection = self.search_from();
-                self.apply_core(core::Message::FindNext { selection }, Resync::No)
+                self.apply_core(core::Message::FindNext { selection })
             }
             Message::FindPrev => {
                 let selection = self.search_from();
-                self.apply_core(core::Message::FindPrev { selection }, Resync::No)
+                self.apply_core(core::Message::FindPrev { selection })
             }
             // The core replaces the text. Its `ApplyEdit` makes the same change in the
             // buffer (#137). After a single replace, its `RevealRange` then selects the
@@ -2056,7 +2029,7 @@ impl Shell {
                 self.replace(core::Message::ReplaceAll { selection })
             }
             Message::ToggleOption(option) => {
-                self.apply_core(core::Message::FindOptionToggled(option), Resync::No)
+                self.apply_core(core::Message::FindOptionToggled(option))
             }
             Message::GoToSubmit => match self.goto_input.trim().parse::<usize>() {
                 // Only the editor knows the lines of text with a `\r` (ADR-0223).
@@ -2069,30 +2042,20 @@ impl Shell {
                     });
                     Task::none()
                 }
-                Ok(line) => self.apply_core(core::Message::GoToLine(line), Resync::No),
+                Ok(line) => self.apply_core(core::Message::GoToLine(line)),
                 Err(_) => Task::none(), // not a number: do nothing
             },
 
-            // Zooming only changes the font size that `view` reads. The text stays the
-            // same, so `Resync::No`.
-            Message::ZoomIn => self.apply_core(core::Message::ZoomIn, Resync::No),
-            Message::ZoomOut => self.apply_core(core::Message::ZoomOut, Resync::No),
-            Message::ZoomReset => self.apply_core(core::Message::ZoomReset, Resync::No),
-            Message::ToggleWordWrap => self.apply_core(core::Message::ToggleWordWrap, Resync::No),
-            // Line numbers are only a setting that `view` reads. The text stays the
-            // same, so `Resync::No`.
-            Message::ToggleLineNumbers => {
-                self.apply_core(core::Message::ToggleLineNumbers, Resync::No)
-            }
-            // The same goes for the theme. The editor colours the text again because
-            // the `theme` in the highlighter's `Settings` has changed (#36).
-            Message::ToggleTheme => self.apply_core(core::Message::ToggleTheme, Resync::No),
-            Message::SetEditorFont(family) => {
-                self.apply_core(core::Message::SetEditorFont(family), Resync::No)
-            }
-            Message::SetUiFont(family) => {
-                self.apply_core(core::Message::SetUiFont(family), Resync::No)
-            }
+            Message::ZoomIn => self.apply_core(core::Message::ZoomIn),
+            Message::ZoomOut => self.apply_core(core::Message::ZoomOut),
+            Message::ZoomReset => self.apply_core(core::Message::ZoomReset),
+            Message::ToggleWordWrap => self.apply_core(core::Message::ToggleWordWrap),
+            Message::ToggleLineNumbers => self.apply_core(core::Message::ToggleLineNumbers),
+            // The editor colours the text again after this, because the `theme` in the
+            // highlighter's `Settings` has changed (#36).
+            Message::ToggleTheme => self.apply_core(core::Message::ToggleTheme),
+            Message::SetEditorFont(family) => self.apply_core(core::Message::SetEditorFont(family)),
+            Message::SetUiFont(family) => self.apply_core(core::Message::SetUiFont(family)),
 
             // The language picker (#32). "Auto-detect" gives up the user's own choice,
             // a group heading does nothing, and any other label sets that language. It
@@ -2102,7 +2065,7 @@ impl Shell {
                     Task::none()
                 } else {
                     let choice = (label != AUTO_DETECT_LABEL).then_some(label);
-                    self.apply_core(core::Message::SetLanguage(choice), Resync::No)
+                    self.apply_core(core::Message::SetLanguage(choice))
                 }
             }
 
@@ -2135,13 +2098,11 @@ impl Shell {
             // The encoding picker (#50, #59, #103) always *converts* (ADR-0038): the
             // tab counts as changed, and the next save writes the new encoding, unless
             // characters would be lost. The core ignores a label it does not know.
-            Message::SetEncoding(label) => {
-                self.apply_core(core::Message::SetEncoding(label), Resync::No)
-            }
+            Message::SetEncoding(label) => self.apply_core(core::Message::SetEncoding(label)),
             // "Reopen as…" (#50, ADR-0038): read the file again in the chosen encoding,
             // because the detected one was wrong. Its bytes have to be valid in it. The
             // core does nothing for a tab without a file.
-            Message::ReopenAs(label) => self.apply_core(core::Message::ReopenAs(label), Resync::No),
+            Message::ReopenAs(label) => self.apply_core(core::Message::ReopenAs(label)),
 
             // The settings have been written (#38), or could not be (ADR-0051). If they
             // changed meanwhile, write the newest ones now (#96, ADR-0052).
@@ -2160,15 +2121,15 @@ impl Shell {
                 } else {
                     core::Message::AboutOpened
                 };
-                self.apply_core(msg, Resync::No)
+                self.apply_core(msg)
             }
-            Message::CloseAbout => self.apply_core(core::Message::AboutClosed, Resync::No),
+            Message::CloseAbout => self.apply_core(core::Message::AboutClosed),
             Message::OpenLicences => {
-                self.apply_core(core::Message::LicencesOpened(licences::text()), Resync::No)
+                self.apply_core(core::Message::LicencesOpened(licences::text()))
             }
             // The core decides whether the URL is safe to open. If not, it returns no
             // effect, so the system never gets to see it.
-            Message::OpenLink(url) => self.apply_core(core::Message::OpenUrl(url), Resync::No),
+            Message::OpenLink(url) => self.apply_core(core::Message::OpenUrl(url)),
             // The link has been opened, or could not be. Either way there is nothing to
             // do (see `Message::LinkOpened`).
             Message::LinkOpened => Task::none(),
@@ -2177,9 +2138,9 @@ impl Shell {
             // is open.
             Message::Escape => {
                 if self.core.about_open() {
-                    self.apply_core(core::Message::AboutClosed, Resync::No)
+                    self.apply_core(core::Message::AboutClosed)
                 } else if self.core.find.open {
-                    self.apply_core(core::Message::FindClosed, Resync::No)
+                    self.apply_core(core::Message::FindClosed)
                 } else {
                     Task::none()
                 }
@@ -2193,7 +2154,7 @@ impl Shell {
     fn open(&mut self, path: PathBuf) -> Task<Message> {
         self.error = None;
         let check = look_at_file(Some(path.clone()));
-        let open = self.apply_core(core::Message::OpenPathChosen(path), Resync::No);
+        let open = self.apply_core(core::Message::OpenPathChosen(path));
         // With `Task::batch` the file could be read on the window's thread, and a slow
         // drive would freeze the window. iced polls a batch again at once if one of its
         // tasks has nothing to do, and an open file is not read.
@@ -2348,28 +2309,22 @@ impl Shell {
             }
         }
         match file.tab {
-            None => self.apply_core(
-                core::Message::FileLoaded {
-                    path: file.path,
+            None => self.apply_core(core::Message::FileLoaded {
+                path: file.path,
+                content,
+                encoding,
+                lossy,
+                disk: Some(disk),
+            }),
+            Some(id) => {
+                let withdrawn = self.withdraw_overwrite_question(id);
+                let loaded = self.apply_core(core::Message::FileReloaded {
+                    id,
                     content,
                     encoding,
                     lossy,
                     disk: Some(disk),
-                },
-                Resync::No,
-            ),
-            Some(id) => {
-                let withdrawn = self.withdraw_overwrite_question(id);
-                let loaded = self.apply_core(
-                    core::Message::FileReloaded {
-                        id,
-                        content,
-                        encoding,
-                        lossy,
-                        disk: Some(disk),
-                    },
-                    Resync::Doc(id),
-                );
+                });
                 // What the watch has reported since the file was read was compared with the
                 // old text, so look at the file once more (#384).
                 withdrawn.chain(loaded).chain(look_at_file(Some(file.path)))
@@ -2432,19 +2387,15 @@ impl Shell {
         }
     }
 
-    /// Give a message to the core and carry out every [`Effect`] it returns. `resync`
-    /// says which editor buffer to build again because the message replaced its
-    /// document's text in the core (see [`Resync`]). For `Edited` it has to be
-    /// [`Resync::No`]: that text *came from* the editor and must not be written over
-    /// it.
-    fn apply_core(&mut self, msg: core::Message, resync: Resync) -> Task<Message> {
+    /// Give a message to the core and carry out every [`Effect`] it returns.
+    fn apply_core(&mut self, msg: core::Message) -> Task<Message> {
         // What comes when a file has been written, the user has not just asked for.
         let by_itself = matches!(msg, core::Message::FileSaved { .. });
         let effects = core::update(&mut self.core, msg);
         if self.next_is_replacement() == [false, false] {
             self.replaced = None;
         }
-        self.sync_editor_cache(resync);
+        self.sync_editor_cache();
         self.refresh_watched();
         let tasks = effects.into_iter().map(|e| self.run_effect(e, by_itself));
         Task::batch(tasks.collect::<Vec<_>>())
@@ -2460,7 +2411,7 @@ impl Shell {
                     id,
                     asks_still: false,
                 };
-                self.apply_core(cancelled, Resync::No)
+                self.apply_core(cancelled)
             }
             None => Task::none(),
         }
@@ -2511,22 +2462,14 @@ impl Shell {
     /// 1. **Remove** the buffers of closed tabs, so that they do not pile up, and the
     ///    questions whether to load their files again (#236) or to overwrite them (#313).
     /// 2. **Create** a buffer for each tab that has none, from its document's text: a
-    ///    new tab, an opened file, the first document. A tab that has a buffer keeps
-    ///    it, with its caret and scroll position, even when it becomes the active one.
-    ///
-    /// If the core has replaced the text of a document (a reload or a reopen), `resync`
-    /// names it. Its buffer is dropped first, so step 2 builds it again. It need not be
-    /// the active one, because its file may arrive after the user has switched to
-    /// another tab (#143).
+    ///    new tab, an opened file, the first document, or one whose buffer was dropped
+    ///    for [`Effect::TextReplaced`]. A tab that has a buffer keeps it, with its
+    ///    caret and scroll position, even when it becomes the active one.
     ///
     /// Undo, redo, replace and the text operations need no new buffer. They reach it as
     /// an exact edit ([`Shell::apply_edit_to_buffer`], #137). Neither does `Edited`,
     /// whose text *came from* the editor.
-    fn sync_editor_cache(&mut self, resync: Resync) {
-        if let Resync::Doc(id) = resync {
-            self.editors.remove(&id);
-        }
-
+    fn sync_editor_cache(&mut self) {
         // The usual case (#126): as many buffers as documents, and every document has
         // one. The ids are unique, so nothing is missing and nothing is left over. That
         // is so for every message that opens or closes no tab. This runs for *every*
@@ -2645,7 +2588,7 @@ impl Shell {
             Some(sel) => core::Message::FindOpenedWith(sel),
             None => core::Message::FindOpened,
         };
-        self.apply_core(msg, Resync::No)
+        self.apply_core(msg)
     }
 
     /// The text in a field of the find bar.
@@ -2661,10 +2604,8 @@ impl Shell {
     fn set_field(&mut self, field: FindField, text: String) -> Task<Message> {
         self.replaced = None;
         match field {
-            FindField::Find => self.apply_core(core::Message::FindQueryChanged(text), Resync::No),
-            FindField::Replace => {
-                self.apply_core(core::Message::ReplaceTextChanged(text), Resync::No)
-            }
+            FindField::Find => self.apply_core(core::Message::FindQueryChanged(text)),
+            FindField::Replace => self.apply_core(core::Message::ReplaceTextChanged(text)),
             FindField::GoTo => {
                 self.goto_input = text;
                 Task::none()
@@ -2690,7 +2631,7 @@ impl Shell {
         let [before, _] = self.core.active_doc().next_steps();
         // `apply_core` clears `replaced`, because the new step is not in it yet.
         let row = self.replaced.clone();
-        let task = self.apply_core(message, Resync::No);
+        let task = self.apply_core(message);
         let doc = self.core.active_doc();
         // Without a match there is no new step.
         if let [Some(step), _] = doc.next_steps()
@@ -2790,6 +2731,11 @@ impl Shell {
                 });
                 Task::future(async move { write.await.unwrap_or(failed) })
             }
+            Effect::TextReplaced { id } => {
+                self.editors.remove(&id);
+                self.sync_editor_cache();
+                Task::none()
+            }
             Effect::ApplyEdit { id, edit } => {
                 self.apply_edit_to_buffer(id, edit);
                 Task::none()
@@ -2871,7 +2817,7 @@ impl Shell {
     /// decides (#54).
     fn text_operation(&mut self, op: core::TextOp) -> Task<Message> {
         let selection = self.selection();
-        self.apply_core(core::Message::TextOperation { op, selection }, Resync::No)
+        self.apply_core(core::Message::TextOperation { op, selection })
     }
 
     /// The pair of brackets to highlight in the active document (#41). This too only
@@ -5343,10 +5289,9 @@ mod tests {
     #[test]
     fn the_editor_cache_reconciles_whenever_its_keys_drift_from_the_docs() {
         // `sync_editor_cache` runs with every message to the core (#126). It skips its
-        // first two steps when there is already one buffer for each document, and only
-        // then. This test breaks that in each possible way and checks that the steps
-        // run again. The app itself never breaks it, because document ids only come
-        // from the core.
+        // two steps when there is already one buffer for each document, and only then.
+        // This test breaks that in each possible way and checks that the steps run
+        // again. In the app, a new tab and a reload leave a buffer missing.
         let (mut shell, _) = Shell::new();
         let first = shell.core.active_doc().id;
         let _ = shell.update(Message::NewTab);
@@ -7961,6 +7906,93 @@ mod tests {
                 }
             }
         }
+
+        #[derive(Debug, Clone)]
+        enum TabOp {
+            /// The file of one tab is read again, after a change by another program if
+            /// `disk`, and as "Reopen as…" reads it otherwise.
+            Reload {
+                tab: usize,
+                text: String,
+                disk: bool,
+            },
+            Select(usize),
+            Close(usize),
+            InTheActiveTab(Op),
+        }
+
+        fn tab_op() -> impl Strategy<Value = TabOp> {
+            prop_oneof![
+                (0usize..4, "[ab \n\r]{0,8}", any::<bool>())
+                    .prop_map(|(tab, text, disk)| TabOp::Reload { tab, text, disk }),
+                (0usize..4).prop_map(TabOp::Select),
+                (0usize..4).prop_map(TabOp::Close),
+                op().prop_map(TabOp::InTheActiveTab),
+            ]
+        }
+
+        /// The caret of each tab's buffer.
+        fn carets(shell: &Shell) -> HashMap<TabId, Position> {
+            let buffers = shell.editors.iter();
+            buffers.map(|(id, c)| (*id, c.cursor().position)).collect()
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(64))]
+            #[test]
+            fn every_tabs_buffer_holds_its_documents_text(
+                ops in prop::collection::vec(tab_op(), 1..16),
+            ) {
+                // A file may be read again while its tab is in the background (#143).
+                let (mut shell, _) = Shell::new();
+                for name in ["a", "b", "c"] {
+                    open_file(&mut shell, &format!("/tmp/{name}.txt"), "one\ntwo");
+                }
+                for op in ops {
+                    let shown = format!("{op:?}");
+                    let before = carets(&shell);
+                    let pick = |tab: usize| &shell.core.docs[tab % shell.core.docs.len()];
+                    // The one tab whose caret may move.
+                    let moved = match op {
+                        TabOp::Reload { tab, text, disk } => {
+                            let doc = pick(tab);
+                            let (id, path) = (doc.id, doc.path.clone());
+                            if let Some(path) = path {
+                                let path = path.to_str().expect("a path of this test");
+                                let _ = shell.update(reload_result(id, path, &text, disk));
+                            }
+                            Some(id)
+                        }
+                        TabOp::Select(tab) => {
+                            let _ = shell.update(Message::TabSelected(tab));
+                            None
+                        }
+                        TabOp::Close(tab) => {
+                            let id = pick(tab).id;
+                            let _ = shell.update(Message::TabClosed(id));
+                            let choice = CloseChoice::Discard;
+                            let _ = shell.update(Message::CloseChoiceMade { id, choice });
+                            None
+                        }
+                        TabOp::InTheActiveTab(op) => {
+                            let id = shell.core.active_doc().id;
+                            run(&mut shell, op);
+                            Some(id)
+                        }
+                    };
+                    prop_assert_eq!(shell.editors.len(), shell.core.docs.len(), "after {}", shown);
+                    for doc in &shell.core.docs {
+                        let buffer = &shell.editors[&doc.id];
+                        prop_assert_eq!(buffer.text(), doc.content(), "after {}", shown);
+                        if let Some(caret) = before.get(&doc.id)
+                            && moved != Some(doc.id)
+                        {
+                            prop_assert_eq!(buffer.cursor().position, *caret, "after {}", shown);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// The result of a reload (if `disk`) or a reopen for tab `id`, whose file is at
@@ -8010,6 +8042,20 @@ mod tests {
                 "typing in A keeps the reload (disk = {disk})"
             );
             assert_eq!(shell.core.active_doc().id, a);
+        }
+    }
+
+    #[test]
+    fn a_reload_puts_the_caret_at_the_start() {
+        // Also when the file holds the same text as before.
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, "/tmp/a.txt", "one\ntwo");
+        for text in ["one\ntwo", "other"] {
+            let end = text_editor::Motion::DocumentEnd;
+            let _ = shell.update(Message::Edit(text_editor::Action::Move(end)));
+            assert_ne!(caret_of(shell.active_editor()).0, (0, 0));
+            let _ = shell.update(reload_result(id, "/tmp/a.txt", text, true));
+            assert_eq!(caret_of(shell.active_editor()), ((0, 0), None), "{text:?}");
         }
     }
 

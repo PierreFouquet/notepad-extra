@@ -107,3 +107,4 @@ button to save them: a setting is changed where it is used, and kept from then o
 | #157 | Written down as it is today | accepted |
 | #262 | The core keeps the settings in one place: a new one needs its field, its first value and the message that changes it. The app and the file do not change | accepted |
 | #260 | One part of the issue: where the settings file is, and that only one write of it runs at a time, are in a file of their own, `crates/iced/src/prefs_file.rs`, not in `main.rs`. The app and the file do not change. The other parts of the issue come later | accepted |
+| #423 | A `preferences.json` that is a symbolic link stays a link with a change of a setting, and the file behind it is saved | accepted |

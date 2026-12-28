@@ -1,7 +1,7 @@
 # Preferences
 
 Status: accepted
-Issue: #157, #38, #61, #96, #262
+Issue: #157, #38, #61, #96, #260, #262
 
 The app remembers a few settings from one start to the next. There is no settings window and no
 button to save them: a setting is changed where it is used, and kept from then on.
@@ -104,3 +104,4 @@ button to save them: a setting is changed where it is used, and kept from then o
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #262 | The core keeps the settings in one place: a new one needs its field, its first value and the message that changes it. The app and the file do not change | accepted |
+| #260 | One part of the issue: where the settings file is, and that only one write of it runs at a time, are in a file of their own, `crates/iced/src/prefs_file.rs`, not in `main.rs`. The app and the file do not change. The other parts of the issue come later | accepted |

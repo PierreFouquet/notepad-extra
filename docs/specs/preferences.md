@@ -78,9 +78,9 @@ button to save them: a setting is changed where it is used, and kept from then o
   `tests::boot_with_no_files_keeps_the_single_untitled_tab`,
   `tests::preferences_persist_across_a_simulated_restart`,
   `keyboard::tests::the_window_goes_by_the_right_settings`.
-- The file: `tests::config_path_lands_in_a_per_user_notepad_extra_dir`,
-  `tests::the_settings_file_is_in_the_folder_that_this_system_has_for_them`,
-  `tests::a_missing_config_loads_defaults_like_first_run`,
+- The file: `prefs_file::tests::config_path_lands_in_a_per_user_notepad_extra_dir`,
+  `prefs_file::tests::the_settings_file_is_in_the_folder_that_this_system_has_for_them`,
+  `prefs_file::tests::a_missing_config_loads_defaults_like_first_run`,
   `io::tests::atomic_write_then_read_roundtrip_and_creates_dirs`.
 - Damaged or incomplete files: `prefs::tests::missing_fields_fall_back_per_field`,
   `prefs::tests::corrupt_input_recovers_to_defaults`,
@@ -90,11 +90,13 @@ button to save them: a setting is changed where it is used, and kept from then o
   `prefs::tests::nothing_gets_into_the_state_as_the_file_has_it`,
   `prefs::tests::parsing_arbitrary_text_never_panics`,
   `app::tests::apply_preferences_clamps_out_of_range_font_size`,
-  `tests::a_corrupt_config_loads_defaults_without_panicking`.
+  `prefs_file::tests::a_corrupt_config_loads_defaults_without_panicking`.
 - Saving safely: `io::tests::atomic_write_overwrites_and_leaves_no_temp`,
   `io::tests::replacing::a_save_that_ends_halfway_leaves_the_old_file_whole` (only on Linux),
   `io::tests::atomic_write_replaces_the_old_file_and_never_writes_into_it`,
-  `tests::concurrent_pref_writes_coalesce_to_the_latest_snapshot`.
+  `prefs_file::tests::concurrent_pref_writes_coalesce_to_the_latest_snapshot`,
+  `prefs_file::tests::a_write_replaces_the_old_file_and_always_ends`,
+  `tests::the_shell_writes_the_users_settings_one_at_a_time`.
 - No test: the app goes on working when the settings cannot be saved.
 - First contact: `evals/preferences.md`.
 

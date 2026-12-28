@@ -73,6 +73,10 @@ mod display;
 // A failed start or a crash, shown to the user in a native dialog (#187).
 mod failure;
 
+// The settings file: where it is, and one write of it at a time (#38).
+mod prefs_file;
+use prefs_file::PrefsFile;
+
 // The licences of the libraries in the app, which build.rs compresses (ADR-0277).
 mod licences;
 
@@ -147,7 +151,7 @@ fn run() -> iced::Result {
     // shell its first state, so `boot_with` takes them instead of reading the file
     // again. `view` sets the editor font and the UI font on each widget, so a font
     // picked later shows at once.
-    let prefs = load_preferences();
+    let prefs = PrefsFile::of_user().load();
     let ui_default = fonts::resolve(&prefs.ui_font);
     // The files named on the command line open, with one tab for each file (#92). The
     // `.desktop` entry's `Exec=notepad-extra %F` and the man page promise that.
@@ -1257,13 +1261,8 @@ struct Shell {
     /// through `mouse_area::on_move`, with every movement, so [`Shell::update`] must
     /// not repaint for it (ADR-0072).
     cursor_in_editor: Point,
-    /// Whether the settings are being written right now (#96). Only one write runs at a
-    /// time (ADR-0052). A change that comes meanwhile waits in
-    /// [`Shell::pending_prefs`].
-    prefs_writing: bool,
-    /// The settings to write when the running write is done, if they changed meanwhile
-    /// (#96). Only the *newest* are kept (ADR-0052).
-    pending_prefs: Option<core::Preferences>,
+    /// The file of the settings (#38).
+    prefs_file: PrefsFile,
     /// Counted up by [`Shell::update`], and read by [`Shell::app_style`] to change the
     /// background colour a little. Without it, parts of the window can show old
     /// content. It looks useless and is not: ADR-0072.
@@ -1378,8 +1377,7 @@ impl Shell {
                 drag_hover: false,
                 context_menu: None,
                 cursor_in_editor: Point::ORIGIN,
-                prefs_writing: false,
-                pending_prefs: None,
+                prefs_file: PrefsFile::of_user(),
                 repaint_nudge: 0,
                 scroll_settle: 0,
                 // iced's default window is 1024×768. The first `Resized` event brings
@@ -2143,15 +2141,12 @@ impl Shell {
             // core does nothing for a tab without a file.
             Message::ReopenAs(label) => self.apply_core(core::Message::ReopenAs(label), Resync::No),
 
-            // The settings have been written (#38), or could not be (ADR-0051). If they
-            // changed meanwhile, write the newest ones now (#96, ADR-0052).
-            Message::PreferencesSaved => {
-                self.prefs_writing = false;
-                match self.pending_prefs.take() {
-                    Some(prefs) => self.queue_prefs_write(prefs),
-                    None => Task::none(),
-                }
-            }
+            // The settings have been written (#38), or could not be (ADR-0051). Those
+            // that have waited are written now.
+            Message::PreferencesSaved => self
+                .prefs_file
+                .written()
+                .map(|()| Message::PreferencesSaved),
 
             // ---- About dialog + external links (#40) ----
             Message::ToggleAbout => {
@@ -2741,19 +2736,6 @@ impl Shell {
         ])
     }
 
-    /// Write the settings to disk, never more than one write at a time (#96, ADR-0052).
-    /// If one is running, `prefs` waits in [`Shell::pending_prefs`], in place of what
-    /// waited there before, and is written next (see [`Message::PreferencesSaved`]).
-    fn queue_prefs_write(&mut self, prefs: core::Preferences) -> Task<Message> {
-        if self.prefs_writing {
-            self.pending_prefs = Some(prefs); // only the newest is kept
-            Task::none()
-        } else {
-            self.prefs_writing = true;
-            prefs_write_task(config_path(), prefs)
-        }
-    }
-
     /// Carry out one [`Effect`] from the core. `by_itself` is for a question, see
     /// [`Shell::ask`].
     fn run_effect(&mut self, effect: Effect, by_itself: bool) -> Task<Message> {
@@ -2845,10 +2827,11 @@ impl Shell {
             // The core says it is safe to exit (#69). Closing the only window ends the
             // app.
             Effect::Quit => request_exit(),
-            // Write the settings to their file in the background (#38). In a burst of
-            // changes only the newest are written next, so that old ones never win
-            // (#96): see [`Shell::queue_prefs_write`].
-            Effect::SavePreferences(prefs) => self.queue_prefs_write(prefs),
+            // Write the settings to their file in the background (#38).
+            Effect::SavePreferences(prefs) => self
+                .prefs_file
+                .save(prefs)
+                .map(|()| Message::PreferencesSaved),
             // Open a link from the About panel in the system's browser, in the
             // background (#40, ADR-0009). The core has checked the URL, and
             // `open_external` checks it again. The result is ignored (ADR-0170).
@@ -4395,24 +4378,6 @@ fn write_document(
     }
 }
 
-/// Write the settings to their file in the background (#38). They go to a temporary
-/// file first, which then takes the place of the real one. So a crash cannot leave half
-/// a file, which would reset all settings (#96, ADR-0052).
-///
-/// [`Message::PreferencesSaved`] always has to come, even if there is no folder
-/// for settings or the write has failed (ADR-0051). Without it, no other write would
-/// ever start. Only [`Shell::queue_prefs_write`] calls this, so only one write runs at
-/// a time.
-fn prefs_write_task(path: Option<PathBuf>, prefs: core::Preferences) -> Task<Message> {
-    match path {
-        Some(path) => Task::perform(
-            async move { core::io::write_file_atomic(&path, &prefs.to_json()) },
-            |_| Message::PreferencesSaved,
-        ),
-        None => Task::perform(async {}, |_| Message::PreferencesSaved),
-    }
-}
-
 /// Whether a command-line argument is a file to open. Launchers add arguments that are
 /// not (ADR-0163): an empty one, or one that begins with `-`, such as the
 /// `-psn_0_NNNNN` that macOS gives to an `.app` started from the Finder. A file whose
@@ -4420,84 +4385,6 @@ fn prefs_write_task(path: Option<PathBuf>, prefs: core::Preferences) -> Task<Mes
 fn arg_names_a_file(arg: &Path) -> bool {
     let arg = arg.as_os_str().to_string_lossy();
     !arg.is_empty() && !arg.starts_with('-')
-}
-
-/// Read the saved settings (#38), or use the defaults on *any* failure: no folder for
-/// settings, no file, a file that cannot be read, or broken JSON. So bad settings can
-/// never keep the app from starting.
-fn load_preferences() -> core::Preferences {
-    match config_path() {
-        Some(path) => load_preferences_from(&path),
-        None => core::Preferences::default(),
-    }
-}
-
-/// The settings in the file at `path`, or the defaults if it cannot be read. Broken
-/// *contents* are dealt with in [`core::Preferences::from_json`]. This is separate from
-/// [`load_preferences`] so that a test can save and load a temporary file and never
-/// touches the real settings.
-fn load_preferences_from(path: &Path) -> core::Preferences {
-    let Ok(text) = core::io::read_file(path) else {
-        return core::Preferences::default();
-    };
-    let mut prefs = core::Preferences::from_json(&text);
-    // Version 0.6.1 and older offered this font. In it no label can be read (#280).
-    for font in [&mut prefs.editor_font, &mut prefs.ui_font] {
-        if font == fonts::SYMBOL_FAMILY {
-            *font = fonts::BUNDLED_FAMILY.to_string();
-        }
-    }
-    prefs
-}
-
-/// The file with the settings: `notepad-extra/preferences.json` in the user's folder
-/// for settings, which is found through the environment (ADR-0169). `None` if there is
-/// no such folder. Then the app works, but the settings are not saved.
-/// `write_file_atomic` creates missing folders.
-fn config_path() -> Option<PathBuf> {
-    let mut dir = config_dir()?;
-    dir.push("notepad-extra");
-    dir.push("preferences.json");
-    Some(dir)
-}
-
-/// The system's folder for the settings of the user.
-///
-/// * **Windows:** `%APPDATA%`.
-/// * **macOS:** `$HOME/Library/Application Support`.
-/// * **Linux and others:** `$XDG_CONFIG_HOME` if it is an absolute path, as the XDG
-///   spec demands, else `$HOME/.config`.
-#[cfg(target_os = "windows")]
-fn config_dir() -> Option<PathBuf> {
-    std::env::var_os("APPDATA")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-}
-
-#[cfg(target_os = "macos")]
-fn config_dir() -> Option<PathBuf> {
-    home_dir().map(|h| h.join("Library").join("Application Support"))
-}
-
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
-fn config_dir() -> Option<PathBuf> {
-    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
-        let path = PathBuf::from(xdg);
-        // The XDG spec says a relative $XDG_CONFIG_HOME must be ignored.
-        if path.is_absolute() {
-            return Some(path);
-        }
-    }
-    home_dir().map(|h| h.join(".config"))
-}
-
-/// The user's home folder from `$HOME`, or `None` if it is unset or empty. Windows does
-/// not need this, because it has `%APPDATA%`.
-#[cfg(not(target_os = "windows"))]
-fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
 }
 
 #[cfg(test)]
@@ -4620,12 +4507,12 @@ mod tests {
 
     /// Do the work that `task` has in the background, such as writing a file, and return
     /// the messages about its results.
-    fn finish(task: Task<Message>) -> Vec<Message> {
+    pub(super) fn finish<T: Send + 'static>(task: Task<T>) -> Vec<T> {
         results(task).collect()
     }
 
     /// The same, but each message comes as soon as it is there.
-    fn results(task: Task<Message>) -> impl Iterator<Item = Message> {
+    fn results<T: Send + 'static>(task: Task<T>) -> impl Iterator<Item = T> {
         use iced_test::futures::futures::executor::block_on_stream;
         use iced_test::runtime::{Action, task::into_stream};
         into_stream(task)
@@ -4973,56 +4860,31 @@ mod tests {
     }
 
     #[test]
-    fn concurrent_pref_writes_coalesce_to_the_latest_snapshot() {
-        // While the settings are being written, more changes must not start more
-        // writes. Only the newest are kept, and they are written when the running write
-        // is done (#96, ADR-0052).
-        //
-        // The writes are really done, so the user's own settings must not be in reach.
-        if !alone("tests::concurrent_pref_writes_coalesce_to_the_latest_snapshot") {
+    fn the_shell_writes_the_users_settings_one_at_a_time() {
+        // The effect and the message reach the user's file. The writes are really done, so
+        // the user's own settings must not be in reach.
+        if !alone("tests::the_shell_writes_the_users_settings_one_at_a_time") {
             return;
         }
         let (mut shell, _) = Shell::new();
-        let a = core::Preferences {
-            font_size: 14,
-            ..Default::default()
-        };
-        let b = core::Preferences {
-            font_size: 16,
-            ..Default::default()
-        };
-        let c = core::Preferences {
-            font_size: 18,
+        let size = |font_size| core::Preferences {
+            font_size,
             ..Default::default()
         };
 
-        // The first change: nothing is being written, so this one is.
-        let first = shell.run_effect(Effect::SavePreferences(a.clone()), false);
-        assert!(shell.prefs_writing);
-        assert!(shell.pending_prefs.is_none());
+        let first = shell.run_effect(Effect::SavePreferences(size(15)), false);
+        let write = shell.run_effect(Effect::SavePreferences(size(18)), false);
+        assert_eq!(write.units(), 0, "a second write at the same time");
 
-        // Two more while that runs. They start no write, and only the *latest* is kept.
-        for prefs in [b, c.clone()] {
-            let write = shell.run_effect(Effect::SavePreferences(prefs), false);
-            assert_eq!(write.units(), 0, "a second write at the same time");
-        }
-        assert_eq!(shell.pending_prefs.as_ref(), Some(&c));
-
-        // The write is done, and the next start would read it. Now the one that was kept
-        // is written, and nothing waits any more.
         assert!(matches!(finish(first)[..], [Message::PreferencesSaved]));
-        assert_eq!(load_preferences(), a);
+        assert_eq!(PrefsFile::of_user().load(), size(15));
         let second = shell.update(Message::PreferencesSaved);
         assert!(matches!(finish(second)[..], [Message::PreferencesSaved]));
-        assert_eq!(load_preferences(), c, "not the newest settings");
-        assert!(shell.prefs_writing);
-        assert!(shell.pending_prefs.is_none());
-
-        // That write is done as well, and nothing waits, so nothing is written any
-        // more.
-        let _ = shell.update(Message::PreferencesSaved);
-        assert!(!shell.prefs_writing);
-        assert!(shell.pending_prefs.is_none());
+        assert_eq!(
+            PrefsFile::of_user().load(),
+            size(18),
+            "not the newest settings"
+        );
     }
 
     #[test]
@@ -8977,16 +8839,6 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("notepad-extra").join("preferences.json");
 
-        // The settings of an even older session. This file gets a second name, to see
-        // at the end that it was replaced and not written over (ADR-0052).
-        let save = |path, prefs| {
-            let messages = finish(prefs_write_task(path, prefs));
-            assert!(matches!(messages[..], [Message::PreferencesSaved]));
-        };
-        save(Some(path.clone()), core::Preferences::default());
-        let old = dir.path().join("old.json");
-        std::fs::hard_link(&path, &old).expect("second name");
-
         // Session 1: the user changes the zoom, the word wrap and the fonts.
         let (mut session1, _) = Shell::new();
         let _ = session1.update(Message::ToggleWordWrap);
@@ -9000,14 +8852,13 @@ mod tests {
             core::State::DEFAULT_FONT_SIZE,
             "zoom actually moved"
         );
-        save(Some(path.clone()), session1.core.preferences().clone());
-        // A save that fails has to end as well, or no other would ever start (ADR-0051).
-        save(None, core::Preferences::default());
-        save(Some(old.join("below-a-file")), core::Preferences::default());
+        let mut file = PrefsFile::at(Some(path.clone()));
+        let write = file.save(session1.core.preferences().clone());
+        assert_eq!(finish(write).len(), 1);
 
         // Session 2, after the "restart", has to have the saved settings, not the
         // defaults.
-        let (session2, _) = Shell::boot_with(load_preferences_from(&path), Vec::new());
+        let (session2, _) = Shell::boot_with(PrefsFile::at(Some(path)).load(), Vec::new());
         assert_eq!(
             session2.core.preferences().font_size,
             saved_size,
@@ -9024,27 +8875,6 @@ mod tests {
             "Inter",
             "UI font restored"
         );
-        assert_eq!(load_preferences_from(&old), core::Preferences::default());
-    }
-
-    /// Version 0.6.1 could save it (#280).
-    #[test]
-    fn saved_settings_with_the_font_for_iceds_symbols_get_the_built_in_one() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("preferences.json");
-        let load = |editor: &str, ui: &str| {
-            let saved = core::Preferences {
-                editor_font: editor.to_string(),
-                ui_font: ui.to_string(),
-                ..core::Preferences::default()
-            };
-            std::fs::write(&path, saved.to_json()).expect("write the settings");
-            let loaded = load_preferences_from(&path);
-            [loaded.editor_font, loaded.ui_font]
-        };
-        let built_in = fonts::BUNDLED_FAMILY;
-        assert_eq!(load("Iced-Icons", "Inter"), [built_in, "Inter"]);
-        assert_eq!(load("Inter", "Iced-Icons"), ["Inter", built_in]);
     }
 
     #[test]
@@ -9070,41 +8900,6 @@ mod tests {
             "Iosevka",
             "editor font untouched"
         );
-    }
-
-    #[test]
-    fn a_missing_config_loads_defaults_like_first_run() {
-        // Without a settings file, because there is none yet or it was deleted, the app
-        // has to start with the defaults and must not fail.
-        let dir = tempfile::tempdir().expect("tempdir");
-        let missing = dir.path().join("does-not-exist.json");
-
-        let (mut shell, _) = Shell::new();
-        shell
-            .core
-            .apply_preferences(&load_preferences_from(&missing));
-        assert_eq!(
-            shell.core.preferences().font_size,
-            core::State::DEFAULT_FONT_SIZE
-        );
-        assert!(!shell.core.preferences().word_wrap);
-    }
-
-    #[test]
-    fn a_corrupt_config_loads_defaults_without_panicking() {
-        // A broken settings file, for example one that was cut off, must not keep the
-        // app from starting. It starts with the defaults.
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("preferences.json");
-        std::fs::write(&path, "{ this is not valid json").expect("write junk");
-
-        let (mut shell, _) = Shell::new();
-        shell.core.apply_preferences(&load_preferences_from(&path));
-        assert_eq!(
-            shell.core.preferences().font_size,
-            core::State::DEFAULT_FONT_SIZE
-        );
-        assert!(!shell.core.preferences().word_wrap);
     }
 
     // ---- Opening and saving files (#29) ----
@@ -10033,49 +9828,6 @@ mod tests {
             "the version in the About panel, unless this was built with another one in the \
              environment variable NOTEPAD_EXTRA_VERSION"
         );
-    }
-
-    #[test]
-    fn config_path_lands_in_a_per_user_notepad_extra_dir() {
-        // On every system the settings are in `.../notepad-extra/preferences.json`, in
-        // a folder of the user. (In CI there is always a HOME or an APPDATA.)
-        let path = config_path().expect("a config path in the test environment");
-        assert_eq!(path.file_name().unwrap(), "preferences.json");
-        assert_eq!(path.parent().unwrap().file_name().unwrap(), "notepad-extra");
-    }
-
-    /// The folders of ADR-0169, each set to another place, so that the path of another system
-    /// does not pass.
-    #[test]
-    fn the_settings_file_is_in_the_folder_that_this_system_has_for_them() {
-        use crate::failure::tests::{IN_CHILD, run_in_child};
-        const NAME: &str =
-            "tests::the_settings_file_is_in_the_folder_that_this_system_has_for_them";
-        if std::env::var_os(IN_CHILD).is_some() {
-            let var = |name| PathBuf::from(std::env::var_os(name).unwrap());
-            let folder = if cfg!(target_os = "windows") {
-                var("APPDATA")
-            } else if cfg!(target_os = "macos") {
-                var("HOME").join("Library/Application Support")
-            } else if var("XDG_CONFIG_HOME").is_absolute() {
-                var("XDG_CONFIG_HOME")
-            } else {
-                var("HOME").join(".config")
-            };
-            let file = folder.join("notepad-extra").join("preferences.json");
-            assert_eq!(config_path(), Some(file));
-            return;
-        }
-        let root = tempfile::tempdir().unwrap();
-        // A relative `$XDG_CONFIG_HOME` does not count.
-        for xdg in [root.path().join("xdg"), PathBuf::from("relative")] {
-            run_in_child(NAME, |child| {
-                child
-                    .env("HOME", root.path().join("home"))
-                    .env("APPDATA", root.path().join("appdata"))
-                    .env("XDG_CONFIG_HOME", &xdg);
-            });
-        }
     }
 
     // ---- External-change watch (#51) ----

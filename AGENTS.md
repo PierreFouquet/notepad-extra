@@ -216,8 +216,8 @@ crates/iced     notepad-iced    thin iced shell: renders State, executes Effects
 ```
 
 - **The core is pure** (ADR-0004). `update` mutates `State` and returns `Effect`s that
-  *describe* side effects. The shell executes them (file I/O, dialogs, window
-  title, the file watch). Add behaviour to the core first as a `Message` →
+  *describe* side effects. The shell executes them (file I/O, dialogs, the file
+  watch). Add behaviour to the core first as a `Message` →
   `State` change with a headless test; the shell only renders and wires it.
 - **The shell is thin.** `Shell::dispatch` maps widget messages onto core
   messages, runs effects and keeps one `text_editor::Content` per tab. No

@@ -729,10 +729,6 @@ pub enum Effect {
         encoding: FileEncoding,
         expected: Option<Expected>,
     },
-    /// Update the window title. `title` is the file name of the active document, or
-    /// `Untitled`, and `dirty` says whether it has unsaved changes. Only the shell
-    /// adds the "• " at the front and the " — Notepad Extra" at the end (#93).
-    SetTitle { title: String, dirty: bool },
     /// Select the bytes from `start` to `end` in the active editor, with the caret at
     /// `end`, and scroll to the caret: a match, or a replacement that was just made. If
     /// `start == end`, only the caret moves there, as for go to line. `start` can be
@@ -791,20 +787,9 @@ pub enum Effect {
 
 /// Apply `message` to `state`, returning the effects the shell must run.
 pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
-    let was_dirty = state.active_doc().dirty();
     let mut effects = apply(state, message);
     // Any message can end what quitting waits for (#313).
     effects.extend(go_on_quitting(state));
-    // Send the title if the "•" changes, so that a message need not send it for that (some
-    // still do, #595). A message has to send it if another tab becomes active or the name
-    // changes, because neither is looked at here.
-    let told = effects.iter().rev().find_map(|effect| match effect {
-        Effect::SetTitle { dirty, .. } => Some(*dirty),
-        _ => None,
-    });
-    if told.unwrap_or(was_dirty) != state.active_doc().dirty() {
-        effects.extend(title_effect(state));
-    }
     effects
 }
 
@@ -816,7 +801,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             state.docs.push(Document::blank(id));
             state.active = state.docs.len() - 1;
             resync_find_after_doc_change(state);
-            title_effect(state)
+            vec![]
         }
 
         Message::OpenRequested => vec![Effect::PickOpenPath],
@@ -851,9 +836,8 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             doc.path = Some(path);
             doc.detected_lang = language;
             doc.load(normalized, eol, encoding, lossy, disk);
-            let mut fx = show_new_document(state, doc);
-            fx.extend(lossy_effect(state.active_doc()));
-            fx
+            show_new_document(state, doc);
+            Vec::from_iter(lossy_effect(state.active_doc()))
         }
 
         Message::FileReloaded {
@@ -877,7 +861,6 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
                 fx.extend(lossy_effect(doc));
             }
             resync_find_after_doc_change(state);
-            fx.extend(title_effect(state));
             fx
         }
 
@@ -984,8 +967,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
                     }
                 }
             }
-            let mut fx = title_effect(state);
-            fx.extend(next_write(state, &path));
+            let mut fx = Vec::from_iter(next_write(state, &path));
             fx.extend(question);
             fx
         }
@@ -1008,9 +990,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
                 state.pending_quit = None;
             }
             bring_back(state, id, &failed, content);
-            let mut fx = title_effect(state);
-            fx.extend(next_write(state, &path));
-            fx
+            Vec::from_iter(next_write(state, &path))
         }
 
         Message::SaveHeldBack {
@@ -1099,7 +1079,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
                 state.active = index;
             }
             resync_find_after_doc_change(state);
-            title_effect(state)
+            vec![]
         }
 
         Message::TabClosed(id) => {
@@ -1108,7 +1088,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             };
             match close_or_ask(state, index) {
                 Some(question) => vec![question],
-                None => title_effect(state),
+                None => vec![],
             }
         }
 
@@ -1117,7 +1097,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
                 close_doc_at(state, index);
             }
             resync_find_after_doc_change(state);
-            title_effect(state)
+            vec![]
         }
 
         Message::TabCloseSave(id) => {
@@ -1286,7 +1266,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             let doc = &mut state.docs[state.active];
             doc.encoding = encoding;
             doc.revision += 1;
-            title_effect(state)
+            vec![]
         }
 
         // "Reopen as…": read the active file again and decode it strictly with the
@@ -1308,7 +1288,6 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             let Some(doc) = state.doc_mut(id) else {
                 return vec![]; // the tab was closed before the event arrived
             };
-            let was_dirty = doc.dirty();
             let kept = matches!(doc.disk_status, DiskStatus::Kept(_));
             match meta {
                 Err(_) if kept => {}
@@ -1340,9 +1319,6 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
                 Ok(fresh) => doc.disk_status = DiskStatus::Modified(fresh),
             }
             // The shell's view derives the bar from `disk_status`.
-            if doc.dirty() != was_dirty {
-                return title_effect(state);
-            }
             vec![]
         }
 
@@ -1364,7 +1340,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
                 DiskStatus::Gone { answered, .. } => *answered = true,
                 DiskStatus::InSync | DiskStatus::Kept(_) => {}
             }
-            title_effect(state)
+            vec![]
         }
 
         // The user agreed to overwrite the file (#51, #214), so write it now.
@@ -1419,17 +1395,10 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             // A checkout may have changed the line endings of the file it was made from.
             let (eol, text) = EndOfLine::normalize(text);
             doc.load(text, eol, FileEncoding::default(), false, None);
-            show_new_document(state, doc)
+            show_new_document(state, doc);
+            vec![]
         }
     }
-}
-
-fn title_effect(state: &State) -> Vec<Effect> {
-    let doc = state.active_doc();
-    vec![Effect::SetTitle {
-        title: doc.title().into_owned(),
-        dirty: doc.dirty(),
-    }]
 }
 
 /// The [`Effect::ReadFile`] that reads the file of `doc` again, or nothing if it has
@@ -1656,7 +1625,7 @@ fn go_to_tab(state: &mut State, index: usize) -> Vec<Effect> {
 /// alone gives up its place (ADR-0039), and a language picked there is dropped
 /// (ADR-0132). `doc` still has an id of its own: a save dialog may be open for the
 /// blank tab.
-fn show_new_document(state: &mut State, doc: Document) -> Vec<Effect> {
+fn show_new_document(state: &mut State, doc: Document) {
     let takes_place = state.docs.len() == 1
         && state.docs[0].is_pristine_blank()
         && !state.is_being_saved(state.docs[0].id);
@@ -1666,12 +1635,11 @@ fn show_new_document(state: &mut State, doc: Document) -> Vec<Effect> {
     state.docs.push(doc);
     state.active = state.docs.len() - 1;
     resync_find_after_doc_change(state);
-    title_effect(state)
 }
 
 /// Close the document at `index`. If it was the only one, a blank one takes its
 /// place. `active` stays inside the list, and if an earlier tab is removed, the
-/// same document stays active. The caller updates find and the title.
+/// same document stays active. The caller updates find.
 fn close_doc_at(state: &mut State, index: usize) {
     remove_doc(state, index);
     if state.docs.is_empty() {
@@ -1714,7 +1682,7 @@ fn rewrite(
 /// Everything that follows a change that the core has made to the text of the active
 /// document by `edit`: count the matches again, with `highlight` as the current one,
 /// let the shell make the same edit in the editor's buffer (#137), and then select
-/// `reveal`. All offsets are in the new text. [`update`] sends the title.
+/// `reveal`. All offsets are in the new text.
 fn after_rewrite(
     state: &mut State,
     edit: Option<Edit>,
@@ -2106,14 +2074,10 @@ mod tests {
         update(&mut s, disk_changed(id, meta));
         for message in [Message::OpenPathChosen(a()), read_twice] {
             update(&mut s, Message::TabSelected(1));
-            let title = Effect::SetTitle {
-                title: "a.txt".into(),
-                dirty: true,
-            };
             let fx = update(&mut s, message);
             assert_eq!(s.docs.len(), 2, "the file has got a second tab");
             assert_eq!(s.active, 0, "its tab is the active one");
-            assert_eq!(fx, vec![title], "nothing is read");
+            assert_eq!(fx, [], "nothing is read");
             let status = s.active_doc().disk_status;
             assert_eq!(status, DiskStatus::Modified(changed), "the change is known");
         }
@@ -2155,21 +2119,12 @@ mod tests {
     }
 
     #[test]
-    fn edit_sets_dirty_and_emits_title_only_on_the_edge() {
+    fn an_edit_makes_a_clean_document_unsaved() {
         let mut s = State::default();
-        let fx = update(&mut s, Message::Edited("a".into()));
+        assert_eq!(update(&mut s, Message::Edited("a".into())), []);
         assert!(s.active_doc().dirty());
-        assert_eq!(
-            fx,
-            vec![Effect::SetTitle {
-                title: "Untitled".into(),
-                dirty: true, // this edit made it unsaved (#93)
-            }]
-        );
-        // The tab is already unsaved after the first edit, so the second one gives
-        // no title effect.
-        let fx2 = update(&mut s, Message::Edited("ab".into()));
-        assert!(fx2.is_empty());
+        assert_eq!(update(&mut s, Message::Edited("ab".into())), []);
+        assert!(s.active_doc().dirty());
     }
 
     #[test]
@@ -2178,25 +2133,11 @@ mod tests {
         load(&mut s, "/tmp/example.txt", "saved\n");
         assert!(!s.active_doc().dirty());
 
-        let fx = update(&mut s, Message::Edited("changed".into()));
+        assert_eq!(update(&mut s, Message::Edited("changed".into())), []);
         assert!(s.active_doc().dirty());
-        assert_eq!(
-            fx,
-            vec![Effect::SetTitle {
-                title: "example.txt".into(),
-                dirty: true,
-            }]
-        );
 
-        let fx = update(&mut s, Message::Edited("saved\n".into()));
+        assert_eq!(update(&mut s, Message::Edited("saved\n".into())), []);
         assert!(!s.active_doc().dirty());
-        assert_eq!(
-            fx,
-            vec![Effect::SetTitle {
-                title: "example.txt".into(),
-                dirty: false,
-            }]
-        );
     }
 
     #[test]
@@ -2360,15 +2301,10 @@ mod tests {
         update(&mut s, Message::Edited("abc".into()));
         let fx = update(&mut s, write_done(&save));
         assert!(s.active_doc().dirty(), "the file holds \"ab\"");
-        let title = |dirty| Effect::SetTitle {
-            title: "a.txt".into(),
-            dirty,
-        };
-        assert_eq!(fx, vec![title(true)]);
-        let fx = update(&mut s, Message::Undo);
+        assert_eq!(fx, []);
+        update(&mut s, Message::Undo);
         assert_eq!(s.active_doc().content(), "ab");
         assert!(!s.active_doc().dirty());
-        assert!(fx.contains(&title(false)));
     }
 
     #[test]
@@ -2422,12 +2358,12 @@ mod tests {
         saved(&mut s, id, "/t/a.txt");
         assert!(!s.active_doc().dirty());
 
-        // Without any change the dot comes with the failure, also in the title.
+        // Without any change the dot comes with the failure.
         let save = update(&mut s, Message::SaveRequested);
         assert!(!s.active_doc().dirty());
         let fx = update(&mut s, write_failed(&save));
-        let title = "a.txt".to_string();
-        assert_eq!(fx, [Effect::SetTitle { title, dirty: true }]);
+        assert_eq!(fx, []);
+        assert!(s.active_doc().dirty());
         // Or the file is read again.
         load_again(&mut s, id, "ol");
         assert!(!s.active_doc().dirty());
@@ -2597,10 +2533,8 @@ mod tests {
             file_loaded(path(b"/old/caf\xe9.rs"), "fn main() {}", None),
         );
         assert_eq!(s.active_doc().language(), "Rust");
-        assert!(matches!(
-            &fx[..],
-            [Effect::SetTitle { title, .. }] if title == "caf\u{FFFD}.rs"
-        ));
+        assert_eq!(fx, []);
+        assert_eq!(s.active_doc().title(), "caf\u{FFFD}.rs");
 
         // And when it is saved under another name.
         let id = s.active_doc().id;
@@ -2762,10 +2696,7 @@ mod tests {
         let mut s = State::default();
         load(&mut s, "/t/mojibake.txt", "text"); // clean, has a path
         let fx = update(&mut s, Message::SetEncoding("Windows-1252".into()));
-        assert!(
-            matches!(fx.as_slice(), [Effect::SetTitle { .. }]),
-            "a convert only retitles, never reads the file: {fx:?}"
-        );
+        assert_eq!(fx, [], "a convert never reads the file");
         assert_eq!(s.active_doc().encoding, enc("Windows-1252"));
         assert!(
             s.active_doc().dirty(),
@@ -2783,10 +2714,7 @@ mod tests {
         // stays unsaved.
         assert_eq!(s.active_doc().encoding, enc("Windows-1252"));
         assert!(s.active_doc().dirty());
-        assert!(
-            matches!(fx.as_slice(), [Effect::SetTitle { .. }]),
-            "a convert only retitles, never reopens: {fx:?}"
-        );
+        assert_eq!(fx, [], "a convert never reopens");
         // The next save uses the new encoding.
         let save = update(&mut s, Message::SaveRequested);
         match write_file(&save) {
@@ -3265,13 +3193,7 @@ mod tests {
         let fx = update(&mut s, Message::TabCloseDiscard(9999));
         assert_eq!(s.docs.len(), 1); // nothing closed
         assert!(s.active_doc().dirty());
-        assert_eq!(
-            fx,
-            vec![Effect::SetTitle {
-                title: "Untitled".into(),
-                dirty: true,
-            }]
-        );
+        assert_eq!(fx, []);
     }
 
     #[test]
@@ -4086,7 +4008,7 @@ mod tests {
     fn replacing_the_only_match_reveals_the_replacement() {
         let mut s = State::default();
         // The file is freshly loaded and clean, so the replacement makes it
-        // unsaved, and a `SetTitle` comes along with the reveal.
+        // unsaved.
         load(&mut s, "/t/only.txt", "ab");
         assert!(!s.active_doc().dirty());
         find_for(&mut s, "ab");
@@ -4094,10 +4016,6 @@ mod tests {
         let fx = replace_next(&mut s);
         assert_eq!(s.active_doc().content(), "XYZ");
         assert!(s.active_doc().dirty(), "replacing dirties a clean doc");
-        assert!(fx.contains(&Effect::SetTitle {
-            title: "only.txt".into(),
-            dirty: true,
-        }));
         assert_eq!(s.find.current, None); // nothing left to find
         assert_eq!(reveal(&fx), Some((0, 3))); // falls back to the replacement
     }
@@ -4313,7 +4231,7 @@ mod tests {
     }
 
     #[test]
-    fn a_change_of_the_text_reaches_the_editor_the_title_and_the_search() {
+    fn a_change_of_the_text_reaches_the_editor_and_the_search() {
         use crate::textops::TextOp;
         /// The count, where the highlighted match starts and its number.
         type Readout = (usize, Option<usize>, usize);
@@ -4334,10 +4252,6 @@ mod tests {
             id,
             edit: edit_at(at, removed, inserted),
         };
-        let title = |dirty| Effect::SetTitle {
-            title: "a.txt".into(),
-            dirty,
-        };
         let reveal = |start, end| Effect::RevealRange { start, end };
         update(&mut s, Message::FindOpened);
         update(
@@ -4353,8 +4267,8 @@ mod tests {
             selection: (0, 0),
         };
 
-        // Replace: the text becomes unsaved, and then stays so.
-        let fx = [apply(1, "", "aa"), reveal(6, 7), title(true)];
+        // Replace.
+        let fx = [apply(1, "", "aa"), reveal(6, 7)];
         check(&mut s, replace((0, 1)), &fx, (4, Some(6), 4));
         let fx = [apply(7, "", "aa"), reveal(0, 1)];
         check(&mut s, replace((6, 7)), &fx, (6, Some(0), 1));
@@ -4368,13 +4282,13 @@ mod tests {
 
         // A text operation, from the saved text and then on the unsaved one.
         update(&mut s, find_next.clone());
-        let fx = [apply(0, "a b\na", "A B\nA"), reveal(0, 0), title(true)];
+        let fx = [apply(0, "a b\na", "A B\nA"), reveal(0, 0)];
         check(&mut s, uppercase, &fx, (0, None, 0));
         update(&mut s, Message::Undo);
 
         // Replace all.
         update(&mut s, find_next);
-        let fx = [apply(1, " b\n", "aa b\naa"), reveal(0, 0), title(true)];
+        let fx = [apply(1, " b\n", "aa b\naa"), reveal(0, 0)];
         check(
             &mut s,
             Message::ReplaceAll { selection: (0, 0) },
@@ -4384,7 +4298,7 @@ mod tests {
 
         // Typing. The editor has the text already.
         let typed = Message::Edited("a b\na".into());
-        check(&mut s, typed, &[title(false)], (2, None, 0));
+        check(&mut s, typed, &[], (2, None, 0));
     }
 
     #[test]
@@ -4891,13 +4805,7 @@ mod tests {
             1,
             "the untouched blank tab gives up its place"
         );
-        assert_eq!(
-            effects,
-            [Effect::SetTitle {
-                title: "THIRD-PARTY-LICENSES.txt".into(),
-                dirty: false
-            }]
-        );
+        assert_eq!(effects, []);
         let doc = s.active_doc();
         assert_eq!(doc.title(), "THIRD-PARTY-LICENSES.txt");
         assert_eq!(doc.content(), LICENCES);
@@ -5143,13 +5051,7 @@ mod tests {
         // (ADR-0271).
         assert_eq!(
             update(&mut s, Message::SaveRequested),
-            [
-                ask_to_overwrite(id, "a.txt"),
-                Effect::SetTitle {
-                    title: "a.txt".into(),
-                    dirty: true
-                }
-            ]
+            [ask_to_overwrite(id, "a.txt")]
         );
     }
 
@@ -5467,9 +5369,8 @@ mod tests {
         update(s, disk_changed(id, changed));
         assert!(s.active_doc().disk_status.is_announced());
         assert!(!s.active_doc().dirty(), "nothing was edited or answered");
-        let fx = update(s, Message::KeepMine { id });
-        let title = "a.txt".into();
-        assert_eq!(fx, [Effect::SetTitle { title, dirty: true }]);
+        assert_eq!(update(s, Message::KeepMine { id }), []);
+        assert!(s.active_doc().dirty());
         id
     }
 
@@ -5546,14 +5447,9 @@ mod tests {
             if !writes(&fx).is_empty() {
                 fx = update(&mut s, write_done(&fx));
             }
-            let title = "a.txt".into();
-            let title = Effect::SetTitle {
-                title,
-                dirty: false,
-            };
-            let mut expected = vec![title];
+            let mut expected = vec![];
             if what == "loaded again" {
-                expected.insert(0, Effect::TextReplaced { id });
+                expected.push(Effect::TextReplaced { id });
             }
             assert_eq!(fx, expected, "{what}");
             let doc = s.active_doc();
@@ -6564,7 +6460,7 @@ mod tests {
         assert_eq!(writes(&writes_slow), [("/t/b.txt", "slow")]);
         let nothing_more = |s: &mut State, message| {
             let fx = update(s, message);
-            assert_eq!(fx, title_effect(s));
+            assert_eq!(fx, []);
             assert!(s.closing_waits_for_save());
         };
         // A file picker is still open for the second tab.
@@ -6734,11 +6630,7 @@ mod tests {
         let mut s = State::default();
         load_lossy(&mut s, "/t/old.txt");
         let id = s.active_doc().id;
-        let title = Effect::SetTitle {
-            title: "old.txt".into(),
-            dirty: true,
-        };
-        let question = vec![ask_to_overwrite(id, "old.txt"), title];
+        let question = [ask_to_overwrite(id, "old.txt")];
         assert_eq!(update(&mut s, Message::SaveRequested), question);
         // Cancelled, so the next save asks again.
         abandon(&mut s, id);
@@ -6747,8 +6639,7 @@ mod tests {
         assert_eq!(written(&fx), [id]);
         // The write failed, so the bytes are still there.
         update(&mut s, write_failed(&fx));
-        // The tab has its "•" already now.
-        assert_eq!(update(&mut s, Message::SaveRequested), question[..1]);
+        assert_eq!(update(&mut s, Message::SaveRequested), question);
         update(&mut s, Message::OverwriteConfirmed { id, look: None });
         saved(&mut s, id, "/t/old.txt");
         // Now the file holds what the tab holds.
@@ -6846,7 +6737,7 @@ mod tests {
         assert_eq!(asked(&update(&mut s, Message::QuitSaveAll)), [a]);
         abandon(&mut s, b);
         let fx = saved(&mut s, a, "/t/a.txt");
-        assert_eq!(fx, title_effect(&s), "nothing asks again");
+        assert_eq!(fx, [], "nothing asks again");
 
         // After "Discard all", the changes in `b` do not matter.
         let first = type_and_save(&mut s, "one");
@@ -6915,14 +6806,10 @@ mod tests {
         load_with_meta(&mut s, "/t/a.txt", "mine", meta(1, 4));
         let (id, meta) = (s.active_doc().id, Ok(meta(2, 9)));
         update(&mut s, disk_changed(id, meta));
-        let title = |dirty| Effect::SetTitle {
-            title: "a.txt".into(),
-            dirty,
-        };
         let fx = update(&mut s, Message::SaveRequested);
-        assert!(fx.contains(&title(true)), "{fx:?}");
-        let fx = abandon(&mut s, id);
-        assert_eq!(fx, [title(false)]);
+        assert!(s.active_doc().dirty(), "{fx:?}");
+        assert_eq!(abandon(&mut s, id), []);
+        assert!(!s.active_doc().dirty());
     }
 
     #[test]
@@ -7527,7 +7414,7 @@ mod tests {
         update(&mut s, Message::TabSelected(0));
         let of_b = type_and_save(&mut s, "two");
         let fx = update(&mut s, write_done(&of_a));
-        assert_eq!(fx, title_effect(&s), "it does not ask about \"two\"");
+        assert_eq!(fx, [], "it does not ask about \"two\"");
         assert!(has_quit(&update(&mut s, write_done(&of_b))));
     }
 
@@ -7791,7 +7678,7 @@ mod tests {
                 look: None,
             },
         );
-        assert_eq!((fx, s.saves.len()), (title_effect(&s), 3));
+        assert_eq!((fx, s.saves.len()), (vec![], 3));
         assert!(
             s.saves
                 .iter()
@@ -7876,7 +7763,7 @@ mod tests {
         let id = s.active_doc().id;
         let save = update(&mut s, Message::SaveRequested);
         update(&mut s, Message::QuitRequested);
-        assert_eq!(close_tab(&mut s, 0), title_effect(&s));
+        assert_eq!(close_tab(&mut s, 0), []);
         assert_eq!(s.active_doc().id, id, "the tab waits too");
         assert!(!has_quit(&update(&mut s, write_failed(&save))));
         // A later save closes neither the tab nor the app.
@@ -7922,7 +7809,7 @@ mod tests {
             abandon(&mut s, id);
             update(&mut s, Message::TabSelected(1));
             update(&mut s, Message::Edited("other text".into()));
-            assert_eq!(saved(&mut s, other, "/t/other.txt"), title_effect(&s));
+            assert_eq!(saved(&mut s, other, "/t/other.txt"), []);
             assert_eq!(s.docs.len(), 2);
             // The old answer does not count for a new question.
             let later = if closes {
@@ -7955,7 +7842,7 @@ mod tests {
         let second = update(&mut s, write_failed(&first));
         assert_eq!((writes(&second).len(), asked(&second)), (1, vec![]));
         update(&mut s, write_failed(&second));
-        assert_eq!(saved(&mut s, a, "/t/a.txt"), title_effect(&s));
+        assert_eq!(saved(&mut s, a, "/t/a.txt"), []);
     }
 
     #[test]
@@ -9308,11 +9195,10 @@ mod tests {
             }
         }
 
-        /// Whatever messages come, the find bar and the title say afterwards what is true
-        /// for the active document. So a new command that changes the text cannot forget
-        /// them (#165, #263).
+        /// Whatever messages come, the find bar says afterwards what is true for the active
+        /// document. So a new command that changes the text cannot forget it (#165, #263).
         #[test]
-        fn the_find_bar_and_the_title_are_right_after_any_message(
+        fn the_find_bar_is_right_after_any_message(
             seq in prop::collection::vec(prop_oneof![
                 4 => arb_message(),
                 1 => r"[a-c \r\n]{0,12}".prop_map(Message::Edited),
@@ -9322,17 +9208,10 @@ mod tests {
             ], 0..80),
         ) {
             let mut s = State::default();
-            let mut shown = ("Untitled".to_string(), false);
             for m in seq {
                 let what = format!("{m:?}");
-                for effect in update(&mut s, m) {
-                    if let Effect::SetTitle { title, dirty } = effect {
-                        shown = (title, dirty);
-                    }
-                }
+                update(&mut s, m);
                 let (doc, find) = (s.active_doc(), &s.find);
-                let title = (doc.title().into_owned(), doc.dirty());
-                prop_assert_eq!(&shown, &title, "after {}", what);
                 if !find.open {
                     continue;
                 }
@@ -9548,17 +9427,9 @@ mod tests {
         saved(&mut s, id, "/t/a.txt");
         assert!(!s.active_doc().dirty());
 
-        let fx = text_op(&mut s, SORT_ASC);
+        text_op(&mut s, SORT_ASC);
         assert_eq!(s.active_doc().content(), "apple\nbanana\ncherry");
         assert!(s.active_doc().dirty());
-        // The window title gets its dirty marker too.
-        assert!(
-            fx.contains(&Effect::SetTitle {
-                title: "a.txt".into(),
-                dirty: true,
-            }),
-            "{fx:?}"
-        );
     }
 
     #[test]

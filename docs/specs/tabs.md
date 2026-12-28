@@ -120,6 +120,9 @@ belongs to its file, so switching away and back changes nothing.
   `tests::title_keeps_dirty_marker_and_app_name_across_updates`,
   `document::tests::a_name_that_is_not_utf_8_is_shown_with_a_replacement_character`,
   `app::tests::a_file_whose_name_is_not_utf_8_gets_its_language`.
+- The window title: `tests::title_keeps_dirty_marker_and_app_name_across_updates`,
+  `tests::starts_with_one_untitled_tab`, `tests::reverting_a_new_doc_to_empty_clears_the_dirty_dot`,
+  `tests::boot_opens_cli_files_one_tab_each_and_focuses_the_last`.
 - What a tab keeps: `tests::switching_tabs_swaps_the_editor_buffer`,
   `tests::switching_tabs_restores_the_caret`,
   `app::tests::language_override_is_per_tab_and_restored_on_switch`,

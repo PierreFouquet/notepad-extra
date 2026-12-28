@@ -900,7 +900,8 @@ pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
     let mut effects = apply(state, message);
     // Any message can end what quitting waits for (#313).
     effects.extend(go_on_quitting(state));
-    // The title follows `dirty()` also where only a question about overwriting changes it.
+    // The one place for the "•" in the title: a message that only changes `dirty()` sends no
+    // title of its own. It does where the tab or the name changes, which is not seen here.
     let told = effects.iter().rev().find_map(|effect| match effect {
         Effect::SetTitle { dirty, .. } => Some(*dirty),
         _ => None,
@@ -985,9 +986,10 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
         }
 
         Message::Edited(content) => {
-            let fx = apply_edit(state, content);
+            // The text comes from the editor, so its buffer needs no change.
+            state.docs[state.active].commit(content);
             resync_find_after_doc_change(state);
-            fx
+            vec![]
         }
 
         Message::Undo => undo_or_redo(state, Document::undo),
@@ -1812,20 +1814,6 @@ fn close_doc_at(state: &mut State, index: usize) {
     }
 }
 
-/// Make the editor's `new_content` the text of the active document, as one edit
-/// that can be undone. If this makes the document unsaved, or clean again because
-/// it is back at the saved text, the title effect is returned, so that the "•" in
-/// the window title and on the tab is right. The text came from the editor, so the
-/// editor's buffer needs no change.
-fn apply_edit(state: &mut State, new_content: String) -> Vec<Effect> {
-    let doc = &mut state.docs[state.active];
-    let was_dirty = doc.dirty();
-    if doc.commit(new_content) && was_dirty != doc.dirty() {
-        return title_effect(state);
-    }
-    vec![]
-}
-
 /// Undo or Redo, whichever `step` is. The caret goes to the end of what changed
 /// (ADR-0025, #94).
 fn undo_or_redo(state: &mut State, step: fn(&mut Document) -> Option<Edit>) -> Vec<Effect> {
@@ -1834,12 +1822,10 @@ fn undo_or_redo(state: &mut State, step: fn(&mut Document) -> Option<Edit>) -> V
     };
     let caret = edit.at + edit.inserted.len();
     resync_find_after_doc_change(state);
-    // The title is sent also if the "•" stays as it was.
-    rewrite_effects(state, Some(edit), true, (caret, caret))
+    rewrite_effects(state, Some(edit), (caret, caret))
 }
 
-/// [`apply_edit`] for a change that the core makes itself (a replacement or a
-/// text operation). `edit` is what turns the old text into `new_content`, or `None`
+/// Change the text of the active document for a replacement or a text operation. `edit` is what turns the old text into `new_content`, or `None`
 /// if they are equal. `reveal` is what [`rewrite_effects`] shows. The find bar is
 /// left to the caller.
 fn apply_rewrite(
@@ -1848,33 +1834,22 @@ fn apply_rewrite(
     edit: Option<Edit>,
     reveal: (usize, usize),
 ) -> Vec<Effect> {
-    let doc = &mut state.docs[state.active];
-    let was_dirty = doc.dirty();
     if let Some(edit) = &edit {
-        doc.commit_rewrite(new_content, edit.clone());
+        state.docs[state.active].commit_rewrite(new_content, edit.clone());
     }
-    let title = was_dirty != doc.dirty();
-    rewrite_effects(state, edit, title, reveal)
+    rewrite_effects(state, edit, reveal)
 }
 
 /// What the shell has to do after the core has changed the text of the active
 /// document by `edit`, in this order: make the same edit in the editor's buffer,
-/// which still holds the old text (#137), set the title if `title`, and then
-/// select `reveal`, whose offsets are in the new text. Without an `edit` it only
-/// selects.
-fn rewrite_effects(
-    state: &State,
-    edit: Option<Edit>,
-    title: bool,
-    (start, end): (usize, usize),
-) -> Vec<Effect> {
+/// which still holds the old text (#137), and then select `reveal`, whose offsets
+/// are in the new text. Without an `edit` it only selects. [`update`] sends the
+/// title.
+fn rewrite_effects(state: &State, edit: Option<Edit>, (start, end): (usize, usize)) -> Vec<Effect> {
     let mut fx = vec![];
     if let Some(edit) = edit {
         let id = state.active_doc().id;
         fx.push(Effect::ApplyEdit { id, edit });
-        if title {
-            fx.extend(title_effect(state));
-        }
     }
     fx.push(Effect::RevealRange { start, end });
     fx
@@ -4465,28 +4440,27 @@ mod tests {
         };
 
         // Replace: the text becomes unsaved, and then stays so.
-        let fx = [apply(1, "", "aa"), title(true), reveal(6, 7)];
+        let fx = [apply(1, "", "aa"), reveal(6, 7), title(true)];
         check(&mut s, replace((0, 1)), &fx, (4, Some(6), 4));
         let fx = [apply(7, "", "aa"), reveal(0, 1)];
         check(&mut s, replace((6, 7)), &fx, (6, Some(0), 1));
-        // Undo and Redo send the title also if the "•" stays.
-        let fx = [apply(7, "aa", ""), title(true), reveal(7, 7)];
+        let fx = [apply(7, "aa", ""), reveal(7, 7)];
         check(&mut s, Message::Undo, &fx, (4, None, 0));
         update(&mut s, find_next.clone());
-        let fx = [apply(7, "", "aa"), title(true), reveal(9, 9)];
+        let fx = [apply(7, "", "aa"), reveal(9, 9)];
         check(&mut s, Message::Redo, &fx, (6, None, 0));
         update(&mut s, Message::Undo);
         update(&mut s, Message::Undo);
 
         // A text operation, from the saved text and then on the unsaved one.
         update(&mut s, find_next.clone());
-        let fx = [apply(0, "a b\na", "A B\nA"), title(true), reveal(0, 0)];
+        let fx = [apply(0, "a b\na", "A B\nA"), reveal(0, 0), title(true)];
         check(&mut s, uppercase, &fx, (0, None, 0));
         update(&mut s, Message::Undo);
 
         // Replace all.
         update(&mut s, find_next);
-        let fx = [apply(1, " b\n", "aa b\naa"), title(true), reveal(0, 0)];
+        let fx = [apply(1, " b\n", "aa b\naa"), reveal(0, 0), title(true)];
         check(
             &mut s,
             Message::ReplaceAll { selection: (0, 0) },

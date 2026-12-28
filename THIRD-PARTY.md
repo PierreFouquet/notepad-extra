@@ -11,6 +11,10 @@ licences. Crates that only Windows or macOS needs are not on it (ADR-0265).
 [`scripts/license-audit.sh`](scripts/license-audit.sh) makes that list, and checks the licences of all
 crates, those for Windows and macOS too.
 
+The packages carry the licence texts of everything that is built into the app, in
+[packaging/THIRD-PARTY-LICENSES.txt](packaging/THIRD-PARTY-LICENSES.txt). The same script makes it, and
+takes the notice of iced from the end of this file.
+
 ## Code
 
 ### `crates/iced/src/text_editor.rs`: the `text_editor` widget of iced
@@ -21,8 +25,8 @@ crates, those for Windows and macOS too.
   as the licence asks, and the text is below.
 - **Our changes:** scrollbars (#34), line numbers, the band on the current line and matching brackets (#41),
   a selection that stays visible without focus (#33), and more. All of them are listed in
-  [crates/iced/VENDORED.md](crates/iced/VENDORED.md), with how to move to a newer iced. In the file most of
-  them are marked `// NOTEPAD-EXTRA(#NN)`.
+  [crates/iced/VENDORED.md](crates/iced/VENDORED.md), with how to move to a newer iced. In the file they are
+  marked `// NOTEPAD-EXTRA(#NN)`.
 - **With the GPL:** MIT code may be part of a GPL program. The parts by iced keep the MIT notice.
 
 ### `vendor/cosmic-text/`: cosmic-text 0.15.0 with eight fixes

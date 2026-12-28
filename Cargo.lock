@@ -1446,6 +1446,7 @@ dependencies = [
 name = "notepad-iced"
 version = "0.6.1"
 dependencies = [
+ "flate2",
  "iced",
  "iced_core",
  "iced_graphics",

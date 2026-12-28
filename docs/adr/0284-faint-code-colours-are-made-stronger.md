@@ -32,7 +32,9 @@ opaque and no longer 20 %.
 - Four other colours are below 3 to 1 and stay as they are, because nobody sees them: no built-in
   language uses three of them, and the fourth is only for the blanks of a line such as `- - -` in
   Markdown.
-- A test holds every colour of both themes that a built-in language can use, and the colour of all other
-  code. It fails if an update brings a theme with a new faint colour, or a language that uses one of the
-  four. Then that colour gets a stronger one in the list. Another test fails if a colour in the list is
-  gone from its theme.
+- A test holds every colour of both themes that a built-in language can use, except the one for those
+  blanks, and the colour of all other code. It fails if an update brings a new faint colour, or a
+  language that uses one of the three. Then that colour gets a stronger one in the list.
+- For the fourth, a test looks at such lines in Markdown and nowhere else. No test notices if an
+  update gives that colour to other text, for example to another language inside Markdown.
+- Another test fails if a colour in the list is gone from its theme.

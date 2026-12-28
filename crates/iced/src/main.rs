@@ -3898,6 +3898,7 @@ fn window_title(core: &core::State) -> String {
     format_title(&doc.title(), doc.dirty())
 }
 
+#[cfg(not(test))]
 async fn pick_open() -> Option<PathBuf> {
     rfd::AsyncFileDialog::new()
         .pick_file()
@@ -3913,8 +3914,13 @@ async fn pick_save() -> Option<PathBuf> {
         .map(|h| h.path().to_path_buf())
 }
 
-/// In a test no file picker opens on the screen. A test that plays one sends the
-/// [`Message::SavePicked`] itself.
+/// In a test no file picker opens on the screen. A test that plays one sends the message
+/// with its answer itself.
+#[cfg(test)]
+async fn pick_open() -> Option<PathBuf> {
+    None
+}
+
 #[cfg(test)]
 async fn pick_save() -> Option<PathBuf> {
     None
@@ -4107,33 +4113,43 @@ mod tests {
             })
     }
 
+    /// Do what `task` has in the background, as iced would. Returns the messages that it sends
+    /// back, and whether it closes the window.
+    pub(super) fn outcome(task: Task<Message>) -> (Vec<Message>, bool) {
+        use iced_test::futures::futures::executor::block_on_stream;
+        use iced_test::runtime::{Action, task::into_stream, window};
+        let (mut messages, mut closes) = (vec![], false);
+        for action in into_stream(task).into_iter().flat_map(block_on_stream) {
+            match action {
+                Action::Output(message) => messages.push(message),
+                Action::Window(window::Action::GetLatest(answer)) => {
+                    let _ = answer.send(Some(iced::window::Id::unique()));
+                }
+                Action::Window(window::Action::Close(_)) | Action::Exit => closes = true,
+                _ => {}
+            }
+        }
+        (messages, closes)
+    }
+
+    /// Take the result at `index` out of those that the app has not heard of yet. But what the
+    /// watch has seen comes in order.
+    pub(super) fn take_result(results: &mut Vec<Message>, index: usize) -> Message {
+        let is_look = |m: &Message| matches!(m, Message::DiskEvent { .. });
+        let first = results.iter().position(is_look);
+        let first = first.filter(|_| is_look(&results[index]));
+        results.remove(first.unwrap_or(index))
+    }
+
     /// Hands `message` to the shell and does everything that follows from it, as iced
     /// would: tasks are run, and what they send back goes to the shell too. Returns
     /// whether the app has ended. Like iced, it does nothing more after that.
     ///
     /// The files are really read and written. Do not use this for a message that opens
-    /// a file picker or a browser.
+    /// a browser.
     pub(super) fn update_and_finish(shell: &mut Shell, message: Message) -> bool {
-        use iced_test::futures::futures::executor::block_on_stream;
-        use iced_test::runtime::{Action, task, window};
-        let Some(actions) = task::into_stream(shell.update(message)) else {
-            return false;
-        };
-        for action in block_on_stream(actions) {
-            match action {
-                Action::Output(message) => {
-                    if update_and_finish(shell, message) {
-                        return true;
-                    }
-                }
-                Action::Window(window::Action::GetLatest(answer)) => {
-                    let _ = answer.send(Some(iced::window::Id::unique()));
-                }
-                Action::Window(window::Action::Close(_)) | Action::Exit => return true,
-                _ => {}
-            }
-        }
-        false
+        let (messages, closes) = outcome(shell.update(message));
+        closes || messages.into_iter().any(|m| update_and_finish(shell, m))
     }
 
     /// What the app gets when it reads a file with these `bytes`. The time of the file is
@@ -11870,13 +11886,7 @@ mod tests {
 
         /// The app hears of one of the results. What was seen of the file comes in order.
         fn hear(&mut self, index: usize) {
-            let is_look = |m: &Message| matches!(m, Message::DiskEvent { .. });
-            let first = self.results.iter().position(is_look);
-            let index = match first {
-                Some(first) if is_look(&self.results[index]) => first,
-                _ => index,
-            };
-            let result = self.results.remove(index);
+            let result = take_result(&mut self.results, index);
             self.send(result, false);
         }
 
@@ -12985,22 +12995,11 @@ mod tests {
             /// Do what the app has asked for. It hears of the result later. This test has no file
             /// picker (see `pickers`), so one must not be asked for.
             fn run(&mut self, task: Task<Message>) {
-                use iced_test::futures::futures::executor::block_on_stream;
-                use iced_test::runtime::{Action, task::into_stream, window};
-                for action in into_stream(task).into_iter().flat_map(block_on_stream) {
-                    match action {
-                        Action::Output(message) => {
-                            let picks = matches!(message, Message::SavePicked { .. });
-                            assert!(!picks, "a file picker was asked for");
-                            self.results.push(message);
-                        }
-                        Action::Window(window::Action::GetLatest(answer)) => {
-                            let _ = answer.send(Some(iced::window::Id::unique()));
-                        }
-                        Action::Window(window::Action::Close(_)) => self.has_quit = true,
-                        _ => {}
-                    }
-                }
+                let (messages, closes) = outcome(task);
+                let picks = |m: &Message| matches!(m, Message::SavePicked { .. });
+                assert!(!messages.iter().any(picks), "a file picker was asked for");
+                self.results.extend(messages);
+                self.has_quit |= closes;
             }
 
             /// One thing that the user, the drives or other programs do.
@@ -13206,10 +13205,12 @@ mod tests {
             /// What was in the files of another program when the question about overwriting
             /// for a tab came up.
             asked_about: HashMap<TabId, Vec<String>>,
-            /// What another program wrote and the user has agreed to overwrite: by "Overwrite",
-            /// or by picking the file, because the system's picker asks about that.
+            /// What another program wrote and the user has agreed to overwrite with "Overwrite".
             agreed: HashSet<String>,
-            picked: HashSet<PathBuf>,
+            /// Who may write over a file once, whatever is in it: the tab that has picked it,
+            /// because the system's picker asks about that, or that got "Overwrite".
+            picks: HashSet<(TabId, PathBuf)>,
+            overwrites: HashSet<TabId>,
         }
 
         impl World {
@@ -13229,7 +13230,8 @@ mod tests {
                     discarded_all: HashSet::new(),
                     asked_about: HashMap::new(),
                     agreed: HashSet::new(),
-                    picked: HashSet::new(),
+                    picks: HashSet::new(),
+                    overwrites: HashSet::new(),
                 }
             }
 
@@ -13278,6 +13280,7 @@ mod tests {
                     | Message::SaveAs => self.discarded_all.clear(),
                     Message::OverwriteChoiceMade { id, choice } => match choice {
                         OverwriteChoice::Overwrite => {
+                            self.overwrites.insert(*id);
                             self.discarded_all.clear();
                             let texts = self.asked_about.get(id).into_iter().flatten();
                             self.agreed.extend(texts.cloned());
@@ -13290,7 +13293,7 @@ mod tests {
                         path: Some(path),
                     } if is_open(&self.shell, *id) => {
                         self.discarded_all.clear();
-                        self.picked.insert(path.clone());
+                        self.picks.insert((*id, path.clone()));
                     }
                     // A text that was saved must not be lost with a tab that is closed during
                     // the save (ADR-0274).
@@ -13318,25 +13321,45 @@ mod tests {
                 };
                 let before = (tabs(&self.shell), self.results.len(), self.files());
                 self.record(&message);
-                let task = self.shell.update(message);
-                self.run(task);
+                let (messages, closes) = outcome(self.shell.update(message));
+                self.has_quit |= closes;
+                for message in messages {
+                    match message {
+                        // No picker opens in a test (see `pick_save`), so it is open from
+                        // now on, and answered by a step.
+                        Message::SavePicked { id, .. } => self.pickers.push(id),
+                        message => self.results.push(message),
+                    }
+                }
                 let files = self.files();
                 if too_late {
                     let after = (tabs(&self.shell), self.results.len(), files.clone());
                     prop_assert_eq!(&after, &before, "a tab that is closed: {}", sent);
                 }
-                for (path, text) in &before.2 {
-                    let is_agreed = self.picked.contains(path) || self.agreed.contains(text);
-                    let is_kept = files.get(path) == Some(text);
-                    let is_other = text.starts_with("other ");
-                    prop_assert!(
-                        is_kept || is_agreed || !is_other,
-                        "{text:?} is gone after {sent}"
-                    );
+                // What has been written takes nothing out of a file, unless somebody has said so.
+                for result in &self.results[before.1..] {
+                    let Message::Saved {
+                        id,
+                        path,
+                        result: Ok(_),
+                        ..
+                    } = result
+                    else {
+                        continue;
+                    };
+                    let is_picked = self.picks.remove(&(*id, path.clone()));
+                    let Some(old) = before.2.get(path) else {
+                        continue;
+                    };
+                    let new = &files[path];
+                    let is_gone = |p: &char| !new.contains(*p) && !self.undone.contains(p);
+                    let gone = Vec::from_iter(pieces(old).filter(is_gone));
+                    let is_agreed = is_picked || gone.is_empty() || self.overwrites.remove(id);
+                    prop_assert!(is_agreed, "{gone:?} is overwritten after {sent}");
+                    let is_other = old.starts_with("other ") && old != new;
+                    let is_agreed = is_picked || self.agreed.contains(old);
+                    prop_assert!(is_agreed || !is_other, "{old:?} is gone after {sent}");
                 }
-                // Picking a file is good for one write of it, which can also make it.
-                self.picked
-                    .retain(|path| files.get(path) == before.2.get(path));
                 for text in files.values() {
                     self.written.extend(pieces(text));
                 }
@@ -13354,6 +13377,9 @@ mod tests {
                     prop_assert!(waits || !doc.asks_to_overwrite(), "stuck after {sent}");
                 }
                 if self.has_quit {
+                    let is_saving = |m: &Message| matches!(m, Message::Saved { .. });
+                    let is_cut_off = self.results.iter().any(is_saving);
+                    prop_assert!(!is_cut_off, "the app quits during a save, last: {sent}");
                     let kept = [
                         &self.written,
                         &self.undone,
@@ -13365,25 +13391,6 @@ mod tests {
                     prop_assert!(lost.is_empty(), "{lost:?} is lost, last: {sent}");
                 }
                 Ok(())
-            }
-
-            /// Do what the app has asked for. It hears of the result later.
-            fn run(&mut self, task: Task<Message>) {
-                use iced_test::futures::futures::executor::block_on_stream;
-                use iced_test::runtime::{Action, task::into_stream, window};
-                for action in into_stream(task).into_iter().flat_map(block_on_stream) {
-                    match action {
-                        // No picker opens in a test (see `pick_save`), so it is open from now
-                        // on, and answered by a step.
-                        Action::Output(Message::SavePicked { id, .. }) => self.pickers.push(id),
-                        Action::Output(message) => self.results.push(message),
-                        Action::Window(window::Action::GetLatest(answer)) => {
-                            let _ = answer.send(Some(iced::window::Id::unique()));
-                        }
-                        Action::Window(window::Action::Close(_)) => self.has_quit = true,
-                        _ => {}
-                    }
-                }
             }
 
             fn step(&mut self, n: usize, step: Step) -> Result<(), TestCaseError> {
@@ -13431,39 +13438,35 @@ mod tests {
                         Message::SavePicked { id, path }
                     }
                     Step::Hear(which) if !self.results.is_empty() => {
-                        // What the watch has seen of the files comes in order.
-                        let is_look = |m: &Message| matches!(m, Message::DiskEvent { .. });
-                        let mut index = which % self.results.len();
-                        if is_look(&self.results[index]) {
-                            index = self.results.iter().position(is_look).expect("this one");
-                        }
-                        self.results.remove(index)
+                        let index = which % self.results.len();
+                        take_result(&mut self.results, index)
                     }
                     Step::OtherProgramWrites(file) => {
-                        // Left out: it writes while the app asks and has not looked at the
-                        // file for that question. A question that came up before the tab had a
-                        // file never gets that look, and then "Overwrite" writes over what has
-                        // come since.
+                        let path = self.dir.path().join(FILES[file]);
+                        // Left out, #609: it writes to another file while the app asks and has
+                        // not looked at a file for that question. A question that came up before
+                        // the tab had a file never gets that look, and then "Overwrite" writes
+                        // over what has come since.
                         let is_unseen = |question: &Question| match question {
-                            Question::Overwrite(save) => save.look.is_none(),
+                            Question::Overwrite(save) => {
+                                save.look.is_none() && save.path.as_ref() != Some(&path)
+                            }
                             _ => false,
                         };
-                        if self.shell.questions.iter().any(is_unseen) {
-                            return Ok(());
-                        }
-                        // A time of its own, however coarse the clock of the drive is.
-                        let time = std::time::Duration::from_secs(n as u64);
-                        let path = self.dir.path().join(FILES[file]);
-                        // Left out: it writes between a save and the news of that save. A save
-                        // that waits for the first one to a new file does not look at it, and
-                        // writes over what is there.
+                        // Left out, #608: it writes between a save and the news of that save. A
+                        // save that waits for the first one to a new file does not look at it,
+                        // and writes over what is there.
                         let is_saved = |message: &Message| match message {
                             Message::Saved { path: saved, .. } => *saved == path,
                             _ => false,
                         };
-                        if self.results.iter().any(is_saved) {
+                        if self.shell.questions.iter().any(is_unseen)
+                            || self.results.iter().any(is_saved)
+                        {
                             return Ok(());
                         }
+                        // A time of its own, however coarse the clock of the drive is.
+                        let time = std::time::Duration::from_secs(n as u64);
                         write_with_time(&path, &format!("other {n}"), std::time::UNIX_EPOCH + time);
                         return Ok(());
                     }
@@ -13531,19 +13534,19 @@ mod tests {
                 [both, vec![SelectTab(1), Save]].concat()
             };
             // Another program changes the file of a tab, and the app asks. It hears of the save
-            // and of the look at the file that follows it first.
-            let then = [Hear(0), Hear(0), OtherProgramWrites(1), Type, Save, Hear(0)];
-            let changed = [new_file(1).as_slice(), &then].concat();
+            // and of the look at the file that follows it first. Then the file changes again.
+            let heard = [Hear(0), Hear(0), OtherProgramWrites(1)];
+            let asked = [Type, Save, Hear(0)];
+            let changed = [&new_file(1)[..], &heard, &asked, &heard].concat();
+            // The user quits, gives everything up and types on before the app has closed.
+            let quits = [&new_file(1)[..], &[Type, Quit, Answer(1), Type]].concat();
             let start = prop_oneof![
                 Just(vec![]),
-                Just(two_saves(2)),
                 // The first save fails while the app asks.
                 Just([two_saves(2), vec![Hear(0)]].concat()),
                 Just(two_saves(1)),
-                Just(new_file(2).to_vec()),
-                Just(changed.clone()),
-                // The app has looked at the file for its question, and the file changes again.
-                Just([changed, vec![Hear(0), Hear(0), OtherProgramWrites(1)]].concat()),
+                Just(changed),
+                Just(quits),
             ];
             let steps = proptest::collection::vec(any_step(), 0..40);
             (start, steps).prop_map(|(start, steps)| [start, steps].concat())

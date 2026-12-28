@@ -140,10 +140,11 @@ impl From<io::Error> for NotSaved {
 ///
 /// The [`DiskMeta`] has the time of the file that was written, not of one that has taken its
 /// place since (#500). So a later look finds another time or size after such a change, unless the
-/// clock for the times has not moved on and the size is the same (ADR-0044). On Windows and on network drives that time can still change when the file
-/// is closed. Where the `bytes` went into the old file, a change that another program makes right
-/// after that can still have the time that is given here, on Windows also one during the wait for
-/// the drive. No system says whose it is.
+/// clock for the times has not moved on and the size is the same (ADR-0044). Where the `bytes`
+/// went into the old file, a change that another program makes right after that can still have the
+/// time that is given here, on Windows also one during the wait for the drive. No system says
+/// whose it is. On Windows and on network drives, that time can also change when the file is
+/// closed.
 pub fn write_file_bytes(
     path: &Path,
     bytes: &[u8],
@@ -194,13 +195,11 @@ fn write_into(
     file.write_all(bytes)?;
     // Before the wait, or what another program writes during it could pass for this save (#500).
     // Windows may set the time only with the wait.
-    let before_wait = time_of(file.metadata());
+    let mut modified = time_of(file.metadata());
     wait(&file)?;
-    let modified = if cfg!(windows) {
-        time_of(file.metadata())
-    } else {
-        before_wait
-    };
+    if cfg!(windows) {
+        modified = time_of(file.metadata());
+    }
     if is_new {
         for folder in path.canonicalize()?.ancestors().skip(1) {
             wait_for_folder(folder, &wait)?;
@@ -274,10 +273,9 @@ fn save_failed(e: io::Error) -> String {
 
 /// Put a new file with `bytes` in the place of the `expected` one at `path`. [`Swap::NotDone`]
 /// means that nothing has changed, because there is no file yet or because a new one would lose
-/// something.
-/// Then `bytes` have to be written into `path` itself (ADR-0236). After an error the file has the
-/// whole old text or the whole new one, and nothing may be written into it. `wait` returns when
-/// what was done to a file or a folder is on the disk.
+/// something. Then `bytes` have to be written into `path` itself (ADR-0236). After an error the
+/// file has the whole old text or the whole new one, and nothing may be written into it. `wait`
+/// returns when what was done to a file or a folder is on the disk.
 #[cfg(target_os = "linux")]
 fn swap_in(
     path: &Path,
@@ -602,8 +600,8 @@ fn is_ntfs_here(name: &str, marks: co::FILE_VOL, kind: co::DRIVE) -> bool {
     name == "NTFS" && has_journal && is_here
 }
 
-/// Always [`Swap::NotDone`]. On macOS a new file would lose tags and access rights, and the standard
-/// library does not show them (ADR-0236).
+/// Always [`Swap::NotDone`]. On macOS a new file would lose tags and access rights, and the
+/// standard library does not show them (ADR-0236).
 #[cfg(not(any(target_os = "linux", windows)))]
 fn swap_in(
     _: &Path,
@@ -939,6 +937,7 @@ mod tests {
             let disk = super::write_file_bytes(&path, text.as_bytes(), None).expect("save");
             let found = read_fingerprint(&path).expect("read");
             assert_eq!((disk.len, disk.hash), (found.len, found.hash));
+            assert!(disk.modified.is_some(), "{text}");
             // Windows can change the time when the file is closed.
             assert!(cfg!(windows) || disk.modified == found.modified, "{text}");
         }
@@ -946,6 +945,7 @@ mod tests {
         let disk = super::write_file_bytes(&path, b"in place", None).expect("save");
         let found = read_fingerprint(&path).expect("read");
         assert_eq!((disk.len, disk.hash), (found.len, found.hash));
+        assert!(disk.modified.is_some());
         assert!(cfg!(windows) || disk.modified == found.modified);
     }
 
@@ -965,12 +965,7 @@ mod tests {
         let dir = tempdir().expect("tempdir");
         let path = dir.path().join("a.txt");
         fs::write(&path, "old").expect("seed the file");
-        let wait = |file: &File| {
-            if file.metadata()?.is_file() {
-                another_program_writes(&path)?;
-            }
-            Ok(())
-        };
+        let wait = |_: &File| another_program_writes(&path);
         let time = write_into(&path, b"mine", wait).expect("save");
         assert_eq!(fs::read(&path).expect("read"), b"hers");
         assert!(time.is_some_and(|time| time != SystemTime::UNIX_EPOCH));

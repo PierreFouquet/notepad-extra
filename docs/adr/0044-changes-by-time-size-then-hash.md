@@ -37,8 +37,8 @@ the file is read and hashed, and only a different content is announced.
 - The time and the size come from the opened file, before its bytes are read. So a change during the read
   or after it has another time or size, and the next check reads the file again. Before, they were taken
   later, and a change in between that kept the size was never noticed (#384).
-- After a save, the time comes from the file that was written, while it is still open: from the new file
-  before it is swapped in, or else from the old one right after the text went into it, on Windows after the
+- After a save, the time comes from the file that was written: from the new file before it is swapped in, on
+  Windows once it is closed, or else from the old one right after the text went into it, on Windows after the
   wait for the drive. Before, the app asked by the path once the save was done, and a version that another
   program had written by then was taken for its own (#500). Where the text went into the old file, what
   another program writes into it before the time is asked for still has that time, and no system says whose

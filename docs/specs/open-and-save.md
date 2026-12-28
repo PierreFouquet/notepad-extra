@@ -363,6 +363,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   a test may not make drives. Nor an app that is ended in the middle of a save. The tests for Windows need NTFS
   where the temporary files are.
 - No test: on Windows, nobody else can read the new file while it is written.
+- No test: on Windows, a save takes the time of a new file after it is closed, and that of the old file after
+  the wait for the drive. On every system, the time is taken after the text was written, and not before.
 - Only if the user may make symbolic links, as on GitHub's machines: on Windows a link stays, and a save
   through a link to an extra stream leaves the file itself alone. Only for an administrator, as there: a file
   on a network drive is not replaced. Elsewhere these tests say that they see nothing, or too little.
@@ -395,4 +397,4 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #407 | On Linux, a save also swaps on FAT and exFAT. There it loses the hidden and the system attribute, and on exFAT the file gets the letters with which its name was typed (ADR-0264) | accepted |
 | #528 | On Linux, a save that swaps in a new file then waits until the swap is on the disk too, in the file and in its folder. So a power cut right after a save no longer brings the old text back. This takes 1 to 9 ms longer, on every type of drive (ADR-0264) | accepted |
 | #552 | On Linux, a save of a new file waits until its name is on the drive too, and the name of each folder above it. So a new file on a stick is no longer gone if the stick is pulled out right after the save (ADR-0264) | accepted |
-| #500 | After a save, the tab remembers the time of the file that the save wrote, taken while that file is still open, so a version that another program writes right after it is noticed | accepted |
+| #500 | After a save, the tab remembers the time of the file that the save wrote, and not of the one that is at its path by then. So a version that another program writes right after it is noticed, if the clock for the times has moved on (ADR-0044) | accepted |

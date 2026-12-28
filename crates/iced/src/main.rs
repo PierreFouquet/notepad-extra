@@ -4818,8 +4818,8 @@ mod tests {
         assert_eq!(shell.core.active_doc().language(), "Python");
     }
 
-    /// A pipe stands for a file that the save has not closed yet. It is far longer than a
-    /// pipe holds, so the save is still writing when another file takes its name.
+    /// A pipe stands for a file that the save has not closed yet. The text is far longer than a
+    /// pipe holds, so the save is still writing when another file takes the name of the pipe.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_save_remembers_the_time_of_what_it_wrote_and_not_of_the_file_now_at_its_path() {
@@ -4846,11 +4846,11 @@ mod tests {
         let text = "x".repeat(1 << 20);
         let utf8 = core::FileEncoding::from_label("UTF-8").expect("UTF-8");
         let done = write_document(7, path, text, core::EndOfLine::Lf, utf8, None);
-        reader.join().expect("the reader");
         let Message::Saved { result, .. } = done else {
             panic!("expected Saved, got {done:?}");
         };
         let disk = result.expect("saved");
+        reader.join().expect("the reader");
         assert!(disk.modified.is_some_and(|time| time != their_time));
         assert_eq!(disk.len, 1 << 20);
     }

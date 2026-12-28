@@ -159,6 +159,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `tests::find_and_text_operations_go_by_what_was_selected_with_clicks`,
   `app::tests::zero_width_matches_navigate_and_wrap`,
   `tests::next_and_prev_get_past_a_match_inside_a_two_byte_ending`,
+  `tests::prev_finds_the_match_before_the_caret_if_it_is_not_selected_any_more`,
   `app::tests::no_match_clears_current_and_navigation_is_empty`,
   `app::tests::clearing_query_resets_the_readout`, `find::tests::empty_pattern_is_a_named_error`,
   `app::tests::editing_refreshes_the_readout_while_the_bar_is_open`,

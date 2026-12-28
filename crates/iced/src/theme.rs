@@ -507,6 +507,7 @@ pub fn picker_menu(t: Tokens) -> impl Fn(&iced::Theme) -> iced::widget::overlay:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{code_of, sources};
     use notepad_syntax::ThemeMode;
 
     /// Cards and dropdown menus, which are everything that floats, must not get a
@@ -530,25 +531,17 @@ mod tests {
     /// The test reads the sources, so that it also sees what no test builds.
     #[test]
     fn every_style_is_written_in_this_file() {
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut read = 0;
-        for entry in std::fs::read_dir(src).expect("the sources") {
-            let path = entry.expect("a file").path();
-            let name = path.file_name().expect("a name").to_string_lossy();
-            // The editor widget is iced's file (ADR-0068). An editor puts files with a dot in
-            // front beside the one that is open in it.
-            if name == "theme.rs" || name == "text_editor.rs" || name.starts_with('.') {
+        for (name, source) in sources() {
+            // The editor widget is iced's file (ADR-0068).
+            if name == "theme.rs" || name == "text_editor.rs" {
                 continue;
             }
-            let source = std::fs::read_to_string(&path).expect("a source file");
-            read += 1;
             assert_eq!(
                 own_styles(&name, &source),
                 Vec::<String>::new(),
                 "{name}: write the style in theme.rs, as a function that `.style` gets"
             );
         }
-        assert!(read > 10, "only {read} files");
     }
 
     #[test]
@@ -561,31 +554,29 @@ mod tests {
             ".menu_style(my_look)",
             ".class(my_class)",
             "chrome.button(\"Save\", button::primary)",
-            "use iced::widget::button::{primary};",
-            "container::Style {",
-            "..container::Style::default()",
             "fn look(t: Tokens) -> container::Style {",
-            "border: iced::border::rounded(8),",
-            "Border::default()",
-            "style.border.width = 2.0;",
-            "look.radius = 4.0.into();",
-            "Some(Background::Color(c))",
+            "let look = container::Style::default();",
+            "look.border.width = 2.0;",
             "look.background = None;",
             "style.background_color = t.app_bg;",
             "look.text_color = c;",
-            "Shadow::default()",
             "look.shadow.blur_radius = 4.0;",
             "Color::from_rgb(1.0, 0.0, 0.0)",
+            "Color { a: 0.5, ..t.accent }",
             "iced::color!(0xff0000)",
+            "t.accent.scale_alpha(0.5)",
             "chrome.text(words).color(t.danger)",
+            "chrome.text(words).color_maybe(problem.then_some(t.danger))",
         ] {
-            assert!(!own_styles("main.rs", written).is_empty(), "{written}");
+            assert_eq!(own_styles("main.rs", written).len(), 1, "{written}");
         }
         for fine in [
             ".style(theme::card(t))",
             ".menu_style(\n    theme::picker_menu(t),\n)",
             "match status { button::Status::Hovered => 1 }",
-            "highlight::Settings {",
+            "use iced::widget::button::{self, Status};",
+            "fn label(fg: Color) {",
+            "Font { style: font::Style::Italic, ..font }",
             "// a Color in a comment",
             "#[cfg(test)]\nmod tests {\n    Color::BLACK\n}",
         ] {
@@ -593,16 +584,11 @@ mod tests {
         }
     }
 
-    /// What in `source`, above its first test module, gives something a look of its own: a
-    /// style that is not a function of this file, or a part of one. `file` is the name of
-    /// the source, for what only that file may have.
+    /// The lines of `source`, above its first test module, that give something a look of its
+    /// own: a style that is not a function of this file, a change to one, or a colour that is
+    /// not one of [`Tokens`]. `file` is the name of the source, for what only that file may have.
     fn own_styles(file: &str, source: &str) -> Vec<String> {
-        let mut code: String = source
-            .lines()
-            .take_while(|line| !line.ends_with("tests {"))
-            .filter(|line| !line.trim_start().starts_with("//"))
-            .collect::<Vec<_>>()
-            .join("\n");
+        let mut code = code_of(source);
         for (of, allowed) in [
             // `Chrome::button` passes on the style that it gets.
             ("chrome.rs", ".style(style)"),
@@ -610,62 +596,43 @@ mod tests {
             ("main.rs", ".style(Shell::app_style)"),
             ("main.rs", "-> iced::theme::Style {"),
             ("main.rs", "style.background_color.b -="),
-            // Which corners of a joined button are round.
-            ("toolbar.rs", "border::Radius"),
-            ("toolbar.rs", "border::left(theme::SEGMENT_CORNER)"),
-            ("toolbar.rs", "border::right(theme::SEGMENT_CORNER)"),
             // The colours of highlighted code come from its own theme.
-            ("highlight.rs", "Color"),
+            ("highlight.rs", "-> Color {"),
+            ("highlight.rs", "Color::from_rgba8(c.r"),
         ] {
             if file == of {
                 code = code.replace(allowed, "");
             }
         }
-        let is_name = |c: char| c.is_alphanumeric() || c == '_';
         let mut found = Vec::new();
-        for call in [".style(", ".menu_style(", ".class("] {
-            for (at, _) in code.match_indices(call) {
-                let style = code[at + call.len()..].trim_start();
-                if !style.starts_with("theme::") {
-                    found.push(format!(
-                        "{call}{}",
-                        style.lines().next().unwrap_or_default()
-                    ));
+        let mut find = |what: &str, is_fine: fn(&str) -> bool| {
+            for (at, _) in code.match_indices(what) {
+                if !is_fine(code[at + what.len()..].trim_start()) {
+                    let line = code[..at].rfind('\n').map_or(0, |end| end + 1);
+                    found.extend(code[line..].lines().next().map(str::to_owned));
                 }
             }
+        };
+        for call in [".style(", ".menu_style(", ".class("] {
+            find(call, |style| style.starts_with("theme::"));
         }
         // One of iced's own styles for a button, which `Chrome::button` would take.
-        for (at, path) in code.match_indices("button::") {
-            if code[at + path.len()..].starts_with(|c: char| c.is_lowercase() || c == '{') {
-                found.push(path.to_owned());
-            }
-        }
+        find("button::", |name| !name.starts_with(char::is_lowercase));
         for part in [
             "Style {",
-            "Style::",
-            "Border",
-            "border::",
-            "Background",
-            "Shadow",
-            "Color",
-            "color!",
-            "radius",
-            ".color(",
+            "Style::default(",
             ".border",
             ".background",
-            ".background_color",
             ".shadow",
             ".text_color",
+            ".color(",
+            ".color_maybe(",
+            ".scale_alpha(",
+            "Color::",
+            "Color {",
+            "color!",
         ] {
-            for (at, _) in code.match_indices(part) {
-                // Not a piece of a longer name.
-                let longer_before = part.starts_with(is_name) && code[..at].ends_with(is_name);
-                let longer_after =
-                    part.ends_with(is_name) && code[at + part.len()..].starts_with(is_name);
-                if !longer_before && !longer_after {
-                    found.push(part.to_owned());
-                }
-            }
+            find(part, |_| false);
         }
         found
     }

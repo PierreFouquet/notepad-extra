@@ -97,7 +97,7 @@ the fonts and the language. There is no menu bar.
   `ui_tests::a_right_click_on_a_dropdown_or_its_list_does_nothing`,
   `ui_tests::the_pointer_is_a_hand_over_an_open_list_and_an_arrow_beside_it`.
 - The text stays below an open list: `text_editor::tests::a_row_of_text_is_cut_off_at_the_edge_of_the_text_area`.
-- The list of tabs: `tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`.
+- The list of tabs: `tab_bar::tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`.
 - The right-click menu and the list of tabs: `ui_tests::a_click_beside_an_open_menu_only_closes_it`,
   `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,
   `ui_tests::the_wheel_does_not_scroll_the_text_beside_an_open_menu`,

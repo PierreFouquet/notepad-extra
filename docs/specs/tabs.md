@@ -116,7 +116,7 @@ belongs to its file, so switching away and back changes nothing.
   `app::tests::a_click_on_a_tab_and_another_file_do_not_keep_a_tab_that_waits_to_close`.
 - Names: `document::tests::title_is_the_basename_or_untitled`,
   `app::tests::title_is_the_basename_not_the_full_path`,
-  `tests::the_name_of_a_saved_tab_is_not_copied_and_an_unsaved_one_gets_a_dot`,
+  `tab_bar::tests::the_name_of_a_saved_tab_is_not_copied_and_an_unsaved_one_gets_a_dot`,
   `tests::title_keeps_dirty_marker_and_app_name_across_updates`,
   `document::tests::a_name_that_is_not_utf_8_is_shown_with_a_replacement_character`,
   `app::tests::a_file_whose_name_is_not_utf_8_gets_its_language`.
@@ -127,22 +127,22 @@ belongs to its file, so switching away and back changes nothing.
   `tests::switching_tabs_restores_the_caret`,
   `app::language_and_encoding::tests::language_override_is_per_tab_and_restored_on_switch`,
   `app::find_bar::tests::switching_tabs_makes_find_search_the_new_document`.
-- Closing: `ui_tests::clicking_the_close_button_in_a_tab_closes_a_clean_tab`,
+- Closing: `tab_bar::ui_tests::clicking_the_close_button_in_a_tab_closes_a_clean_tab`,
   `app::tests::closing_a_clean_tab_needs_no_confirmation`,
   `app::tests::closing_the_last_tab_leaves_a_new_blank_one`,
   `app::tests::closing_a_tab_left_of_the_active_one_keeps_the_same_tab_active`,
   `tests::closing_the_active_tab_keeps_the_caret_of_the_tab_that_stays`,
   `app::tests::a_second_close_of_the_same_tab_closes_nothing`,
   `keyboard::tests::a_double_click_on_the_close_button_of_a_tab_closes_one_tab`.
-- Tabs that do not fit: `tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`,
+- Tabs that do not fit: `tab_bar::tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`,
   `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,
   `ui_tests::a_click_beside_an_open_menu_only_closes_it`,
-  `ui_tests::the_wheel_scrolls_a_long_list_of_tabs`,
-  `ui_tests::closing_a_saved_tab_in_the_list_leaves_the_list_open`,
+  `tab_bar::ui_tests::the_wheel_scrolls_a_long_list_of_tabs`,
+  `tab_bar::ui_tests::closing_a_saved_tab_in_the_list_leaves_the_list_open`,
   `ui_tests::a_question_an_error_a_drag_or_a_resize_closes_an_open_menu`.
 - Many tabs: `stress::hundreds_of_opened_files_get_a_tab_each`.
 - A window of another size, and `▾ N more`:
-  `ui_tests::the_tabs_follow_the_size_of_the_window_and_more_lists_the_others`.
+  `tab_bar::ui_tests::the_tabs_follow_the_size_of_the_window_and_more_lists_the_others`.
 - No test: the tab on the right becomes active when the active tab in the middle closes.
 - No test: the system is asked for real paths only if a file has the same time and size as that of a
   tab, or if the file of a tab is known to have changed. Other capital letters are tested only on a disk
@@ -162,3 +162,4 @@ belongs to its file, so switching away and back changes nothing.
 | #199 | A file whose name is not valid UTF-8 is shown with its name and a replacement character, and gets its language | accepted |
 | #529 | A click on the `×` of a tab names its document, so a double-click on the strip in a busy app no longer closes the next tab too | accepted |
 | #595 | The window works out its title from the active tab itself, and the core no longer sends it. The title says the same as before | accepted |
+| #616 | The row of tabs and the menu of those that do not fit are in a file of their own, `crates/iced/src/tab_bar.rs`, with their tests. The app does the same as before | accepted |

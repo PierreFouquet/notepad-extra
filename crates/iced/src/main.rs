@@ -2458,8 +2458,9 @@ impl Shell {
     /// 1. **Remove** the buffers of closed tabs, so that they do not pile up, and the
     ///    questions whether to load their files again (#236) or to overwrite them (#313).
     /// 2. **Create** a buffer for each tab that has none, from its document's text: a
-    ///    new tab, an opened file, the first document. A tab that has a buffer keeps
-    ///    it, with its caret and scroll position, even when it becomes the active one.
+    ///    new tab, an opened file, the first document, or one whose buffer was dropped
+    ///    for [`Effect::TextReplaced`]. A tab that has a buffer keeps it, with its
+    ///    caret and scroll position, even when it becomes the active one.
     ///
     /// Undo, redo, replace and the text operations need no new buffer. They reach it as
     /// an exact edit ([`Shell::apply_edit_to_buffer`], #137). Neither does `Edited`,
@@ -2727,13 +2728,8 @@ impl Shell {
                 Task::future(async move { write.await.unwrap_or(failed) })
             }
             Effect::TextReplaced { id } => {
-                if let Some(doc) = self.core.docs.iter().find(|d| d.id == id) {
-                    // The old buffer goes first, so that a large file is not laid
-                    // out in memory twice at once (ADR-0048).
-                    self.editors.remove(&id);
-                    let content = text_editor::Content::with_text(doc.content());
-                    self.editors.insert(id, content);
-                }
+                self.editors.remove(&id);
+                self.sync_editor_cache();
                 Task::none()
             }
             Effect::ApplyEdit { id, edit } => {

@@ -59,8 +59,8 @@ the libraries in the app, and leads to the project's pages.
 
 ## Acceptance
 
-- The panel: `app::tests::about_panel_opens_and_closes_without_side_effects`,
-  `app::tests::about_panel_does_not_disturb_the_buffer`, `tests::about_button_toggles_the_panel`,
+- The panel: `app::about::tests::about_panel_opens_and_closes_without_side_effects`,
+  `app::about::tests::about_panel_does_not_disturb_the_buffer`, `tests::about_button_toggles_the_panel`,
   `ui_tests::clicking_about_opens_the_centred_modal`,
   `tests::escape_dismisses_about_then_find_then_is_inert`,
   `ui_tests::a_click_on_the_about_panel_leaves_it_open`.
@@ -85,8 +85,8 @@ the libraries in the app, and leads to the project's pages.
 - A click outside the panel: `keyboard::tests::a_click_beside_the_about_panel_only_closes_it`.
 - The version: `tests::about_version_is_resolved_from_the_workspace_version`,
   `packaging::shipped_metadata_matches_the_crate_version`.
-- The links: `app::tests::open_url_emits_an_effect_only_for_a_safe_https_link`,
-  `app::tests::open_url_drops_unsafe_links_in_the_core`, `io::tests::safe_url_accepts_https_only`,
+- The links: `app::about::tests::open_url_emits_an_effect_only_for_a_safe_https_link`,
+  `app::about::tests::open_url_drops_unsafe_links_in_the_core`, `io::tests::safe_url_accepts_https_only`,
   `io::tests::opener_argv_builds_a_command_for_safe_https`,
   `io::tests::open_external_refuses_unsafe_urls_without_spawning`,
   `tests::only_a_safe_link_starts_a_task_and_none_changes_the_document`.

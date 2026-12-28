@@ -212,8 +212,9 @@ scripts. It fails when:
 - two ADRs share a number, or a file's number and heading differ
 - a status is not one of the allowed words
 - a persona in the tables above has no file, or a persona file is in no table
-- a file named under `Governs`, or a test named under `Acceptance`, does not exist, or the test is
-  not in the module that its path names
+- a file named under `Governs`, or a test named under `Acceptance`, does not exist. A test is named by
+  its name alone or by the path that `cargo test` prints, so `tests::` means `main.rs` or `lib.rs`. For
+  a test in `tests/stress.rs` the path starts with `stress::`
 - a colour or style function in `theme.rs` is missing from `docs/design/app.md`, or the other way round
 - an ADR, spec or persona file is empty
 - `docs/adr/README.md` or `docs/specs/README.md` is out of date (`--write` regenerates both)
@@ -243,4 +244,4 @@ Reviewers check that.
 | #265 | A comment on a public item in the core or the syntax crate says what the caller can rely on, not how it works inside (`docs/design/code.md`, "Comments"). What a reader of the body needs moves inside it. Only comments change. No test: as for #206, reviewers check comments | accepted |
 | #157 | All wording is simple, clear and sounds human | accepted |
 | #303 | Write the simplest code that does the whole job, and make it fast. The performance reviewer looks at every change to Rust code or to a dependency | accepted |
-| #626 | The check compares the whole path of a test named under `Acceptance`, and not only its last part, so a path to the wrong module is reported. As before, a path may leave out parts at its front. The `--self-test` gives it a right name with a wrong module. The maintainer asked for section 13 of #302 on 27 December 2026 | accepted |
+| #626 | The check compares the whole path of a test named under `Acceptance`, and not only its last part. A test is named by its name alone or by the path that `cargo test` prints, so a path that starts with `tests::` or `ui_tests::` means `main.rs` or `lib.rs`. Parts at the front of a path may no longer be left out, because then `tests::x` would also fit a test that has moved into another file. The `--self-test` gives it a right name with a wrong path | proposed |

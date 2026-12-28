@@ -125,4 +125,5 @@ A change has every kind that applies to it (ADR-0103):
 | #593 | The test for the guess in a large file times the small and the large text in turns, so that a computer that gets busier in the middle does not make it fail | accepted |
 | #260 | One part of the issue: the tests of the packages are in a file of their own, `crates/iced/src/packaging.rs`, not in `main.rs`. They check the same. The other parts of the issue come later | accepted |
 | #632 | A test notices if the message of one setting changes another one too, and another test does the same for the language and the encoding of a tab. The app does the same as before | accepted |
+| #636 | An ordinary test reaches the line for a failed save that nothing has asked for. Until now only random tests did (ADR-0105). The app does the same as before | accepted |
 | #600 | A second random test of the shell, next to the one about other programs, saves new tabs through a file picker that is answered late, also after its tab is closed, with saves that fail while the app asks about overwriting. No file picker opens in it. With the fix of #558 taken out, it fails | accepted |

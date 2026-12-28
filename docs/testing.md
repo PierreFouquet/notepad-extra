@@ -135,7 +135,12 @@ The shell draws the state and carries out the effects (ADR-0004). Its tests open
   example, typing marks the file as changed, and a file that cannot be read gives an error and leaves
   the tabs alone. What `update` returns is a task that nobody runs in a test. Where it matters, send the
   message with `update_and_finish`. It runs the task as iced would, so the test can look at the file
-  that was written, or see that the window closes (#267).
+  that was written, or see that the window closes (#267). Three random tests there save real files in
+  a temporary folder while another program changes them: `no_content_of_another_program_is_lost_in_any_order`
+  with one open file, `every_question_gets_its_turn` with three, and
+  `no_text_is_lost_with_new_tabs_and_late_file_pickers` with new tabs that are saved (#600). No test opens
+  a file picker: in a test it picks nothing, and a test that plays one sends the message with its answer
+  itself.
 - **`mod ui_tests`** uses the `Simulator` of [`iced_test`] (#70, ADR-0108). It builds the real widgets,
   finds one by its visible text, clicks it or types into it, and passes the messages on to
   `Shell::update`. So a test fails if a button is missing or does the wrong thing. A click on **New**

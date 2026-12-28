@@ -1,7 +1,7 @@
 //! Tests of the packages: of the manifest, the files in `packaging/`, the installer, the
 //! workflows, the README and the floors file, and of what the `packaging/smoke-*` scripts
 //! look for. A test of what the app does stays with the code it tests, also when it reads
-//! one of these files, such as the one in `main.rs` that looks for every shortcut in the
+//! one of these files, such as the one in `shortcuts.rs` that looks for every shortcut in the
 //! man page.
 
 /// The top folder of the repository.
@@ -387,7 +387,8 @@ fn a_workflow_that_runs_on_pull_requests_has_no_schedule() {
 
 /// What users download has to come from the machines on which pull requests test the
 /// packages (#275, ADR-0182). For each system this compares every machine that the two
-/// build jobs name, and their time limits.
+/// build jobs name, and their time limits. No job of the two workflows may run on a Mac or a
+/// Windows whose name GitHub moves by itself (#564, ADR-0282).
 #[test]
 fn both_workflows_build_on_the_same_machines() {
     let workflows = repository().join(".github/workflows");
@@ -406,7 +407,7 @@ fn both_workflows_build_on_the_same_machines() {
             if let Some(minutes) = line.strip_prefix("    timeout-minutes:") {
                 time_limit = Some(minutes.trim().to_owned());
             }
-            // A machine is named like `ubuntu-22.04-arm` or `macos-latest`.
+            // A machine is named like `ubuntu-22.04-arm` or `macos-26`.
             for word in line.split(|c: char| !(c.is_ascii_alphanumeric() || ".-".contains(c))) {
                 let named = ["ubuntu-", "windows-", "macos-"]
                     .iter()
@@ -424,6 +425,15 @@ fn both_workflows_build_on_the_same_machines() {
         assert!(time_limit.is_some(), "{file}, {job}: no time limit");
         (machines, time_limit)
     };
+    for file in ["release.yml", "packaging.yml"] {
+        let yaml = without_comments(&std::fs::read_to_string(workflows.join(file)).unwrap());
+        for moving in ["macos-latest", "windows-latest"] {
+            assert!(
+                !yaml.to_lowercase().contains(moving), // GitHub ignores the case
+                "{file}: GitHub moves {moving} to another system by itself"
+            );
+        }
+    }
     for (released, tested) in [
         ("publish-linux", "linux-build"),
         ("publish-macos", "macos-build"),

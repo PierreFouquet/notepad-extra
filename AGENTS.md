@@ -38,8 +38,9 @@ render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
 3. Tests run before you submit and MUST pass. Every test is a real test: it fails
    if the behaviour it names regresses (§2 rule 5).
 4. CI MUST be green before a PR merges. A red run is fixed and pushed; never
-   skipped, disabled, quarantined or retried away. One exception: a package check that
-   failed only because of a server outside may be started again once, as §2 rule 6 says.
+   skipped, disabled, quarantined or retried away. Two exceptions, together once for a run, as
+   §2 rule 6 says: a package check that failed only because of a server outside, and a job
+   that froze on a Mac.
 5. The app is fully offline (no runtime network, ever; ADR-0001), pure Rust (no C
    dependencies, syntect on fancy-regex; ADR-0002), and `#![forbid(unsafe_code)]` in
    the core.
@@ -93,12 +94,18 @@ render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
    `main`, say so in the PR instead of retrying. A job that GitHub cancelled because
    it had no machine for it never ran, so starting it again is not a retry:
    `restart-unstarted.yml` does that by itself for the newest run of a branch (ADR-0111).
-   A package check (`packaging.yml`) that still fails after its three tries for the
-   image or the install, only because a server outside failed, may be started again
-   without asking, once for a run (ADR-0240). Its log has to show that: a download that
-   broke off, a 5xx answer, a mirror that lacks files its own index names. Use "Re-run
-   failed jobs", and only if every other red check of the run failed for the same reason
-   or never had a machine. Say so on the PR.
+   Two other kinds of red job may be started again without asking, once for a run
+   (ADR-0281):
+   - A package check (`packaging.yml`) that still fails after its three tries for the
+     image or an install, only because a server outside failed. Its log has to show that:
+     a download that broke off or was stopped at its time limit, a 5xx answer, a mirror
+     that lacks files its own index names.
+   - A job on a Mac that froze. All three have to hold: the job's time limit stopped it,
+     the step it was in takes a small part of that time in other runs, and GitHub has no
+     log of the job (its log answers 404). With a log, it is a hang or a slow test of ours.
+
+   Use "Re-run failed jobs", and only if every other red check of the run is of one of
+   these two kinds or never had a machine. Say so on the PR.
 7. **Review the change before its PR.** Two full reviews, then a review of each
    part of the change on its own, fixing what each round finds before the next
    (see "Reviews" below).
@@ -272,7 +279,7 @@ n is the length of the document.
 | `line_start`, `offset_at` and `line_col_of` are O(1) or O(log n), give the same as the slow helpers in `find`, and never panic. | `document.rs` | `indexed_position_maths_agree_with_the_pure_helpers` |
 | `dirty()` is exact: the text is, byte for byte, the saved one or not (ADR-0019). It is worked out only when the text changes or a save is done, by comparing the length and then the bytes. A copy of the saved text exists only while the two differ. The first edit moves the old text into it, undo and redo from a saved state clone it once, and an edit back to the saved text drops it (#140, ADR-0020). If the text was edited during a save, the written text becomes that copy when the save is done (#163). While unsaved changes are being written, and after a save that failed, the flag is set whatever the text is, because nobody knows what is in the file (#353), and so it is while the app asks about overwriting a file with the text (#575). | `document.rs` | `only_the_very_same_text_counts_as_saved`, `app::tests::reverting_to_the_saved_baseline_clears_the_dirty_marker`, `a_clean_document_holds_no_baseline_copy_and_the_first_edit_moves_one_in`, `undo_or_redo_from_a_clean_document_copies_the_text_it_leaves`, `a_save_moves_the_written_text_in_if_the_document_has_changed_since`, `app::tests::a_tab_that_was_changed_during_its_save_is_unsaved_whatever_its_text_is`, `app::tests::after_a_save_that_failed_no_text_counts_as_saved`, `incremental_splices_match_a_full_recount`, `app::tests::cached_totals_match_a_recount_after_every_rewrite_path`. Cost pins: `stress::undo_and_redo_between_unsaved_states_copy_nothing` (10,000 steps, each in under a quarter of the time a copy takes on the same machine: about 3 µs instead of 120 µs at 5.4 MB in a debug build), `stress::status_and_dirty_on_a_200k_line_document_cost_nothing_per_frame` (100,000 calls; comparing the texts each time took 73 s, the limit is 5 s) |
 | The values for the status bar and the brackets (`Shell::readouts`) are worked out once per `Shell::update`, and `view` only reads them. Messages that cannot change them are left out: `EditorCursorMoved` and `WindowResized`, which do not redraw the window either, and the scroll messages (`ScrollNudge`, `ScrollSettle`, the widget's `Scroll` action), which do. | `main.rs` | `pointer_tracking_and_resizes_do_not_recompute_the_readouts`, `readouts_follow_caret_moves_edits_and_undo`, `readouts_follow_a_tab_switch`, `readouts_follow_a_find_reveal`, `readouts_follow_language_and_encoding_changes` |
-| The two `iced::Theme`s are built once (`app_theme`). After that, only an `Arc` is cloned. | `main.rs` | `the_iced_theme_is_built_once_per_mode_and_shared_across_frames` |
+| The two `iced::Theme`s are built once (`Tokens::iced_theme`). After that, only an `Arc` is cloned. | `theme.rs`, `main.rs` | `the_iced_theme_is_built_once_per_mode_and_shared_across_frames` |
 | `view` works out which tabs fit once. It borrows the names, and only a changed tab's name with the "•", or a name that is not UTF-8, is a new string. | `main.rs` | `tab_names_borrow_clean_titles_and_allocate_only_the_dirty_marker` |
 | On each message, `sync_editor_cache` only checks that every document has its buffer (`Buffers::sync`). It removes or creates buffers only when that is not so. After a reload or a reopen the core names the tab (`Effect::TextReplaced`), and its buffer is dropped and created again. The list of watched files is made again only when a tab's path changes. | `main.rs`, `buffers.rs` | `syncing_says_whether_anything_was_to_be_done`, `the_editor_cache_reconciles_whenever_its_keys_drift_from_the_docs`, `the_watched_set_is_shared_until_a_tab_changes_it`, `buffer_sync::every_tabs_buffer_holds_its_documents_text` (reloads, random tabs) |
 | `highlight::Settings.syntax` is a `&'static str`, so the widget can copy and compare the `Settings` on every frame. | `highlight.rs` | the type `Settings` is `Copy`; `theme_mode_changes_the_palette` |
@@ -420,9 +427,9 @@ installs `dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A
 clippy or coverage pass on an older toolchain is not evidence (ADR-0206). Never add
 a `schedule` trigger to a workflow that gates PRs; scheduled work gets its own
 workflow file (ADR-0109).
-On macOS, install a newer bash and GNU sed first (`brew install bash gnu-sed`, and put the
-`gnubin` folder that brew names into `PATH`): some of the scripts need bash 4.4, and macOS
-has 3.2. A clone made on Windows before #308 keeps CRLF line endings, and some checks fail
+On macOS, install a newer bash, GNU sed and coreutils first
+(`brew install bash gnu-sed coreutils`, and put the `gnubin` folders that brew names into
+`PATH`): some of the scripts need bash 4.4, and macOS has 3.2. A clone made on Windows before #308 keeps CRLF line endings, and some checks fail
 there. Commit your changes, then run `git rm -rq --cached . && git reset --hard` once.
 
 ```bash
@@ -450,7 +457,7 @@ bash scripts/editor-marks.sh                  # each difference of the editor wi
 bash scripts/editor-marks.sh --self-test      # that script's own test, offline
 bash scripts/os-floors.sh --self-test         # the floor check's own tests, offline (needs jq)
 bash packaging/smoke-matrix.sh --self-test    # every supported system leads to its CI jobs (needs jq)
-bash packaging/try-again.sh --self-test       # a system's image and the installs in it are tried three times
+bash packaging/try-again.sh --self-test       # images and installs have three tries, each with a time limit
 bash scripts/restart-unstarted-jobs.sh --self-test   # which runs restart-unstarted.yml may restart (needs jq)
 bash scripts/planning-docs.sh --check         # decision pointers, statuses, personas, design list and indexes (--write regenerates the indexes)
 bash scripts/planning-docs.sh --self-test     # that check's own tests, offline

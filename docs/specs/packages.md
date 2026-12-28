@@ -76,7 +76,8 @@ GitHub in the [spec for releases](releases.md).
   version, and uninstalled.
 - A failed AppImage does not hide the result of the `.deb` and `.rpm` (ADR-0090).
 - The download of a system's image and the install are each tried up to three times, because their
-  servers can fail for a moment. The test itself is never tried again (ADR-0240).
+  servers can fail for a moment. A try that hangs is stopped at a time limit. The test itself is
+  never tried again (ADR-0281).
 
 ## Out of scope
 
@@ -105,7 +106,7 @@ GitHub in the [spec for releases](releases.md).
   `every_package_carries_the_licences`, `shipped_metadata_matches_the_crate_version`.
 - The licence texts of other people's code: `every_package_carries_the_licences`, and the
   `smoke-*` scripts compare the file in the package with the one in the repository.
-- The man page: `tests::the_man_page_names_every_shortcut`.
+- The man page: `shortcuts::tests::the_man_page_names_every_shortcut`.
 - Tools: `the_packaging_tools_are_installed_at_their_pinned_versions`.
 - C runtime on Windows: `the_windows_exe_carries_its_own_c_runtime`.
 - Name and icon of the window: `window_settings_carry_the_desktop_entry_app_id`,
@@ -126,3 +127,5 @@ GitHub in the [spec for releases](releases.md).
 | #276 | The two Linux package tests take the window title, the pattern for a crash and the filter for Wayland lines from one file that both read, and a test fails if one of the four package tests no longer looks for what the app writes | accepted |
 | #205 | The test of the `.dmg` mounts and unmounts the image with `diskutil`, because macOS 27 deprecates `hdiutil` | accepted |
 | #591 | A failed Linux package test also prints the lines of the Wayland protocol, which say how far the app got | accepted |
+| #559 | A download or an install in a package test that hangs is stopped after some minutes and counts as a failed try, on every Linux system ("Yes"). A try may take 20 minutes, for the image and for an install, and 5 in the checks with a desktop | accepted |
+| #564 | The `.dmg` for Apple's own chips is built on `macos-26`, and every package is built on a machine named by its version. A test fails if a build job, or any Mac or Windows job in `packaging.yml` or `release.yml`, is on a name that can move by itself | accepted |

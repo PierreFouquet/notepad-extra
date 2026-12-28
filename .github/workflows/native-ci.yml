@@ -56,7 +56,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-26-intel, windows-latest, windows-11-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: ${{ startsWith(matrix.os, 'ubuntu') && 70 || 45 }} # apt's tries: ADR-0281
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -69,11 +69,10 @@ jobs:
       - name: install virtual display + runtime libs (Linux)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
           # The X11 and xkbcommon libraries winit dlopens that the runner may lack
           # (the README's list), then the virtual displays and the tools that look for
           # the window and into it.
-          sudo apt-get install -y --no-install-recommends \
+          sudo bash packaging/apt-install.sh \
             libx11-xcb1 libxkbcommon0 libxkbcommon-x11-0 \
             xvfb weston x11-utils x11-apps
       - name: rustfmt

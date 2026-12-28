@@ -800,7 +800,7 @@ struct LargeFileScan {
 struct PendingOverwrite {
     id: TabId,
     title: String,
-    /// The file that the question is about.
+    /// The file that the question is about, and that "Overwrite" writes.
     path: PathBuf,
     /// What the file at `path` looked like when the question came up, once the app has seen
     /// it. The answer is only about that version (ADR-0271).
@@ -1550,11 +1550,13 @@ impl Shell {
             // (#207). A click may come after the bar has moved on to another file, and
             // then it counts for nothing (ADR-0007).
             Message::OverwriteChoiceMade { id, choice } => {
-                let Some(PendingOverwrite { look, .. }) = self.take_overwrite(id) else {
+                let Some(PendingOverwrite { path, look, .. }) = self.take_overwrite(id) else {
                     return Task::none();
                 };
                 let answer = match choice {
-                    OverwriteChoice::Overwrite => core::Message::OverwriteConfirmed { id, look },
+                    OverwriteChoice::Overwrite => {
+                        core::Message::OverwriteConfirmed { id, path, look }
+                    }
                     OverwriteChoice::SaveAs => core::Message::SaveAsRequested { id },
                     OverwriteChoice::Cancel => core::Message::SaveAbandoned {
                         id,
@@ -3320,7 +3322,9 @@ impl Shell {
         let t = self.tokens();
         let id = pending.id;
         // Read when the bar is drawn, because the file can also change while it is open.
+        // What the tab knows is about its own file, which can be another one (#538).
         let doc = self.core.docs.iter().find(|doc| doc.id == id);
+        let doc = doc.filter(|doc| doc.path.as_ref() == Some(&pending.path));
         let name = format!("\u{201c}{}\u{201d}", pending.title);
         let prompt = match doc {
             Some(doc) if doc.lossy() && !doc.disk_status.save_asks() => {
@@ -3352,8 +3356,9 @@ impl Shell {
         )
         .padding(10)
         .style(theme::card(t));
-        // What the words depend on.
+        // What the words depend on. The path is the file that "Overwrite" writes.
         let says = doc.map(|doc| (doc.lossy(), doc.disk_status.save_asks()));
+        let says = (&pending.path, says);
         pause((id, says), bar)
     }
 
@@ -10521,6 +10526,29 @@ mod tests {
         assert_eq!(overwrite_question(&shell), Some(id));
         written(&mut shell, id);
         assert_eq!(overwrite_question(&shell), None);
+    }
+
+    #[test]
+    fn the_bar_speaks_of_the_file_that_overwrite_writes() {
+        // The tab's own file has bytes that could not be read, and the question is about
+        // the one that it is on its way to (#538).
+        let (mut shell, _) = Shell::new();
+        let id = open_unreadable(&mut shell, "/tmp/old.txt");
+        let pick = |shell: &mut Shell, id, path: &str| {
+            let path = Some(PathBuf::from(path));
+            let _ = shell.update(Message::SavePicked { id, path });
+        };
+        pick(&mut shell, id, "/tmp/new.txt");
+        let _ = shell.update(Message::Core(core::Message::NewTab));
+        let _ = shell.update(Message::Edit(paste("second")));
+        let other = shell.core.active_doc().id;
+        pick(&mut shell, other, "/tmp/new.txt");
+        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        assert!(shows(
+            &shell,
+            "\u{201c}new.txt\u{201d} changed on disk since you opened it. Overwrite it?"
+        ));
     }
 
     #[test]

@@ -334,6 +334,12 @@ impl State {
             .position(|d| d.path.as_deref() == Some(path))
     }
 
+    /// The file that a save of `doc` goes to, and that a question about overwriting is about.
+    /// While "Save As" is on its way, that is the new one.
+    pub fn file_of<'a>(&'a self, doc: &'a Document) -> Option<&'a PathBuf> {
+        self.saving_to(doc.id).or(doc.path.as_ref())
+    }
+
     fn doc_mut(&mut self, id: TabId) -> Option<&mut Document> {
         self.docs.iter_mut().find(|d| d.id == id)
     }
@@ -1380,7 +1386,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             let Some(doc) = state.docs.iter().find(|d| d.id == id) else {
                 return vec![];
             };
-            let Some(path) = file_of(state, doc).cloned() else {
+            let Some(path) = state.file_of(doc).cloned() else {
                 // Its "Save As" has failed since the question came up, so there is no file
                 // to overwrite. The user still wants the text saved (#558).
                 return Vec::from_iter(save(state, id));
@@ -1475,7 +1481,7 @@ fn save(state: &mut State, id: TabId) -> Option<Effect> {
     if needs_an_answer(state, doc) {
         return confirm_overwrite(state, id);
     }
-    match file_of(state, doc).cloned() {
+    match state.file_of(doc).cloned() {
         Some(path) => {
             let expected = doc.expected(&path);
             write(state, id, path, true, expected)
@@ -1484,18 +1490,13 @@ fn save(state: &mut State, id: TabId) -> Option<Effect> {
     }
 }
 
-/// The file of `doc`. While "Save As" is on its way, that is the new one.
-fn file_of<'a>(state: &'a State, doc: &'a Document) -> Option<&'a PathBuf> {
-    state.saving_to(doc.id).or(doc.path.as_ref())
-}
-
 /// Whether a save has to ask before it overwrites the file of `doc`: another program has
 /// changed it ([`DiskStatus::save_asks`]), it has bytes that could not be read (ADR-0224), or
 /// another tab is saving to it (ADR-0221). While `doc` itself is being saved, a reported
 /// change can be that save, which replaces the bytes too. [`Message::SaveHeldBack`] says what
 /// happens if it does not.
 fn needs_an_answer(state: &State, doc: &Document) -> bool {
-    let Some(path) = file_of(state, doc) else {
+    let Some(path) = state.file_of(doc) else {
         return false;
     };
     match state.saves.iter().rfind(|save| save.path == *path) {
@@ -8130,7 +8131,7 @@ mod tests {
                 Message::OverwriteConfirmed { id, .. } => {
                     // Without a file there is nothing to overwrite: its "Save As" has failed.
                     let doc = s.docs.iter().find(|d| d.id == *id);
-                    doc.and_then(|doc| file_of(s, doc)).map(|_| *id)
+                    doc.and_then(|doc| s.file_of(doc)).map(|_| *id)
                 }
                 Message::SavePathChosen { id, path } => {
                     self.known.remove(&(*id, path.clone()));
@@ -8584,7 +8585,7 @@ mod tests {
                 && s.saving_to(id) != Some(path)
                 && let Some(doc) = s.docs.iter().find(|d| d.id == id)
             {
-                match file_of(s, doc).cloned() {
+                match s.file_of(doc).cloned() {
                     Some(path) => self.place.insert(id, path),
                     None => self.place.remove(&id),
                 };

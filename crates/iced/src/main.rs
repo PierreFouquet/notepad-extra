@@ -943,6 +943,7 @@ fn splice_buffer(
 struct PendingOverwrite {
     id: TabId,
     title: String,
+    /// The file that the save is for ([`core::State::file_of`]).
     path: Option<PathBuf>,
     /// What the file at `path` looked like when the question came up, once the app has seen
     /// it. The answer is only about that version (ADR-0271).
@@ -2646,7 +2647,7 @@ impl Shell {
             // [`PendingOverwrite`]).
             Effect::ConfirmOverwrite { id, title } => {
                 let doc = self.core.docs.iter().find(|d| d.id == id);
-                let path = doc.and_then(|doc| doc.path.clone());
+                let path = doc.and_then(|doc| self.core.file_of(doc)).cloned();
                 let look = look_at_file(path.clone());
                 let question = PendingOverwrite {
                     id,
@@ -11295,6 +11296,42 @@ mod tests {
         let (mut shell, _) = Shell::new();
         open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "hello");
         (shell, path, dir)
+    }
+
+    #[test]
+    fn overwrite_asked_while_save_as_is_running_is_about_the_new_file() {
+        // Regression (#609): the question took the tab's file, and a new tab has none while its
+        // "Save As" is running. So nobody looked at the new file, and "Overwrite" wrote over
+        // what another program had put there since the question came up.
+        let (mut shell, _, dir) = open_a_real_file();
+        let path = dir.path().join("b.txt");
+        let mut save_new_tab_as_b = |text: &str| {
+            let _ = shell.update(Message::Core(core::Message::NewTab));
+            let _ = shell.update(Message::Edit(paste(text)));
+            let id = shell.core.active_doc().id;
+            let path = Some(path.clone());
+            (id, finish(shell.update(Message::SavePicked { id, path })))
+        };
+        let (first, mut running) = save_new_tab_as_b("one");
+        let (_, waiting) = save_new_tab_as_b("second");
+        assert!(waiting.is_empty(), "it waits for the first one");
+        let _ = shell.update(Message::TabSelected(1));
+        let look = finish(shell.update(Message::Core(core::Message::SaveRequested)));
+        assert_eq!(overwrite_question(&shell), Some(first));
+        deliver(&mut shell, look);
+        // Both saves end.
+        while let Some(message) = running.pop() {
+            running.extend(finish(shell.update(message)));
+        }
+        // As long as the first text, so that the app reads it when the watch reports it (#309).
+        write_with_time(&path, "two", std::time::UNIX_EPOCH);
+        check_file(&mut shell, &path);
+        let mut running = finish(answer_overwrite(&mut shell, OverwriteChoice::Overwrite));
+        while let Some(message) = running.pop() {
+            running.extend(finish(shell.update(message)));
+        }
+        assert_eq!(std::fs::read_to_string(&path).expect("b.txt"), "two");
+        assert_eq!(overwrite_question(&shell), Some(first), "it asks again");
     }
 
     #[test]

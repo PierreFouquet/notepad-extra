@@ -20,7 +20,7 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 use syntect::highlighting::{Color, Theme};
 use syntect::parsing::SyntaxSet;
-use two_face::theme::{EmbeddedLazyThemeSet, EmbeddedThemeName};
+use two_face::theme::EmbeddedThemeName;
 
 /// The name of the language that means "no highlighting". It is syntect's own
 /// language for plain text, so a file for which [`detect`] returns it looks the
@@ -52,12 +52,6 @@ pub enum ThemeMode {
     Dark,
 }
 
-/// The themes that are built in (from two-face, about 30; ADR-0063). Loaded once.
-fn embedded_themes() -> &'static EmbeddedLazyThemeSet {
-    static SET: OnceLock<EmbeddedLazyThemeSet> = OnceLock::new();
-    SET.get_or_init(two_face::theme::extra)
-}
-
 /// The colours of InspiredGitHub that are too faint on selected text, each with the
 /// stronger one that takes its place (ADR-0284). They are written as `0xRRGGBBAA`.
 const LIGHT_STRONGER: &[(u32, u32)] = &[
@@ -76,8 +70,8 @@ const DARK_STRONGER: &[(u32, u32)] = &[(0xffffff33, 0xffffff5e)];
 /// * [`ThemeMode::Light`]: **InspiredGitHub**, the colours of GitHub's light theme.
 /// * [`ThemeMode::Dark`]: **Monokai Extended**.
 ///
-/// A few faint colours are stronger than in the built-in theme. Each theme is made at
-/// the first call for it.
+/// Both come from two-face (ADR-0063), and a few faint colours are made stronger. Each
+/// theme is made at the first call for it.
 pub fn highlight_theme(mode: ThemeMode) -> &'static Theme {
     static LIGHT: OnceLock<Theme> = OnceLock::new();
     static DARK: OnceLock<Theme> = OnceLock::new();
@@ -86,7 +80,7 @@ pub fn highlight_theme(mode: ThemeMode) -> &'static Theme {
         ThemeMode::Dark => (&DARK, EmbeddedThemeName::MonokaiExtended, DARK_STRONGER),
     };
     made.get_or_init(|| {
-        let mut theme = embedded_themes().get(name).clone();
+        let mut theme = two_face::theme::extra().get(name).clone();
         for colour in theme
             .scopes
             .iter_mut()
@@ -494,7 +488,7 @@ mod tests {
                 let items = theme.scopes.iter();
                 items.map(|item| item.style.foreground.map(hex)).collect()
             };
-            let built_in = colours(embedded_themes().get(name));
+            let built_in = colours(two_face::theme::extra().get(name));
             for (old, _) in stronger {
                 assert!(
                     built_in.contains(&Some(*old)),
@@ -505,7 +499,10 @@ mod tests {
             for (was, is) in built_in.into_iter().zip(colours(highlight_theme(mode))) {
                 let listed = stronger.iter().find(|&&(old, _)| Some(old) == was);
                 let expected = listed.map_or(was, |&(_, new)| Some(new));
-                assert_eq!(is, expected, "{mode:?}: what became of {was:08x?}");
+                assert!(
+                    is == expected,
+                    "{mode:?}: {was:08x?} became {is:08x?} and not {expected:08x?}"
+                );
             }
         }
     }

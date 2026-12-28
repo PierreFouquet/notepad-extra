@@ -637,7 +637,10 @@ mod tests {
             };
             let theme = notepad_syntax::highlight_theme(mode);
             // Code that no entry of the theme is for.
-            assert!(theme.settings.foreground.map(on_selection) >= Some(3.0));
+            assert!(
+                theme.settings.foreground.map(on_selection) >= Some(3.0),
+                "{mode:?}: plain code has less than 3 to 1 while selected"
+            );
             let faint: Vec<String> = theme
                 .scopes
                 .iter()
@@ -646,17 +649,12 @@ mod tests {
                     colour.is_some_and(|c| on_selection(c) < 3.0)
                 })
                 .flat_map(|item| &item.scope.selectors)
-                .map(|selector| selector.path.as_slice())
+                .map(|selector| &selector.path)
                 .filter(|path| {
-                    path.iter()
-                        .all(|part| scopes.iter().any(|&scope| part.is_prefix_of(scope)))
+                    let mut parts = path.as_slice().iter();
+                    parts.all(|part| scopes.iter().any(|&scope| part.is_prefix_of(scope)))
                 })
-                .map(|path| {
-                    path.iter()
-                        .map(|part| part.build_string())
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                })
+                .map(|path| path.to_string().trim_end().to_owned())
                 .collect();
             assert_eq!(faint, blanks, "{mode:?}: less than 3 to 1 while selected");
         }

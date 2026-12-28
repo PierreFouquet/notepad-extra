@@ -1821,36 +1821,39 @@ fn undo_or_redo(state: &mut State, step: fn(&mut Document) -> Option<Edit>) -> V
         return vec![];
     };
     let caret = edit.at + edit.inserted.len();
-    resync_find_after_doc_change(state);
-    rewrite_effects(state, Some(edit), (caret, caret))
+    after_rewrite(state, Some(edit), None, (caret, caret))
 }
 
-/// Change the text of the active document for a replacement or a text operation. `edit` is what turns the old text into `new_content`, or `None`
-/// if they are equal. `reveal` is what [`rewrite_effects`] shows. The find bar is
-/// left to the caller.
-fn apply_rewrite(
+/// Make `new_content` the text of the active document, for a replacement or a text
+/// operation. `edit` is what turns the old text into it, or `None` if they are equal.
+/// `highlight` and `reveal` are for [`after_rewrite`].
+fn rewrite(
     state: &mut State,
     new_content: String,
     edit: Option<Edit>,
+    highlight: Option<Match>,
     reveal: (usize, usize),
 ) -> Vec<Effect> {
     if let Some(edit) = &edit {
         state.docs[state.active].commit_rewrite(new_content, edit.clone());
     }
-    rewrite_effects(state, edit, reveal)
+    after_rewrite(state, edit, highlight, reveal)
 }
 
-/// What the shell has to do after the core has changed the text of the active
-/// document by `edit`, in this order: make the same edit in the editor's buffer,
-/// which still holds the old text (#137), and then select `reveal`, whose offsets
-/// are in the new text. Without an `edit` it only selects. [`update`] sends the
-/// title.
-fn rewrite_effects(state: &State, edit: Option<Edit>, (start, end): (usize, usize)) -> Vec<Effect> {
-    let mut fx = vec![];
-    if let Some(edit) = edit {
-        let id = state.active_doc().id;
-        fx.push(Effect::ApplyEdit { id, edit });
-    }
+/// Everything that follows a change that the core has made to the text of the active
+/// document by `edit`: count the matches again, with `highlight` as the current one,
+/// let the shell make the same edit in the editor's buffer (#137), and then select
+/// `reveal`. All offsets are in the new text. [`update`] sends the title.
+fn after_rewrite(
+    state: &mut State,
+    edit: Option<Edit>,
+    highlight: Option<Match>,
+    (start, end): (usize, usize),
+) -> Vec<Effect> {
+    state.find.current = highlight;
+    let _ = refresh_find(state, false);
+    let id = state.active_doc().id;
+    let mut fx = Vec::from_iter(edit.map(|edit| Effect::ApplyEdit { id, edit }));
     fx.push(Effect::RevealRange { start, end });
     fx
 }
@@ -2011,12 +2014,9 @@ fn replace_current(state: &mut State, selection: (usize, usize)) -> Vec<Effect> 
         next = matcher.find_from(content, past).filter(|m| m.start > end);
     }
     let next = next.or_else(|| matcher.find_from(content, 0));
-    // One pass for the count and the ordinal (#126); see `refresh_find`.
-    let (count, ordinal) = matcher.count_and_ordinal(content, next.map(|h| h.start));
-    state.find.set_readout(count, next, ordinal);
     // Reveal the next match, or the new replacement if there is none.
     let reveal = next.unwrap_or(rep.range);
-    apply_rewrite(state, rep.text, edit, (reveal.start, reveal.end))
+    rewrite(state, rep.text, edit, next, (reveal.start, reveal.end))
 }
 
 /// Replace every match, as one undo step. `replace_all` goes through the text once,
@@ -2036,9 +2036,7 @@ fn replace_all_matches(state: &mut State, mut selection: (usize, usize)) -> Vec<
         return vec![];
     }
     let edit = history::diff(state.docs[state.active].content(), &new_content);
-    // The replacement may contain the query, so count again in the new text.
-    state.find.set_readout(matcher.count(&new_content), None, 0);
-    apply_rewrite(state, new_content, edit, selection)
+    rewrite(state, new_content, edit, None, selection)
 }
 
 /// Run a text operation (#54) in the active document, as one undo step.
@@ -2057,10 +2055,7 @@ fn text_operation(
         return vec![];
     }
     let edit = history::diff(content, &applied.content);
-    let fx = apply_rewrite(state, applied.content, edit, applied.selection);
-    // The highlight and the count were for the old text (#165).
-    resync_find_after_doc_change(state);
-    fx
+    rewrite(state, applied.content, edit, None, applied.selection)
 }
 
 #[cfg(test)]

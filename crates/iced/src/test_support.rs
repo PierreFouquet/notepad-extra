@@ -508,6 +508,17 @@ pub(crate) fn answer(shell: &Shell, answer: Answer) -> Message {
     }
 }
 
+/// A shell with a file that holds `text`, in which the find bar has searched for `query`
+/// and is to write `replacement` in its place.
+pub(crate) fn shell_to_replace(text: &str, query: &str, replacement: &str) -> Shell {
+    let (mut shell, _) = Shell::new();
+    let _ = shell.update(file_read("/tmp/replace.txt", read_as(text)));
+    let _ = shell.update(Message::ToggleFind);
+    let _ = shell.update(Message::FindQueryChanged(query.into()));
+    let _ = shell.update(Message::ReplaceQueryChanged(replacement.into()));
+    shell
+}
+
 /// The helpers of the tests that build the window with the simulator. They are apart, because
 /// one of them has the name of a helper above.
 pub(crate) mod ui {

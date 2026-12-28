@@ -187,7 +187,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::a_key_shows_a_part_of_the_caret_where_whole_rows_do_not_fit`,
   `text_editor::tests::a_step_of_the_wheel_goes_four_rows_after_a_new_font_too`,
   `text_editor::tests::any_actions_between_two_frames_leave_a_view_that_can_show_the_caret`,
-  `tests::find_next_scrolls_back_to_the_only_match`,
+  `find_bar::tests::find_next_scrolls_back_to_the_only_match`,
   `text_editor::tests::with_wrapping_on_only_a_word_wider_than_the_window_moves_the_text`,
   `text_editor::tests::the_mouse_does_not_move_the_text_sideways`.
 - After the lines on screen were deleted:

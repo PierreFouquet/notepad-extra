@@ -81,8 +81,8 @@ the fonts and the language. There is no menu bar.
 
 - Buttons: `ui_tests::each_button_and_list_sends_the_message_for_its_command`,
   `ui_tests::clicking_new_opens_a_second_tab`,
-  `ui_tests::find_button_reveals_the_find_bar`, `ui_tests::clicking_about_opens_the_centred_modal`,
-  `tests::toggling_find_opens_and_closes_the_bar`, `tests::undo_with_nothing_to_undo_is_harmless`,
+  `find_bar::ui_tests::find_button_reveals_the_find_bar`, `ui_tests::clicking_about_opens_the_centred_modal`,
+  `find_bar::tests::toggling_find_opens_and_closes_the_bar`, `tests::undo_with_nothing_to_undo_is_harmless`,
   `tests::wrap_toggle_flips_core_state_without_touching_the_buffer`,
   `tests::line_numbers_toggle_flips_core_state_and_the_view_still_builds`.
 - Text ops…: `tests::every_text_operation_in_the_list_does_what_it_says_and_headers_do_nothing`,

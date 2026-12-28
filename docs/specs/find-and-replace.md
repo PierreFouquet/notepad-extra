@@ -237,7 +237,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 | #224 | "Right after" lasts until a field, the text or the tab changes, or the bar is opened anew. After several replacements in a row, each Ctrl+Z takes back one, and Redo brings them back. One Ctrl+Z more goes on with what was typed in the field, and from then on Redo there is for the field | accepted |
 | #281 | After `All`, a match that was selected is no longer selected, and nothing else is selected in its place | accepted |
 | #331 | `All` keeps a selection that was made with a double-click or a triple-click | accepted |
-| #616 | Find, replace and go to line in the core are in a file of their own, `crates/core/src/app/find_bar.rs`, with their tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |
+| #616 | Find, replace and go to line in the core are in a file of their own, `crates/core/src/app/find_bar.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code, and a new one holds that a changed search option selects the first match | accepted |
 | #282 | When Ctrl+F, Ctrl+H, Ctrl+G or the `Find` button moves the cursor into a field, the text there is selected, so that typing replaces it | accepted |
 | #231 | `Next`, `Prev` and `Replace` start at the caret or at what is selected, and not at the top of the text | accepted |
 | #231 | Ctrl+F takes over newly selected text also while the bar is open | accepted |

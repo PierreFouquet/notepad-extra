@@ -117,8 +117,8 @@ pub const DARK: Tokens = Tokens {
 };
 
 impl Tokens {
-    /// The colours for `mode` (#70). [`crate::Shell::tokens`] and [`Tokens::iced_theme`]
-    /// both take them from here, so they cannot disagree about which theme is on.
+    /// The colours for `mode` (#70). [`Tokens::iced_theme`] takes them from here too, so
+    /// both have the same.
     pub fn of(mode: core::ThemeMode) -> Self {
         match mode {
             core::ThemeMode::Light => LIGHT,

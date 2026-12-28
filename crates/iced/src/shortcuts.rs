@@ -1,6 +1,6 @@
 //! The keyboard shortcuts (#39): which keys there are, and the message that each one
-//! gives. [`crate::keyboard`] calls [`on_key`] for every key press and sends the message
-//! (ADR-0237).
+//! gives. This is the only table of them (ADR-0160). [`crate::keyboard`] calls [`on_key`]
+//! for every key press and sends the message (ADR-0237).
 
 use crate::{FindField, Message, keyboard};
 use notepad_core as core;
@@ -19,9 +19,6 @@ use std::env::consts::OS;
 /// * Ctrl or Cmd with another key: see [`command_shortcut`]. If `key` is no shortcut,
 ///   `modified_key` counts, which is what it types with Shift and Num Lock (#367). A
 ///   French keyboard types 0 only with Shift.
-///
-/// Shortcuts are carried out from here only (ADR-0160). [`keyboard::keyboard`] calls this
-/// for every key press (ADR-0237).
 pub fn on_key(
     at: Option<&iced::advanced::widget::Id>,
     key: &iced::keyboard::Key,
@@ -56,8 +53,8 @@ pub fn on_key(
     })
 }
 
-/// The shortcuts made of Ctrl or Cmd and a character (#39). [`on_key`] carries them
-/// out.
+/// The shortcuts made of Ctrl or Cmd and a character (#39). [`on_key`] looks a
+/// key up here.
 ///
 /// * **Ctrl/Cmd+N / O / S**: new, open, save. **Shift** with `S` is save as.
 /// * **Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z / Ctrl/Cmd+Y**: undo, redo, redo.
@@ -133,7 +130,7 @@ pub(crate) mod tests {
     #[test]
     fn command_char_accelerators_map_to_their_intents() {
         // Each letter with Ctrl/Cmd gives the message that belongs to it (#39).
-        // `on_key` sends it, whatever has the focus.
+        // `on_key` gives it, whatever has the focus.
         assert!(matches!(
             on_key(ch("n"), cmd()),
             Some(Message::Core(core::Message::NewTab))

@@ -1086,10 +1086,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             let Some(index) = state.docs.iter().position(|d| d.id == id) else {
                 return vec![]; // closed already
             };
-            match close_or_ask(state, index) {
-                Some(question) => vec![question],
-                None => vec![],
-            }
+            Vec::from_iter(close_or_ask(state, index))
         }
 
         Message::TabCloseDiscard(id) => {
@@ -4316,8 +4313,8 @@ mod tests {
     fn redo_with_nothing_to_redo_changes_nothing_and_reveals_nothing() {
         let mut s = State::default();
         update(&mut s, Message::Edited("hello".into()));
-        // Nothing has been undone, so there is nothing to redo: no new title, no
-        // new search, and above all no reveal, which would move the caret.
+        // Nothing has been undone, so there is nothing to redo: no new search,
+        // and above all no reveal, which would move the caret.
         assert!(update(&mut s, Message::Redo).is_empty());
         assert_eq!(s.active_doc().content(), "hello");
 

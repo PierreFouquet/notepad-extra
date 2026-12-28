@@ -1099,8 +1099,13 @@ impl Shell {
         )
     }
 
+    /// The window title: "• " if the active document is unsaved, then its
+    /// [`title`](core::Document::title), then the name of the app (#93). iced asks for it after
+    /// every batch of messages, and changes the window only if it is another one (#595).
     fn title(&self) -> String {
-        window_title(&self.core)
+        let doc = self.core.active_doc();
+        let dot = if doc.dirty() { "\u{2022} " } else { "" };
+        format!("{dot}{} — Notepad Extra", doc.title())
     }
 
     /// Where every message from iced comes in. After [`Shell::dispatch`] has handled
@@ -3874,15 +3879,6 @@ const ISSUES_URL: &str = "https://github.com/PierreFouquet/notepad-extra/issues"
 /// The full text of the licence (the `LICENSE` file of the repository), opened from the
 /// About panel (#40).
 const LICENSE_URL: &str = "https://github.com/PierreFouquet/notepad-extra/blob/main/LICENSE";
-
-/// The window title: "• " if the active document is unsaved, then its
-/// [`title`](core::Document::title), then the name of the app (#93). iced asks for it after
-/// every batch of messages, and changes the window only if it is another one (#595).
-fn window_title(core: &core::State) -> String {
-    let doc = core.active_doc();
-    let dot = if doc.dirty() { "\u{2022} " } else { "" };
-    format!("{dot}{} — Notepad Extra", doc.title())
-}
 
 async fn pick_open() -> Option<PathBuf> {
     rfd::AsyncFileDialog::new()

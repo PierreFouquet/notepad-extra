@@ -514,6 +514,11 @@ mod tests {
         assert_eq!(m.count_and_ordinal(text, None), (3, 0)); // no current match
         assert_eq!(m.count_and_ordinal("abc", Some(0)), (0, 0)); // no matches at all
         assert_eq!(literal("zzz").count_and_ordinal("", None), (0, 0));
+        // The simple version that the random test compares with (ADR-0105).
+        for start in 0..=text.len() {
+            let ordinal = reference::ordinal_of(&m, text, start);
+            assert_eq!(m.count_and_ordinal(text, Some(start)), (3, ordinal));
+        }
     }
 
     #[test]

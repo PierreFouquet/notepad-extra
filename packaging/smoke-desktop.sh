@@ -195,7 +195,7 @@ else
   for log in app desktop xvfb; do
     in_container test -s "/home/smoke/$log.log" || continue
     echo "--- the end of $log.log:" >&2
-    { in_container grep -vE "$WAYLAND_LINES" "/home/smoke/$log.log" || true; } | tail -n 20 >&2
+    in_container cat "/home/smoke/$log.log" | end_of_log >&2
   done
   exit 1
 fi

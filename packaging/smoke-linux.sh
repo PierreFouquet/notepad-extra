@@ -55,7 +55,7 @@ fail() {
   echo "FAILED: $1" >&2
   if [ -s "${2:-}" ]; then
     echo "--- the end of $(basename "$2"):" >&2
-    { grep -vE "$WAYLAND_LINES" "$2" || true; } | tail -n 20 >&2
+    end_of_log <"$2" >&2
   fi
   exit 1
 }

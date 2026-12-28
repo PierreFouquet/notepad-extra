@@ -96,6 +96,7 @@ GitHub in the [spec for releases](releases.md).
   engine, and no condition in it switches a download off.
 - What counts as a crash: `the_package_tests_look_for_what_the_app_writes_when_it_fails`, and
   `an_error_return_is_written_to_stderr_and_reported_even_if_that_is_closed`.
+- What a failed test on Linux prints of a log: `a_failed_package_test_shows_how_far_the_app_got`.
 - No test: the message for a Wayland display that is gone. The app panics right after it, and the
   package tests find that too.
 - Libraries: `both_linux_packages_declare_every_library_opened_at_runtime`.

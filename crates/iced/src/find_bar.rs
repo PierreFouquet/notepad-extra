@@ -837,6 +837,28 @@ mod tests {
         let _ = shell.update(Message::OpenFind(FindField::Replace));
         assert!(shell.core.find.open, "Ctrl+H keeps the open bar up");
     }
+
+    #[test]
+    fn go_to_line_over_a_selection_leaves_a_bare_caret() {
+        // Go to line sets only a caret (#137). The old anchor must not stay behind.
+        // Otherwise the selection would run on to the new line, and the next key press
+        // would replace all of it.
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::Edit(paste("abc\ndef\nghi")));
+        let _ = shell.update(Message::Edit(text_editor::Action::Move(
+            text_editor::Motion::DocumentStart,
+        )));
+        let _ = shell.update(Message::Edit(text_editor::Action::Select(
+            text_editor::Motion::Right,
+        )));
+        assert_eq!(shell.active_editor().selection().as_deref(), Some("a"));
+        let _ = shell.update(Message::GoToInputChanged("3".into()));
+        let _ = shell.update(Message::GoToSubmit);
+        assert_eq!(caret_of(shell.active_editor()), ((2, 0), None));
+        let _ = shell.update(Message::Edit(paste("X")));
+        assert_eq!(shell.active_editor().text(), "abc\ndef\nXghi");
+        assert_eq!(shell.core.active_doc().content(), "abc\ndef\nXghi");
+    }
 }
 
 #[cfg(test)]

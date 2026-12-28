@@ -439,7 +439,7 @@ mod tests {
         let _ = shell.view();
     }
 
-    // ---- Line numbers and brackets (#41) ----
+    // ---- Line numbers (#41) ----
 
     #[test]
     fn line_numbers_toggle_flips_core_state_and_the_view_still_builds() {

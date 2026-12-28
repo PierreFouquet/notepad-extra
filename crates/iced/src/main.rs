@@ -1653,6 +1653,8 @@ mod tests {
         assert_eq!(shell.active_editor().text().trim_end(), "");
     }
 
+    // ---- The text and the caret of each tab (#94) ----
+
     #[test]
     fn typing_marks_the_document_dirty() {
         let (mut shell, _) = Shell::new();
@@ -2367,28 +2369,6 @@ mod tests {
     }
 
     #[test]
-    fn go_to_line_over_a_selection_leaves_a_bare_caret() {
-        // Go to line sets only a caret (#137). The old anchor must not stay behind.
-        // Otherwise the selection would run on to the new line, and the next key press
-        // would replace all of it.
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("abc\ndef\nghi")));
-        let _ = shell.update(Message::Edit(text_editor::Action::Move(
-            text_editor::Motion::DocumentStart,
-        )));
-        let _ = shell.update(Message::Edit(text_editor::Action::Select(
-            text_editor::Motion::Right,
-        )));
-        assert_eq!(shell.active_editor().selection().as_deref(), Some("a"));
-        let _ = shell.update(Message::GoToInputChanged("3".into()));
-        let _ = shell.update(Message::GoToSubmit);
-        assert_eq!(caret_of(shell.active_editor()), ((2, 0), None));
-        let _ = shell.update(Message::Edit(paste("X")));
-        assert_eq!(shell.active_editor().text(), "abc\ndef\nXghi");
-        assert_eq!(shell.core.active_doc().content(), "abc\ndef\nXghi");
-    }
-
-    #[test]
     fn undo_redo_on_a_large_document_does_not_rebuild_the_buffer() {
         // Cost pin (#137). If the editor's text were built again, cosmic-text would shape
         // every line for each undo, as it does once while the file loads: over a second in
@@ -2779,6 +2759,8 @@ mod tests {
         );
     }
 
+    // ---- Which messages redraw the whole window (ADR-0072) ----
+
     #[test]
     fn messages_redraw_the_whole_window_but_a_pointer_movement_does_not() {
         // Every message counts up the nudge, which makes that frame redraw the whole
@@ -2948,6 +2930,8 @@ mod tests {
             "toggling back reuses the light theme rather than rebuilding it"
         );
     }
+
+    // ---- Matching brackets (#41) ----
 
     #[test]
     fn active_bracket_highlights_the_pair_next_to_the_caret() {
@@ -3237,6 +3221,8 @@ mod tests {
         );
     }
 
+    // ---- Pasting (#215) ----
+
     #[test]
     fn a_paste_with_windows_line_endings_over_a_selection_is_one_step() {
         // The editor and the core get the same text (#215), so the caret stands right
@@ -3408,73 +3394,6 @@ mod tests {
     }
 
     #[test]
-    fn a_closed_file_picker_leaves_the_question_that_came_up_meanwhile() {
-        // Regression (#575): the tab has the loaded text, so only the question keeps it
-        // open.
-        let (mut shell, _) = Shell::new();
-        let id = open_file(&mut shell, "/tmp/note.txt", "hello");
-        checked(&mut shell, id, Some(changed_meta()));
-        let _ = shell.update(Message::SaveTabAs(id));
-        let _ = shell.update(Message::Core(core::Message::SaveRequested));
-        let _ = shell.update(Message::SavePicked { id, path: None });
-        assert_eq!(overwrite_question(&shell), Some(id));
-        assert!(shell.core.is_unsaved(id));
-        let _ = answer_overwrite(&mut shell, OverwriteChoice::Cancel);
-        assert!(!shell.core.is_unsaved(id));
-    }
-
-    #[test]
-    fn a_closed_file_picker_calls_off_closing_and_quitting_although_the_question_stays() {
-        // Regression (#575): the tab closed, and the app quit, although the picker had
-        // been closed without a choice.
-        for quits in [false, true] {
-            let (mut shell, _) = Shell::new();
-            let id = open_edited_and_changed(&mut shell, "/tmp/note.txt");
-            if quits {
-                let _ = shell.update(Message::QuitChoiceMade(QuitChoice::SaveAll));
-            } else {
-                let choice = CloseChoice::Save;
-                let _ = shell.update(Message::CloseChoiceMade { id, choice });
-            }
-            let _ = answer_overwrite(&mut shell, OverwriteChoice::SaveAs);
-            let _ = shell.update(Message::Core(core::Message::SaveRequested));
-            let _ = shell.update(Message::SavePicked { id, path: None });
-            assert!(!shell.core.closing_waits_for_save(), "quits: {quits}");
-            assert_eq!(overwrite_question(&shell), Some(id));
-        }
-    }
-
-    #[test]
-    fn a_closed_file_picker_ends_the_wait_of_its_tab_while_another_tab_is_asked_about() {
-        let (mut shell, _) = Shell::new();
-        let [first, second] = ["/tmp/first.txt", "/tmp/second.txt"].map(|path| {
-            let id = open_file(&mut shell, path, "hello");
-            checked(&mut shell, id, Some(changed_meta()));
-            let _ = shell.update(Message::Core(core::Message::SaveRequested));
-            id
-        });
-        let _ = shell.update(Message::SaveTabAs(second));
-        let _ = shell.update(Message::SavePicked {
-            id: second,
-            path: None,
-        });
-        assert_eq!(shell.core.unsaved(), [first]);
-    }
-
-    #[test]
-    fn reopening_asks_while_the_app_asks_about_overwriting_the_file() {
-        // Regression (#575): the loaded text, which the user has just wanted to save, was
-        // replaced without a word.
-        let (mut shell, _) = Shell::new();
-        let id = open_file(&mut shell, "/tmp/note.txt", "hello");
-        checked(&mut shell, id, Some(changed_meta()));
-        let _ = shell.update(Message::Core(core::Message::SaveRequested));
-        let _ = shell.update(reload_result(id, "/tmp/note.txt", "other", false));
-        assert_eq!(shell.asks_to_load().len(), 1);
-        assert_eq!(shell.core.active_doc().content(), "hello");
-    }
-
-    #[test]
     fn a_reload_can_find_bytes_that_the_tab_could_not_have_before() {
         // Another program has written the file only up to the middle of a letter (#387).
         let (mut shell, _) = Shell::new();
@@ -3502,19 +3421,6 @@ mod tests {
             1
         );
         assert_eq!(overwrite_question(&shell), None);
-    }
-
-    #[test]
-    fn a_save_of_an_unchanged_file_never_shows_the_overwrite_bar() {
-        // A save must not ask anything if the file has not changed on disk.
-        let (mut shell, _) = Shell::new();
-        open_file(&mut shell, "/tmp/note.txt", "hello");
-        let _ = shell.update(Message::Edit(paste("!")));
-        let _ = shell.update(Message::Core(core::Message::SaveRequested));
-        assert!(
-            shell.asks_to_overwrite().is_none(),
-            "a normal save writes straight through"
-        );
     }
 
     #[test]

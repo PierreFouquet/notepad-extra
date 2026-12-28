@@ -907,6 +907,60 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn a_closed_file_picker_leaves_the_question_that_came_up_meanwhile() {
+        // Regression (#575): the tab has the loaded text, so only the question keeps it
+        // open.
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, "/tmp/note.txt", "hello");
+        checked(&mut shell, id, Some(changed_meta()));
+        let _ = shell.update(Message::SaveTabAs(id));
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        let _ = shell.update(Message::SavePicked { id, path: None });
+        assert_eq!(overwrite_question(&shell), Some(id));
+        assert!(shell.core.is_unsaved(id));
+        let _ = answer_overwrite(&mut shell, OverwriteChoice::Cancel);
+        assert!(!shell.core.is_unsaved(id));
+    }
+
+    #[test]
+    fn a_closed_file_picker_calls_off_closing_and_quitting_although_the_question_stays() {
+        // Regression (#575): the tab closed, and the app quit, although the picker had
+        // been closed without a choice.
+        for quits in [false, true] {
+            let (mut shell, _) = Shell::new();
+            let id = open_edited_and_changed(&mut shell, "/tmp/note.txt");
+            if quits {
+                let _ = shell.update(Message::QuitChoiceMade(QuitChoice::SaveAll));
+            } else {
+                let choice = CloseChoice::Save;
+                let _ = shell.update(Message::CloseChoiceMade { id, choice });
+            }
+            let _ = answer_overwrite(&mut shell, OverwriteChoice::SaveAs);
+            let _ = shell.update(Message::Core(core::Message::SaveRequested));
+            let _ = shell.update(Message::SavePicked { id, path: None });
+            assert!(!shell.core.closing_waits_for_save(), "quits: {quits}");
+            assert_eq!(overwrite_question(&shell), Some(id));
+        }
+    }
+
+    #[test]
+    fn a_closed_file_picker_ends_the_wait_of_its_tab_while_another_tab_is_asked_about() {
+        let (mut shell, _) = Shell::new();
+        let [first, second] = ["/tmp/first.txt", "/tmp/second.txt"].map(|path| {
+            let id = open_file(&mut shell, path, "hello");
+            checked(&mut shell, id, Some(changed_meta()));
+            let _ = shell.update(Message::Core(core::Message::SaveRequested));
+            id
+        });
+        let _ = shell.update(Message::SaveTabAs(second));
+        let _ = shell.update(Message::SavePicked {
+            id: second,
+            path: None,
+        });
+        assert_eq!(shell.core.unsaved(), [first]);
+    }
 }
 
 #[cfg(test)]

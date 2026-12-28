@@ -386,7 +386,7 @@ mod tests {
         assert_eq!(shell.error.as_deref(), Some("boom"));
     }
 
-    // ---- Opening, reopening and converting encodings (#50, #59, #103) ----
+    // ---- What was read, also in another encoding (#50, #59, #103) ----
 
     #[test]
     fn opening_utf16_le_bom_bytes_decodes_and_status_names_the_encoding() {
@@ -536,6 +536,8 @@ mod tests {
         assert_eq!(shell.core.active_doc().title(), "c.md");
         assert_eq!(shell.active_editor().text().trim_end_matches('\n'), "# cee");
     }
+
+    // ---- A file that is open already, and what else can be opened ----
 
     #[test]
     fn opening_a_file_that_is_open_goes_to_its_tab() {
@@ -752,6 +754,8 @@ mod tests {
         assert_eq!(shell.core.docs.len(), 40);
         assert!(shell.error.is_none());
     }
+
+    // ---- Reading a file again ----
 
     #[test]
     fn a_file_saved_in_another_encoding_by_another_program_survives_reload_and_save() {

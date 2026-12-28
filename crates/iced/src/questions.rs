@@ -1283,6 +1283,8 @@ mod tests {
         }
     }
 
+    // ---- Loading a file again and "Reopen as…" (#212, #236) ----
+
     #[test]
     fn reading_an_open_file_again_asks_first_if_it_is_large() {
         // Shaping a large file blocks the window for seconds, no matter why it is read
@@ -1490,6 +1492,19 @@ mod tests {
     }
 
     #[test]
+    fn reopening_asks_while_the_app_asks_about_overwriting_the_file() {
+        // Regression (#575): the loaded text, which the user has just wanted to save, was
+        // replaced without a word.
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, "/tmp/note.txt", "hello");
+        checked(&mut shell, id, Some(changed_meta()));
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        let _ = shell.update(reload_result(id, "/tmp/note.txt", "other", false));
+        assert_eq!(shell.asks_to_load().len(), 1);
+        assert_eq!(shell.core.active_doc().content(), "hello");
+    }
+
+    #[test]
     fn a_refused_reopening_does_not_ask_and_keeps_the_changes() {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("cafe.txt");
@@ -1550,6 +1565,8 @@ mod tests {
         assert_eq!(queued(&shell), [Path::new("/tmp/many.log")]);
     }
 
+    // ---- Overwriting a file (#51, #218) ----
+
     #[test]
     fn saving_over_a_changed_file_shows_the_overwrite_bar_and_cancel_closes_it() {
         let (mut shell, _) = Shell::new();
@@ -1572,6 +1589,19 @@ mod tests {
         assert!(
             shell.core.active_doc().dirty(),
             "the buffer keeps its unsaved edits"
+        );
+    }
+
+    #[test]
+    fn a_save_of_an_unchanged_file_never_shows_the_overwrite_bar() {
+        // A save must not ask anything if the file has not changed on disk.
+        let (mut shell, _) = Shell::new();
+        open_file(&mut shell, "/tmp/note.txt", "hello");
+        let _ = shell.update(Message::Edit(paste("!")));
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        assert!(
+            shell.asks_to_overwrite().is_none(),
+            "a normal save writes straight through"
         );
     }
 
@@ -2439,6 +2469,8 @@ mod tests {
         assert_eq!(overwrite_question(&shell), None, "one answer is enough");
         assert_eq!(text_in(&path).as_deref(), Some("mine, hello"));
     }
+
+    // ---- One question at a time (#305) ----
 
     /// The questions that wait for an answer, in short. The window shows the first one.
     fn asked(shell: &Shell) -> Vec<String> {

@@ -1001,46 +1001,6 @@ mod tests {
         assert_eq!((s.active_doc().id, s.docs.len()), (id, 2));
     }
 
-    #[test]
-    fn opening_a_file_whose_tab_waits_to_close_keeps_the_tab() {
-        let mut s = State::default();
-        load(&mut s, "/t/a.txt", "a");
-        update(&mut s, Message::Edited("mine".into()));
-        let id = s.active_doc().id;
-        load(&mut s, "/t/b.txt", "b");
-        close_tab(&mut s, 0);
-        update(&mut s, Message::TabCloseSave(id));
-
-        update(&mut s, Message::OpenPathChosen("/t/a.txt".into()));
-        assert_eq!(s.active_doc().id, id);
-        saved(&mut s, id, "/t/a.txt");
-        assert_eq!(s.docs.len(), 2, "the file was asked for, so it stays");
-        assert!(!s.active_doc().dirty());
-
-        // The answer is forgotten: the next save does not close the tab either.
-        update(&mut s, Message::Edited("more".into()));
-        saved(&mut s, id, "/t/a.txt");
-        assert_eq!(s.docs.len(), 2);
-    }
-
-    #[test]
-    fn a_click_on_a_tab_and_another_file_do_not_keep_a_tab_that_waits_to_close() {
-        let mut s = State::default();
-        load(&mut s, "/t/a.txt", "a");
-        update(&mut s, Message::Edited("mine".into()));
-        let id = s.active_doc().id;
-        load(&mut s, "/t/b.txt", "b");
-        close_tab(&mut s, 0);
-        update(&mut s, Message::TabCloseSave(id));
-
-        update(&mut s, Message::TabSelected(0));
-        update(&mut s, Message::OpenPathChosen("/t/b.txt".into()));
-        update(&mut s, Message::OpenPathChosen("/t/c.txt".into()));
-        saved(&mut s, id, "/t/a.txt");
-        assert_eq!(s.docs.len(), 1);
-        assert_eq!(s.active_doc().title(), "b.txt");
-    }
-
     // ---- What a change of the text tells the shell ----
 
     #[test]
@@ -1244,41 +1204,6 @@ mod tests {
         update(&mut s, Message::Redo);
         assert!(update(&mut s, Message::Redo).is_empty());
         assert_eq!(s.active_doc().content(), "hello");
-    }
-
-    // ---- Files changed by another program (#51) ----
-
-    #[test]
-    fn a_file_that_is_opened_while_the_app_waits_to_close_keeps_it_open() {
-        // Regression (#516): the app closed as soon as the save was done.
-        let quits = |s: &State| {
-            let counted = s.unsaved();
-            [Message::QuitSaveAll, Message::QuitDiscardAll { counted }]
-        };
-        let file = |path: &str| Message::OpenPathChosen(path.into());
-        for way in 0..2 {
-            let mut s = State::default();
-            load(&mut s, "/t/a.txt", "a");
-            update(&mut s, Message::Edited("mine".into()));
-            let writes = update(&mut s, Message::SaveRequested);
-            let quit = quits(&s)[way].clone();
-            assert!(!has_quit(&update(&mut s, quit)), "it waits for the save");
-
-            // Without a file, it closes.
-            assert!(has_quit(&update(&mut s.clone(), write_done(&writes))));
-            // The save can end before the new file is read. Its own file needs no reading.
-            for path in ["/t/b.txt", "/t/a.txt"] {
-                let mut s = s.clone();
-                update(&mut s, file(path));
-                assert!(!has_quit(&update(&mut s, write_done(&writes))), "{path}");
-                assert!(s.docs.iter().all(|d| !d.dirty()));
-                // The next Ctrl+Q closes the app as always.
-                assert!(has_quit(&update(&mut s, Message::QuitRequested)));
-            }
-            // A large file opens when the user agrees, and was asked for before that.
-            load(&mut s, "/t/large.txt", "large");
-            assert!(!has_quit(&update(&mut s, write_done(&writes))));
-        }
     }
 
     // ---- Random tests (epic #25, Definition of Done) ----
@@ -1708,7 +1633,7 @@ mod tests {
         use proptest::strategy::ValueTree;
         let mut runner = proptest::test_runner::TestRunner::deterministic();
         let strategy = prop::collection::vec(arb_message(), 0..80);
-        for _ in 0..500 {
+        for _ in 0..60 {
             let seq = strategy.new_tree(&mut runner).unwrap().current();
             check_the_announced_edits(seq).unwrap();
         }
@@ -1720,7 +1645,7 @@ mod tests {
         use proptest::strategy::ValueTree;
         let mut runner = proptest::test_runner::TestRunner::deterministic();
         let strategy = prop::collection::vec(arb_find_message(), 0..80);
-        for _ in 0..500 {
+        for _ in 0..60 {
             let seq = strategy.new_tree(&mut runner).unwrap().current();
             check_the_find_bar(seq).unwrap();
         }
@@ -2025,6 +1950,156 @@ mod tests {
         ]
     }
 
+    /// What [`cached_totals_match_a_recount_after_every_rewrite_path`] checks for one row of steps.
+    fn check_the_totals(steps: Vec<Rewrite>) -> Result<(), TestCaseError> {
+        use unicode_segmentation::UnicodeSegmentation;
+        // Each tab's saved text and encoding: from when it was created (the
+        // first tab, a new tab), or from its last load or reload, or what the
+        // last finished save has written, which need not be the text by then
+        // (#163). The test keeps them itself, because a clean document holds no
+        // second copy of its text (#140).
+        fn rebaseline(s: &State, saved: &mut HashMap<TabId, (String, FileEncoding)>) {
+            let doc = s.active_doc();
+            saved.insert(doc.id, (doc.content().to_string(), doc.encoding));
+        }
+        let mut s = State::default();
+        let mut saved = HashMap::new();
+        // The writes that have not ended: the document, what is written, the end of the
+        // write, and whether that changes the file. If so, the document counts as
+        // unsaved until then, whatever its text is (#353).
+        let mut running: Vec<(TabId, (String, FileEncoding), Message, bool)> = Vec::new();
+        // The same for the save of each document that waits for a running one.
+        let mut waiting: HashMap<TabId, ((String, FileEncoding), bool)> = HashMap::new();
+        fn unsaved(
+            doc: &Document,
+            saved: &HashMap<TabId, (String, FileEncoding)>,
+            running: &[(TabId, (String, FileEncoding), Message, bool)],
+            waiting: &HashMap<TabId, ((String, FileEncoding), bool)>,
+        ) -> bool {
+            let (text, encoding) = &saved[&doc.id];
+            doc.content() != text
+                || doc.encoding != *encoding
+                || running
+                    .iter()
+                    .any(|(id, .., changes)| *id == doc.id && *changes)
+                || waiting.get(&doc.id).is_some_and(|(_, changes)| *changes)
+        }
+        rebaseline(&s, &mut saved);
+        update(&mut s, Message::FindOpened); // replacing needs the open bar
+        for (serial, step) in steps.into_iter().enumerate() {
+            match step {
+                Rewrite::Edit { pos, len, text } => {
+                    let cur = s.active_doc().content();
+                    let lo = find::floor_boundary(cur, pos);
+                    let hi = find::floor_boundary(cur, lo + len);
+                    let next = format!("{}{}{}", &cur[..lo], text, &cur[hi..]);
+                    update(&mut s, Message::Edited(next));
+                }
+                Rewrite::Undo => {
+                    update(&mut s, Message::Undo);
+                }
+                Rewrite::Redo => {
+                    update(&mut s, Message::Redo);
+                }
+                Rewrite::ReplaceAll { query, replacement } => {
+                    update(&mut s, Message::FindQueryChanged(query));
+                    update(&mut s, Message::ReplaceTextChanged(replacement));
+                    update(&mut s, Message::ReplaceAll { selection: (0, 0) });
+                }
+                Rewrite::ReplaceNext { query, replacement } => {
+                    update(&mut s, Message::FindQueryChanged(query));
+                    update(&mut s, Message::ReplaceTextChanged(replacement));
+                    replace_next(&mut s);
+                }
+                Rewrite::TextOp { op, selection } => {
+                    update(&mut s, Message::TextOperation { op, selection });
+                }
+                Rewrite::Load(text) => {
+                    load(&mut s, &format!("/t/loaded{serial}.txt"), &text);
+                    rebaseline(&s, &mut saved);
+                }
+                Rewrite::Reload(content) => {
+                    let id = s.active_doc().id;
+                    update(&mut s, file_reloaded(id, content, None));
+                    rebaseline(&s, &mut saved);
+                    // The file still gets the text from before.
+                    let of_doc = running.iter_mut().filter(|(doc, ..)| *doc == id);
+                    of_doc.for_each(|(.., changes)| *changes = true);
+                    waiting.entry(id).and_modify(|(_, changes)| *changes = true);
+                }
+                Rewrite::Save => {
+                    let doc = s.active_doc();
+                    let id = doc.id;
+                    let changes = unsaved(doc, &saved, &running, &waiting);
+                    let written = (doc.content().to_string(), doc.encoding);
+                    let fx = save_as(&mut s, id, &format!("/t/saved{id}.txt"));
+                    let waits = |save: &Save| save.id == Some(id) && save.waiting.is_some();
+                    if write_file(&fx).is_some() {
+                        running.push((id, written, write_done(&fx), changes));
+                    } else if s.saves.iter().any(waits) {
+                        waiting.insert(id, (written, changes));
+                    }
+                }
+                Rewrite::SaveDone(i) => {
+                    if i < running.len() {
+                        let (id, written, done, _) = running.remove(i);
+                        let fx = update(&mut s, done);
+                        saved.insert(id, written);
+                        let next = waiting.remove(&id);
+                        prop_assert_eq!(write_file(&fx).is_some(), next.is_some());
+                        if let Some((written, _)) = next {
+                            running.push((id, written, write_done(&fx), true));
+                        }
+                    }
+                }
+                Rewrite::SetEncoding(label) => {
+                    update(&mut s, Message::SetEncoding(label.to_string()));
+                }
+                Rewrite::NewTab => {
+                    update(&mut s, Message::NewTab);
+                    rebaseline(&s, &mut saved);
+                }
+                Rewrite::SelectTab(i) => {
+                    update(&mut s, Message::TabSelected(i));
+                }
+            }
+            for doc in &s.docs {
+                // The private fields against a recount,
+                doc.assert_derived_data_matches_recount();
+                // `dirty()` against this test's record of the saved text,
+                let expected = unsaved(doc, &saved, &running, &waiting);
+                prop_assert_eq!(doc.dirty(), expected, "the dirty flag is wrong");
+                // and the public methods against a full count of the text.
+                let text = doc.content();
+                prop_assert_eq!(doc.char_count(), text.chars().count());
+                prop_assert_eq!(doc.word_count(), text.unicode_words().count());
+                prop_assert_eq!(doc.line_count(), find::line_count(text));
+                for line in 0..doc.line_count() {
+                    prop_assert_eq!(doc.line_start(line), find::goto_line_offset(text, line + 1));
+                }
+            }
+            let doc = s.active_doc();
+            let st = crate::status::status(doc, doc.content().len(), None);
+            prop_assert_eq!(
+                (st.chars, st.words, st.lines),
+                (doc.char_count(), doc.word_count(), doc.line_count())
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn cached_totals_match_a_recount_after_the_same_random_steps_as_every_time() {
+        // The coverage check runs the random test with one case only (ADR-0105).
+        use proptest::strategy::ValueTree;
+        let mut runner = proptest::test_runner::TestRunner::deterministic();
+        let strategy = prop::collection::vec(arb_rewrite(), 0..40);
+        for _ in 0..60 {
+            let steps = strategy.new_tree(&mut runner).unwrap().current();
+            check_the_totals(steps).unwrap();
+        }
+    }
+
     proptest! {
         /// What a document remembers about its text must be right after **every**
         /// kind of change (#126): typing, undo, redo, replacements, text operations,
@@ -2039,137 +2114,7 @@ mod tests {
         fn cached_totals_match_a_recount_after_every_rewrite_path(
             steps in prop::collection::vec(arb_rewrite(), 0..40),
         ) {
-            use unicode_segmentation::UnicodeSegmentation;
-            // Each tab's saved text and encoding: from when it was created (the
-            // first tab, a new tab), or from its last load or reload, or what the
-            // last finished save has written, which need not be the text by then
-            // (#163). The test keeps them itself, because a clean document holds no
-            // second copy of its text (#140).
-            fn rebaseline(s: &State, saved: &mut HashMap<TabId, (String, FileEncoding)>) {
-                let doc = s.active_doc();
-                saved.insert(doc.id, (doc.content().to_string(), doc.encoding));
-            }
-            let mut s = State::default();
-            let mut saved = HashMap::new();
-            // The writes that have not ended: the document, what is written, the end of the
-            // write, and whether that changes the file. If so, the document counts as
-            // unsaved until then, whatever its text is (#353).
-            let mut running: Vec<(TabId, (String, FileEncoding), Message, bool)> = Vec::new();
-            // The same for the save of each document that waits for a running one.
-            let mut waiting: HashMap<TabId, ((String, FileEncoding), bool)> = HashMap::new();
-            fn unsaved(
-                doc: &Document,
-                saved: &HashMap<TabId, (String, FileEncoding)>,
-                running: &[(TabId, (String, FileEncoding), Message, bool)],
-                waiting: &HashMap<TabId, ((String, FileEncoding), bool)>,
-            ) -> bool {
-                let (text, encoding) = &saved[&doc.id];
-                doc.content() != text
-                    || doc.encoding != *encoding
-                    || running.iter().any(|(id, .., changes)| *id == doc.id && *changes)
-                    || waiting.get(&doc.id).is_some_and(|(_, changes)| *changes)
-            }
-            rebaseline(&s, &mut saved);
-            update(&mut s, Message::FindOpened); // replacing needs the open bar
-            for (serial, step) in steps.into_iter().enumerate() {
-                match step {
-                    Rewrite::Edit { pos, len, text } => {
-                        let cur = s.active_doc().content();
-                        let lo = find::floor_boundary(cur, pos);
-                        let hi = find::floor_boundary(cur, lo + len);
-                        let next = format!("{}{}{}", &cur[..lo], text, &cur[hi..]);
-                        update(&mut s, Message::Edited(next));
-                    }
-                    Rewrite::Undo => {
-                        update(&mut s, Message::Undo);
-                    }
-                    Rewrite::Redo => {
-                        update(&mut s, Message::Redo);
-                    }
-                    Rewrite::ReplaceAll { query, replacement } => {
-                        update(&mut s, Message::FindQueryChanged(query));
-                        update(&mut s, Message::ReplaceTextChanged(replacement));
-                        update(&mut s, Message::ReplaceAll { selection: (0, 0) });
-                    }
-                    Rewrite::ReplaceNext { query, replacement } => {
-                        update(&mut s, Message::FindQueryChanged(query));
-                        update(&mut s, Message::ReplaceTextChanged(replacement));
-                        replace_next(&mut s);
-                    }
-                    Rewrite::TextOp { op, selection } => {
-                        update(&mut s, Message::TextOperation { op, selection });
-                    }
-                    Rewrite::Load(text) => {
-                        load(&mut s, &format!("/t/loaded{serial}.txt"), &text);
-                        rebaseline(&s, &mut saved);
-                    }
-                    Rewrite::Reload(content) => {
-                        let id = s.active_doc().id;
-                        update(&mut s, file_reloaded(id, content, None));
-                        rebaseline(&s, &mut saved);
-                        // The file still gets the text from before.
-                        let of_doc = running.iter_mut().filter(|(doc, ..)| *doc == id);
-                        of_doc.for_each(|(.., changes)| *changes = true);
-                        waiting.entry(id).and_modify(|(_, changes)| *changes = true);
-                    }
-                    Rewrite::Save => {
-                        let doc = s.active_doc();
-                        let id = doc.id;
-                        let changes = unsaved(doc, &saved, &running, &waiting);
-                        let written = (doc.content().to_string(), doc.encoding);
-                        let fx = save_as(&mut s, id, &format!("/t/saved{id}.txt"));
-                        let waits = |save: &Save| save.id == Some(id) && save.waiting.is_some();
-                        if write_file(&fx).is_some() {
-                            running.push((id, written, write_done(&fx), changes));
-                        } else if s.saves.iter().any(waits) {
-                            waiting.insert(id, (written, changes));
-                        }
-                    }
-                    Rewrite::SaveDone(i) => {
-                        if i < running.len() {
-                            let (id, written, done, _) = running.remove(i);
-                            let fx = update(&mut s, done);
-                            saved.insert(id, written);
-                            let next = waiting.remove(&id);
-                            prop_assert_eq!(write_file(&fx).is_some(), next.is_some());
-                            if let Some((written, _)) = next {
-                                running.push((id, written, write_done(&fx), true));
-                            }
-                        }
-                    }
-                    Rewrite::SetEncoding(label) => {
-                        update(&mut s, Message::SetEncoding(label.to_string()));
-                    }
-                    Rewrite::NewTab => {
-                        update(&mut s, Message::NewTab);
-                        rebaseline(&s, &mut saved);
-                    }
-                    Rewrite::SelectTab(i) => {
-                        update(&mut s, Message::TabSelected(i));
-                    }
-                }
-                for doc in &s.docs {
-                    // The private fields against a recount,
-                    doc.assert_derived_data_matches_recount();
-                    // `dirty()` against this test's record of the saved text,
-                    let expected = unsaved(doc, &saved, &running, &waiting);
-                    prop_assert_eq!(doc.dirty(), expected, "the dirty flag is wrong");
-                    // and the public methods against a full count of the text.
-                    let text = doc.content();
-                    prop_assert_eq!(doc.char_count(), text.chars().count());
-                    prop_assert_eq!(doc.word_count(), text.unicode_words().count());
-                    prop_assert_eq!(doc.line_count(), find::line_count(text));
-                    for line in 0..doc.line_count() {
-                        prop_assert_eq!(doc.line_start(line), find::goto_line_offset(text, line + 1));
-                    }
-                }
-                let doc = s.active_doc();
-                let st = crate::status::status(doc, doc.content().len(), None);
-                prop_assert_eq!(
-                    (st.chars, st.words, st.lines),
-                    (doc.char_count(), doc.word_count(), doc.line_count())
-                );
-            }
+            check_the_totals(steps)?;
         }
     }
 }

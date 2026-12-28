@@ -213,7 +213,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::closing::tests::quitting_leaves_out_a_waiting_file_that_was_closed_or_saved_in_the_meantime`,
   `app::closing::tests::closing_the_tab_that_quitting_waits_for_goes_on_with_the_next_file`,
   `app::closing::tests::closing_a_tab_does_not_quit_before_the_other_tabs_are_done`,
-  `app::tests::a_file_that_is_opened_while_the_app_waits_to_close_keeps_it_open`,
+  `app::opening::tests::a_file_that_is_opened_while_the_app_waits_to_close_keeps_it_open`,
   `questions::tests::a_file_that_is_dropped_or_agreed_to_while_the_app_waits_to_close_keeps_it_open`,
   `questions::tests::the_overwrite_question_goes_away_with_its_tab_and_quitting_goes_on`,
   `app::closing::tests::quitting_asks_again_about_what_was_typed_while_a_question_was_open`,
@@ -331,3 +331,4 @@ The app shows which files have unsaved changes and asks before it throws any of 
 | #558 | If the `Save As…` of an `Untitled` tab fails while the app asks whether to overwrite that file, `Overwrite` asks for a place, like `Save` on an `Untitled` tab. Until now it did nothing, and after `Discard all` the app then quit without the text | accepted |
 | #616 | The questions of the app (closing, quitting, overwriting and loading a large file) are drawn, listed and answered in a file of their own, `crates/iced/src/questions.rs`, with their tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |
 | #616 | Closing a tab and quitting are handled in a file of their own in the core, `crates/core/src/app/closing.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code. Two of the random tests that stay in `app.rs` now also run the same random messages every time, because with one case the coverage check fails for that file (ADR-0105) | accepted |
+| #616 | Closing a tab and quitting are handled in a file of their own in the core, `crates/core/src/app/closing.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code. Three of the random tests that stay in `app.rs` now also run the same random steps every time, because with one case the coverage check fails for that file (ADR-0105) | accepted |

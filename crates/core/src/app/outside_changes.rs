@@ -12,10 +12,10 @@ use super::{DiskMeta, DiskStatus, Effect, Look, State, TabId, read_again};
 use crate::encoding::Decode;
 
 /// [`Message::DiskChanged`].
-// The watch reports the file's new fingerprint, or `Err` if the file was
-// deleted, renamed or cannot be read. Compare it with the remembered one (ADR-0044) and
-// only *mark* the tab. Never touch the text here (ADR-0043).
 pub(super) fn note(state: &mut State, id: TabId, meta: Result<DiskMeta, Look>) -> Vec<Effect> {
+    // The watch reports the file's new fingerprint, or `Err` if the file was
+    // deleted, renamed or cannot be read. Compare it with the remembered one (ADR-0044) and
+    // only *mark* the tab. Never touch the text here (ADR-0043).
     let Some(doc) = state.doc_mut(id) else {
         return vec![]; // the tab was closed before the event arrived
     };
@@ -54,9 +54,9 @@ pub(super) fn note(state: &mut State, id: TabId, meta: Result<DiskMeta, Look>) -
 }
 
 /// [`Message::ReloadFromDisk`].
-// Load the file again and drop unsaved edits. The shell answers with
-// `FileReloaded`, which replaces the text and clears the status.
 pub(super) fn reload_from_disk(state: &mut State, id: TabId) -> Vec<Effect> {
+    // Load the file again and drop unsaved edits. The shell answers with
+    // `FileReloaded`, which replaces the text and clears the status.
     match state.doc_mut(id) {
         Some(doc) => read_again(doc, Decode::Keep(doc.file_encoding())),
         None => vec![],
@@ -64,9 +64,9 @@ pub(super) fn reload_from_disk(state: &mut State, id: TabId) -> Vec<Effect> {
 }
 
 /// [`Message::KeepMine`].
-// Keep the text and not the changed file, and announce nothing more. The tab is
-// unsaved from now on (ADR-0250).
 pub(super) fn keep_mine(state: &mut State, id: TabId) -> Vec<Effect> {
+    // Keep the text and not the changed file, and announce nothing more. The tab is
+    // unsaved from now on (ADR-0250).
     let Some(doc) = state.doc_mut(id) else {
         return vec![];
     };

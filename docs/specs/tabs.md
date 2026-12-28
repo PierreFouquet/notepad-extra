@@ -112,8 +112,8 @@ belongs to its file, so switching away and back changes nothing.
   `tests::a_large_file_that_is_opened_twice_gets_one_tab`,
   `opening::tests::a_file_that_is_open_but_can_no_longer_be_read_goes_to_its_tab_too`,
   `opening::tests::boot_opens_a_file_that_is_named_twice_once`,
-  `app::tests::opening_a_file_whose_tab_waits_to_close_keeps_the_tab`,
-  `app::tests::a_click_on_a_tab_and_another_file_do_not_keep_a_tab_that_waits_to_close`.
+  `app::opening::tests::opening_a_file_whose_tab_waits_to_close_keeps_the_tab`,
+  `app::opening::tests::a_click_on_a_tab_and_another_file_do_not_keep_a_tab_that_waits_to_close`.
 - Names: `document::tests::title_is_the_basename_or_untitled`,
   `app::tests::title_is_the_basename_not_the_full_path`,
   `tab_bar::tests::the_name_of_a_saved_tab_is_not_copied_and_an_unsaved_one_gets_a_dot`,

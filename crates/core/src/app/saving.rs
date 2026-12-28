@@ -3,9 +3,10 @@
 //!
 //! The saves that have not ended are kept here, and only this module changes them. So a file is
 //! written by one save at a time (ADR-0249). "Save", closing a tab and quitting all start with
-//! [`save`]. Closing tabs and quitting are in
-//! [`closing`]. What another program does to a file is not
-//! here either: that is [`Message::DiskChanged`].
+//! [`save`].
+//!
+//! Closing tabs and quitting are in [`closing`]. What happens when another program changes a file
+//! is in [`outside_changes`](super::outside_changes).
 
 use super::closing::{self, close_or_ask};
 use super::{DiskMeta, DiskStatus, Document, Effect, Expected, Look, Message, State, TabId, apply};
@@ -38,14 +39,14 @@ pub(super) struct Save {
     /// The [`Document::revision`] that it has.
     pub(super) revision: u64,
     /// The line ending and the encoding that it has. The text comes back from the shell.
-    pub(super) eol: EndOfLine,
-    pub(super) encoding: FileEncoding,
+    eol: EndOfLine,
+    encoding: FileEncoding,
     /// Whether it looks at the file before it writes, if something is known about it. "Save As"
     /// does not, because its dialog has asked (ADR-0271). Nor does a save that waited for a
     /// "Save As" which failed, because nothing is known about the file.
-    pub(super) looks: bool,
+    looks: bool,
     /// What it expects to find. The shell gets it with the write.
-    pub(super) expected: Option<Expected>,
+    expected: Option<Expected>,
     /// The [`Effect::WriteFile`] for the shell, with the text of the moment when the user
     /// saved. `None` once the shell has it.
     pub(super) waiting: Option<Effect>,

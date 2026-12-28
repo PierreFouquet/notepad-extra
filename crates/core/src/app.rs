@@ -9328,6 +9328,10 @@ mod tests {
                     continue;
                 }
                 let matcher = Matcher::new(&find.query, find.options);
+                if let Some(hit) = find.current {
+                    let found = matcher.as_ref().map(|m| m.find_from(doc.content(), hit.start));
+                    prop_assert_eq!(found, Ok(Some(hit)), "after {}", what);
+                }
                 let all: Vec<_> =
                     matcher.map_or(vec![], |m| m.matches(doc.content()).collect());
                 let number = |hit| all.iter().position(|m| *m == hit).map_or(0, |i| i + 1);

@@ -234,6 +234,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `app::closing::tests::a_save_that_fails_keeps_the_app_open_even_if_nothing_is_unsaved`,
   `app::closing::tests::after_discard_all_was_called_off_by_a_failed_save_the_app_asks_as_before`,
   `questions::tests::an_answer_to_a_question_that_is_gone_does_nothing`,
+  `questions::tests::a_late_click_leaves_the_question_of_another_tab_about_the_same_file`,
   `tests::closing_the_window_does_not_end_the_app_by_itself`,
   `tests::closing_the_window_and_ctrl_q_go_through_the_check_for_unsaved_changes`,
   `keyboard::tests::closing_the_window_asks_about_what_was_typed_right_before`,
@@ -294,6 +295,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `outside_changes::tests::the_message_about_a_changed_file_offers_save_as_while_the_app_asks_about_overwriting`,
   `questions::tests::undo_takes_no_question_away_while_the_app_asks_about_overwriting`,
   `questions::tests::reopening_asks_while_the_app_asks_about_overwriting_the_file`,
+  `questions::tests::reopening_does_not_ask_if_the_file_still_has_the_text_that_a_save_asks_about`,
   `questions::ui_tests::a_tab_does_not_close_while_the_window_asks_about_overwriting_its_file`.
 - `Overwrite` after a failed `Save As…`: `app::saving::tests::overwrite_after_the_save_as_has_failed_asks_for_a_place`,
   `app::saving::tests::overwrite_after_discard_all_and_a_failed_save_as_does_not_quit_without_the_text`,
@@ -304,6 +306,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
   `questions::tests::reopening_asks_before_it_loses_a_text_that_was_kept`.
 - The buttons of the two questions, clicked in the window:
   `questions::ui_tests::save_in_the_question_about_closing_writes_the_file_and_closes_the_tab`,
+  `questions::ui_tests::dont_save_in_the_question_about_closing_closes_the_tab_and_writes_nothing`,
   `questions::ui_tests::cancel_in_the_question_about_closing_keeps_the_tab_and_its_text`,
   `questions::ui_tests::save_all_in_the_question_about_quitting_writes_the_file_and_quits`,
   `questions::ui_tests::cancel_in_the_question_about_quitting_keeps_the_app_and_the_text`.
@@ -331,5 +334,5 @@ The app shows which files have unsaved changes and asks before it throws any of 
 | #305 | The window shows one question at a time (ADR-0275). What the user has just asked for comes first. A question that comes up by itself waits until the open one is answered, and no question takes the place of another one any more | accepted |
 | #575 | While the app asks whether to overwrite a file, its tab counts as unsaved. So closing the tab, quitting and `Save all` wait for the answer, also if the text is the loaded one. After `Cancel` all is as it was before the save | accepted |
 | #558 | If the `Save As…` of an `Untitled` tab fails while the app asks whether to overwrite that file, `Overwrite` asks for a place, like `Save` on an `Untitled` tab. Until now it did nothing, and after `Discard all` the app then quit without the text | accepted |
-| #616 | The questions of the app (closing, quitting, overwriting and loading a large file) are drawn, listed and answered in a file of their own, `crates/iced/src/questions.rs`, with their tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |
+| #616 | The questions of the app (closing, quitting, overwriting and loading a large file) are drawn, listed and answered in a file of their own, `crates/iced/src/questions.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code. Three are new, because no test noticed if `Don’t Save` saved, if a late click took away the question of another tab about the same file, or if `Reopen as…` spoke of unsaved changes that are none | accepted |
 | #616 | Closing a tab and quitting are handled in a file of their own in the core, `crates/core/src/app/closing.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code. Three of the random tests that stay in `app.rs` now also run the same random steps every time, because with one case the coverage check fails for that file (ADR-0105). These runs share one helper, and a test makes sure that it fails with the steps that went wrong. Two more tests are new: one for the find bar after a tab closes or a file is read again, which only random tests noticed, and one that the app still waits for the other tabs after a save was held back | accepted |

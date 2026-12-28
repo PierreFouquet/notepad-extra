@@ -1525,6 +1525,18 @@ mod tests {
     }
 
     #[test]
+    fn reopening_does_not_ask_if_the_file_still_has_the_text_that_a_save_asks_about() {
+        // Its unreadable bytes are why the save asks, and why the user picks an encoding.
+        let (mut shell, _) = Shell::new();
+        let id = open_unreadable(&mut shell, "/tmp/old.txt");
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        assert_eq!(overwrite_question(&shell), Some(id));
+        let _ = shell.update(reload_result(id, "/tmp/old.txt", "all of it", false));
+        assert!(shell.questions.is_empty());
+        assert_eq!(shell.core.active_doc().content(), "all of it");
+    }
+
+    #[test]
     fn a_refused_reopening_does_not_ask_and_keeps_the_changes() {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("cafe.txt");
@@ -1665,6 +1677,28 @@ mod tests {
         });
         assert_eq!(task.units(), 0, "nothing is written");
         assert_eq!(overwrite_question(&shell), Some(second));
+    }
+
+    #[test]
+    fn a_late_click_leaves_the_question_of_another_tab_about_the_same_file() {
+        let (mut shell, path, _dir) = open_a_real_file();
+        let first = shell.core.active_doc().id;
+        let (second, saved) = save_new_tab_as(&mut shell, &path, "second");
+        deliver(&mut shell, saved);
+        for id in [first, second] {
+            checked(&mut shell, id, Some(changed_meta()));
+        }
+        for index in [1, 0] {
+            let _ = shell.update(Message::TabSelected(index));
+            let _ = shell.update(Message::Edit(paste("mine ")));
+            let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        }
+        assert_eq!(overwrite_question(&shell), Some(first));
+        let click = overwrite_click(&shell, first, OverwriteChoice::Cancel);
+        for _ in 0..2 {
+            let _ = shell.update(click.clone());
+            assert_eq!(overwrite_question(&shell), Some(second));
+        }
     }
 
     #[test]
@@ -3735,6 +3769,26 @@ mod ui_tests {
         send_and_finish(sent(ui), &mut shell);
 
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "xhello");
+        assert_eq!(
+            shell.core.active_doc().title(),
+            "Untitled",
+            "the tab closed"
+        );
+    }
+
+    #[test]
+    fn dont_save_in_the_question_about_closing_closes_the_tab_and_writes_nothing() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.txt");
+        let mut shell = shell_with_an_unsaved_file(&path);
+        let _ = shell.update(close_tab(&shell, 0));
+
+        let mut ui = after_the_pause(simulator(shell.view()));
+        ui.click("Don\u{2019}t Save")
+            .expect("the Don\u{2019}t Save button");
+        send_and_finish(ui.into_messages(), &mut shell);
+
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello");
         assert_eq!(
             shell.core.active_doc().title(),
             "Untitled",

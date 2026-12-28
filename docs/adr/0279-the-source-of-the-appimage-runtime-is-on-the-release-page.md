@@ -55,11 +55,11 @@ gettext, which the runtime's build installs too, is in it.
 
 ## Consequences
 
-What was shown: on 2026-12-28, the runtime of release 20251108 was built for x86_64 in a fresh `alpine:3.21`
-container from the files of the archive. Only the compiler and the build tools came from Alpine.
-Alpine's zstd, zlib and mimalloc were not installed, and musl's static files were deleted before
-ours went in. The result, put into an AppImage, opened its window in Debian 13 on X11 and Wayland,
-both mounted with FUSE and unpacked.
+What was shown: on 2026-12-28, the runtime of release 20251108 was built for x86_64 in a fresh
+`alpine:3.21` container from the files of the archive. Only the compiler and the build tools came
+from Alpine. Alpine's zstd, zlib and mimalloc were not installed, and musl's static files were
+deleted before ours went in. The result, put into an AppImage, opened its window in Debian 13 on X11
+and Wayland, both mounted with FUSE and unpacked.
 
 Compared with the published program, it was built from source files of the same 342 names by the
 same compilers, and the code of libfuse, squashfuse and mimalloc has the same size. zstd's is larger,

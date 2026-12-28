@@ -27,7 +27,7 @@
 
 use iced::widget::text::Wrapping;
 use iced::widget::{Space, column, container, mouse_area, stack};
-use iced::{Element, Fill, Length, Point, Subscription, Task, Vector};
+use iced::{Element, Fill, Length, Point, Subscription, Task};
 use notepad_core as core;
 use notepad_core::io::NotSaved;
 use notepad_core::{DiskMeta, DiskStatus, Effect, FileToRead, Look, TabId};
@@ -1408,47 +1408,6 @@ impl Shell {
         };
         keyboard::keyboard(float(content.into(), in_front), screen)
     }
-}
-
-/// The name of a group as a heading in the flat list of a picker. Choosing it does
-/// nothing (ADR-0168).
-fn group_header(name: &str) -> String {
-    format!("──  {name}  ──")
-}
-
-/// Whether a picker label is a group heading, which does nothing when it is chosen.
-/// Headings begin with the `──` from [`group_header`], and no syntax name does.
-fn is_group_header(label: &str) -> bool {
-    label.starts_with("──")
-}
-
-/// Move the card of a menu `by` so much, and lift it above the whole window. There it is
-/// drawn last and gets the clicks first, also before the layer in [`Shell::view`] that
-/// closes it. If it would reach past the right or the bottom edge of the window, it ends
-/// where it would have begun (#230).
-fn lifted<'a>(card: impl Into<Element<'a, Message>>, by: Vector) -> Element<'a, Message> {
-    // Where the card begins, along one side of the window.
-    let begin = |at: f32, length: f32, window: f32| {
-        if at + length <= window {
-            at
-        } else {
-            (at - length).max(0.0)
-        }
-    };
-    iced::widget::float(card)
-        .translate(move |card, window| {
-            let by = Vector::new(
-                begin(card.x + by.x, card.width, window.width) - card.x,
-                begin(card.y + by.y, card.height, window.height) - card.y,
-            );
-            // iced only lifts what it moves.
-            if by == Vector::ZERO {
-                Vector::new(1.0, 0.0)
-            } else {
-                by
-            }
-        })
-        .into()
 }
 
 /// Put `over` on top of `under`. `under` keeps its place in the tree of widgets, and with
@@ -3603,6 +3562,7 @@ mod ui_tests {
     use crate::about::{HOMEPAGE_URL, ISSUES_URL, LICENSE_URL};
     use crate::large_file::tests::many_lines;
     use crate::test_support::{ui::checked, ui::*, *};
+    use iced::Vector;
     use iced_test::runtime::user_interface::{Cache, UserInterface};
     use iced_test::{Simulator, simulator};
 

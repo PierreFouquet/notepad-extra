@@ -3,7 +3,8 @@
 //! is not here, except for `Text ops…`: most send the core's message, Save As has its arm in
 //! `dispatch`, Find is in `find_bar.rs` and About in `about.rs`.
 
-use super::{Chrome, Message, Shell, core, group_header, theme};
+use super::{Chrome, Message, Shell, core, theme};
+use crate::chrome::group_header;
 use iced::widget::{Column, Row, Space, container, pick_list, row};
 use iced::{Element, Fill, Length, Task, border};
 use std::sync::OnceLock;
@@ -340,7 +341,7 @@ fn textop_from_label(label: &str) -> Option<core::TextOp> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::is_group_header;
+    use crate::chrome::is_group_header;
     use crate::test_support::*;
 
     #[test]

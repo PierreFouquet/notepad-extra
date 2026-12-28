@@ -3,7 +3,8 @@
 //! their arms in `dispatch` are short enough to stay. Nor is what a tab keeps, such as its
 //! text and caret.
 
-use super::{Chrome, Message, Shell, core, lifted, theme};
+use super::{Chrome, Message, Shell, core, theme};
+use crate::chrome::lifted;
 use iced::widget::{Space, column, container, row, scrollable};
 use iced::{Element, Fill, Length, Vector};
 use notepad_core::TabId;

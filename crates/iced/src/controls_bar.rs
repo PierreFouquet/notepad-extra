@@ -2,7 +2,8 @@
 //! the language. The list `Text ops…` and the zoom buttons are not here: they are on the
 //! toolbar ([`super::toolbar`]). The encoding pickers are in the status bar.
 
-use super::{Chrome, Message, Shell, core, fonts, group_header, is_group_header, theme};
+use super::{Chrome, Message, Shell, core, fonts, theme};
+use crate::chrome::{group_header, is_group_header};
 use iced::widget::{Row, container, pick_list, row};
 use iced::{Element, Fill, Length, Task};
 use std::sync::OnceLock;

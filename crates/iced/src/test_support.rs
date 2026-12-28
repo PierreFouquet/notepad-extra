@@ -281,28 +281,10 @@ pub(crate) fn caret_of(content: &text_editor::Content) -> ((usize, usize), Optio
     )
 }
 
-/// A shell with a file that has only `\r` as line endings, as on classic Mac OS
-/// (#153). Loading does not change them, so the core sees one line and the editor
-/// three.
-pub(crate) fn shell_with_cr_file() -> Shell {
-    let (mut shell, _) = Shell::new();
-    let _ = shell.update(file_read(
-        "/tmp/classic-mac.txt",
-        read_as(b"one\rtwo\rthree"),
-    ));
-    assert_eq!(shell.active_editor().line_count(), 3);
-    shell
-}
-
 /// The line, the column and the number of lines in the status bar.
 pub(crate) fn line_numbers(shell: &Shell) -> (usize, usize, usize) {
     let status = shell.status();
     (status.line, status.column, status.lines)
-}
-
-pub(crate) fn go_to(shell: &mut Shell, line: &str) {
-    let _ = shell.update(Message::GoToInputChanged(line.into()));
-    let _ = shell.update(Message::GoToSubmit);
 }
 
 /// The result of a reload (if `disk`) or a reopen for tab `id`, whose file is at
@@ -314,28 +296,6 @@ pub(crate) fn reload_result(id: TabId, path: &str, bytes: &str, disk: bool) -> M
         core::Decode::Strict(core::FileEncoding::default())
     };
     file_read_again(id, path, decode, read_as(bytes))
-}
-
-/// A shell with two tabs, the file at `path` and an active blank one. The first tab's
-/// file was read again and is large now, so the shell asks before it loads it. Only a
-/// test that says yes needs a real file there.
-pub(crate) fn asking_to_load_again(path: &str, disk: bool) -> (Shell, TabId) {
-    let (mut shell, _) = Shell::new();
-    let id = open_file(&mut shell, path, "small");
-    let _ = shell.update(Message::Core(core::Message::NewTab));
-    let big = long_line("a");
-    let _ = shell.update(reload_result(id, path, &big, disk));
-    (shell, id)
-}
-
-/// A shell whose only tab has a file at `path` that holds `bytes`. The word "mine" was
-/// typed in front of its text and is not saved.
-pub(crate) fn edited_file(path: &Path, bytes: &[u8]) -> Shell {
-    std::fs::write(path, bytes).expect("write the file");
-    let (mut shell, _) = Shell::new();
-    drop_file(&mut shell, path);
-    let _ = shell.update(Message::Edit(paste("mine ")));
-    shell
 }
 
 /// For a shell in which only "keep me" was typed. A buffer that was built again has

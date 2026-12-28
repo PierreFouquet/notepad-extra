@@ -542,8 +542,6 @@ enum Message {
     Escape,
 }
 
-impl FindField {}
-
 /// The user's answer to the close-with-unsaved prompt (#31).
 #[derive(Debug, Clone, Copy)]
 enum CloseChoice {
@@ -1470,6 +1468,7 @@ fn float<'a>(under: Element<'a, Message>, over: Vec<Element<'a, Message>>) -> El
 
 /// The display name in the About panel (#40) and of the two iced themes.
 const APP_NAME: &str = "Notepad Extra";
+
 /// Look at the file at `path` now, as if the watch had reported it. It happens in the
 /// background, because a drive that no longer answers can take a minute (#424).
 fn look_at_file(path: Option<PathBuf>) -> Task<Message> {
@@ -1660,8 +1659,6 @@ mod tests {
         assert_eq!(shell.active_editor().text().trim_end(), "");
     }
 
-    // ---- Tab-strip overflow (#70) ----
-
     #[test]
     fn typing_marks_the_document_dirty() {
         let (mut shell, _) = Shell::new();
@@ -1697,12 +1694,6 @@ mod tests {
         assert_eq!(shell.active_editor().text(), text);
         let _ui = iced_test::simulator(shell.view());
     }
-
-    // ---- Editor context menu (#97 item 3) ----
-    // Opening the menu with a real mouse is not tested (ADR-0161). What its messages do
-    // is tested here: the edits in the buffer, and whether the menu is open. Reading
-    // and writing the clipboard are `Task`s, which never run in these tests, so no real
-    // clipboard is touched.
 
     #[test]
     fn switching_tabs_swaps_the_editor_buffer() {
@@ -2008,6 +1999,24 @@ mod tests {
             assert_eq!(shell.core.active_doc().content(), text);
             assert_eq!(shell.active_editor().text(), text);
         }
+    }
+
+    /// A shell with a file that has only `\r` as line endings, as on classic Mac OS
+    /// (#153). Loading does not change them, so the core sees one line and the editor
+    /// three.
+    fn shell_with_cr_file() -> Shell {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(file_read(
+            "/tmp/classic-mac.txt",
+            read_as(b"one\rtwo\rthree"),
+        ));
+        assert_eq!(shell.active_editor().line_count(), 3);
+        shell
+    }
+
+    fn go_to(shell: &mut Shell, line: &str) {
+        let _ = shell.update(Message::GoToInputChanged(line.into()));
+        let _ = shell.update(Message::GoToSubmit);
     }
 
     #[test]
@@ -2776,8 +2785,6 @@ mod tests {
         );
     }
 
-    // ---- Language selection (#32) ----
-
     #[test]
     fn messages_redraw_the_whole_window_but_a_pointer_movement_does_not() {
         // Every message counts up the nudge, which makes that frame redraw the whole
@@ -3236,8 +3243,6 @@ mod tests {
         );
     }
 
-    // ---- Opening and saving files (#29) ----
-
     #[test]
     fn a_paste_with_windows_line_endings_over_a_selection_is_one_step() {
         // The editor and the core get the same text (#215), so the caret stands right
@@ -3518,7 +3523,6 @@ mod tests {
         );
     }
 
-    /// What there is to read in the file at `path`.
     #[test]
     fn a_save_asks_about_a_change_that_the_watch_has_not_reported() {
         // Regression (#211, #385, #521): the save wrote over the text of the other program, or

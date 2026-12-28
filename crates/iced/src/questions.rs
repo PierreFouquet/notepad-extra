@@ -3,10 +3,10 @@
 //! each is drawn, the list of the questions that are open (ADR-0275), what the answers do,
 //! and the tests.
 //!
-//! [`Question`] and its choices stay in `main.rs`, with `Shell` itself. So does what leads
-//! to a question: the effects that the core sends for one, and reading a file, which can
-//! find that it has to ask. The bar about a file that has changed on disk is not one of
-//! the questions.
+//! [`Question`] and its choices stay in `main.rs`, with `Shell` itself, and so do the
+//! effects with which the core asks for a question. Reading a file, which can find that it
+//! has to ask, is in `opening.rs`. The bar about a file that has changed on disk is not one
+//! of the questions. It is in `outside_changes.rs`.
 
 use super::*;
 
@@ -73,7 +73,7 @@ pub(super) fn loses_edits(core: &core::State, file: &FileToRead) -> bool {
 /// yes loses (#212). For a large one (#102, ADR-0048) it is what is large about it and
 /// what opening it costs. `loses_edits` says whether a yes throws away unsaved edits, and
 /// `waiting` is the number of large files that come after this one.
-pub(super) fn load_prompt(pending: &PendingLoad, loses_edits: bool, waiting: usize) -> String {
+fn load_prompt(pending: &PendingLoad, loses_edits: bool, waiting: usize) -> String {
     let path = &pending.file.path;
     let name = path.file_name().map_or_else(
         || path.display().to_string(),
@@ -700,6 +700,18 @@ mod tests {
             Some(&fingerprint(&path, newer.as_bytes())),
             "the next change is compared with the text in the tab"
         );
+    }
+
+    /// A shell with two tabs, the file at `path` and an active blank one. The first tab's
+    /// file was read again and is large now, so the shell asks before it loads it. Only a
+    /// test that says yes needs a real file there.
+    fn asking_to_load_again(path: &str, disk: bool) -> (Shell, TabId) {
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, path, "small");
+        let _ = shell.update(Message::Core(core::Message::NewTab));
+        let big = long_line("a");
+        let _ = shell.update(reload_result(id, path, &big, disk));
+        (shell, id)
     }
 
     #[test]
@@ -1365,6 +1377,16 @@ mod tests {
         ));
         assert!(shell.asks_to_load().is_empty());
         assert_eq!(shell.error.as_deref(), Some("gone"));
+    }
+
+    /// A shell whose only tab has a file at `path` that holds `bytes`. The word "mine" was
+    /// typed in front of its text and is not saved.
+    fn edited_file(path: &Path, bytes: &[u8]) -> Shell {
+        std::fs::write(path, bytes).expect("write the file");
+        let (mut shell, _) = Shell::new();
+        drop_file(&mut shell, path);
+        let _ = shell.update(Message::Edit(paste("mine ")));
+        shell
     }
 
     #[test]

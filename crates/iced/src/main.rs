@@ -13763,9 +13763,14 @@ mod tests {
             /// app. That has to work.
             fn finish(&mut self) -> Result<(), TestCaseError> {
                 for n in 0..200 {
+                    // "Overwrite" about a file that the app has not looked at yet asks again
+                    // (#538), so the user waits for what is on its way.
+                    let waits = matches!(self.shell.questions.front(),
+                        Some(Question::Overwrite(save)) if save.look.is_none())
+                        && !self.results.is_empty();
                     let next = if self.has_quit {
                         return Ok(());
-                    } else if !self.shell.questions.is_empty() {
+                    } else if !waits && !self.shell.questions.is_empty() {
                         answer(&self.shell, Answer::Yes)
                     } else if let Some(id) = self.pickers.pop() {
                         let path = Some(self.dir.path().join(format!("{n}.txt")));

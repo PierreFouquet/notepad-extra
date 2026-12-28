@@ -173,6 +173,7 @@ fn time_of(file: io::Result<fs::Metadata>) -> Option<SystemTime> {
 #[derive(Debug, PartialEq)]
 enum Swap {
     /// The new file is in place. This is its time.
+    #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))] // macOS never swaps
     Done(Option<SystemTime>),
     /// Nothing has changed.
     NotDone,

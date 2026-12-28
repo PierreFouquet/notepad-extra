@@ -104,12 +104,13 @@ END
   (umask 077 && try 1 "a second build gives an archive")
   cmp -s "$first" "$out/result/$name.tar" || fail "the same files do not give the same bytes"
 
-  # A download from an earlier build that broke off.
-  out="$T/broken"
-  mkdir -p "$out/tools/files"
+  # What an earlier build can leave: a download that broke off, and a file that was in its list.
+  out="$T/earlier"
+  mkdir -p "$out/tools/files" "$out/tools/$name"
   echo half >"$out/tools/files/fuse.tar.xz"
-  try 1 "a broken file from an earlier build"
-  cmp -s "$out/result/$name.tar" "$first" || fail "a broken file from an earlier build is not fetched again"
+  echo old >"$out/tools/$name/old.patch"
+  try 1 "a folder that an earlier build has used"
+  cmp -s "$out/result/$name.tar" "$first" || fail "something from an earlier build is in the archive"
 
   # The server has another file than the one that was pinned.
   local file

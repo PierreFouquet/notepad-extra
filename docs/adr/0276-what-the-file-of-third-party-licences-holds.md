@@ -50,5 +50,4 @@ The list it points to (<https://aka.ms/vs/17/redistribution>) does not name the 
   (<https://www.gnu.org/licenses/gpl-faq.html#WindowsRuntimeAndGPL>, read on 2026-12-27). The question
   there is about the DLLs. It says nothing about a runtime that is linked statically, as ours is.
 - libfuse, in the AppImage's runtime, is under the LGPL-2.1 and linked statically. The file holds its
-  text. The source that the release page offers for it, with that of the
-  rest of the runtime, is in ADR-0279.
+  text. ADR-0279 says which source the release page offers for it.

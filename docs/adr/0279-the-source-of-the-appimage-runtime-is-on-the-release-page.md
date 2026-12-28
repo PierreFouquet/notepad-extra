@@ -13,8 +13,8 @@ section 6, and no legal advice. The licence text has to go with the program, whi
 #204. The source can be offered at the same place as the program (6 d). It is the source of libfuse
 with its changes, and what uses libfuse as source or object code, so that somebody can change
 libfuse and link the program again (6 a). That includes what is needed for making the program from
-it, except what normally comes with the compiler or the system and is not part of the program
-itself.
+it. What normally comes with a main part of the system, such as the compiler, can be left out, unless
+that part goes out with the program.
 
 Linked into the runtime are libfuse, squashfuse, zstd, zlib, musl and mimalloc, and its own code.
 libfuse, squashfuse and the runtime are built from source by the runtime's scripts. The other four
@@ -22,7 +22,7 @@ are ready-made packages of Alpine Linux 3.21, some with patches of Alpine's.
 
 The ways not taken:
 
-- Each file on its own on the release page. That would be 25 files.
+- Each file on its own on the release page. That would be 16 files.
 - A plain `.tar.gz` of the app, without the runtime. No libfuse would be passed on, but the download
   would no longer be one file that opens by itself.
 - Building the runtime ourselves for every release. The source would fit by construction, but every
@@ -36,8 +36,11 @@ The ways not taken:
 ## Decision
 
 A release made from now on offers `source-of-appimage-runtime-<release>.tar` next to the AppImage,
-about 11 MB. It holds the original archives of the seven parts, Alpine's recipes and patches for the
-four that come from Alpine, a script that builds the runtime from them, and a short description.
+about 11 MB. It holds the original archives of the seven parts, Alpine's patches for musl and
+mimalloc (zlib and zstd have none), a script that builds the runtime from them, and a short
+description. Alpine's recipes are not in it: Alpine names no licence for them
+(<https://gitlab.alpinelinux.org/alpine/aports/-/issues/9074>, open on 2026-12-28), and the script does
+not need them. The description links to them.
 `packaging/appimage/runtime-source-<release>/files.txt` lists every file with its sum and address.
 The same files give the same bytes.
 
@@ -47,24 +50,29 @@ archive, and never deletes an archive that is already on the release page.
 
 Releases 0.1.1 to 0.6.1 stay as they are, with their AppImages and without this source.
 
-Two things are in the program and not in the archive. A little start-up code of GCC (`crtstuff.c`)
-is under the GPL with the GCC Runtime Library Exception, which lets it be part of a program under
-any licence, and it comes with the compiler. No function of GCC's libgcc is in it. The headers of
-the Linux kernel are used to compile, and are not a library that is linked. No code of eudev or
-gettext, which the runtime's build installs too, is in it.
+Some code of GCC is in the program and not in the archive: a little start-up code (`crtstuff.c`), and
+on aarch64 also 24 object files of libgcc, for floating-point numbers and atomic operations. All of
+it is under the GPL or the LGPL with an exception that lets it be part of a program under any
+licence. It comes with the compiler, so as we read section 6 its source can be left out. The script
+gets it from Alpine, with the compiler.
+
+The headers of the Linux kernel are used to compile, and are not a library that is linked. No code of
+eudev or gettext, which the runtime's build installs too, is in the program.
 
 ## Consequences
 
 What was shown: on 2026-12-28, the runtime of release 20251108 was built for x86_64 in a fresh
 `alpine:3.21` container from the files of the archive. Only the compiler and the build tools came
-from Alpine. Alpine's zstd, zlib and mimalloc were not installed, and musl's static files were
+from Alpine. Alpine's static zstd, zlib and mimalloc were not installed, and musl's static files were
 deleted before ours went in. The result, put into an AppImage, opened its window in Debian 13 on X11
 and Wayland, both mounted with FUSE and unpacked.
 
 Compared with the published program, it was built from source files of the same 342 names by the
-same compilers, and the code of libfuse, squashfuse and mimalloc has the same size. zstd's is larger,
+same compilers, and every function outside zstd has the same size. zstd's code is larger,
 304 KB instead of 175 KB, because the script uses zstd's Makefile and not Alpine's recipe for it.
-The whole file is 1.08 MB instead of 0.94 MB.
+The whole file is 1.08 MB instead of 0.94 MB. Built once with that recipe instead, the file had the
+published size, 944,632 bytes, but not the same bytes. The recipe runs zstd's tests first, to see
+which code is used most. That takes about seven minutes more, so the script leaves it out.
 
 Not shown: that the result is byte for byte the published one, which it is not, and that it builds on
 aarch64, which was not tried.

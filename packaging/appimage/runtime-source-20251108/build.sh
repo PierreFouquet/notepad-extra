@@ -16,11 +16,11 @@ cd "$WORK"
 apk add --no-cache bash build-base clang file autoconf automake libtool xz meson ninja cmake \
   samurai linux-headers eudev-dev gettext-dev
 
-# The flags Alpine builds its packages with.
-ALPINE_CFLAGS="-Os -fstack-clash-protection -Wformat -Werror=format-security -fno-plt"
+# The flags Alpine builds its packages with. Each recipe has its own in place of -Os.
+ALPINE_CFLAGS="-fstack-clash-protection -Wformat -Werror=format-security -fno-plt"
 jobs="$(nproc)"
 
-# patches <recipe>: applies the patches of an Alpine recipe to the source in this folder.
+# patches <package>: applies the patches of an Alpine package to the source in this folder.
 patches() {
   for patch in "$SRC/alpine/$1"/*.patch; do patch -p1 <"$patch"; done
 }
@@ -30,14 +30,12 @@ tar -xzf "$SRC/musl-1.2.5.tar.gz"
 (
   cd musl-1.2.5
   patches musl
-  echo 1.2.5 >VERSION
-  CFLAGS="$(echo "$ALPINE_CFLAGS" | sed 's/-Os //')" ./configure --prefix=/usr --sysconfdir=/etc --enable-debug
+  # musl has its own flags. Alpine's recipe adds only -g.
+  CFLAGS=-g ./configure --prefix=/usr --sysconfdir=/etc --enable-debug
   make -j"$jobs"
-  cc $ALPINE_CFLAGS -c "$SRC/alpine/musl/__stack_chk_fail_local.c"
-  ar r libssp_nonshared.a __stack_chk_fail_local.o
-  rm -f /usr/lib/libc.a /usr/lib/libssp_nonshared.a /usr/lib/*crt1.o /usr/lib/crti.o /usr/lib/crtn.o
+  rm -f /usr/lib/libc.a /usr/lib/*crt1.o /usr/lib/crti.o /usr/lib/crtn.o
   make install-headers
-  install -m 644 lib/*.a lib/*.o libssp_nonshared.a /usr/lib/
+  install -m 644 lib/*.a lib/*.o /usr/lib/
 )
 
 # None of the other three may be there from Alpine.
@@ -53,14 +51,14 @@ tar -xzf "$SRC/zlib-1.3.1.tar.gz"
 )
 
 tar -xzf "$SRC/zstd-1.5.6.tar.gz"
-CFLAGS="$(echo "$ALPINE_CFLAGS" | sed 's/-Os/-O3/')" make -C zstd-1.5.6/lib -j"$jobs" PREFIX=/usr install-static install-includes
+CFLAGS="$ALPINE_CFLAGS -O3" make -C zstd-1.5.6/lib -j"$jobs" PREFIX=/usr install-static install-includes
 
 tar -xzf "$SRC/mimalloc-2.1.7.tar.gz"
 (
   cd mimalloc-2.1.7
   patches mimalloc2
   # Alpine's libmimalloc.a is the secure build.
-  CFLAGS="$(echo "$ALPINE_CFLAGS" | sed 's/-Os //') -D__USE_ISOC11" cmake -B out -G Ninja \
+  CFLAGS="$ALPINE_CFLAGS -D__USE_ISOC11" cmake -B out -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DMI_SECURE=ON -DMI_INSTALL_TOPLEVEL=ON -DCMAKE_INSTALL_PREFIX=/usr .
   cmake --build out
   cmake --install out

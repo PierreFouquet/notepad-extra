@@ -10,9 +10,16 @@ which is under the LGPL-2.1, so here is what you need to change libfuse and buil
 | `fuse-3.15.0.tar.xz` | libfuse |
 | `squashfuse-0.5.2.tar.gz` | squashfuse |
 | `musl-1.2.5.tar.gz`, `zlib-1.3.1.tar.gz`, `zstd-1.5.6.tar.gz`, `mimalloc-2.1.7.tar.gz` | musl, zlib, zstd and mimalloc |
-| `alpine/` | the recipes and patches of [Alpine Linux](https://alpinelinux.org) 3.21 for those four |
+| `alpine/` | the patches of [Alpine Linux](https://alpinelinux.org) 3.21 for musl and mimalloc |
 
-Each archive and patch is under its own licence, which is inside it or named in the recipe.
+The licence of each part is in its archive, and a patch is under the licence of the part it changes.
+
+The published program was built with Alpine's packages of those last four. Their recipes are not in
+here, because Alpine names no licence for them:
+[musl](https://github.com/alpinelinux/aports/tree/efd4d5df7be0ea48d98512671f676fc5ceb14899/main/musl),
+[zlib](https://github.com/alpinelinux/aports/tree/4c2722e7ecc1c5e3ba882429044a101497121223/main/zlib),
+[zstd](https://github.com/alpinelinux/aports/tree/5c2ddf18f193dafdd25ae7391d96c7e30766eecd/main/zstd) and
+[mimalloc](https://github.com/alpinelinux/aports/tree/5a1a5dc3216a69e3cd66a57ee07cb5ef01b8be39/community/mimalloc2).
 
 ## Building it
 

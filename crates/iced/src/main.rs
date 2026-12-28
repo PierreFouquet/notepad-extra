@@ -14892,7 +14892,7 @@ mod ui_tests {
                 let question = PendingOverwrite {
                     id: s.core.active_doc().id,
                     title: "note.txt".into(),
-                    path: None,
+                    path: PathBuf::from("/tmp/note.txt"),
                     look: None,
                 };
                 s.ask(Question::Overwrite(question), false);

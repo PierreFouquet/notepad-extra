@@ -18,4 +18,4 @@ instead of a `match` with a `panic!`. Both still fail if a save uses the wrong e
 | minor | A comment said "tested below", but that test is in another file now | Fixed in `4f7f2541` |
 | minor | ADR-0065 did not name the new file under `Governs` | It does since `4f7f2541` |
 
-The reviewer broke the moved code in several ways, one at a time, and a test noticed each one.
+The reviewer broke the moved code in 12 ways, one at a time, and a test noticed each one.

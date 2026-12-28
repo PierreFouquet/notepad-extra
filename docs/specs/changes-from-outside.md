@@ -182,8 +182,6 @@ decision to the user.
 - #513: if a link is pointed at another file with the same time and size, the app can miss that. It
   happens if a tab is opened or closed within the next two seconds, or if the file is just being checked
   or saved. `Save` then overwrites the other file without asking.
-- #500: if another program changes the file right after the app has saved it, and the size stays the same,
-  that is never noticed. The next `Save` overwrites it without asking.
 - #465: if two tabs have one file through hard links in two folders, what one of them saves is
   not announced in the other. `Save` there asks, but if both save at the same time, one text is lost.
 - #218: the question about overwriting stays when another tab is selected. For a file that was

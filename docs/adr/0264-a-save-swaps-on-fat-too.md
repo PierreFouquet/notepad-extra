@@ -67,8 +67,8 @@ takes its place.
 - Desktops mount FAT in a way that shows only `.bat`, `.com` and `.exe` files as executable (`showexec`). After
   a save, such a file is no longer that, because Linux goes by the `.tmp` name that it had at first, and does
   not say that it refuses the old permissions. It is executable again when the drive is plugged in again.
-- The app looks at the time of the new file only after the two waits. What another program writes meanwhile is
-  not noticed if the size stays the same. That moment was very short before (#500).
+- The app takes the time of the new file before the swap, so what another program writes during the two waits
+  is noticed (#500).
 - A folder that the user may not list cannot be waited for. The save counts as done then.
 - A drive that belongs to root and that everybody may write to (`umask=000`) works too, because the save
   sets permissions only if they differ. If they may not be set, it writes into the old file as before. It

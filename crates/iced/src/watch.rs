@@ -1,13 +1,12 @@
 //! Notices when another program changes a file that is open here (#51).
 //!
-//! [`spawn_watch`] tells the shell which open files may have changed, [`look_at`] looks at
-//! their time and size, and [`fingerprint`] says how to recognise their content. What then
-//! happens is decided in [`notepad_core`].
+//! [`spawn_watch`] tells the shell which open files may have changed, and [`look_at`] looks at
+//! their time and size. What then happens is decided in [`notepad_core`].
 //!
 //! One save sets off several events, because many programs write a temporary file first
 //! and then rename it. They are collected, so that the shell checks a file only once.
 
-use notepad_core::{self as core, DiskMeta, Look};
+use notepad_core::{self as core, Look};
 use notify::{
     Config, ErrorKind, Event, EventKind, PollWatcher, RecommendedWatcher, RecursiveMode, Watcher,
 };
@@ -53,12 +52,13 @@ pub fn look_at(paths: Vec<PathBuf>) -> HashMap<PathBuf, Look> {
     paths.into_iter().filter_map(look).collect()
 }
 
-/// What identifies the version of the file at `path` that was just written there: a hash and the
-/// length of its `bytes`, and the file's time on the disk. The core compares these (ADR-0044).
-/// For a file that was read, use [`core::io::read_file_bytes`]. Without a file at `path`, there
-/// is no time.
-pub fn fingerprint(path: &Path, bytes: &[u8]) -> DiskMeta {
-    DiskMeta {
+/// What a test takes for the version of the file at `path`: a hash and the length of `bytes`,
+/// and the time of the file, or none if there is no file. The app gets these from
+/// [`core::io::read_file_bytes`] and [`core::io::write_file_bytes`], which ask the file that they
+/// have open and not the path (#384, #500).
+#[cfg(test)]
+pub fn fingerprint(path: &Path, bytes: &[u8]) -> core::DiskMeta {
+    core::DiskMeta {
         modified: std::fs::metadata(path).and_then(|m| m.modified()).ok(),
         len: bytes.len() as u64,
         hash: core::io::hash_bytes(bytes),

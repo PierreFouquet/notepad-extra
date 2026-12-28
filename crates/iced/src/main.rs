@@ -3924,7 +3924,7 @@ fn look_at_file(path: Option<PathBuf>) -> Task<Message> {
 
 /// Write the text of document `id` to `path`, with the line ending `eol` and in `encoding`
 /// (#50). Returns the [`Message::Saved`] for it, with the text and the encoding as they
-/// came in, and with the fingerprint of what is in the file now (#51). The watcher will
+/// came in, and with the fingerprint of the file that was written (#51, #500). The watcher will
 /// also report our own write, and with this the app sees that nothing new is there
 /// (ADR-0044).
 ///
@@ -3940,8 +3940,7 @@ fn write_document(
 ) -> Message {
     let write = || {
         let bytes = core::encoding::encode_for_save(&eol.join(&content), encoding)?;
-        core::io::write_file_bytes(&path, &bytes, expected)?;
-        Ok(watch::fingerprint(&path, &bytes))
+        core::io::write_file_bytes(&path, &bytes, expected)
     };
     Message::Saved {
         result: write(),
@@ -4807,6 +4806,43 @@ mod tests {
         saved(&mut shell, id, "/tmp/new.py", changed_meta());
         assert!(!shell.core.active_doc().dirty());
         assert_eq!(shell.core.active_doc().language(), "Python");
+    }
+
+    /// A pipe stands for a file that the save has not closed yet. It is far longer than a
+    /// pipe holds, so the save is still writing when another file takes its name.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_save_remembers_the_time_of_what_it_wrote_and_not_of_the_file_now_at_its_path() {
+        // Regression (#500): the time was asked for by the path, after the save.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        let theirs = dir.path().join("theirs");
+        let their_time = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1);
+        std::fs::File::create(&theirs)
+            .and_then(|file| file.set_modified(their_time))
+            .expect("their file");
+        let made = std::process::Command::new("mkfifo").arg(&path).status();
+        assert!(made.expect("run mkfifo").success());
+        let reader = std::thread::spawn({
+            let path = path.clone();
+            move || {
+                use std::io::Read;
+                let mut pipe = std::fs::File::open(&path).expect("open the pipe");
+                pipe.read_exact(&mut [0]).expect("the first byte");
+                std::fs::rename(theirs, &path).expect("put their file there");
+                std::io::copy(&mut pipe, &mut std::io::sink()).expect("the rest");
+            }
+        });
+        let text = "x".repeat(1 << 20);
+        let utf8 = core::FileEncoding::from_label("UTF-8").expect("UTF-8");
+        let done = write_document(7, path, text, core::EndOfLine::Lf, utf8, None);
+        reader.join().expect("the reader");
+        let Message::Saved { result, .. } = done else {
+            panic!("expected Saved, got {done:?}");
+        };
+        let disk = result.expect("saved");
+        assert!(disk.modified.is_some_and(|time| time != their_time));
+        assert_eq!(disk.len, 1 << 20);
     }
 
     #[test]
@@ -9806,6 +9842,25 @@ mod tests {
         // ...and then the watcher reports our own write. That must change nothing and
         // show no bar.
         update_and_finish(&mut shell, watched(&path));
+        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+
+        // Windows and network drives can set another time when the file is closed (#500).
+        // The check then reads the file, finds what was saved, and the next save asks
+        // nothing.
+        let set_another_time = || {
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .and_then(|file| file.set_modified(std::time::SystemTime::UNIX_EPOCH))
+                .expect("set the time");
+        };
+        set_another_time();
+        update_and_finish(&mut shell, watched(&path));
+        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+        set_another_time();
+        let _ = shell.update(Message::Edit(paste("ah ")));
+        update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
+        assert!(!shell.core.active_doc().dirty());
         assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
     }
 

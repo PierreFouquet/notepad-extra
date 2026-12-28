@@ -289,6 +289,9 @@ decision to the user.
   `tests::an_announcement_stays_if_the_file_is_gone_before_the_check_ends`,
   `tests::a_save_after_the_look_ends_the_message_that_the_file_is_gone`.
 - Answers: `app::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
+  `app::tests::a_reload_announces_the_new_text_before_anything_else`,
+  `tests::buffer_sync::every_tabs_buffer_holds_its_documents_text`,
+  `tests::a_reload_puts_the_caret_at_the_start`,
   `tests::a_reload_that_lands_after_a_tab_switch_rebuilds_the_reloaded_tabs_buffer`,
   `tests::a_reload_for_a_tab_closed_meanwhile_touches_no_buffer`,
   `tests::a_file_that_arrives_after_its_tab_was_saved_under_another_name_is_ignored`,
@@ -431,3 +434,4 @@ decision to the user.
 | #313 | The question about overwriting a file goes away with its tab, and quitting goes on | accepted |
 | #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). So a double click on `Overwrite` no longer overwrites the next file, nor presses `Reload` in the announcement for another one | accepted |
 | #305 | If the user saves another changed file while the app asks about overwriting one, the first question waits (ADR-0275). It no longer counts as cancelled | accepted |
+| #258 | The core itself says when it puts another text into a tab that is open, so the shell no longer has to know which message does that. The app does the same as before | accepted |

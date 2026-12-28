@@ -181,8 +181,8 @@ pub(super) fn resync_find_after_doc_change(state: &mut State) {
     recount(state, None);
 }
 
-/// Count the matches again, with `highlight` as the current one, after the core has
-/// changed the text of the active document.
+/// Make `highlight` the current match and, while the bar is open, count the matches
+/// again.
 pub(super) fn recount(state: &mut State, highlight: Option<Match>) {
     state.find.current = highlight;
     refresh_find(state, false);

@@ -120,3 +120,4 @@ the fonts and the language. There is no menu bar.
 | #292 | A right-click beside an open dropdown closes it too, and does nothing else. While a dropdown is open, nothing beside it reacts to the pointer: no button lights up, and the wheel does not scroll the text | accepted |
 | #418 | The last row of the text is not drawn over the open list of a dropdown. The fix for #411 does this too | accepted |
 | #259 | A button, a list or a shortcut that only asks the core for something sends the core's own message, so the shell no longer names that command a second time. The app does the same as before | accepted |
+| #616 | The toolbar, with the list `Text ops…` and the zoom buttons, is in a file of its own, `crates/iced/src/toolbar.rs`, with its tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |

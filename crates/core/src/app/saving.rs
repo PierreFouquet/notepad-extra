@@ -1,7 +1,7 @@
 //! Saving in the core: `Save`, `Save As`, what the shell reports about a write, and the question
 //! about overwriting. [`apply`](super::apply) hands each of their messages to one function here.
 //!
-//! The saves that have not ended are kept here, and only this module changes them. So a file is
+//! Only this module changes `State::saves`, the list of the saves that have not ended. So a file is
 //! written by one save at a time (ADR-0249). "Save", closing a tab and quitting all start with
 //! [`save`].
 //!
@@ -1450,7 +1450,7 @@ mod tests {
         (id, first)
     }
 
-    /// The tabs of the two tests below: two new ones with a text, of which the first one can
+    /// The tabs of the tests below: two new ones with a text, of which the first one can
     /// have the file `a.txt`. Both are saved as `c.txt`, which takes a while, and the first one
     /// is saved once more. Returns that one, the write of its text and what the app asks.
     fn saved_again_behind_another_tab(

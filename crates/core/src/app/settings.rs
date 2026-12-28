@@ -1,6 +1,7 @@
 //! The settings in the core (#38): zoom, word wrap, line numbers, theme and fonts. They are
 //! the same for all tabs. Each message only changes one, which the shell reads when it
-//! draws, and asks the shell to save them all. The text and the title stay.
+//! draws, and asks the shell to save them all. The text and the title stay. What is saved,
+//! and which values are valid, is in [`crate::prefs`].
 
 #[cfg(doc)]
 use super::Message;
@@ -189,8 +190,9 @@ mod tests {
         // save the settings as they are now.
         assert_eq!(fx, vec![Effect::SavePreferences(s.preferences().clone())]);
         update(&mut s, Message::ZoomOut);
-        update(&mut s, Message::ZoomOut);
+        let fx = update(&mut s, Message::ZoomOut);
         assert_eq!(s.preferences().font_size, base - 1);
+        assert_eq!(fx, vec![Effect::SavePreferences(s.preferences().clone())]);
     }
 
     #[test]
@@ -206,8 +208,10 @@ mod tests {
             update(&mut s, Message::ZoomOut);
         }
         assert!(s.preferences().font_size < State::DEFAULT_FONT_SIZE);
-        update(&mut s, Message::ZoomReset);
+        let fx = update(&mut s, Message::ZoomReset);
         assert_eq!(s.preferences().font_size, State::DEFAULT_FONT_SIZE);
+        // The shell is asked to save this too.
+        assert_eq!(fx, vec![Effect::SavePreferences(s.preferences().clone())]);
     }
 
     #[test]

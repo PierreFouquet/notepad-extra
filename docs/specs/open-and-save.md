@@ -286,6 +286,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `tests::overwrite_asked_while_save_as_is_running_is_about_the_new_file`,
   `tests::overwrite_after_only_the_apps_own_saves_asks_once_for_a_tab_with_a_file`,
   `tests::a_question_about_the_old_file_makes_way_for_one_about_the_new_file`,
+  `tests::a_click_on_the_question_about_another_file_of_the_tab_does_nothing`,
   `app::tests::the_question_names_the_path_of_the_file_that_was_picked`,
   `app::tests::the_question_has_the_name_of_its_file_and_overwrite_writes_there`,
   `app::tests::overwrite_writes_the_file_of_the_question_while_a_save_as_elsewhere_runs`,

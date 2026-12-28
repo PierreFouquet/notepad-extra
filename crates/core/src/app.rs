@@ -364,10 +364,11 @@ struct Save {
     /// The line ending and the encoding that it has. The text comes back from the shell.
     eol: EndOfLine,
     encoding: FileEncoding,
-    /// Whether it looks at the file before it writes. All saves do but those of "Save As",
-    /// whose dialog has asked (ADR-0271).
+    /// Whether it looks at the file before it writes, if something is known about it. "Save As"
+    /// does not, because its dialog has asked (ADR-0271). Nor does a save that waited for a
+    /// "Save As" which failed, because nothing is known about the file.
     looks: bool,
-    /// What it expects to find, once the shell has it.
+    /// What it expects to find. The shell gets it with the write.
     expected: Option<Expected>,
     /// The [`Effect::WriteFile`] for the shell, with the text of the moment when the user
     /// saved. `None` once the shell has it.
@@ -950,12 +951,9 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             let mut question = None;
             let saved = state.saves.remove(index).id;
             // What has waited for this save may write over it.
-            for save in state.saves.iter_mut().filter(|save| save.path == path) {
-                if save.looks
-                    && let Some(Effect::WriteFile { expected, .. }) = &mut save.waiting
-                {
-                    *expected = disk.map(Expected::from);
-                }
+            let waiting = state.saves.iter_mut().filter(|save| save.path == path);
+            for save in waiting.filter(|save| save.looks) {
+                save.expected = disk.map(Expected::from);
             }
             if saved == Some(id) {
                 // The older saves went to a file that the tab leaves now.
@@ -1611,14 +1609,14 @@ fn write(
         eol: doc.eol,
         encoding: doc.encoding,
         looks,
-        expected: None, // set by `next_write`
+        expected,
         waiting: Some(Effect::WriteFile {
             id,
             path: path.clone(),
             content: doc.text_to_save(),
             eol: doc.eol,
             encoding: doc.encoding,
-            expected,
+            expected: None, // set by `next_write`
         }),
     });
     next_write(state, &path)
@@ -1628,9 +1626,9 @@ fn write(
 /// if there is none (#353).
 fn next_write(state: &mut State, path: &Path) -> Option<Effect> {
     let oldest = state.saves.iter_mut().find(|save| save.path == path)?;
-    let write = oldest.waiting.take();
-    if let Some(Effect::WriteFile { expected, .. }) = &write {
-        oldest.expected = *expected;
+    let mut write = oldest.waiting.take();
+    if let Some(Effect::WriteFile { expected, .. }) = &mut write {
+        *expected = oldest.expected;
     }
     write
 }
@@ -8188,6 +8186,10 @@ mod tests {
             };
             let effects = update(s, message);
             self.by_dialog.extend(chosen);
+            // A later save of the same text, after that one has ended, looks again.
+            self.by_dialog.retain(|(_, path, revision)| {
+                (s.saves.iter()).any(|save| (&save.path, save.revision) == (path, *revision))
+            });
             // The shell drops the question if the core does not wait for it any more.
             if let Some(id) = written
                 && !s.docs.iter().any(|d| d.id == id && d.asks_to_overwrite)

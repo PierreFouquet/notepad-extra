@@ -33,6 +33,18 @@ FIXED_HOST_START = r"^(?=.)((@)(?:revoked|cert-authority))?"
 # fit, and the host name that starts at the `:` instead would go on in the next line.
 PORT = r":(?={{zero_to_65535}}(?![\w:]))"
 
+# The scope of a file path. The light theme has no colour for names, so a path is a string as well.
+PATH = "meta.path.ssh.common entity.name.ssh.common"
+COLOURED_PATH = "meta.path.ssh.common string.unquoted.ssh.common entity.name.ssh.common"
+
+# In `from="a,b",no-pty`, this takes the `,` at which the value of `from` should end, and the
+# options after it would have no colours.
+COMMAS = {"include": "punctuation-comma-sequence"}
+
+# Settings of `sshd_config` that the project knows as yes or no only, but that take more, such as
+# `Compression delayed`. The other values would look like mistakes.
+MORE_THAN_YES_OR_NO = r" \| (?:Compression|PermitUserEnvironment)\b"
+
 HEADER = """\
 %YAML 1.2
 ---
@@ -87,6 +99,10 @@ def convert(value):
         return converted
     if not isinstance(value, dict):
         return value
+    if value.get("push") == "value-option-body" and COMMAS in value.get("with_prototype", []):
+        rest = [item for item in value["with_prototype"] if item != COMMAS]
+        value = {key: item for key, item in value.items() if key != "with_prototype"}
+        value |= {"with_prototype": rest} if rest else {}
     converted = {}
     for key, item in value.items():
         if key in ("captures", "escape_captures"):
@@ -94,6 +110,10 @@ def convert(value):
             converted[key] = {int(group): scope for group, scope in item.items()}
         elif key in ("match", "escape"):
             converted[key] = FIXED_HOST_START if item == HOST_START else end_with_the_line(item)
+            # The same, but without reading on to the end of the word, again for each part of it.
+            converted[key] = converted[key].replace(r"(?=\S+)", r"(?=\S)")
+        elif item == PATH:
+            converted[key] = COLOURED_PATH
         else:
             converted[key] = convert(item)
     return converted
@@ -120,6 +140,10 @@ def main():
         # Not `convert` on all of it: a context can be called `match`, too.
         contexts = language["contexts"]
         language["contexts"] = {name: convert(patterns) for name, patterns in contexts.items()}
+        if title == "SSHD Config":
+            variables = language["variables"]
+            boolean = variables["parameters_boolean"]
+            variables["parameters_boolean"] = re.sub(MORE_THAN_YES_OR_NO, "", boolean)
         text = yaml.dump(language, Dumper=Dumper, sort_keys=False, allow_unicode=True, width=1000)
         text = re.sub(r"scope:source\.shell\.embedded\.ssh[a-z.]*", "scope:source.shell.bash", text)
         target = Path(__file__).parent / f"{title}.sublime-syntax"

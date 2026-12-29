@@ -4,7 +4,8 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use notepad_syntax::{detect, syntax_set};
+use notepad_syntax::{ThemeMode, detect, highlight_theme, syntax_set};
+use syntect::highlighting::Highlighter;
 use syntect::parsing::{ParseState, ScopeStack, ScopeStackOp, SyntaxSet};
 
 /// The languages of two-face that are not in the app (ADR-0286).
@@ -181,9 +182,11 @@ Match host work exec \"test -f x\"
             ("work", "entity.name.label.host-alias"),
             ("10.0.0.1", "constant.numeric.ip-address"),
             ("id_ed25519", "entity.name"),
+            ("id_ed25519", "string.unquoted"),
             ("aes256-ctr", "support.function.cipher"),
             ("jump", "string.unquoted.hostname"),
             ("ProxyCommand", "keyword.other"),
+            ("nc", "variable.function.shell"),
             ("Match", "keyword.control"),
             ("no", "constant.language.boolean"),
         ],
@@ -194,8 +197,11 @@ Match host work exec \"test -f x\"
 HostKey /etc/ssh/ssh_host_ed25519_key
 PermitRootLogin no
 LoginGraceTime 2m
+Compression delayed
+PermitUserEnvironment LANG,LC_*
 KexAlgorithms curve25519-sha256
 Subsystem sftp /usr/lib/openssh/sftp-server
+AuthorizedKeysCommand /usr/bin/keys %u
 
 #Banner none
 Match User backup,!root
@@ -206,10 +212,15 @@ Match User backup,!root
             ("Port", "keyword.other"),
             ("22", "constant.numeric"),
             ("ssh_host_ed25519_key", "entity.name"),
+            ("ssh_host_ed25519_key", "string.unquoted"),
+            ("delayed", "string.unquoted"),
+            ("LANG", "string.unquoted"),
             ("no", "constant.language.boolean"),
             ("curve25519-sha256", "support.function"),
             ("Match", "keyword.control"),
             ("backup", "string.unquoted"),
+            ("internal-sftp", "variable.function.shell"),
+            ("/usr/bin/keys", "variable.function.shell"),
         ],
     ),
     (
@@ -237,6 +248,8 @@ example.org,10.0.0.1 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7W me@home
 
 command=\"/bin/ls -l\",no-pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7W me@home
 from=\"10.0.0.0/8\" ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB
+from=\"10.0.0.0/8,!10.1.*\",command=\"/bin/rrsync /srv\",no-user-rc ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB
+principals=\"a,b\",restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7W
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7W
 ",
         &[
@@ -244,6 +257,9 @@ ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7W
             ("/bin/ls", "variable.function.shell"),
             ("no-pty", "keyword.other"),
             ("from", "keyword.other"),
+            ("/bin/rrsync", "variable.function.shell"),
+            ("no-user-rc", "keyword.other"),
+            ("restrict", "keyword.other"),
             ("ssh-ed25519", "support.type.key-type"),
             ("home", "string.unquoted"),
         ],
@@ -346,6 +362,47 @@ fn each_of_our_languages_has_its_colours() {
         sampled.chain(helpers).collect::<BTreeSet<_>>(),
         BTreeSet::from_iter(OURS.iter().copied()),
         "each of our languages has a sample"
+    );
+}
+
+/// The project calls a path a name, for which the light theme has no colour (ADR-0286).
+#[test]
+fn a_file_path_has_a_colour_in_both_themes() {
+    for (language, text, name) in [
+        ("SSH Config", "IdentityFile ~/.ssh/id_rsa", "id_rsa"),
+        ("SSHD Config", "HostKey /etc/ssh/host_key", "host_key"),
+    ] {
+        let found = scopes(syntax_set(), language, text, "");
+        let piece = found.iter().find(|(text, _)| text == name);
+        let stack: ScopeStack = piece.expect(name).1.parse().expect("scopes");
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let theme = Highlighter::new(highlight_theme(mode));
+            let colour = theme.style_for_stack(stack.as_slice()).foreground;
+            let plain = theme.get_default().foreground;
+            assert_ne!(colour, plain, "{language}, {mode:?}: {stack}");
+        }
+    }
+}
+
+/// With the project's own pattern, each part of the line is read on to the end of the line. A
+/// line that is 16 times as long then takes about 200 times as long.
+#[test]
+fn a_very_long_line_of_jump_hosts_is_quick() {
+    let syntax = syntax_set().find_syntax_by_name("SSH Config").unwrap();
+    let time = |hosts: usize| {
+        let line = format!("ProxyJump {}", "a:".repeat(hosts));
+        let start = std::time::Instant::now();
+        let mut state = ParseState::new(syntax);
+        state
+            .parse_line(&line, syntax_set())
+            .expect("a line that parses");
+        start.elapsed()
+    };
+    time(10);
+    let (short, long) = (time(1_000), time(16_000));
+    assert!(
+        long < short * 80,
+        "{short:?} for 1,000, {long:?} for 16,000"
     );
 }
 

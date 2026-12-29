@@ -181,7 +181,7 @@ contexts:
   paths:
   - match: (?=~?[\w.\-?*${}%]*/[\w.\-?*${}%]?)
     push:
-    - meta_scope: meta.path.ssh.common entity.name.ssh.common
+    - meta_scope: meta.path.ssh.common string.unquoted.ssh.common entity.name.ssh.common
     - match: (?=(?:[\s,"]|$))
       pop: '1'
     - match: ~[\w\-.]*
@@ -260,8 +260,6 @@ contexts:
     captures:
       1: keyword.other.authorized_keys
       2: keyword.operator.assignment.authorized_keys
-    with_prototype:
-    - include: punctuation-comma-sequence
     push: value-option-body
   - match: (tunnel)(=)
     captures:
@@ -298,12 +296,11 @@ contexts:
     captures:
       1: keyword.other.authorized_keys
       2: keyword.operator.assignment.authorized_keys
+    push: value-option-body
     with_prototype:
     - include: operator-exclamation
-    - include: punctuation-comma-sequence
     - include: punctuation-dot-sequence
     - include: wildcards
-    push: value-option-body
   - match: (environment)(=)
     captures:
       1: keyword.other.authorized_keys

@@ -179,7 +179,7 @@ contexts:
   paths:
   - match: (?=~?[\w.\-?*${}%]*/[\w.\-?*${}%]?)
     push:
-    - meta_scope: meta.path.ssh.common entity.name.ssh.common
+    - meta_scope: meta.path.ssh.common string.unquoted.ssh.common entity.name.ssh.common
     - match: (?=(?:[\s,"]|$))
       pop: '1'
     - match: ~[\w\-.]*
@@ -333,7 +333,7 @@ contexts:
     - meta_content_scope: meta.mapping.value.ssh_config meta.string.host.ssh_config
     - include: pop-nl
     - include: ip-addresses
-    - match: (?=\S+)
+    - match: (?=\S)
       push:
       - meta_content_scope: string.unquoted.hostname.ssh_config
       - include: pop-before-nl
@@ -396,7 +396,7 @@ contexts:
     - match: (?=\D)
       pop: '1'
     - include: port-numbers
-  - match: (?=\S+)
+  - match: (?=\S)
     push:
     - meta_content_scope: string.unquoted.hostname.ssh_config
     - match: (?=(?:[\s,:"]|$))

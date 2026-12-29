@@ -175,7 +175,7 @@ contexts:
   paths:
   - match: (?=~?[\w.\-?*${}%]*/[\w.\-?*${}%]?)
     push:
-    - meta_scope: meta.path.ssh.common entity.name.ssh.common
+    - meta_scope: meta.path.ssh.common string.unquoted.ssh.common entity.name.ssh.common
     - match: (?=(?:[\s,"]|$))
       pop: '1'
     - match: ~[\w\-.]*

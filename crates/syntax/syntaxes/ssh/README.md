@@ -14,6 +14,12 @@
     counts as white space, but our editor hands over each line without it (ADR-0063). In
     `known_hosts`, an empty line starts nothing, for the same reason, and nor does a `:` at the end of
     a `ProxyJump` line, where the port is still missing.
+  - A file path is a string as well as a name, because our light theme has no colour for names.
+  - In `authorized_keys`, the options after `from="…",` and `principals="…",` have their colours. The
+    project's pattern takes the comma that should end the value.
+  - `Compression` and `PermitUserEnvironment` in `sshd_config` take more than yes and no.
+  - `(?=\S+)` is `(?=\S)`. Both fit the same places, but the first reads on to the end of the word, and
+    a very long `ProxyJump` line took seconds.
   - Shell commands inside these files have the colours of Bash. The project's own small variants for
     them build on a file of Sublime Text that we do not have.
 

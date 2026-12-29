@@ -278,7 +278,7 @@ impl Replacer for Expander<'_> {
 
 /// Finds the empty matches that lie inside a `\n\r` that is one line ending, which the
 /// `regex` crate takes for two (ADR-0134). Line endings are read from left to right, as
-/// the editor reads a file, and `\r\n` goes first: in `\r\n\r\n` there is no `\n\r`.
+/// the editor reads a file: in `\r\n\r\n` there is no `\n\r`, and in `\n\r\n` no `\r\n`.
 struct LfCr<'a> {
     text: &'a [u8],
     /// Where the last ending that was looked at begins, or the text.

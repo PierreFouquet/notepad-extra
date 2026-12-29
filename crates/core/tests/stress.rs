@@ -348,6 +348,11 @@ fn a_long_run_of_lf_cr_is_read_only_once() {
     assert_eq!(m.count_and_ordinal(&text, None), (2, 0));
     let (out, n) = m.replace_all(&text, "x", &mut (0, 0));
     assert_eq!((n, out.len()), (2, text.len() + 2));
+    let next = m.find_from(&text, 1).expect("the end");
+    assert_eq!(next.start, text.len());
+    // Between two `\r\n` nothing is left out, but each place is looked at too.
+    let text = "\r\n".repeat(40_000);
+    assert_eq!(m.count_and_ordinal(&text, None), (40_001, 0));
     let elapsed = started.elapsed();
     assert!(elapsed < Duration::from_secs(5), "it took {elapsed:?}");
 }

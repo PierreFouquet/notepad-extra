@@ -1,6 +1,6 @@
 # ADR-0288: Some SSH files are told by the folder they are in
 
-Status: proposed
+Status: accepted
 Date: 2026-12-29
 Issue: #661
 Governs: crates/syntax/src/lib.rs, crates/iced/src/main.rs

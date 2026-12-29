@@ -29,6 +29,10 @@ KNOWN_NAMES = ["authorized_keys2", "known_hosts.old"]
 HOST_START = r"^((@)(?:revoked|cert-authority))?"
 FIXED_HOST_START = r"^(?=.)((@)(?:revoked|cert-authority))?"
 
+# The `:` before the port in `ProxyJump host:22`. As long as the port is missing, this does not
+# fit, and the host name that starts at the `:` instead would go on in the next line.
+PORT = r":(?={{zero_to_65535}}(?![\w:]))"
+
 HEADER = """\
 %YAML 1.2
 ---
@@ -75,7 +79,12 @@ def load(folder, file):
 def convert(value):
     """The patterns of `value`, changed so that syntect reads them as they are meant."""
     if isinstance(value, list):
-        return [convert(item) for item in value]
+        converted = []
+        for item in value:
+            if isinstance(item, dict) and item.get("match") == PORT:
+                converted.append({"match": ":$", "scope": item["scope"]})
+            converted.append(convert(item))
+        return converted
     if not isinstance(value, dict):
         return value
     converted = {}

@@ -151,8 +151,14 @@ fn the_numbered_parts_of_a_pattern_have_their_colours() {
     assert!(has(&found, "Port", "meta.keyword.comment"), "{found:?}");
 }
 
-/// Texts in our languages, with something of each kind that can end with its line.
-const SAMPLES: &[(&str, &str)] = &[
+/// A text in each of our languages, with something of each kind that can end with its line,
+/// and pieces of it with the scope that gives each its colour.
+type Sample = (
+    &'static str,
+    &'static str,
+    &'static [(&'static str, &'static str)],
+);
+const SAMPLES: &[Sample] = &[
     (
         "SSH Config",
         "Include config.d/*
@@ -162,6 +168,7 @@ Host work *.example.org !old
   IdentityFile ~/.ssh/id_ed25519
   Ciphers aes256-ctr,aes128-ctr
   ProxyJump me@jump:22
+  ProxyJump me@unfinished:
   ProxyCommand nc %h %p
   ServerAliveInterval 1m
 # A comment
@@ -169,6 +176,17 @@ Host work *.example.org !old
 Match host work exec \"test -f x\"
   ForwardAgent no
 ",
+        &[
+            ("Host", "keyword.declaration.host-alias"),
+            ("work", "entity.name.label.host-alias"),
+            ("10.0.0.1", "constant.numeric.ip-address"),
+            ("id_ed25519", "entity.name"),
+            ("aes256-ctr", "support.function.cipher"),
+            ("jump", "string.unquoted.hostname"),
+            ("ProxyCommand", "keyword.other"),
+            ("Match", "keyword.control"),
+            ("no", "constant.language.boolean"),
+        ],
     ),
     (
         "SSHD Config",
@@ -184,6 +202,15 @@ Match User backup,!root
   ChrootDirectory /srv/%u
   ForceCommand internal-sftp
 ",
+        &[
+            ("Port", "keyword.other"),
+            ("22", "constant.numeric"),
+            ("ssh_host_ed25519_key", "entity.name"),
+            ("no", "constant.language.boolean"),
+            ("curve25519-sha256", "support.function"),
+            ("Match", "keyword.control"),
+            ("backup", "string.unquoted"),
+        ],
     ),
     (
         "Known Hosts",
@@ -195,6 +222,14 @@ example.org,10.0.0.1 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7W me@home
 
 [example.org]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7W
 ",
+        &[
+            ("A comment", "comment.line"),
+            ("example", "string.unquoted"),
+            ("revoked", "variable.annotation"),
+            ("ssh-rsa", "support.type.key-type"),
+            ("AAAAB3NzaC1yc2EAAAADAQAB", "variable.other.fingerprint"),
+            ("2222", "constant.numeric.port-number"),
+        ],
     ),
     (
         "Authorized Keys",
@@ -204,6 +239,14 @@ command=\"/bin/ls -l\",no-pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7W me@home
 from=\"10.0.0.0/8\" ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7W
 ",
+        &[
+            ("command", "keyword.other"),
+            ("/bin/ls", "variable.function.shell"),
+            ("no-pty", "keyword.other"),
+            ("from", "keyword.other"),
+            ("ssh-ed25519", "support.type.key-type"),
+            ("home", "string.unquoted"),
+        ],
     ),
     (
         "Public Key",
@@ -211,6 +254,11 @@ ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7W
 
 ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB
 ",
+        &[
+            ("ssh-rsa", "support.type.key-type"),
+            ("AAAAB3NzaC1yc2EAAAADAQAB", "variable.other.fingerprint"),
+            ("home", "string.unquoted"),
+        ],
     ),
     (
         "Private Encrypted Mail (PEM) Key",
@@ -227,6 +275,10 @@ goes on in the next
 AAAAB3NzaC1yc2EAAAAD
 ---- END SSH2 PUBLIC KEY ----
 ",
+        &[
+            ("-----BEGIN CERTIFICATE-----", "punctuation.section.block"),
+            ("MIIBIjANBgkqhkiG9w0B", "string.unquoted"),
+        ],
     ),
     (
         "Racket",
@@ -241,6 +293,18 @@ AAAAB3NzaC1yc2EAAAAD
 two\")
 (displayln '(a . #t))
 ",
+        &[
+            ("#lang", "keyword.control"),
+            ("A comment", "comment.line"),
+            ("define", "keyword.declaration"),
+            ("add", "entity.name.function"),
+            ("a", "variable.parameter"),
+            ("1", "constant.numeric"),
+            ("+", "keyword.operator"),
+            ("one", "string.quoted"),
+            ("displayln", "support.function"),
+            ("#t", "constant.language"),
+        ],
     ),
 ];
 
@@ -250,19 +314,33 @@ two\")
 fn every_line_has_the_colours_it_has_with_a_line_end() {
     let mut with_line_ends = two_face::syntax::extra_newlines().into_builder();
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("syntaxes");
-    for project in ["racket", "ssh"] {
-        with_line_ends
-            .add_from_folder(folder.join(project), true)
-            .expect("the files in our folder");
-    }
+    with_line_ends
+        .add_from_folder(folder, true)
+        .expect("the files in our folder");
     let with_line_ends = with_line_ends.build();
-    for (language, text) in SAMPLES {
+    for (language, text, _) in SAMPLES {
         let expected = scopes(&with_line_ends, language, text, "\n");
         let found = scopes(syntax_set(), language, text, "");
         // Pieces can be cut in different places where the scopes are the same.
         assert_eq!(joined(&found), joined(&expected), "{language}");
     }
-    let sampled = SAMPLES.iter().map(|(language, _)| *language);
+}
+
+/// The test above compares our files with themselves, so it does not notice a colour that
+/// is lost with and without line ends.
+#[test]
+fn each_of_our_languages_has_its_colours() {
+    for (language, text, coloured) in SAMPLES {
+        let found = scopes(syntax_set(), language, text, "");
+        assert!(!coloured.is_empty(), "{language}");
+        for (piece, scope) in *coloured {
+            assert!(
+                has(&found, piece, scope),
+                "{language}: {piece} is no {scope}: {found:?}"
+            );
+        }
+    }
+    let sampled = SAMPLES.iter().map(|(language, ..)| *language);
     let helpers = ["SSH Common", "SSH Crypto"];
     assert_eq!(
         sampled.chain(helpers).collect::<BTreeSet<_>>(),

@@ -378,9 +378,10 @@ const NOT_LISTED: &[&str] = &["Left out", "SSH Common", "SSH Crypto"];
 const OTHER_GROUP: &str = "Other";
 
 /// All languages in groups, for the picker, made once from the [`syntax_set`].
-/// Every language except [`PLAIN_TEXT`] is in it once, but for a few that no file is
-/// written in (ADR-0285). The ones that no group names are under "Other". Empty groups
-/// are left out, and inside a group the order is alphabetical, without regard to case.
+/// Every language except [`PLAIN_TEXT`] is in it once, but for `SSH Common` and
+/// `SSH Crypto`, which no file is written in (ADR-0285). The ones that no group names are
+/// under "Other". Empty groups are left out, and inside a group the order is alphabetical,
+/// without regard to case.
 pub fn catalog() -> &'static [LanguageGroup] {
     static CATALOG: OnceLock<Vec<LanguageGroup>> = OnceLock::new();
     CATALOG.get_or_init(build_catalog)

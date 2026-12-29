@@ -388,6 +388,8 @@ contexts:
     - match: '@'
       scope: punctuation.separator.ssh_config
       pop: '1'
+  - match: :$
+    scope: punctuation.separator.ssh_config
   - match: :(?={{zero_to_65535}}(?![\w:]))
     scope: punctuation.separator.ssh_config
     push:

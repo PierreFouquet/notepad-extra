@@ -12,7 +12,8 @@
     `hidden_file_extensions`, which syntect does not know. The other names there are left out.
   - What ends before white space also ends at the end of a line. In Sublime Text, the line's `\n`
     counts as white space, but our editor hands over each line without it (ADR-0063). In
-    `known_hosts`, an empty line starts nothing, for the same reason.
+    `known_hosts`, an empty line starts nothing, for the same reason, and nor does a `:` at the end of
+    a `ProxyJump` line, where the port is still missing.
   - Shell commands inside these files have the colours of Bash. The project's own small variants for
     them build on a file of Sublime Text that we do not have.
 
@@ -28,7 +29,7 @@ You need Python 3 with PyYAML, and the project, checked out at the new commit.
 2. Copy `LICENSE.md`, and write the new commit and the date above.
 3. Look at what has changed with `git diff`, and run the tests of `notepad-syntax`. A feature of
    Sublime Text that syntect does not know often gives no error. The colours are only missing, or
-   go on in the next line. `every_line_has_the_colours_it_has_with_a_line_end` finds some of this, so
-   add a line to its samples for each new keyword.
+   go on in the next line. Two tests find some of this in `SAMPLES`, so add a line there for each new
+   keyword, and the scope it should have.
 4. If the copyright lines have changed, change them in `convert.py` and in
    `packaging/licences/syntaxes-and-themes-by-hand.txt` too.

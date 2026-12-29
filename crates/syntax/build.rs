@@ -52,7 +52,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         languages.add(if taken_out { &placeholder } else { syntax }.clone());
     }
     for path in our_files(Path::new("syntaxes"))? {
-        let text = fs::read_to_string(&path)?;
+        let text =
+            fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
         let syntax = SyntaxDefinition::load_from_str(&text, false, None)
             .map_err(|error| format!("{}: {error}", path.display()))?;
         languages.add(syntax);
@@ -67,8 +68,12 @@ fn main() -> Result<(), Box<dyn Error>> {
 fn our_files(folder: &Path) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     let mut files = Vec::new();
     for project in fs::read_dir(folder)? {
-        for file in fs::read_dir(project?.path())? {
-            files.push(file?.path());
+        let project = project?.path();
+        // Finder leaves a file `.DS_Store` in the folders it shows.
+        if project.is_dir() {
+            for file in fs::read_dir(project)? {
+                files.push(file?.path());
+            }
         }
     }
     files.retain(|file| file.extension().is_some_and(|ext| ext == "sublime-syntax"));

@@ -487,7 +487,10 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   stays offline and stops if it lacks a crate), and keep
   `cargo audit` clean (`.cargo/audit.toml` lists the assessed ignores, ADR-0100). Prefer
   promoting a crate already in `Cargo.lock`. A new two-face needs
-  `WRITE_ACKNOWLEDGEMENTS=1 cargo test -p notepad-syntax --test acknowledgements` before the licence script. A crate that `dlopen`s a system
+  `WRITE_ACKNOWLEDGEMENTS=1 cargo test -p notepad-syntax --test acknowledgements` before the licence script. If that test names a new
+  theme or language, add it to `crates/syntax/tests/sources.txt` and look up its licence. If the licence asks for
+  a notice that `two-face` does not list, put the text into `packaging/licences/syntaxes-and-themes-by-hand.txt`.
+  If there is no licence, ask the maintainer. A crate that `dlopen`s a system
   library at runtime (as `rfd` does `libdbus-1`, and winit the X11 / Wayland /
   xkbcommon libraries) must have that library named in the deb `depends` and rpm
   `requires` in `crates/iced/Cargo.toml`, in the README's Linux prerequisites and in

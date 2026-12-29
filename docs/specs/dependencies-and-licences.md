@@ -43,7 +43,8 @@ Which code from others the project uses, under which conditions, and how that is
   build use are not. It also holds the texts of the AppImage's runtime, in a part that says so.
 - The texts are the crates' own files. For a crate that ships none, the file holds the notice of
   its project, or else the standard text of its licence and its authors (ADR-0276).
-- It does not collect notices that stand only at the top of source files (ADR-0276).
+- It does not collect notices that stand only at the top of source files, with a few exceptions
+  (ADR-0276).
 - Microsoft's C runtime is linked into the Windows program (ADR-0074) and has no text in the file
   (ADR-0276).
 - The check fails for a font in a crate that the script does not know, and for a release of the
@@ -82,7 +83,8 @@ Which code from others the project uses, under which conditions, and how that is
 - Licences: `scripts/license-audit.sh --check`, `scripts/license-audit.sh --self-test`.
 - Licence texts: `scripts/license-audit.sh --check` fails when the file is out of date, and its
   self-test makes the texts of made-up crates. The notices of the syntaxes and themes:
-  `the_notices_of_the_syntaxes_and_themes_are_up_to_date`.
+  `the_notices_of_the_syntaxes_and_themes_are_up_to_date` and
+  `every_built_in_theme_and_language_has_a_known_licence`.
 - Lists for distributions: `scripts/packaging-deps.sh --check`, `scripts/packaging-deps.sh --self-test`.
 - LF line endings: `declared_os_floors_match_the_support_floors_file` fails on Windows without them.
 - Patched crates: `scripts/vendored-crates.sh check`, `scripts/vendored-crates.sh audit`.

@@ -15,7 +15,8 @@ print(add(1, 2), "done")
 ```
 
 Also make a folder called `.ssh` somewhere, with a file called `config` in it, and put a copy of that file
-next to the folder. Both hold these lines:
+next to the folder. If the file manager does not allow a name with a dot in front, make the folder in a
+terminal with `mkdir .ssh`. Both files hold these lines:
 
 ```text
 Host example

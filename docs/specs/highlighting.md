@@ -14,7 +14,13 @@ name, and the user can choose another one.
   is never looked at (ADR-0064).
 - A name that is not valid UTF-8 (on Linux) counts too, with `�` where it cannot be read. For some
   names in old encodings this does not work yet (#515).
-- The extension is tried first, in upper or lower case: `script.PY` is Python.
+- The folder counts for some settings of SSH, and it is looked at first (ADR-0288). `config` in a folder
+  called `.ssh` is `SSH Config`. Files that end in `.conf` are `SSH Config` in a folder called
+  `ssh_config.d`, and `SSHD Config` in `sshd_config.d`. Everywhere else, `.conf` is `nginx` and `config` is
+  `Plain Text`.
+- That also works for a file that is named on the command line without its folder, as in
+  `notepad-extra config`. It does not work on Linux and macOS for a name that ends in `../config`.
+- For all other files, the extension is tried first, in upper or lower case: `script.PY` is Python.
 - If the extension is missing or unknown, the whole file name is tried: `Dockerfile`, `Makefile`,
   `.gitignore`, `.bashrc`, `.zshrc` and `.profile` are all recognised.
 - A few extensions use the language they are closest to: `.jsonc`, `.json5` and `.ndjson` as JSON,
@@ -23,13 +29,10 @@ name, and the user can choose another one.
 - Private keys (`id_rsa`, `id_ed25519` and the like, and those of a server, such as
   `ssh_host_rsa_key`) and files that end in `.crt`, `.cer`, `.cert` or `.asc` get the same language as
   `.pem` files.
-- The folder counts for some settings of SSH, and before the name (ADR-0288). `config` in a folder called
-  `.ssh` is `SSH Config`. Files that end in `.conf` are `SSH Config` in a folder called `ssh_config.d`,
-  and `SSHD Config` in `sshd_config.d`. Everywhere else, `.conf` is `nginx` and `config` is `Plain Text`.
 - Everything else is `Plain Text`: `.txt`, an unknown extension, a name without an extension such as
   `README`, and `bashrc` without its dot.
 - A new tab is `Plain Text` until it is saved with an extension the app knows.
-- Save As to another name tells the language again from the new name, unless the user chose one.
+- Save As tells the language again from the new name and folder, unless the user chose one.
 
 ### Choosing a language
 
@@ -98,7 +101,10 @@ name, and the user can choose another one.
   `tests::some_files_get_their_language_from_their_folder`,
   `tests::dotless_shell_config_names_are_intentionally_plain_text`,
   `tests::unknown_and_extensionless_paths_are_plain_text`,
-  `tests::detect_never_panics_and_returns_known`, `the_files_get_the_languages_from_our_folder`.
+  `tests::detect_never_panics_and_returns_known`, `the_files_get_the_languages_from_our_folder`,
+  `our_languages_take_no_names_from_the_others`.
+- A file on the command line gets its folder:
+  `opening::tests::boot_opens_a_file_that_is_named_twice_once`.
 - A name that is not UTF-8: `app::tests::a_file_whose_name_is_not_utf_8_gets_its_language`.
 - The list: `tests::bundled_syntaxes_load`, `tests::catalog_covers_every_syntax_exactly_once`,
   `tests::only_the_placeholder_and_two_ssh_helpers_are_not_in_the_list`,
@@ -116,8 +122,9 @@ name, and the user can choose another one.
   `every_other_language_is_the_one_of_two_face`,
   `every_reference_between_the_languages_leads_somewhere`, `no_two_languages_have_the_same_name`,
   `every_line_has_the_colours_it_has_with_a_line_end`,
-  `each_of_our_languages_has_its_colours`, `a_file_path_has_a_colour_in_both_themes`,
-  `a_very_long_line_of_jump_hosts_is_quick`,
+  `each_of_our_languages_has_its_colours`, `a_private_key_has_its_colours`,
+  `a_file_path_has_a_colour_in_both_themes`, `a_very_long_line_of_jump_hosts_is_quick`,
+  `a_long_key_is_quick`,
   `the_numbered_parts_of_a_pattern_have_their_colours`,
   `a_line_that_is_not_finished_changes_no_colours_after_it`.
 - A choice by hand: `app::language_and_encoding::tests::set_language_overrides_detection_without_losing_it`,

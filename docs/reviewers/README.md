@@ -1,8 +1,8 @@
 # Reviewers
 
 Each file here is one persona: who they are, what they never do, and what they check.
-[`../specs/planning-docs.md`](../specs/planning-docs.md#personas) lists them all and says which ones
-review which kind of change.
+[`../specs/planning-docs.md`](../specs/planning-docs.md#personas) lists them all and suggests
+which ones review which kind of change. Who reviews is shown first, with the reasons (ADR-0287).
 
 - **Specialists** read the change.
 - **Users** try the built app and use only what their persona would. They do not read the code.

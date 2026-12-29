@@ -31,11 +31,10 @@ nobody has looked up.
 ## Consequences
 
 - Files in Racket have many more colours.
-- `ssh_config` and `sshd_config` have about as many as before in the dark theme, and fewer in the light
-  one. There, file paths such as the one after `HostKey` were blue and are plain now. The new version
-  calls them names and not strings, and the light theme has no colour for such names. In a sample
-  `sshd_config`, 506 of 615 letters have a colour in the light theme, where 604 had one. The other SSH
-  files are as before.
+- `ssh_config`, `sshd_config` and `authorized_keys` have about as many as before. The new version calls
+  a file path a name and not a string, and the light theme has no colour for names. So we make it a
+  string as well, and paths such as the one after `HostKey` stay blue there. `.pem` files had no
+  colours and have some now. `known_hosts` and `.pub` files are as before.
 - Jinja2 files have fewer colours in the dark theme and a few more in the light one: 332 and 227 of the
   505 letters of a sample, where it was 429 and 199.
 - The SSH project ships the text of the GPL, version 3, and says nothing about later versions, so we

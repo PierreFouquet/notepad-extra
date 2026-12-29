@@ -109,7 +109,8 @@ name, and the user can choose another one.
   `every_other_language_is_the_one_of_two_face`,
   `every_reference_between_the_languages_leads_somewhere`, `no_two_languages_have_the_same_name`,
   `every_line_has_the_colours_it_has_with_a_line_end`,
-  `each_of_our_languages_has_its_colours`,
+  `each_of_our_languages_has_its_colours`, `a_file_path_has_a_colour_in_both_themes`,
+  `a_very_long_line_of_jump_hosts_is_quick`,
   `the_numbered_parts_of_a_pattern_have_their_colours`,
   `a_quote_that_is_not_closed_ends_with_its_line`.
 - A choice by hand: `app::language_and_encoding::tests::set_language_overrides_detection_without_losing_it`,

@@ -292,6 +292,10 @@ EOF
   cat packaging/licences/syntaxes-and-themes.txt || exit
   printf '\n================================================================================\n'
   cat packaging/licences/syntaxes-and-themes-by-hand.txt || exit
+  # The portable `.exe` carries no other copy of it, and the SSH languages have to come with one.
+  printf '\n================================================================================\n'
+  printf 'For:\n  Notepad Extra itself\n  crates/syntax/syntaxes/ssh\n\n'
+  cat LICENSE || exit
   printf '\n================================================================================\n'
   cat "$runtime" || exit
 )

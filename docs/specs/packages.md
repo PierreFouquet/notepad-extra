@@ -27,7 +27,8 @@ GitHub in the [spec for releases](releases.md).
 - The program in it is called `notepad-extra`, and its version is the one in the root `Cargo.toml`
   (ADR-0179).
 - It describes the app in the same words as the others.
-- It carries the text of the licence. The bare `.exe` cannot; its About panel names the licence.
+- It carries the text of the licence as a file. The bare `.exe` cannot. Its About panel names the
+  licence, and the text is in `THIRD-PARTY-LICENSES.txt` as well.
 - It carries `THIRD-PARTY-LICENSES.txt`, the licence texts of what is built into the app, next to our
   licence (in the `.deb` next to the copyright file, which names it). The bare `.exe` has the text in
   its [About panel](about-and-links.md#the-licences-of-the-libraries).

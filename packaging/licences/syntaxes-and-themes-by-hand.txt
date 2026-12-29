@@ -658,9 +658,9 @@ SSH Config, by Rob Ballou and Michael Lyons (https://github.com/robballou/sublim
 Copyright (C) 2014 Rob Ballou
           (C) 2018 Michael Lyons
 
-Licensed under the GNU General Public License, version 3. Its text comes with Notepad Extra, as the
-app's own licence, and is at https://www.gnu.org/licenses/gpl-3.0.html. The files were changed for
-Notepad Extra on 29 December 2026. The README.md next to them says how.
+Licensed under the GNU General Public License, version 3. Its text is further down in
+THIRD-PARTY-LICENSES.txt, under "Notepad Extra itself". The files were changed for Notepad Extra on
+29 December 2026. The README.md next to them says how.
 
 --------------------------------------------------------------------------------
 For:

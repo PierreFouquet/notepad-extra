@@ -170,8 +170,8 @@ fn every_package_describes_the_app_in_the_same_words() {
 }
 
 /// The GPL wants whoever gets a package to get the licence too (#198), and so do most
-/// licences of what is built into the app (#204). The portable .exe is a single file:
-/// there the About panel links to our own, and the others are still missing.
+/// licences of what is built into the app (#204). The portable .exe is a single file, so
+/// there the text of the GPL is with the others, behind a button of the About panel (#659).
 #[test]
 fn every_package_carries_the_licences() {
     let manifest = include_str!("../Cargo.toml");
@@ -216,6 +216,11 @@ fn every_package_carries_the_licences() {
     assert!(
         manifest.contains("are in THIRD-PARTY-LICENSES.txt, next to this file."),
         ".deb: its copyright file does not name the file of the licences"
+    );
+    let third_party = include_str!("../../../packaging/THIRD-PARTY-LICENSES.txt");
+    assert!(
+        third_party.contains(include_str!("../../../LICENSE")),
+        "portable .exe: no text of the GPL"
     );
 }
 

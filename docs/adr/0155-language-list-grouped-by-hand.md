@@ -19,6 +19,6 @@ into a last group called Other. Plain Text and Auto-detect are in no group and s
 ## Consequences
 
 - Every language of the set is in the picker exactly once, even if it has not been put in a group
-  yet. Only the few in which no file is written are left out (ADR-0285).
+  yet. Only `SSH Common`, `SSH Crypto` and the empty placeholders are left out (ADR-0285).
 - The list may name a language that the set does not have. It is left out without a message, so a
   spelling mistake shows only as a language under Other.

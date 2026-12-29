@@ -35,8 +35,8 @@ files in [`crates/syntax/syntaxes/`](crates/syntax/syntaxes). They are put toget
   `EXT_ALIASES` in [`crates/syntax/src/lib.rs`](crates/syntax/src/lib.rs). A test checks that the
   language exists.
 - If the **language** is missing, make a folder in `crates/syntax/syntaxes/` with its `.sublime-syntax`
-  file, its licence, and a `README.md` like those in the other folders. The tests say what else has to
-  know about it.
+  file, its licence, and a `README.md` like those in the other folders. Name it in
+  [THIRD-PARTY.md](THIRD-PARTY.md) too. The tests say what else has to know about it.
 
 It has to work offline and in pure Rust (ADR-0002, ADR-0062).
 
@@ -225,6 +225,7 @@ scripts/                 # Checks for coverage, licences, packages, copied crate
 ## License
 
 Notepad Extra is licensed under GPL-3.0-or-later, see [LICENSE](LICENSE). It contains some work by
-others under permissive licences: iced's `text_editor` widget (MIT), a patched copy of cosmic-text (MIT
-OR Apache-2.0) and the font DejaVu Sans Mono (based on Bitstream Vera).
+others: iced's `text_editor` widget (MIT), a patched copy of cosmic-text (MIT OR Apache-2.0), the
+language files for Racket (MIT) and for SSH (GPL-3.0), and the font DejaVu Sans Mono (based on
+Bitstream Vera).
 [THIRD-PARTY.md](THIRD-PARTY.md) has the details.

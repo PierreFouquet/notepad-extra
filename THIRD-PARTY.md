@@ -1,9 +1,9 @@
 # Other people's work in this repository
 
-Notepad Extra is licensed under `GPL-3.0-or-later` (see [LICENSE](LICENSE)). It contains a little code and
-one font family by other people, copied into this repository. This file says what that is, where it comes
-from and which licence it has. It is written for the people who check licences for the distributions
-(#7, #8, #17, #47).
+Notepad Extra is licensed under `GPL-3.0-or-later` (see [LICENSE](LICENSE)). It contains a little code,
+a few language files and one font family by other people, copied into this repository. This file says what
+that is, where it comes from and which licence it has. It is written for the people who check licences for
+the distributions (#7, #8, #17, #47).
 
 The other crates we use are not copied here. Cargo gets them when it builds the app, and
 [packaging/CRATE-LICENSES.md](packaging/CRATE-LICENSES.md) lists the ones in the Linux build with their
@@ -51,9 +51,9 @@ takes the notice of iced from the end of this file.
 
 ### `crates/syntax/syntaxes/racket/`: the language Racket
 
-- **From:** [sublime-racket](https://github.com/follesoe/sublime-racket), the file
+- **From:** [sublime-racket](https://github.com/17451k/sublime-racket), the file
   `resources/Racket.sublime-syntax` at
-  [`1abb984`](https://github.com/follesoe/sublime-racket/commit/1abb984c981d5accbfd99a65ff3b46b04329816b).
+  [`1abb984`](https://github.com/17451k/sublime-racket/commit/1abb984c981d5accbfd99a65ff3b46b04329816b).
 - **Licence:** MIT, Copyright (c) 2026 Ilya Shchepetkov. The text is in the folder.
 - **Our changes:** none. [README.md](crates/syntax/syntaxes/racket/README.md) in the folder says how to
   take a newer version.

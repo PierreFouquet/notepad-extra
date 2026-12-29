@@ -1,6 +1,6 @@
 # ADR-0286: Of nine languages without a licence, one goes, two are replaced and six stay
 
-Status: proposed
+Status: accepted
 Date: 2026-12-29
 Issue: #652, #659
 Governs: crates/syntax, packaging/licences/syntaxes-and-themes-by-hand.txt

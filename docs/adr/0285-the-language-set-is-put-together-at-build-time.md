@@ -1,6 +1,6 @@
 # ADR-0285: The language set is put together when the app is built
 
-Status: proposed
+Status: accepted
 Date: 2026-12-29
 Issue: #659
 Governs: crates/syntax

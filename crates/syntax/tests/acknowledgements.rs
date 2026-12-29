@@ -57,6 +57,19 @@ fn the_notices_of_the_syntaxes_and_themes_are_up_to_date() {
     );
 }
 
+/// The packages get the text from the file kept by hand, not from the folder.
+#[test]
+fn the_licence_of_racket_is_in_the_file_kept_by_hand() {
+    let by_hand = include_str!("../../../packaging/licences/syntaxes-and-themes-by-hand.txt");
+    let licence = include_str!("../syntaxes/racket/LICENSE");
+    assert!(
+        by_hand.contains(&format!(
+            "\n  crates/syntax/syntaxes/racket\n\n{licence}\n---"
+        )),
+        "copy the text of `syntaxes/racket/LICENSE` into the file kept by hand"
+    );
+}
+
 /// Sources whose licence asks for no notice, so their text is in neither file.
 const NO_NOTICE: &[&str] = &[
     // The licence of Sublime's Packages: "Permission to copy, use, modify, sell and

@@ -36,7 +36,11 @@ files in [`crates/syntax/syntaxes/`](crates/syntax/syntaxes). They are put toget
   language exists.
 - If the **language** is missing, make a folder in `crates/syntax/syntaxes/` with its `.sublime-syntax`
   file, its licence, and a `README.md` like those in the other folders. Name it in
-  [THIRD-PARTY.md](THIRD-PARTY.md) too. The tests say what else has to know about it.
+  [THIRD-PARTY.md](THIRD-PARTY.md) and under [License](#license) below. The tests say what else has to
+  know about it. Then run `LICENSE_AUDIT_ONLINE=1 bash scripts/license-audit.sh --write`, which puts its
+  notice into the packages. It is in the group `Other` until `GROUP_ORDER` in the same `lib.rs` names it.
+- If `two-face` has the language, but **without a licence**, do the same, and name the old one in
+  `TAKEN_OUT` in [`crates/syntax/build.rs`](crates/syntax/build.rs).
 
 It has to work offline and in pure Rust (ADR-0002, ADR-0062).
 

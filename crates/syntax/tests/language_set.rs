@@ -2,11 +2,12 @@
 //! of two-face, and what the files in `syntaxes/` do.
 
 use std::collections::BTreeSet;
+use std::fs;
 use std::path::Path;
 
 use notepad_syntax::{ThemeMode, detect, highlight_theme, syntax_set};
 use syntect::highlighting::Highlighter;
-use syntect::parsing::{ParseState, ScopeStack, ScopeStackOp, SyntaxSet};
+use syntect::parsing::{ParseState, ScopeStack, ScopeStackOp, SyntaxDefinition, SyntaxSet};
 
 /// The languages of two-face that are not in the app (ADR-0286).
 const TAKEN_OUT: &[&str] = &[
@@ -74,14 +75,17 @@ fn every_reference_between_the_languages_leads_somewhere() {
 #[test]
 fn no_two_languages_have_the_same_name() {
     let set = syntax_set().syntaxes().iter().map(|s| s.name.as_str());
-    let mut names: Vec<&str> = set.filter(|name| *name != "Left out").collect();
-    names.sort_unstable();
-    let all = names.len();
-    names.dedup();
-    assert_eq!(names.len(), all);
+    let mut seen = BTreeSet::new();
+    let twice: Vec<&str> = set
+        .filter(|name| *name != "Left out" && !seen.insert(*name))
+        .collect();
+    assert!(
+        twice.is_empty(),
+        "name the one of two-face in `TAKEN_OUT` in `build.rs`: {twice:?}"
+    );
 }
 
-/// Its files had no licence, so nothing of them may be in the app (ADR-0286).
+/// The files of Jinja2 had no licence, so nothing of them may be in the app (ADR-0286).
 #[test]
 fn no_language_holds_anything_of_jinja() {
     let set = syntax_set().clone().into_builder();
@@ -329,10 +333,20 @@ two\")
 #[test]
 fn every_line_has_the_colours_it_has_with_a_line_end() {
     let mut with_line_ends = two_face::syntax::extra_newlines().into_builder();
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("syntaxes");
-    with_line_ends
-        .add_from_folder(folder, true)
-        .expect("the files in our folder");
+    // Not `add_from_folder`, which would also read the project's own files in `ssh/original`.
+    for project in ["racket", "ssh"] {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("syntaxes")
+            .join(project);
+        for file in fs::read_dir(folder).expect("the folder of a project") {
+            let file = file.expect("a file").path();
+            if file.extension().is_some_and(|ext| ext == "sublime-syntax") {
+                let text = fs::read_to_string(&file).expect("a language file");
+                let language = SyntaxDefinition::load_from_str(&text, true, None);
+                with_line_ends.add(language.expect("a language"));
+            }
+        }
+    }
     let with_line_ends = with_line_ends.build();
     for (language, text, _) in SAMPLES {
         let expected = scopes(&with_line_ends, language, text, "\n");

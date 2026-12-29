@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Converts the languages of sublimetext-sshconfig into files that syntect can read (ADR-0285).
 
-README.md says when and how to run it. Needs PyYAML.
+It reads the files in `original/` and writes ours next to itself. README.md says when to run it.
+Needs PyYAML.
 """
 
 import re
-import sys
 from pathlib import Path
 
 import yaml
@@ -130,7 +130,7 @@ def end_with_the_line(pattern):
 
 
 def main():
-    source = Path(sys.argv[1]) / "syntax"
+    source = Path(__file__).parent / "original"
     for title in LANGUAGES:
         language = load(source, f"{title}.sublime-syntax")
         hidden = language.pop("hidden_file_extensions", [])

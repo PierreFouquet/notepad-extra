@@ -29,7 +29,8 @@ file.
 Our own files are in `crates/syntax/syntaxes/`, one folder for each project they come from. In it are
 the licence and a note with the project, the commit and what we changed. The SSH files use features
 that syntect does not know, so a script in their folder converts them. It is run by hand when we take
-a newer version, and its result is what the repository holds.
+a newer version. The repository holds its result and, in `ssh/original/`, the project's own files, which
+are easier to read.
 
 The language list leaves out the empty languages, `SSH Common` and `SSH Crypto`, by name. It does not
 leave out everything that is marked as hidden. That would take 25 more languages out of the list, such

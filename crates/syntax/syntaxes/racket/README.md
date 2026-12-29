@@ -10,6 +10,8 @@
 
 It takes the place of the older version in `two-face`, which has no licence (ADR-0286).
 
-For a newer version, copy that file and `LICENSE` here again and write the new commit above. Then run
-the tests of `notepad-syntax`. If the notice has changed, change it in
-`packaging/licences/syntaxes-and-themes-by-hand.txt` too.
+For a newer version, copy that file and `LICENSE` here again, and write the new commit above and in
+`THIRD-PARTY.md`. Then run the tests of `notepad-syntax`. One of them fails if the text of the licence
+has changed. Then change it in `packaging/licences/syntaxes-and-themes-by-hand.txt` too, and its
+copyright line above and in `THIRD-PARTY.md`, and run
+`LICENSE_AUDIT_ONLINE=1 bash scripts/license-audit.sh --write`.

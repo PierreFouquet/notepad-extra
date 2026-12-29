@@ -5,6 +5,9 @@ their notices and licence texts. Where one of them offers a choice of licences, 
 Extra takes a permissive one. The texts of the other choices are here too where a crate
 ships them.
 
+The languages of the SSH files are under version 3 of the GPL and no later one, so the app
+as a whole is too. The text of the GPL is near the end of this file.
+
 This file is for Linux, Windows and macOS, so parts of it are not in every build. It goes
 by whole crates, and the app does not use every part of each, for example most of the
 Wayland protocols.

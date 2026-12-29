@@ -409,7 +409,7 @@ Then add the invariant to the table above.
 | a text size or a gap | the file of that part in `crates/iced/src/`, and `docs/design/app.md` in the same change | no script compares them; the interface designer does |
 | a decision, a rule for a feature | `docs/adr/`, `docs/specs/` ([`docs/README.md`](docs/README.md)) | `scripts/planning-docs.sh --check` |
 | a feature the user can see | also a first-contact check in `evals/` | a user persona runs it ([`evals/README.md`](evals/README.md)) |
-| languages | `crates/syntax` (the syntect set is the single source of truth); a language that `two-face` lacks, or has without a licence, in a folder of its own in `crates/syntax/syntaxes/` (ADR-0285) | its tests; a sample of it in `tests/language_set.rs` |
+| languages | `crates/syntax` (the syntect set is the single source of truth); a language that `two-face` lacks, or has without a licence, in a folder of its own in `crates/syntax/syntaxes/`, and the old one in `TAKEN_OUT` in `build.rs` (ADR-0285); the README's "Adding a language" has the steps | its tests; a sample of it in `tests/language_set.rs` |
 | packaging, desktop identity | `packaging/`, `crates/iced/Cargo.toml` metadata | `crates/iced/src/packaging.rs` for what the files say; `packaging.yml` smoke tests (`packaging/smoke-linux.sh`, `smoke-desktop.sh`, `smoke-windows.ps1`, `smoke-macos.sh`), run on every system `packaging/smoke-matrix.sh` derives from the floors file, and on Windows (#190): they must take away what the test machine has and a user may not, and see the editor's window (#183); `appstreamcli validate --no-net`, `desktop-file-validate` |
 
 Write the test first. Behaviour lives in the pure core so a test is a synthetic
@@ -500,7 +500,7 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   a notice that `two-face` does not list, put the text into `packaging/licences/syntaxes-and-themes-by-hand.txt`.
   If there is no licence, ask the maintainer. Look at `TAKEN_OUT` in `crates/syntax/build.rs` too: the build
   stops if one of those languages is gone, and one whose project has a licence by now need not be taken out
-  any more (ADR-0285). A crate that `dlopen`s a system
+  any more, and then our own folder for it goes too (ADR-0285). A crate that `dlopen`s a system
   library at runtime (as `rfd` does `libdbus-1`, and winit the X11 / Wayland /
   xkbcommon libraries) must have that library named in the deb `depends` and rpm
   `requires` in `crates/iced/Cargo.toml`, in the README's Linux prerequisites and in

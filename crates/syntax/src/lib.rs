@@ -736,6 +736,8 @@ mod tests {
             ("/home/me/.ssh/my.conf", "nginx"),
             ("/etc/ssh/ssh_config.d/README", PLAIN_TEXT),
             ("/etc/ssh/sshd_config.d/README", PLAIN_TEXT),
+            ("/etc/ssh/ssh_config.d/myconf", PLAIN_TEXT),
+            ("/etc/ssh/sshd_config.d/myconf", PLAIN_TEXT),
             // Only the folder that the file is in counts.
             ("/home/me/.ssh/old/config", PLAIN_TEXT),
             ("/etc/ssh/sshd_config.d/old/a.conf", "nginx"),

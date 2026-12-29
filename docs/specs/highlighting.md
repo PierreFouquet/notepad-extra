@@ -78,8 +78,8 @@ name, and the user can choose another one.
 ### Known problems
 
 - #144: two tabs of the same language share their state, so an open comment in one can colour the
-  other. Two long files can even lose their colours after a change of tab, until the text is
-  clicked.
+  other. A long file can even have no colours below its first part after a change of tab, and a click
+  into the text does not always bring them back.
 - #515: on Linux, some Japanese and Chinese names that are not UTF-8 are cut off in the middle of a
   letter, and the file gets no language.
 - #138: a jump over many lines that were not shown yet, such as to the end of a very long file,

@@ -10,8 +10,8 @@ name, and the user can choose another one.
 
 ### Which language a file gets
 
-- The language comes from the file name alone. What is inside the file is never looked at
-  (ADR-0064).
+- The language comes from the file name alone, but for the few SSH files below. What is inside the file
+  is never looked at (ADR-0064).
 - A name that is not valid UTF-8 (on Linux) counts too, with `�` where it cannot be read. For some
   names in old encodings this does not work yet (#515).
 - The extension is tried first, in upper or lower case: `script.PY` is Python.
@@ -20,6 +20,12 @@ name, and the user can choose another one.
 - A few extensions use the language they are closest to: `.jsonc`, `.json5` and `.ndjson` as JSON,
   `.mjs`, `.cjs` and `.jsx` as JavaScript, `.mkd` as Markdown, and `.j2`, `.jinja` and `.jinja2` as
   `HTML (Twig)` (ADR-0286).
+- Private keys (`id_rsa`, `id_ed25519` and the like, and those of a server, such as
+  `ssh_host_rsa_key`) and files that end in `.crt`, `.cer`, `.cert` or `.asc` get the same language as
+  `.pem` files.
+- The folder counts for some settings of SSH, and before the name (ADR-0288). `config` in a folder called
+  `.ssh` is `SSH Config`. Files that end in `.conf` are `SSH Config` in a folder called `ssh_config.d`,
+  and `SSHD Config` in `sshd_config.d`. Everywhere else, `.conf` is `nginx` and `config` is `Plain Text`.
 - Everything else is `Plain Text`: `.txt`, an unknown extension, a name without an extension such as
   `README`, and `bashrc` without its dot.
 - A new tab is `Plain Text` until it is saved with an extension the app knows.
@@ -89,6 +95,7 @@ name, and the user can choose another one.
   `tests::extension_aliases_fill_gaps_in_the_bundled_set`,
   `tests::every_alias_target_exists_in_the_set`, `tests::detects_well_known_files_by_full_name`,
   `tests::shell_dotfiles_detect_as_a_shell_not_plain_text`,
+  `tests::some_files_get_their_language_from_their_folder`,
   `tests::dotless_shell_config_names_are_intentionally_plain_text`,
   `tests::unknown_and_extensionless_paths_are_plain_text`,
   `tests::detect_never_panics_and_returns_known`, `the_files_get_the_languages_from_our_folder`.

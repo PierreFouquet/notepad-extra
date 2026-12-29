@@ -19,6 +19,8 @@ out of #32 on purpose.
 
 ## Consequences
 
+- For a few files the name does not say enough, such as `~/.ssh/config`. There the folder counts as well
+  (ADR-0288).
 - Detection needs nothing but a path. It works before a file is read and for one that does not exist
   yet.
 - A script without an extension opens as plain text. The user picks its language by hand (ADR-0065).

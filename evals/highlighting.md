@@ -14,6 +14,15 @@ def add(first, second):
 print(add(1, 2), "done")
 ```
 
+Also make a folder called `.ssh` somewhere, with a file called `config` in it, and put a copy of that file
+next to the folder. Both hold these lines:
+
+```text
+Host example
+  User anna
+  Port 2222
+```
+
 Close the other editor and start the app.
 
 ## Steps
@@ -24,7 +33,9 @@ Close the other editor and start the app.
 4. Go back to `sample.py` and then to `sample.txt` again.
 5. Let the app decide the language of `sample.txt` again.
 6. In an empty new tab, type `<b>hello</b>` and have it coloured as HTML.
-7. Open two long files in the same language, each with a few hundred lines. Go to the end of the first
+7. Open the file `config` in the folder `.ssh`, and then the copy. If the window for choosing a file does
+   not show the folder, drag the file into the app.
+8. Open two long files in the same language, each with a few hundred lines. Go to the end of the first
    one, change to the second one and scroll down.
 
 ## Expected
@@ -37,4 +48,6 @@ Close the other editor and start the app.
 4. Each tab still has its own language and colours.
 5. The colours are gone, and the window says `Plain Text`.
 6. The names of the tags, here `b`, get a colour, and the window says `HTML`.
-7. Both files are coloured from top to bottom.
+7. In the first one, the words `Host`, `User` and `Port` have a colour, and the window says `SSH Config`.
+   The copy has one colour, and the window says `Plain Text`.
+8. Both files are coloured from top to bottom.

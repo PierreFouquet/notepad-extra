@@ -21,8 +21,8 @@ LANGUAGES = [
     "SSHD Config",
 ]
 
-# Of the names under `hidden_file_extensions`, the ones that the app knows.
-KNOWN_NAMES = ["authorized_keys2", "known_hosts.old"]
+# Names that `ssh-keygen` gives to keys, too, and that the project does not list.
+MORE_NAMES = {"PEM": ["id_ecdsa", "id_ecdsa_sk", "id_ed25519_sk", "ssh_host_dsa_key"]}
 
 # The start of a line in `known_hosts`. In an empty line, syntect would not end what starts
 # there, and it would go on in the next line. So the line has to hold something.
@@ -177,10 +177,10 @@ def end_with_the_line(pattern):
 def main():
     for title in LANGUAGES:
         language = load(ORIGINAL, f"{title}.sublime-syntax")
-        hidden = language.pop("hidden_file_extensions", [])
-        known = [file for file in hidden if file in KNOWN_NAMES]
-        if known:
-            language["file_extensions"] += known
+        # Hidden only means that Sublime Text does not list them in its dialogs.
+        names = language.pop("hidden_file_extensions", []) + MORE_NAMES.get(title, [])
+        if "file_extensions" in language:
+            language["file_extensions"] += names
         # Not `convert` on all of it: a context can be called `match`, too.
         contexts = language["contexts"]
         language["contexts"] = {name: convert(patterns) for name, patterns in contexts.items()}

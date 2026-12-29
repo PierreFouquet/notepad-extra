@@ -11,8 +11,9 @@
 - **Our changes:** made by [convert.py](convert.py) on 29 December 2026, because syntect cannot read
   the files as they are:
   - A file that extends another one holds the contents of both.
-  - `authorized_keys2` and `known_hosts.old` are ordinary file names. In the project they are under
-    `hidden_file_extensions`, which syntect does not know. The other names there are left out.
+  - The names under `hidden_file_extensions`, such as `id_rsa` and `.crt`, are ordinary file names,
+    because syntect does not know that key. Some names of keys that the project lacks are added, such as
+    `id_ecdsa` (#661).
   - What ends before white space also ends at the end of a line. In Sublime Text, the line's `\n`
     counts as white space, but our editor hands over each line without it (ADR-0063). For the same
     reason, an empty line in `known_hosts` starts nothing.

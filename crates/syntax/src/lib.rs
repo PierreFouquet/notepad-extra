@@ -126,7 +126,8 @@ const EXT_ALIASES: &[(&str, &str)] = &[
 ];
 
 /// The **name** of the language for a path or a bare file name, or [`PLAIN_TEXT`].
-/// Only the name of the file counts, never its content (ADR-0064).
+/// Only the name of the file counts, never its content (ADR-0064), and for a few files
+/// the folder they are in (ADR-0288).
 ///
 /// The returned `&'static str` belongs to the [`syntax_set`], so it is cheap to
 /// keep on a document and to compare.
@@ -135,11 +136,16 @@ const EXT_ALIASES: &[(&str, &str)] = &[
 /// them, which takes a few milliseconds. After that, the cost does not depend on how
 /// many there are (ADR-0154).
 pub fn detect(path: &str) -> &'static str {
+    // 1. By folder. This comes first, or `.conf` files of SSH would be taken for nginx.
+    if let Some(syntax) = by_folder(path) {
+        return syntax;
+    }
+
     let index = index();
     let name = basename(path);
     let ext = extension_of(path);
 
-    // 1. By extension. syntect ignores ASCII case there (`MAIN.RS` is Rust), so the
+    // 2. By extension. syntect ignores ASCII case there (`MAIN.RS` is Rust), so the
     //    index has lower case only, and the extension is made lower case too. That
     //    allocates only if it has upper case.
     let ext_lower = ext.map(ascii_lowercase);
@@ -149,7 +155,7 @@ pub fn detect(path: &str) -> &'static str {
         return syntax;
     }
 
-    // 2. By the whole name. syntect lists names such as Dockerfile and Makefile among
+    // 3. By the whole name. syntect lists names such as Dockerfile and Makefile among
     //    its extensions, so a file without an extension can still be recognised.
     if !name.is_empty()
         && let Some(&syntax) = index.by_token.get(ascii_lowercase(name).as_ref())
@@ -157,7 +163,7 @@ pub fn detect(path: &str) -> &'static str {
         return syntax;
     }
 
-    // 3. By our own list of extensions that the set does not have (such as `.jsonc`).
+    // 4. By our own list of extensions that the set does not have (such as `.jsonc`).
     if let Some(ext) = &ext_lower
         && let Some(&syntax) = index.aliases.get(ext.as_ref())
     {
@@ -165,6 +171,20 @@ pub fn detect(path: &str) -> &'static str {
     }
 
     PLAIN_TEXT
+}
+
+/// The language of a file whose name alone does not tell it, such as `~/.ssh/config`
+/// (ADR-0288).
+fn by_folder(path: &str) -> Option<&'static str> {
+    let folder = path.rsplit(['/', '\\']).nth(1)?;
+    let name = ascii_lowercase(basename(path));
+    let language = match ascii_lowercase(folder).as_ref() {
+        ".ssh" if name == "config" => "SSH Config",
+        "ssh_config.d" if name.ends_with(".conf") => "SSH Config",
+        "sshd_config.d" if name.ends_with(".conf") => "SSHD Config",
+        _ => return None,
+    };
+    canonical(language)
 }
 
 /// `s` in ASCII lower case. If it is lower case already, as most extensions are, it
@@ -697,6 +717,36 @@ mod tests {
         assert_eq!(detect(".gitignore"), "Git Ignore"); // found by its whole name
         // If there is an extension, it counts first, before the whole name.
         assert_eq!(detect("Cargo.toml"), "TOML");
+    }
+
+    #[test]
+    fn some_files_get_their_language_from_their_folder() {
+        for (path, language) in [
+            ("/home/me/.ssh/config", "SSH Config"),
+            (r"C:\Users\Me\.ssh\config", "SSH Config"),
+            (r"C:\Users\Me\.SSH\Config", "SSH Config"),
+            (".ssh/config", "SSH Config"),
+            ("/etc/ssh/ssh_config.d/20-work.conf", "SSH Config"),
+            ("/etc/ssh/sshd_config.d/50-cloud-init.conf", "SSHD Config"),
+            ("/etc/ssh/sshd_config.d/OLD.CONF", "SSHD Config"),
+            // Other files in these folders go by their name, as everywhere.
+            ("/home/me/.ssh/known_hosts", "Known Hosts"),
+            ("/home/me/.ssh/deploy.py", "Python"),
+            ("/home/me/.ssh/config.bak", PLAIN_TEXT),
+            ("/home/me/.ssh/my.conf", "nginx"),
+            ("/etc/ssh/ssh_config.d/README", PLAIN_TEXT),
+            ("/etc/ssh/sshd_config.d/README", PLAIN_TEXT),
+            // Only the folder that the file is in counts.
+            ("/home/me/.ssh/old/config", PLAIN_TEXT),
+            ("/etc/ssh/sshd_config.d/old/a.conf", "nginx"),
+            ("/repo/.git/config", PLAIN_TEXT),
+            ("/home/me/my.ssh/config", PLAIN_TEXT),
+            ("/etc/nginx/nginx.conf", "nginx"),
+            ("config", PLAIN_TEXT),
+            ("a.conf", "nginx"),
+        ] {
+            assert_eq!(detect(path), language, "{path}");
+        }
     }
 
     /// The two shell grammars in two-face's set. A file such as `.bashrc` may get

@@ -110,6 +110,23 @@ fn the_files_get_the_languages_from_our_folder() {
         ("authorized_keys2", "Authorized Keys"),
         ("id_ed25519.pub", "Public Key"),
         ("key.pem", key),
+        // `~/.ssh/config` and the like are in `tests::some_files_get_their_language_from_their_folder`.
+        ("id_rsa", key),
+        ("id_dsa", key),
+        ("id_ecdsa", key),
+        ("id_ecdsa_sk", key),
+        ("/home/me/.ssh/id_ed25519", key),
+        ("id_ed25519_sk", key),
+        ("ssh_host_rsa_key", key),
+        ("ssh_host_dsa_key", key),
+        ("ssh_host_ecdsa_key", key),
+        ("ssh_host_ed25519_key", key),
+        ("server.crt", key),
+        ("server.cer", key),
+        ("server.cert", key),
+        ("me.asc", key),
+        ("ssh_host_rsa_key.pub", "Public Key"),
+        ("id_ed25519-cert.pub", "Public Key"),
     ] {
         assert_eq!(detect(file), language, "{file}");
     }
@@ -311,10 +328,21 @@ goes on in the next
 
 AAAAB3NzaC1yc2EAAAAD
 ---- END SSH2 PUBLIC KEY ----
+
+-----BEGIN PGP PUBLIC KEY BLOCK-----
+
+mDMEZ2FtZRYJKwYBBAHa
+=uJ7W
+-----END PGP PUBLIC KEY BLOCK-----
 ",
         &[
             ("-----BEGIN CERTIFICATE-----", "punctuation.section.block"),
             ("MIIBIjANBgkqhkiG9w0B", "string.unquoted"),
+            (
+                "-----BEGIN PGP PUBLIC KEY BLOCK-----",
+                "punctuation.section.block",
+            ),
+            ("mDMEZ2FtZRYJKwYBBAHa", "string.unquoted"),
         ],
     ),
     (
@@ -397,6 +425,23 @@ fn each_of_our_languages_has_its_colours() {
         BTreeSet::from_iter(OURS.iter().copied()),
         "each of our languages has a sample"
     );
+}
+
+/// This is not in `SAMPLES`, because the check for secrets takes a whole private key in a file for
+/// a real one.
+#[test]
+fn a_private_key_has_its_colours() {
+    for kind in ["OPENSSH", "RSA", "EC", "ENCRYPTED"] {
+        let first = format!("-----BEGIN {kind} PRIVATE KEY-----");
+        let key = "b3BlbnNzaC1r";
+        let text = format!("{first}\n{key}\n-----END {kind} PRIVATE KEY-----\n");
+        let found = scopes(syntax_set(), detect("id_rsa"), &text, "");
+        assert!(
+            has(&found, &first, "punctuation.section.block"),
+            "{found:?}"
+        );
+        assert!(has(&found, key, "string.unquoted"), "{found:?}");
+    }
 }
 
 /// The project calls a path a name, for which the light theme has no colour (ADR-0286).

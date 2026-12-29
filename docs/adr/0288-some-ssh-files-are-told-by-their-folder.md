@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-12-29
 Issue: #661
-Governs: crates/syntax/src/lib.rs, crates/iced/src/main.rs
+Governs: crates/syntax/src/lib.rs
 
 ## Context
 
@@ -29,7 +29,7 @@ Only the folder that the file is in counts, not the ones above it, and upper and
 For all other files ADR-0064 holds as before.
 
 A file can be named on the command line without its folder, as in `notepad-extra config`. The app adds
-the current folder to such a name before it opens the file.
+the current folder to such a name before it opens the file, so this works there as well.
 
 ## Consequences
 

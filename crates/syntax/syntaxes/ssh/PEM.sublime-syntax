@@ -8,6 +8,22 @@ scope: source.pem
 version: '2'
 file_extensions:
 - pem
+- asc
+- cer
+- cert
+- crt
+- id_dsa
+- id_ed25519
+- id_ed448
+- id_eddsa
+- id_rsa
+- ssh_host_ecdsa_key
+- ssh_host_ed25519_key
+- ssh_host_rsa_key
+- id_ecdsa
+- id_ecdsa_sk
+- id_ed25519_sk
+- ssh_host_dsa_key
 first_line_match: "^(?x:\n  (-{4}[ -])\n  BEGIN [ ]\n  ( (?:[0-9A-Z -]+[ ])? (?: PUBLIC | PRIVATE ) [ ] KEY\n  | (?:[0-9A-Z -]+[ ])? CERTIFICATE (?:[ ] REQUEST )?\n  | (?:[0-9A-Z -]+[ ])? PARAMETERS\n  | X509 [ ] CRL\n  | PKCS7\n  | PKCS [ ] \\#7 [ ] SIGNED [ ] DATA\n  | CMS\n  | PGP [ ] MESSAGE (?:,[ ] PART [ ] \\d+(?:/\\d+)?)?\n  | PGP [ ] (?: PUBLIC | PRIVATE ) [ ] KEY [ ] BLOCK\n  | PGP [ ] SIGNATURE\n  )\n  ([ -]-{4})\n)"
 contexts:
   main:

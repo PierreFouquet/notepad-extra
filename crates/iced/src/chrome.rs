@@ -52,10 +52,14 @@ impl Chrome {
     /// A dropdown with the look of the app. While it is closed, the mouse wheel does nothing
     /// (#219). While its list is open, nothing beside the list reacts to the pointer, and a
     /// click there only closes the list (#292).
-    pub fn dropdown<'a, Message: Clone + 'static>(
+    pub fn dropdown<'a, T, Message>(
         self,
-        list: PickList<'a, String, &'a [String], impl Borrow<String> + 'a, Message>,
-    ) -> Element<'a, Message> {
+        list: PickList<'a, T, &'a [T], impl Borrow<T> + 'a, Message>,
+    ) -> Element<'a, Message>
+    where
+        T: ToString + PartialEq + Clone + 'static,
+        Message: Clone + 'static,
+    {
         guarded(
             list.style(theme::picker(self.tokens))
                 .menu_style(theme::picker_menu(self.tokens))

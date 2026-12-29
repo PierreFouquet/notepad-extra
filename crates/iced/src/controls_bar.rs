@@ -6,6 +6,7 @@ use super::{Chrome, Message, Shell, core, fonts, theme};
 use crate::chrome::{group_header, is_group_header};
 use iced::widget::{Row, container, pick_list, row};
 use iced::{Element, Fill, Length, Task};
+use std::fmt;
 use std::sync::OnceLock;
 
 impl Shell {
@@ -16,12 +17,6 @@ impl Shell {
         // lists the built-in family and all installed ones. A choice shows at once, and
         // the UI font also changes these pickers.
         let families = fonts::available_families();
-        // The language picker (#32) shows the language *in use*, whether it was
-        // detected or chosen by the user. So for a `.toml` file it says "TOML".
-        // "Auto-detect" is in the list to give up a choice. `language()` only returns
-        // languages that are in `language_options()`, so the picker always has
-        // something to show.
-        let language_selection = self.language_picker_selection();
         // The controls bar (#70) holds the pickers for the editor font, the UI font and
         // the language. It lies *above* the tab strip (ADR-0054). A label and its
         // picker are one unit, so they never end up in different rows. Unlike the
@@ -55,16 +50,9 @@ impl Shell {
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center);
-        let language_unit = row![
-            chrome.text("Language:"),
-            chrome.dropdown(pick_list(
-                language_options(),
-                Some(language_selection),
-                Message::SetLanguage,
-            )),
-        ]
-        .spacing(6)
-        .align_y(iced::Alignment::Center);
+        let language_unit = row![chrome.text("Language:"), self.language_picker(chrome)]
+            .spacing(6)
+            .align_y(iced::Alignment::Center);
         let controls_units = [editor_font_unit, ui_font_unit, language_unit]
             .into_iter()
             .zip(CONTROLS_UNIT_IDS)
@@ -84,12 +72,32 @@ impl Shell {
         .into()
     }
 
-    /// What the language picker shows as chosen (#32): the language the active tab
-    /// uses, whether it was detected or chosen by the user. So for a `.toml` file it
-    /// says "TOML". It is always one of the [`language_options`], so the `pick_list`
-    /// can show it.
-    fn language_picker_selection(&self) -> String {
-        self.core.active_doc().language().to_string()
+    /// The language picker (#32). Closed, it shows the language of the active tab, with
+    /// `(detected)` if the user did not choose it (#251). Open, it marks that language.
+    fn language_picker(&self, chrome: Chrome) -> Element<'_, Message> {
+        let selection = self.language_picker_selection();
+        // A `pick_list` is as wide as its widest entry or placeholder, whatever is
+        // selected, and `(detected)` can make a long name wider than every entry. The
+        // placeholder is never drawn here, because something is always selected.
+        let shown = selection.to_string();
+        chrome.dropdown(
+            pick_list(
+                language_options(),
+                Some(selection),
+                |entry: LanguageEntry| Message::SetLanguage(entry.name.to_string()),
+            )
+            .placeholder(shown),
+        )
+    }
+
+    /// What the language picker shows as chosen. `language()` only returns languages that
+    /// are in [`language_options`].
+    fn language_picker_selection(&self) -> LanguageEntry {
+        let doc = self.core.active_doc();
+        LanguageEntry {
+            name: doc.language(),
+            detected: doc.manual_lang.is_none(),
+        }
     }
 
     /// The language picker (#32). "Auto-detect" gives up the user's own choice,
@@ -109,18 +117,46 @@ impl Shell {
 /// detected from the file name again. No syntax has this name.
 const AUTO_DETECT_LABEL: &str = "Auto-detect";
 
+/// An entry of the language picker, or what it shows while it is closed.
+#[derive(Debug, Clone, Copy)]
+struct LanguageEntry {
+    name: &'static str,
+    /// The user did not choose the language (#251). No entry of the list has this.
+    detected: bool,
+}
+
+/// By the name alone, so that the open list marks the current language also when it was
+/// detected.
+impl PartialEq for LanguageEntry {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+    }
+}
+
+impl fmt::Display for LanguageEntry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.detected {
+            write!(f, "{} (detected)", self.name)
+        } else {
+            f.write_str(self.name)
+        }
+    }
+}
+
 /// The entries of the language picker, built once: "Auto-detect", "Plain Text", then
 /// each group of the catalogue as a heading with its languages below it.
-fn language_options() -> &'static [String] {
-    static OPTS: OnceLock<Vec<String>> = OnceLock::new();
+fn language_options() -> &'static [LanguageEntry] {
+    static OPTS: OnceLock<Vec<LanguageEntry>> = OnceLock::new();
     OPTS.get_or_init(|| {
-        let mut opts = vec![
-            AUTO_DETECT_LABEL.to_string(),
-            notepad_syntax::PLAIN_TEXT.to_string(),
-        ];
+        let entry = |name| LanguageEntry {
+            name,
+            detected: false,
+        };
+        let mut opts = vec![entry(AUTO_DETECT_LABEL), entry(notepad_syntax::PLAIN_TEXT)];
         for group in notepad_syntax::catalog() {
-            opts.push(group_header(group.name));
-            opts.extend(group.languages.iter().map(|s| (*s).to_string()));
+            // Leaked, because the list is made once and stays until the app ends.
+            opts.push(entry(group_header(group.name).leak()));
+            opts.extend(group.languages.iter().copied().map(entry));
         }
         opts
     })
@@ -163,34 +199,53 @@ mod tests {
         assert_eq!(shell.core.active_doc().manual_lang, None);
     }
 
-    #[test]
-    fn picker_shows_the_auto_detected_language() {
-        let (mut shell, _) = Shell::new();
-        // A new Untitled tab has no known language, so the picker says "Plain Text".
-        assert_eq!(shell.language_picker_selection(), "Plain Text");
+    /// The words on the closed language picker.
+    fn shown(shell: &Shell) -> String {
+        shell.language_picker_selection().to_string()
+    }
 
-        // For a file that is opened, the picker shows the detected language without any
-        // choice by the user.
+    #[test]
+    fn the_picker_says_whether_the_language_was_detected_or_chosen() {
+        let (mut shell, _) = Shell::new();
+        // A new Untitled tab has no known language.
+        assert_eq!(shown(&shell), "Plain Text (detected)");
+        let _ = shell.update(Message::SetLanguage("Plain Text".to_string()));
+        assert_eq!(shown(&shell), "Plain Text");
+
         let _ = shell.update(file_read(
             "/tmp/Cargo.toml",
             read_as("[package]\nname = \"x\"\n"),
         ));
-        assert_eq!(shell.core.active_doc().manual_lang, None, "still on auto");
-        assert_eq!(
-            shell.language_picker_selection(),
-            "TOML",
-            "the picker reflects the auto-detected language"
-        );
-        // A language that the user chose is shown too. It is always one of the picker's
-        // options.
+        assert_eq!(shown(&shell), "TOML (detected)");
+        // Choosing the language that is detected makes it a chosen one.
+        let _ = shell.update(Message::SetLanguage("TOML".to_string()));
+        assert_eq!(shown(&shell), "TOML");
+        let _ = shell.update(Message::SetLanguage(AUTO_DETECT_LABEL.to_string()));
+        assert_eq!(shown(&shell), "TOML (detected)");
+    }
+
+    #[test]
+    fn each_tab_says_for_itself_whether_its_language_was_chosen() {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(file_read("/tmp/x.rs", read_as("fn main() {}\n")));
         let _ = shell.update(Message::SetLanguage("Python".to_string()));
-        assert_eq!(shell.language_picker_selection(), "Python");
-        assert!(
-            language_options()
-                .iter()
-                .any(|o| *o == shell.language_picker_selection()),
-            "the selection must be one of the picker's options"
-        );
+        let _ = shell.update(file_read("/tmp/y.rs", read_as("fn main() {}\n")));
+        assert_eq!(shown(&shell), "Rust (detected)");
+        let _ = shell.update(Message::Core(core::Message::TabSelected(0)));
+        assert_eq!(shown(&shell), "Python");
+    }
+
+    /// The open list marks the entry that is equal to the selection (iced's `pick_list`).
+    #[test]
+    fn a_detected_language_is_still_marked_in_the_list() {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(file_read("/tmp/x.rs", read_as("fn main() {}\n")));
+        let selection = shell.language_picker_selection();
+        let marked = language_options()
+            .iter()
+            .find(|entry| **entry == selection)
+            .expect("the list has the detected language");
+        assert_eq!(marked.to_string(), "Rust", "the list keeps the plain names");
     }
 
     #[test]
@@ -217,11 +272,21 @@ mod tests {
     #[test]
     fn language_options_lead_with_auto_and_plain_text_and_include_headers() {
         let opts = language_options();
-        assert_eq!(opts[0], AUTO_DETECT_LABEL);
-        assert_eq!(opts[1], notepad_syntax::PLAIN_TEXT);
-        assert!(opts.iter().any(|o| is_group_header(o)), "has group headers");
-        assert!(opts.iter().any(|o| o == "Rust"), "lists real languages");
+        assert_eq!(opts[0].name, AUTO_DETECT_LABEL);
+        assert_eq!(opts[1].name, notepad_syntax::PLAIN_TEXT);
+        assert!(
+            opts.iter().any(|o| is_group_header(o.name)),
+            "has group headers"
+        );
+        assert!(
+            opts.iter().any(|o| o.name == "Rust"),
+            "lists real languages"
+        );
         assert!(!is_group_header("Rust"), "a language is not a header");
+        assert!(
+            opts.iter().all(|o| o.to_string() == o.name),
+            "the list has the names alone"
+        );
     }
 
     // ---- The font pickers (#61) ----
@@ -257,7 +322,89 @@ mod tests {
 #[cfg(test)]
 mod ui_tests {
     use super::*;
+    use crate::test_support::{file_read, read_as};
     use iced_test::Simulator;
+
+    /// The open list marks the detected language, and a click on it chooses it (#251). The
+    /// pointer does not move here, so iced picks the entry that is marked, wherever in the
+    /// list the click is.
+    #[test]
+    fn a_click_on_the_detected_language_chooses_it() {
+        let (shell, _) = Shell::new();
+        let mut ui = Simulator::new(shell.language_picker(shell.chrome()));
+        ui.point_at(iced::Point::new(20.0, 10.0));
+        let _ = ui.simulate(iced_test::simulator::click());
+        // The list opens below the picker.
+        ui.point_at(iced::Point::new(20.0, 60.0));
+        let _ = ui.simulate(iced_test::simulator::click());
+        let messages: Vec<_> = ui.into_messages().collect();
+        assert!(
+            matches!(&messages[..], [Message::SetLanguage(name)] if name == "Plain Text"),
+            "{messages:?}"
+        );
+    }
+
+    /// `(detected)` makes some names wider than every entry of the list, and the picker
+    /// has to hold them in one row (#251).
+    #[test]
+    fn the_picker_holds_a_long_name_with_detected_behind_it() {
+        use iced::advanced::text::{self, Paragraph as _};
+        use iced::advanced::{Layout, layout, mouse, renderer, widget};
+        use iced::{Rectangle, Size};
+        use iced_graphics::text::Paragraph;
+
+        for path in ["/tmp/a.sh", "/tmp/a.http"] {
+            let (mut shell, _) = Shell::new();
+            let _ = shell.update(file_read(path, read_as("x\n")));
+            let label = shell.language_picker_selection().to_string();
+            assert!(label.ends_with(" (detected)"), "{label}");
+
+            let chrome = shell.chrome();
+            let mut element = shell.language_picker(chrome);
+            let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, 16.0.into());
+            let mut tree = widget::Tree::new(&element);
+            let window = Size::new(2000.0, 200.0);
+            let node = element.as_widget_mut().layout(
+                &mut tree,
+                &renderer,
+                &layout::Limits::new(Size::ZERO, window),
+            );
+            element.as_widget().draw(
+                &tree,
+                &mut renderer,
+                &shell.theme(),
+                &renderer::Style::default(),
+                Layout::new(&node),
+                mouse::Cursor::Unavailable,
+                &Rectangle::with_size(window),
+            );
+            let room = renderer
+                .layers()
+                .iter()
+                .flat_map(|layer| &layer.text)
+                .flat_map(|item| item.as_slice())
+                .find_map(|drawn| match drawn {
+                    iced_graphics::Text::Cached {
+                        content, bounds, ..
+                    } if *content == label => Some(bounds.width),
+                    _ => None,
+                })
+                .expect("the label is drawn");
+            let needed = Paragraph::with_text(text::Text {
+                content: label.as_str(),
+                bounds: Size::new(f32::INFINITY, f32::INFINITY),
+                size: 14.0.into(),
+                line_height: text::LineHeight::default(),
+                font: fonts::resolve(&shell.core.preferences().ui_font),
+                align_x: text::Alignment::Default,
+                align_y: iced::alignment::Vertical::Top,
+                shaping: text::Shaping::default(),
+                wrapping: text::Wrapping::None,
+            })
+            .min_width();
+            assert!(needed <= room + 0.5, "{label}: {needed} px in {room} px");
+        }
+    }
 
     #[test]
     fn the_controls_bar_wraps_a_picker_instead_of_squeezing_it_off_the_edge() {

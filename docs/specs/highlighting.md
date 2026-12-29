@@ -26,7 +26,13 @@ name, and the user can choose another one.
 
 ### Choosing a language
 
-- The `Language:` dropdown shows the language of the active tab, whether it was detected or chosen.
+- The `Language:` dropdown shows the language of the active tab. Until the user chooses one,
+  `(detected)` stands behind it, as in `Rust (detected)`, or `Plain Text (detected)` in a new tab. A
+  language that the user chose has nothing behind it. Choosing the language that is detected turns it
+  into a chosen one.
+- The dropdown is wider while a long name with `(detected)` is shown, such as
+  `Bourne Again Shell (bash) (detected)`.
+- The list holds the names alone, and the current language is marked in it.
 - Its first two entries are `Auto-detect` and `Plain Text`. The languages follow in groups: Popular,
   Web · Markup, Scripting, Systems · Compiled, Data · Config, Other.
 - Popular holds Rust, Python, JavaScript, TypeScript, Java, C#, Go, C, C++, HTML, CSS, JSON and
@@ -72,7 +78,6 @@ name, and the user can choose another one.
 - Telling the language from the content, such as a `#!` line (ADR-0064).
 - Adding your own language or colour scheme (ADR-0066).
 - Remembering a chosen language after the tab is closed.
-- Showing whether the language was detected or chosen (#251).
 - Folding, completion, error checking and other features that need to understand the code.
 
 ## Acceptance
@@ -90,7 +95,12 @@ name, and the user can choose another one.
   `tests::popular_group_leads_and_contains_rust`,
   `tests::group_languages_are_sorted_case_insensitively`,
   `controls_bar::tests::language_options_lead_with_auto_and_plain_text_and_include_headers`,
-  `controls_bar::tests::selecting_a_group_header_does_nothing`, `controls_bar::tests::picker_shows_the_auto_detected_language`.
+  `controls_bar::tests::selecting_a_group_header_does_nothing`.
+- Detected or chosen: `controls_bar::tests::the_picker_says_whether_the_language_was_detected_or_chosen`,
+  `controls_bar::tests::each_tab_says_for_itself_whether_its_language_was_chosen`,
+  `controls_bar::tests::a_detected_language_is_still_marked_in_the_list`,
+  `controls_bar::ui_tests::a_click_on_the_detected_language_chooses_it`,
+  `controls_bar::ui_tests::the_picker_holds_a_long_name_with_detected_behind_it`.
 - A choice by hand: `app::language_and_encoding::tests::set_language_overrides_detection_without_losing_it`,
   `app::language_and_encoding::tests::set_language_none_reverts_to_auto_detect`,
   `app::language_and_encoding::tests::plain_text_override_disables_highlighting`,
@@ -122,3 +132,4 @@ name, and the user can choose another one.
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #199 | A file whose name is not valid UTF-8 gets its language | accepted |
+| #251 | The `Language:` dropdown says `Rust (detected)` if the app worked the language out, and `Rust` if the user chose it; `Plain Text` the same way. The list keeps its names, and choosing the detected language turns it into a chosen one | accepted |

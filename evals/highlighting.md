@@ -30,9 +30,10 @@ Close the other editor and start the app.
 ## Expected
 
 1. The comment, the words `def` and `return`, the numbers and the text in quotes have different
-   colours. The window says `Python`.
+   colours. The window says `Python`, and that the app worked this out itself.
 2. The same text is in one colour. The window says `Plain Text`.
-3. It gets the colours of step 1. The text itself does not change, and nothing says it is unsaved.
+3. It gets the colours of step 1. The window no longer says that the app worked the language out. The
+   text itself does not change, and nothing says it is unsaved.
 4. Each tab still has its own language and colours.
 5. The colours are gone, and the window says `Plain Text`.
 6. The names of the tags, here `b`, get a colour, and the window says `HTML`.

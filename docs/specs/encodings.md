@@ -166,7 +166,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::utf8_bom_is_detected_and_stripped`,
   `encoding::tests::utf16_le_round_trips_with_bom`,
   `encoding::tests::utf16_be_round_trips_with_bom`,
-  `tests::opening_utf16_le_bom_bytes_decodes_and_status_names_the_encoding`.
+  `opening::tests::opening_utf16_le_bom_bytes_decodes_and_status_names_the_encoding`.
 - Guessing from the first part:
   `encoding::tests::a_text_is_recognised_in_every_encoding_and_a_long_one_too`,
   `encoding::tests::a_sign_before_the_letters_does_not_decide_the_encoding`,
@@ -180,8 +180,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::a_jumble_has_ten_pairs_of_a_letter_and_a_sign_or_four_and_many_signs`,
   `app::outside_changes::tests::a_log_that_is_opened_in_the_middle_of_a_letter_is_right_after_a_reload`.
 - Every file opens: `encoding::tests::decode_never_panics`,
-  `tests::dropping_a_binary_file_opens_it`,
-  `tests::opening_non_utf8_bytes_opens_lossily_without_error`.
+  `opening::tests::dropping_a_binary_file_opens_it`,
+  `opening::tests::opening_non_utf8_bytes_opens_lossily_without_error`.
 - Bytes that cannot be read: `encoding::tests::a_decode_says_whether_it_replaced_something`,
   `encoding::tests::a_lossy_decode_is_one_that_a_strict_decode_refuses`,
   `app::opening::tests::a_file_with_unreadable_bytes_says_so_when_it_is_read`,
@@ -190,17 +190,17 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `app::saving::tests::only_a_save_or_reading_the_file_again_ends_the_asking`,
   `app::saving::tests::save_as_asks_about_unreadable_bytes_only_for_the_same_file`,
   `app::saving::tests::a_save_that_has_waited_asks_before_bytes_that_could_not_be_read_are_lost`,
-  `tests::save_as_onto_the_same_file_by_another_path_asks_too`,
-  `tests::save_as_compares_only_with_the_file_of_its_own_tab`,
-  `tests::save_as_gives_a_file_that_could_be_read_the_name_that_was_picked`,
+  `saving::tests::save_as_onto_the_same_file_by_another_path_asks_too`,
+  `saving::tests::save_as_compares_only_with_the_file_of_its_own_tab`,
+  `saving::tests::save_as_gives_a_file_that_could_be_read_the_name_that_was_picked`,
   `app::saving::tests::a_changed_file_is_never_overwritten_without_an_answer`,
-  `tests::a_file_with_unreadable_bytes_says_so_and_asks_before_a_save`,
-  `tests::a_large_file_with_unreadable_bytes_says_so_once_it_is_open`,
-  `tests::one_question_names_both_reasons_not_to_overwrite_a_file`,
-  `tests::the_overwrite_question_says_what_is_true_of_its_own_file_and_not_of_the_active_tab`,
-  `ui_tests::a_narrow_window_shows_every_answer_of_the_overwrite_question`,
-  `ui_tests::a_long_error_leaves_room_for_its_close_button`,
-  `tests::a_reload_can_find_bytes_that_the_tab_could_not_have_before`. For an open question that goes
+  `questions::tests::a_file_with_unreadable_bytes_says_so_and_asks_before_a_save`,
+  `questions::tests::a_large_file_with_unreadable_bytes_says_so_once_it_is_open`,
+  `questions::tests::one_question_names_both_reasons_not_to_overwrite_a_file`,
+  `questions::tests::the_overwrite_question_says_what_is_true_of_its_own_file_and_not_of_the_active_tab`,
+  `questions::ui_tests::a_narrow_window_shows_every_answer_of_the_overwrite_question`,
+  `status_bar::ui_tests::a_long_error_leaves_room_for_its_close_button`,
+  `opening::tests::a_reload_can_find_bytes_that_the_tab_could_not_have_before`. For an open question that goes
   away, see [changes from outside](changes-from-outside.md).
 - The list: `encoding::tests::options_match_table`.
 - Saving: `app::language_and_encoding::tests::set_encoding_on_a_clean_titled_tab_converts_and_marks_it_unsaved`,
@@ -226,9 +226,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::an_encoding_with_one_byte_for_each_character_changes_none`.
 - Reading again: `app::opening::tests::reopen_as_on_a_titled_tab_reads_the_file_again`,
   `app::opening::tests::reopen_as_on_an_untitled_tab_does_nothing`,
-  `tests::reloading_bytes_redecodes_the_active_tab_under_the_chosen_encoding`,
-  `tests::reloading_bytes_invalid_in_the_chosen_encoding_is_blocked`,
-  `tests::reading_an_open_file_again_asks_first_if_it_is_large`,
+  `opening::tests::reloading_bytes_redecodes_the_active_tab_under_the_chosen_encoding`,
+  `opening::tests::reloading_bytes_invalid_in_the_chosen_encoding_is_blocked`,
+  `questions::tests::reading_an_open_file_again_asks_first_if_it_is_large`,
   `encoding::tests::each_way_to_decode_deals_with_bytes_that_do_not_fit`,
   `encoding::tests::decode_strict_accepts_valid_bytes_and_strips_bom`,
   `encoding::tests::decode_strict_blocks_invalid_utf8`,
@@ -236,18 +236,18 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::decode_strict_blocks_odd_length_utf16`,
   `encoding::tests::every_byte_can_be_read_as_windows_1252`,
   `encoding::tests::utf16_reopened_without_a_bom_saves_without_adding_one`.
-- Unsaved changes: `tests::reopening_asks_before_it_loses_unsaved_changes`,
-  `tests::the_question_before_reopening_goes_away_with_the_unsaved_changes`,
-  `tests::reopening_asks_about_an_encoding_that_was_picked_and_not_saved`,
-  `tests::a_refused_reopening_does_not_ask_and_keeps_the_changes`,
-  `tests::reopening_a_large_file_with_unsaved_changes_asks_once`,
-  `tests::the_question_about_unsaved_changes_comes_before_those_about_large_files`,
-  `ui_tests::the_question_before_reopening_says_what_is_lost_and_its_buttons_answer`,
-  `ui_tests::a_double_click_in_the_list_of_reopen_as_does_not_answer_the_question`.
+- Unsaved changes: `questions::tests::reopening_asks_before_it_loses_unsaved_changes`,
+  `questions::tests::the_question_before_reopening_goes_away_with_the_unsaved_changes`,
+  `questions::tests::reopening_asks_about_an_encoding_that_was_picked_and_not_saved`,
+  `questions::tests::a_refused_reopening_does_not_ask_and_keeps_the_changes`,
+  `questions::tests::reopening_a_large_file_with_unsaved_changes_asks_once`,
+  `questions::tests::the_question_about_unsaved_changes_comes_before_those_about_large_files`,
+  `questions::ui_tests::the_question_before_reopening_says_what_is_lost_and_its_buttons_answer`,
+  `questions::ui_tests::a_double_click_in_the_list_of_reopen_as_does_not_answer_the_question`.
 - Half a second before an answer: the tests are in the spec for [unsaved changes](unsaved-changes.md).
 - `Reload`: the tests are in the spec for changes from outside.
 - A refused save says so in the window and leaves the file as it was:
-  `ui_tests::a_save_that_the_encoding_refuses_says_so_in_the_window`.
+  `saving::ui_tests::a_save_that_the_encoding_refuses_says_so_in_the_window`.
 - No test: a file recognised as an encoding outside the list shows that one's name.
 - No test: `Save As` to a new file does not wait for the drive of the old one. A test would need a drive
   that does not answer.

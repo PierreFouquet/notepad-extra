@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-07-07
 Issue: #36
-Governs: crates/iced/src/main.rs
+Governs: crates/iced/src/toolbar.rs
 
 ## Context
 

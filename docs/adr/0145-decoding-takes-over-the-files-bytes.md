@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-10-10
 Issue: #126
-Governs: crates/core/src/encoding.rs, crates/iced/src/main.rs
+Governs: crates/core/src/encoding.rs, crates/iced/src/main.rs, crates/iced/src/opening.rs
 
 ## Context
 

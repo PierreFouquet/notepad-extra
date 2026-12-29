@@ -2959,7 +2959,7 @@ mod tests {
     //! malformed, if a known change or an issue has lost its marker, or if a marker's
     //! issue has no row in VENDORED.md.
     use super::*;
-    use crate::tests::content_of;
+    use crate::test_support::content_of;
 
     /// The issue number of a `// NOTEPAD-EXTRA(#NN)` line, or `None` if the line is not a
     /// correct marker. Nothing may follow the `)`, because the reason belongs in the
@@ -3394,7 +3394,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::FileRead {
             file: notepad_core::FileToRead::opening("/tmp/scroll.txt"),
-            result: crate::tests::read_as(text),
+            result: crate::test_support::read_as(text),
         });
         let id = shell.core.active_doc().id;
         // What a frame does: the editor scrolls until a moved caret is visible.

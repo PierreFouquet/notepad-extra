@@ -526,7 +526,7 @@ mod tests {
     /// and in every state (`docs/design/app.md`). A new style with text, or a new fill
     /// behind text, needs a line here. Another value for a colour does not.
     ///
-    /// Not here: text that gets its colour in `main.rs`, such as that of a [`tab_label`].
+    /// Not here: text that gets its colour where it is drawn, such as that of a [`tab_label`].
     #[test]
     fn the_text_of_every_style_stands_out_from_its_background() {
         let any = &iced::Theme::Light; // our styles do not look at it

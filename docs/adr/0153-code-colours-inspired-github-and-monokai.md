@@ -1,6 +1,6 @@
 # ADR-0153: Code is coloured with InspiredGitHub in light and Monokai Extended in dark
 
-Status: accepted
+Status: superseded by ADR-0284
 Date: 2026-07-07
 Issue: #36
 Governs: crates/syntax/src/lib.rs

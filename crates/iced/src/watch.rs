@@ -988,7 +988,7 @@ mod tests {
     #[test]
     fn nobody_looks_for_a_missing_folder_after_the_watch() {
         let name = "watch::tests::nobody_looks_for_a_missing_folder_after_the_watch";
-        if !crate::tests::alone(name) {
+        if !crate::test_support::alone(name) {
             return; // it counts the threads, so no other test may run
         }
         let threads = || std::fs::read_dir("/proc/self/task").expect("the threads");

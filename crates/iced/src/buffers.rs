@@ -364,7 +364,7 @@ fn splice_buffer(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::tests::content_of;
+    use crate::test_support::content_of;
     use proptest::test_runner::TestCaseError;
     use proptest::{prop_assert, prop_assert_eq};
 

@@ -58,14 +58,14 @@ window use.
   `app::settings::tests::zoom_out_clamps_at_the_minimum_never_zero_or_negative`,
   `app::settings::tests::zoom_in_clamps_at_the_maximum_and_cannot_overflow`,
   `app::settings::tests::zoom_stays_in_range_and_reset_is_exact`,
-  `tests::zoom_messages_change_the_core_font_size_without_touching_the_buffer`,
+  `toolbar::tests::zoom_messages_change_the_core_font_size_without_touching_the_buffer`,
   `shortcuts::tests::both_characters_of_each_zoom_key_work`.
-- The outline: `ui_tests::the_zoom_buttons_leave_their_outline_visible`.
+- The outline: `toolbar::ui_tests::the_zoom_buttons_leave_their_outline_visible`.
 - No test: the outline looks whole on screen and the buttons in it touch each other, also while one is
   pointed at or pressed.
 - Choosing fonts: `app::settings::tests::default_fonts_are_the_bundled_defaults`,
   `app::settings::tests::set_editor_and_ui_fonts_change_independently_and_persist`,
-  `tests::font_pickers_change_the_core_fonts_independently`,
+  `controls_bar::tests::font_pickers_change_the_core_fonts_independently`,
   `app::settings::tests::unknown_font_name_is_kept_verbatim_for_the_shell_to_resolve`,
   `app::settings::tests::empty_or_whitespace_font_name_falls_back_to_default`,
   `app::settings::tests::font_name_is_trimmed`.

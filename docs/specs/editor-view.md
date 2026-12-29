@@ -166,7 +166,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - Wrapping: `app::settings::tests::word_wrap_is_off_by_default`,
   `app::settings::tests::toggle_word_wrap_flips_and_persists`,
   `app::settings::tests::word_wrap_survives_edits_and_tab_changes`,
-  `tests::wrap_toggle_flips_core_state_without_touching_the_buffer`,
+  `toolbar::tests::wrap_toggle_flips_core_state_without_touching_the_buffer`,
   `text_editor::tests::without_wrapping_the_editor_does_not_get_narrower_and_wrapping_restores_its_width`.
 - Scrollbars: `geometry::tests::thumb_is_at_least_the_minimum_length`,
   `geometry::tests::thumb_sits_at_the_track_start_when_unscrolled`,
@@ -187,7 +187,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::a_key_shows_a_part_of_the_caret_where_whole_rows_do_not_fit`,
   `text_editor::tests::a_step_of_the_wheel_goes_four_rows_after_a_new_font_too`,
   `text_editor::tests::any_actions_between_two_frames_leave_a_view_that_can_show_the_caret`,
-  `tests::find_next_scrolls_back_to_the_only_match`,
+  `find_bar::tests::find_next_scrolls_back_to_the_only_match`,
   `text_editor::tests::with_wrapping_on_only_a_word_wider_than_the_window_moves_the_text`,
   `text_editor::tests::the_mouse_does_not_move_the_text_sideways`.
 - After the lines on screen were deleted:
@@ -200,7 +200,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::a_letter_may_reach_a_pixel_over_the_left_edge`.
 - Line numbers: `app::settings::tests::line_numbers_are_on_by_default`,
   `app::settings::tests::toggle_line_numbers_flips_and_persists`,
-  `tests::line_numbers_toggle_flips_core_state_and_the_view_still_builds`,
+  `toolbar::tests::line_numbers_toggle_flips_core_state_and_the_view_still_builds`,
   `geometry::tests::gutter_is_zero_when_disabled`,
   `geometry::tests::gutter_grows_with_the_line_count_digits`,
   `geometry::tests::gutter_scales_with_font_size`,
@@ -257,16 +257,18 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - Typing behind something that is open:
   `keyboard::tests::typing_does_not_reach_the_text_while_a_dropdown_is_open`,
   `keyboard::tests::typing_does_not_reach_the_text_while_a_menu_is_open`.
-- Right-click menu: `tests::right_click_opens_the_menu_and_every_action_closes_it`,
-  `tests::right_click_opens_the_menu_at_the_tracked_cursor`,
+- Right-click menu: `context_menu::tests::right_click_opens_the_menu_and_every_action_closes_it`,
+  `context_menu::tests::cut_copy_and_paste_close_the_menu_after_they_did_something_too`,
+  `context_menu::ui_tests::each_entry_sends_its_own_message`,
+  `context_menu::tests::right_click_opens_the_menu_at_the_tracked_cursor`,
   `keyboard::tests::a_right_click_right_after_closing_the_menu_opens_it_at_the_pointer`,
-  `tests::context_select_all_selects_the_whole_buffer`,
-  `tests::context_paste_inserts_the_clipboard_through_the_core_edit_path`,
-  `tests::context_cut_deletes_the_selection_while_copy_leaves_it`,
+  `context_menu::tests::context_select_all_selects_the_whole_buffer`,
+  `context_menu::tests::context_paste_inserts_the_clipboard_through_the_core_edit_path`,
+  `context_menu::tests::context_cut_deletes_the_selection_while_copy_leaves_it`,
   `ui_tests::a_click_beside_an_open_menu_only_closes_it`,
   `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,
-  `ui_tests::the_right_click_menu_is_not_cut_off_at_the_edge_of_the_window`,
-  `ui_tests::the_right_click_menu_scrolls_in_a_low_window`.
+  `context_menu::ui_tests::the_right_click_menu_is_not_cut_off_at_the_edge_of_the_window`,
+  `context_menu::ui_tests::the_right_click_menu_scrolls_in_a_low_window`.
 - No test: dragging the scrollbar on the right, the wheel step, and when each scrollbar appears.
 - No test: how a wrapped line is broken, and the number and the band on it.
 - No test: that the letters are drawn where the selection and the caret are.

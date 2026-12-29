@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-07-11
 Issue: #97
-Governs: crates/iced/src/main.rs, crates/core/src/status.rs
+Governs: crates/iced/src/status_bar.rs, crates/core/src/status.rs
 
 ## Context
 

@@ -48,7 +48,9 @@ that there are over 200.
 - The file grows from 981 KB to 1,168 KB. Loading it takes about 1 to 2 ms longer in a release build.
 - syntect prepares each pattern when it first needs it. So the first `sshd_config` in a run of the app
   takes about 0.18 seconds to colour, where it was 0.1, and the first Racket file 0.1 seconds, where
-  it was 0.003. After that, both are quick.
+  it was 0.003. After that, both are quick, except for a line of Racket with a very long number: with
+  1,000 digits or more it takes about 0.15 seconds after each edit of that line. We leave that to the project,
+  because our copy of its file has no changes.
 - Language files are written for Sublime Text. What syntect does not know in them, or what counts on
   the end of a line, which our editor leaves out, gives no error but wrong colours. So a test compares
   a sample in each of our languages with and without line ends.

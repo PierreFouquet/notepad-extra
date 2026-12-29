@@ -20,7 +20,9 @@
   - A file path is a string as well as a name, because our light theme has no colour for names.
   - In `authorized_keys`, the options after `from="…",` and `principals="…",` have their colours. The
     project's pattern takes the comma that should end the value.
-  - `Compression` and `PermitUserEnvironment` in `sshd_config` take more than yes and no.
+  - In `authorized_keys`, the port in `permitopen="host:22"` is looked for only up to the closing `"`.
+  - Behind a setting that takes yes or no, nothing is marked as a mistake. The project marks comments
+    there, and values that are fine, such as `Compression delayed`.
   - `(?=\S+)` is `(?=\S)`. Both fit the same places, but the first reads on to the end of the word, and
     a very long `ProxyJump` line took seconds.
   - Shell commands inside these files have the colours of Bash. The project's own small variants for

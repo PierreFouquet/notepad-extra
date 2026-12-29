@@ -176,6 +176,8 @@ Host work *.example.org !old
   ProxyJump me@unfinished:
   ProxyCommand nc %h %p
   ServerAliveInterval 1m
+  PubkeyAuthentication host-bound
+  RefuseConnection \"not from here\"
 # A comment
 
 Match host work exec \"test -f x\"
@@ -191,6 +193,7 @@ Match host work exec \"test -f x\"
             ("jump", "string.unquoted.hostname"),
             ("ProxyCommand", "keyword.other"),
             ("nc", "variable.function.shell"),
+            ("host-bound", "string.unquoted"),
             ("Match", "keyword.control"),
             ("no", "constant.language.boolean"),
         ],
@@ -200,6 +203,7 @@ Match host work exec \"test -f x\"
         "Port 22
 HostKey /etc/ssh/ssh_host_ed25519_key
 PermitRootLogin no
+PasswordAuthentication yes # not for long
 LoginGraceTime 2m
 Compression delayed
 PermitUserEnvironment LANG,LC_*
@@ -218,8 +222,8 @@ Match User backup,!root
             ("ssh_host_ed25519_key", "entity.name"),
             ("ssh_host_ed25519_key", "string.unquoted"),
             ("delayed", "string.unquoted"),
-            ("LANG", "string.unquoted"),
-            ("no", "constant.language.boolean"),
+            ("LANG,LC_*", "string.unquoted"),
+            ("yes", "constant.language.boolean"),
             ("curve25519-sha256", "support.function"),
             ("Match", "keyword.control"),
             ("backup", "string.unquoted"),
@@ -254,6 +258,7 @@ command=\"/bin/ls -l\",no-pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7W me@home
 from=\"10.0.0.0/8\" ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB
 from=\"10.0.0.0/8,!10.1.*\",command=\"/bin/rrsync /srv\",no-user-rc ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB
 principals=\"a,b\",restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7W
+permitopen=\"db:5432\",no-X11-forwarding ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7W laptop:2024
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7W
 ",
         &[
@@ -264,6 +269,8 @@ ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7W
             ("/bin/rrsync", "variable.function.shell"),
             ("no-user-rc", "keyword.other"),
             ("restrict", "keyword.other"),
+            ("5432", "constant.numeric.port-number"),
+            ("no-X11-forwarding", "keyword.other"),
             ("ssh-ed25519", "support.type.key-type"),
             ("home", "string.unquoted"),
         ],
@@ -369,6 +376,9 @@ fn each_of_our_languages_has_its_colours() {
                 "{language}: {piece} is no {scope}: {found:?}"
             );
         }
+        // Nothing in the samples is wrong, so nothing may look like a mistake.
+        let mistake = found.iter().find(|(_, scopes)| scopes.contains("invalid"));
+        assert_eq!(mistake, None, "{language}");
     }
     let sampled = SAMPLES.iter().map(|(language, ..)| *language);
     let helpers = ["SSH Common", "SSH Crypto"];

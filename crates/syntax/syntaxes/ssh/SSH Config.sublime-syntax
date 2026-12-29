@@ -489,8 +489,6 @@ contexts:
       2: keyword.operator.assignment.ssh_config
     with_prototype:
     - include: boolean-with-typing
-    - match: '[^"\s]+'
-      scope: invalid.illegal.sshd_config
     push: possibly-quoted-value
   parameter-with-boolean-values-plus-ask:
   - match: "(?xi:\n  ^\\s*\n  ( UpdateHostKeys | VerifyHostKeyDNS )\n  \\b[ \\t]*(=)?\n)"
@@ -501,8 +499,6 @@ contexts:
     - include: boolean-with-typing
     - include: ask
     - match: \bas?\b
-    - match: '[^"\s]+'
-      scope: invalid.illegal.sshd_config
     push: possibly-quoted-value
   parameter-generic:
   - match: ^\s*([a-zA-Z1]+)\b[ \t]*(=)?

@@ -26,8 +26,8 @@ A change has every kind that applies to it (ADR-0103):
 | Stress | Extreme use: millions of lines, thousands of tabs, hostile search patterns | `crates/core/tests/stress.rs` |
 | Edges and errors | Cancelled dialogs, missing files, input out of range, bytes that are no text | `mod tests` |
 | Fuzz | Nothing that parses or decodes crashes, whatever it is given (ADR-0106, ADR-0107) | `crates/core/fuzz/fuzz_targets` |
-| Shell | A message reaches the core, its effects are carried out, the editor holds the text | `mod tests` in `crates/iced/src/main.rs` |
-| Interface | The real buttons and fields exist and do what they say (ADR-0108) | `mod ui_tests` in `crates/iced/src/main.rs` |
+| Shell | A message reaches the core, its effects are carried out, the editor holds the text | `mod tests` in the files of `crates/iced/src` |
+| Interface | The real buttons and fields exist and do what they say (ADR-0108) | `mod ui_tests` in the files of `crates/iced/src` |
 | Window | The editor's window appears, on X11 and on Wayland (ADR-0093) | `packaging/smoke-linux.sh binary` |
 
 - These have a fuzz target: streams of messages to the core, edits, search and replace, preferences,
@@ -130,3 +130,4 @@ A change has every kind that applies to it (ADR-0103):
 | #636 | An ordinary test reaches the line for a failed save that nothing has asked for. Until now only random tests did (ADR-0105). The app does the same as before | accepted |
 | #600 | A second random test of the shell, next to the one about other programs, saves new tabs through a file picker that is answered late, also after its tab is closed, with saves that fail while the app asks about overwriting. No file picker opens in it. With the fix of #558 taken out, it fails | accepted |
 | #296 | The names of tests, the messages in their asserts and the output of `scripts/coverage.sh` are in clear words, so that a failed test or check can be understood without knowing the code. They check the same as before | accepted |
+| #616 | The helpers that the tests of several parts of the window use are in a file of their own, `crates/iced/src/test_support.rs` (ADR-0280). The tests check the same as before. One is new and stays in `main.rs`: the parts of the window come in the order that `docs/design/app.md` gives, which no test held | accepted |

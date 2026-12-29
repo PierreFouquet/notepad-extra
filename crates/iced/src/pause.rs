@@ -229,7 +229,7 @@ mod tests {
     use super::PAUSE;
     use crate::keyboard::tests::{App, changed_on_disk, click_at, moved, opened, tap};
     use crate::large_file::tests::long_line;
-    use crate::tests::{keep, overwrite_click, read_as};
+    use crate::test_support::{keep, overwrite_click, read_as};
     use crate::{CloseChoice, Message, OverwriteChoice, QuitChoice};
     use iced::{Event, Point, Vector, window};
     use iced_test::simulator::click;
@@ -363,7 +363,7 @@ mod tests {
     fn deleted(app: &App) -> Message {
         let mut gone = changed_on_disk(app);
         if let Message::DiskChangeObserved { meta, .. } = &mut gone {
-            *meta = Err(crate::tests::GONE);
+            *meta = Err(crate::test_support::GONE);
         }
         gone
     }

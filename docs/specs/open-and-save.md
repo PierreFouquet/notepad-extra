@@ -194,14 +194,15 @@ How files are opened and saved. The app changes nothing in them that the user di
 ## Acceptance
 
 - Opening: `app::opening::tests::open_requested_only_asks_the_shell_for_a_path`,
-  `tests::cancelling_the_open_dialog_leaves_everything_untouched`,
-  `tests::on_window_event_maps_each_drag_phase`, `tests::the_drop_overlay_tracks_the_drag_phases`,
-  `tests::dropping_files_opens_a_tab_each`, `tests::forty_files_dropped_one_after_the_other_all_open`,
-  `tests::opening_a_file_does_not_hold_up_the_window`,
-  `tests::dropping_a_binary_file_opens_it`.
+  `opening::tests::cancelling_the_open_dialog_leaves_everything_untouched`,
+  `tests::on_window_event_maps_each_drag_phase`, `opening::tests::the_drop_overlay_tracks_the_drag_phases`,
+  `opening::tests::dropping_files_opens_a_tab_each`, `opening::tests::forty_files_dropped_one_after_the_other_all_open`,
+  `opening::tests::opening_a_file_does_not_hold_up_the_window`,
+  `opening::tests::a_file_is_read_only_after_the_window_has_gone_on`,
+  `opening::tests::dropping_a_binary_file_opens_it`.
 - What cannot be opened: `io::tests::read_file_bytes_still_errors_on_io_failure`,
-  `tests::dropping_a_directory_is_skipped_not_opened`,
-  `tests::a_failed_read_shows_an_error_without_touching_docs`.
+  `opening::tests::dropping_a_directory_is_skipped_not_opened`,
+  `opening::tests::a_failed_read_shows_an_error_without_touching_docs`.
 - Saving: `app::saving::tests::save_without_path_asks_for_one_then_writes`,
   `app::saving::tests::save_as_asks_for_a_path_for_the_named_tab_even_when_titled`,
   `app::saving::tests::file_saved_clears_dirty_and_updates_language`,
@@ -219,8 +220,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - The time that the tab remembers: `io::tests::a_save_gives_back_what_is_in_the_file_after_it`,
   `io::tests::a_save_into_a_file_gives_its_time_from_before_the_wait_for_the_drive` (not on Windows),
   `io::tests::replacing::a_save_that_swaps_gives_the_time_of_the_new_file_from_before_the_swap`
-  and `tests::a_save_remembers_the_time_of_what_it_wrote_and_not_of_the_file_now_at_its_path` (both
-  only on Linux), `tests::our_own_save_is_not_mistaken_for_an_external_change`.
+  and `saving::tests::a_save_remembers_the_time_of_what_it_wrote_and_not_of_the_file_now_at_its_path` (both
+  only on Linux), `outside_changes::tests::our_own_save_is_not_mistaken_for_an_external_change`.
 - What a save keeps:
   `io::tests::replacing::a_new_file_with_the_old_permissions_takes_the_place_of_the_old_one`,
   `io::tests::replacing::a_link_stays_and_the_file_behind_it_is_replaced`,
@@ -289,19 +290,19 @@ How files are opened and saved. The app changes nothing in them that the user di
   `app::saving::tests::a_save_that_has_waited_expects_what_the_one_before_has_written`,
   `app::saving::tests::a_save_that_has_waited_is_tried_even_if_the_one_before_fails`,
   `app::saving::tests::overwrite_is_for_the_new_file_while_save_as_is_on_its_way`,
-  `tests::overwrite_asked_while_save_as_is_running_is_about_the_new_file`,
-  `tests::overwrite_after_only_the_apps_own_saves_asks_once_for_a_tab_with_a_file`,
-  `tests::a_question_about_the_old_file_makes_way_for_one_about_the_new_file`,
-  `tests::a_click_on_the_question_about_another_file_of_the_tab_does_nothing`,
+  `questions::tests::overwrite_asked_while_save_as_is_running_is_about_the_new_file`,
+  `questions::tests::overwrite_after_only_the_apps_own_saves_asks_once_for_a_tab_with_a_file`,
+  `questions::tests::a_question_about_the_old_file_makes_way_for_one_about_the_new_file`,
+  `questions::tests::a_click_on_the_question_about_another_file_of_the_tab_does_nothing`,
   `app::saving::tests::the_question_names_the_path_of_the_file_that_was_picked`,
   `app::saving::tests::the_question_has_the_name_of_its_file_and_overwrite_writes_there`,
   `app::saving::tests::overwrite_writes_the_file_of_the_question_while_a_save_as_elsewhere_runs`,
-  `tests::the_bar_speaks_of_the_file_that_overwrite_writes`,
+  `questions::tests::the_bar_speaks_of_the_file_that_overwrite_writes`,
   `app::saving::tests::overwrite_of_another_file_is_about_the_look_of_its_question`,
   `app::saving::tests::overwrite_counts_only_once_against_another_tab`,
-  `tests::overwrite_writes_the_file_of_the_question_and_not_the_one_the_tab_has`,
-  `tests::overwrite_leaves_another_file_alone_that_has_changed_since_the_question`,
-  `tests::overwrite_asks_again_about_another_file_that_the_app_has_not_looked_at`,
+  `questions::tests::overwrite_writes_the_file_of_the_question_and_not_the_one_the_tab_has`,
+  `questions::tests::overwrite_leaves_another_file_alone_that_has_changed_since_the_question`,
+  `questions::tests::overwrite_asks_again_about_another_file_that_the_app_has_not_looked_at`,
   `app::saving::tests::overwrite_without_a_look_at_another_file_asks_again`,
   `app::saving::tests::one_overwrite_is_enough_while_the_first_save_as_of_a_tab_runs`,
   `pause::tests::what_takes_the_place_of_a_question_has_a_pause_of_its_own`,
@@ -310,37 +311,37 @@ How files are opened and saved. The app changes nothing in them that the user di
   `app::saving::tests::a_write_that_nothing_has_asked_for_does_nothing`,
   `app::closing::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
   `app::closing::tests::no_text_is_lost_in_the_same_random_saves_as_every_time`,
-  `tests::a_save_that_waits_for_another_is_written_even_if_that_one_fails`,
-  `tests::a_drive_that_hangs_holds_up_neither_the_window_nor_other_files`.
+  `saving::tests::a_save_that_waits_for_another_is_written_even_if_that_one_fails`,
+  `saving::tests::a_drive_that_hangs_holds_up_neither_the_window_nor_other_files`.
 - The same bytes: `app::tests::load_then_save_round_trips_bytes`,
   `encoding::tests::valid_utf8_round_trips_byte_identically`.
 - Line endings: `text::tests::a_text_with_any_crlf_counts_as_crlf`,
   `text::tests::crlf_round_trips_through_lf_and_join`, `text::tests::joining_with_lf_changes_nothing`,
   `app::saving::tests::crlf_document_is_written_back_with_crlf`,
-  `tests::text_pasted_with_windows_line_endings_is_saved_with_the_files_own`,
+  `saving::tests::text_pasted_with_windows_line_endings_is_saved_with_the_files_own`,
   `tests::a_paste_with_windows_line_endings_over_a_selection_is_one_step`,
-  `tests::a_document_is_written_with_its_line_ending_and_encoding`,
-  `tests::status_reflects_language_eol_and_encoding_after_load`.
-- Messages: `tests::a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not`,
-  `tests::dismissing_the_error_restores_the_status_row_without_touching_the_doc`,
+  `saving::tests::a_document_is_written_with_its_line_ending_and_encoding`,
+  `status_bar::tests::status_reflects_language_eol_and_encoding_after_load`.
+- Messages: `status_bar::tests::a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not`,
+  `status_bar::tests::dismissing_the_error_restores_the_status_row_without_touching_the_doc`,
   `io::tests::write_file_bytes_reports_an_error_when_the_write_itself_fails`.
 - Keys: `shortcuts::tests::letters_with_ctrl_or_cmd_send_their_commands`,
   `shortcuts::tests::shift_picks_the_second_command_of_a_key`.
 - A failed save: `app::saving::tests::after_a_save_that_failed_no_text_counts_as_saved`,
   `app::saving::tests::a_failed_save_that_nothing_has_asked_for_changes_nothing`,
-  `tests::a_write_that_panics_has_failed`.
+  `saving::tests::a_write_that_panics_has_failed`.
 - A text that comes back:
   `app::saving::tests::a_saved_text_that_no_tab_has_any_more_comes_back_as_an_unsaved_tab`,
   `app::saving::tests::a_saved_text_comes_back_only_if_it_would_be_lost`,
   `app::saving::tests::a_saved_text_does_not_come_back_if_the_tab_has_gone_to_another_file_with_it`,
   `app::saving::tests::a_saved_text_comes_back_if_the_file_that_had_it_can_be_cut_off`,
   `app::saving::tests::of_two_saves_that_are_given_up_the_newer_text_comes_back`,
-  `tests::the_question_about_quitting_counts_a_text_that_comes_back`,
+  `questions::tests::the_question_about_quitting_counts_a_text_that_comes_back`,
   `app::closing::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
-  `tests::a_saved_text_whose_tab_is_closed_is_shown_in_a_new_tab`.
-- `Save` in the toolbar: `ui_tests::save_in_the_toolbar_writes_the_file_and_leaves_the_caret`.
+  `saving::tests::a_saved_text_whose_tab_is_closed_is_shown_in_a_new_tab`.
+- `Save` in the toolbar: `saving::ui_tests::save_in_the_toolbar_writes_the_file_and_leaves_the_caret`.
 - A failed save shows its message:
-  `ui_tests::a_save_that_the_encoding_refuses_says_so_in_the_window`.
+  `saving::ui_tests::a_save_that_the_encoding_refuses_says_so_in_the_window`.
 - No test: a save fails with a message if the system has no thread for it.
 - No test: a save through a link of another user in `/tmp`, which needs a second user and a setting of
   the system.
@@ -423,5 +424,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #500 | After a save, the tab remembers the time of the file that the save wrote, and not of the one that is at its path by then. So a version that another program writes right after it is noticed, if the clock for the times has moved on (ADR-0044) | accepted |
 | #609 | The question about overwriting is about the file that the save is for, which is the new one while `Save As` is on its way. The app looks at that file when the question comes up, so `Overwrite` asks again if another program has changed it since (ADR-0271) | accepted |
 | #538 | The question about overwriting names the file that it is about, and `Overwrite` writes to that file, also if the tab goes to another file by then. Until now it wrote where the tab was going at the moment of the answer | accepted |
+| #616 | The save dialog, writing a file and what comes after it are in a file of their own, `crates/iced/src/saving.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code. One is new, because no test noticed if a failed `Save As…` took the question about the old file away | accepted |
 | #616 | Opening a file is handled in a file of its own in the core, `crates/core/src/app/opening.rs`, with its tests: the file picker, a file that was read or read again, `Reopen as…` and the tab with the licences (ADR-0280). The app does the same as before. The tests move with the code. Two are new: a file takes the place of a blank tab only if that is alone, and a file that is read again during its save leaves its tab unsaved, also in the background | accepted |
 | #616 | `Save`, `Save As`, what the shell reports about a write and the question about overwriting are handled in a file of their own in the core, `crates/core/src/app/saving.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code, and one is added: the helper that reports a write as done refuses if nothing asked for a write. Without it the coverage check, which holds for each file, fails for `app/test_support.rs` | accepted |
+| #616 | How files get into the app in the window (the open dialog, the files named at the start and dropped files with the overlay), and how a file is read and taken into a tab, are in a file of their own, `crates/iced/src/opening.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code. One is new, because no test noticed if a file was read while the window waits | accepted |

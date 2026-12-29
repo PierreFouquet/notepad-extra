@@ -159,7 +159,7 @@ fn home_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::finish;
+    use crate::test_support::finish;
 
     fn size(font_size: u16) -> core::Preferences {
         core::Preferences {

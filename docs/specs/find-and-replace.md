@@ -119,17 +119,18 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 
 ## Acceptance
 
-- The bar: `tests::toggling_find_opens_and_closes_the_bar`,
-  `ui_tests::find_button_reveals_the_find_bar`, `tests::pressing_ctrl_f_again_does_not_close_the_find_bar`,
-  `ui_tests::the_fields_of_the_find_bar_have_the_ids_that_the_shortcuts_focus`,
+- The bar: `find_bar::tests::toggling_find_opens_and_closes_the_bar`,
+  `find_bar::ui_tests::find_button_reveals_the_find_bar`, `find_bar::tests::pressing_ctrl_f_again_does_not_close_the_find_bar`,
+  `find_bar::ui_tests::the_fields_of_the_find_bar_have_the_ids_that_the_shortcuts_focus`,
   `keyboard::tests::a_shortcut_selects_the_text_that_is_in_its_field`,
   `keyboard::tests::a_find_shortcut_right_after_escape_opens_the_bar_again`,
+  `find_bar::tests::a_key_for_a_field_opens_the_bar_if_that_has_just_been_closed`,
   `tests::escape_closes_about_then_find_then_does_nothing`,
-  `tests::opening_find_prefills_from_a_single_line_selection`,
-  `tests::opening_find_takes_over_a_double_clicked_word`,
-  `tests::opening_find_ignores_a_multiline_selection`,
+  `find_bar::tests::opening_find_prefills_from_a_single_line_selection`,
+  `find_bar::tests::opening_find_takes_over_a_double_clicked_word`,
+  `find_bar::tests::opening_find_ignores_a_multiline_selection`,
   `keyboard::tests::ctrl_f_and_ctrl_h_take_over_newly_selected_text_while_the_bar_is_open`,
-  `tests::ctrl_f_and_ctrl_h_take_over_a_double_click_on_the_match_and_not_the_match_alone`,
+  `find_bar::tests::ctrl_f_and_ctrl_h_take_over_a_double_click_on_the_match_and_not_the_match_alone`,
   `app::find_bar::tests::opening_the_bar_with_an_earlier_query_does_not_move_the_caret`,
   `app::find_bar::tests::taking_the_query_from_a_selection_counts_its_matches_and_does_not_move_the_caret`,
   `app::find_bar::tests::closing_the_bar_drops_the_highlight`.
@@ -150,8 +151,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `keyboard::tests::a_click_counts_when_the_button_is_let_go_and_not_at_a_letter_before_that`,
   `keyboard::tests::a_key_during_a_drag_in_a_field_is_like_one_after_it`.
 - Finding: `app::find_bar::tests::incremental_find_reveals_first_match_and_counts`,
-  `tests::find_query_selects_the_match_in_the_editor`,
-  `tests::find_next_scrolls_back_to_the_only_match`,
+  `find_bar::tests::find_query_selects_the_match_in_the_editor`,
+  `find_bar::tests::find_next_scrolls_back_to_the_only_match`,
   `app::find_bar::tests::find_next_and_prev_cycle_with_wraparound`,
   `app::find_bar::tests::a_search_starts_at_the_selection_or_the_caret`,
   `app::find_bar::tests::a_search_never_takes_a_part_of_a_match`,
@@ -160,8 +161,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `keyboard::tests::next_and_replace_start_at_the_caret`,
   `tests::find_and_text_operations_go_by_what_was_selected_with_clicks`,
   `app::find_bar::tests::find_next_gets_past_empty_matches_and_goes_on_at_the_top`,
-  `tests::next_and_prev_get_past_a_match_inside_a_two_byte_ending`,
-  `tests::prev_finds_the_match_before_the_caret_if_it_is_not_selected_any_more`,
+  `find_bar::tests::next_and_prev_get_past_a_match_inside_a_two_byte_ending`,
+  `find_bar::tests::prev_finds_the_match_before_the_caret_if_it_is_not_selected_any_more`,
   `app::find_bar::tests::no_match_clears_current_and_navigation_is_empty`,
   `app::find_bar::tests::clearing_the_query_clears_the_count_and_the_error`, `find::tests::empty_pattern_is_a_named_error`,
   `app::find_bar::tests::an_edit_counts_the_matches_again_while_the_bar_is_open`,
@@ -185,8 +186,9 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `app::find_bar::tests::whole_word_toggle_restricts_matches`,
   `app::find_bar::tests::regex_toggle_enables_pattern_matching`,
   `app::find_bar::tests::a_changed_search_option_selects_the_first_match`,
-  `tests::toggling_a_search_option_reaches_the_core`.
+  `find_bar::tests::toggling_a_search_option_reaches_the_core`.
 - Errors and limits: `app::find_bar::tests::invalid_regex_shows_an_error_without_panicking`,
+  `find_bar::ui_tests::the_find_bar_says_what_is_wrong_with_a_regular_expression`,
   `find::tests::huge_pattern_hits_the_size_limit_gracefully`,
   `stress::catastrophic_regex_pattern_stays_linear`.
 - Replacing: `app::find_bar::tests::replace_next_replaces_moves_on_and_marks_the_tab_unsaved`,
@@ -209,7 +211,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `app::find_bar::tests::replace_undo_replace_is_replace`,
   `find::tests::replace_next_leaves_out_only_the_start_that_the_replacement_shares`,
   `app::find_bar::tests::replacing_text_with_itself_shows_it_but_changes_nothing`,
-  `tests::replace_one_rewrites_the_buffer_and_reselects`, `tests::replace_all_rewrites_every_match`,
+  `find_bar::tests::replace_one_rewrites_the_buffer_and_reselects`, `find_bar::tests::replace_all_rewrites_every_match`,
   `stress::replace_all_in_a_huge_document_is_undone_in_one_step`,
   `keyboard::tests::undo_and_redo_right_after_a_replacement_are_for_the_replacement`,
   `keyboard::tests::undo_does_not_go_on_from_one_replacement_to_an_older_one`,
@@ -220,20 +222,22 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `keyboard::tests::escape_and_a_click_in_the_text_give_undo_to_the_text`,
   `document::tests::an_undo_step_keeps_its_number`.
 - The caret and the selection after `All`:
-  `tests::replacing_all_leaves_nothing_selected_of_the_match_that_was`,
-  `tests::replacing_all_keeps_the_same_text_selected`,
-  `tests::replacing_all_leaves_the_caret_at_its_end_of_a_clicked_selection`,
+  `find_bar::tests::replacing_all_leaves_nothing_selected_of_the_match_that_was`,
+  `find_bar::tests::replacing_all_keeps_the_same_text_selected`,
+  `find_bar::tests::replacing_all_leaves_the_caret_at_its_end_of_a_clicked_selection`,
   `tests::a_selection_that_begins_or_ends_inside_a_two_byte_ending_covers_it`,
   `app::find_bar::tests::replace_all_reveals_the_selection_where_it_is_afterwards`,
   `find::tests::replace_all_moves_the_selection_along`,
   `find::tests::replace_all_moves_a_place_as_the_text_around_it`,
   `text_editor::tests::rewrites_in_place_keep_the_scroll_position`.
 - Going to a line: `app::find_bar::tests::go_to_line_reveals_a_clamped_caret_without_opening_the_bar`,
-  `find::tests::goto_line_clamps_both_ends`, `tests::go_to_line_moves_the_editor_cursor`,
+  `find::tests::goto_line_clamps_both_ends`, `find_bar::tests::go_to_line_moves_the_editor_cursor`,
   `tests::the_status_bar_and_go_to_line_count_the_editors_lines_in_text_with_a_cr`,
-  `tests::go_to_line_scrolls_back_to_the_line_of_the_caret`,
+  `find_bar::tests::go_to_line_scrolls_back_to_the_line_of_the_caret`,
   `tests::line_numbers_follow_the_editor_where_the_text_alone_does_not_tell`,
-  `tests::non_numeric_go_to_input_is_ignored`.
+  `find_bar::tests::non_numeric_go_to_input_is_ignored`.
+- The buttons, and Enter in each field: `ui_tests::each_button_and_list_sends_the_message_for_its_command`,
+  `find_bar::ui_tests::enter_in_a_field_does_what_the_field_is_for`.
 - No test: F3 with the bar closed searches for the last search text.
 - No test: the wording of the count, and the selected match being drawn while the cursor is in the
   find bar.
@@ -262,4 +266,5 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 | #530 | With the button still down after a double-click in a field, a key that changes the text there no longer makes the app close at the next move of the pointer. Such a key ends the selecting with the pointer, as letting go of the button does | accepted |
 | #544 | After a tap on a field with a finger, what is typed goes only into that field and not into the text too | accepted |
 | #605 | In a file with old Mac line endings, `Go` scrolls back to the line also if the caret is already in it, as it does with other line endings | accepted |
+| #616 | What the app does with the bar for find, replace and go to line is in a file of its own, `crates/iced/src/find_bar.rs`, with its tests (ADR-0280). The app does the same as before. The tests move with the code. Three are new and two check more, because no test noticed if a key for a field did nothing right after the bar was closed, if the text after the last `Replace` counted as selected by the user, if a button or Enter in a field did something else, or if the bar did not say what is wrong with a regular expression | accepted |
 | #475 | In a regular expression, an empty match between the `\n` and the `\r` of a `\n\r` that is one line ending is left out, by `Next`, `Prev`, the count, `Replace` and `All`. So `^$` finds no empty line there | accepted |

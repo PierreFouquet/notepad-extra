@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-07-19
 Issue: #51
-Governs: crates/iced/src/watch.rs
+Governs: crates/iced/src/watch.rs, crates/iced/src/outside_changes.rs
 
 ## Context
 

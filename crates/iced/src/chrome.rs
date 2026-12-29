@@ -1,12 +1,13 @@
 //! The controls that several parts of the window use (#261). They get the font of the
-//! interface here, so that no part can forget it (ADR-0283).
+//! interface here, so that no part can forget it (ADR-0283). The headings in a dropdown and
+//! the place of a menu's card are here too.
 
 use crate::dropdown::guarded;
 use crate::theme::{self, Tokens};
 use iced::widget::text::IntoFragment;
 use iced::widget::{Button, PickList, Space, Text, TextInput, button, container, mouse_area};
 use iced::widget::{text, text_input};
-use iced::{Element, Fill, Font, Theme, mouse};
+use iced::{Element, Fill, Font, Theme, Vector, mouse};
 use std::borrow::Borrow;
 
 /// The interface font and the colours of one frame, which make the controls that carry text or
@@ -95,6 +96,50 @@ fn dismissing<'a, Message: Clone + 'a>(
         .into()
 }
 
+/// The name of a group as a heading in the flat list of a picker. Choosing it does
+/// nothing (ADR-0168).
+pub fn group_header(name: &str) -> String {
+    format!("──  {name}  ──")
+}
+
+/// Whether a picker label is a group heading, which does nothing when it is chosen.
+/// Headings begin with the `──` from [`group_header`], and no syntax name does.
+pub fn is_group_header(label: &str) -> bool {
+    label.starts_with("──")
+}
+
+/// Move the card of a menu `by` so much, and lift it above the whole window. There it is
+/// drawn last and gets the clicks first, also before the layer in `Shell::view` that
+/// closes it. If it would reach past the right or the bottom edge of the window, it ends
+/// where it would have begun (#230).
+pub fn lifted<'a, Message: 'a>(
+    card: impl Into<Element<'a, Message>>,
+    by: Vector,
+) -> Element<'a, Message> {
+    // Where the card begins, along one side of the window.
+    let begin = |at: f32, length: f32, window: f32| {
+        if at + length <= window {
+            at
+        } else {
+            (at - length).max(0.0)
+        }
+    };
+    iced::widget::float(card)
+        .translate(move |card, window| {
+            let by = Vector::new(
+                begin(card.x + by.x, card.width, window.width) - card.x,
+                begin(card.y + by.y, card.height, window.height) - card.y,
+            );
+            // iced only lifts what it moves.
+            if by == Vector::ZERO {
+                Vector::new(1.0, 0.0)
+            } else {
+                by
+            }
+        })
+        .into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -128,7 +173,9 @@ mod tests {
     #[test]
     fn every_control_is_laid_out_in_the_chosen_font() {
         // The fonts are the same for the whole process, so this needs one of its own.
-        if !crate::tests::alone("chrome::tests::every_control_is_laid_out_in_the_chosen_font") {
+        if !crate::test_support::alone(
+            "chrome::tests::every_control_is_laid_out_in_the_chosen_font",
+        ) {
             return;
         }
         let normal = Chrome::new(fonts::resolve(fonts::BUNDLED_FAMILY), theme::LIGHT);

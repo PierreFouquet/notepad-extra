@@ -490,6 +490,9 @@ pub fn picker_menu(t: Tokens) -> impl Fn(&iced::Theme) -> iced::widget::overlay:
 mod tests {
     use super::*;
     use notepad_syntax::ThemeMode;
+    use std::collections::BTreeSet;
+    use syntect::parsing::Scope;
+    use syntect::parsing::syntax_definition::Pattern;
 
     /// Cards and dropdown menus, which are everything that floats, must not get a
     /// blurred shadow (ADR-0057).
@@ -523,7 +526,7 @@ mod tests {
     /// and in every state (`docs/design/app.md`). A new style with text, or a new fill
     /// behind text, needs a line here. Another value for a colour does not.
     ///
-    /// Not here: text that gets its colour in `main.rs`, such as that of a [`tab_label`].
+    /// Not here: text that gets its colour where it is drawn, such as that of a [`tab_label`].
     #[test]
     fn the_text_of_every_style_stands_out_from_its_background() {
         let any = &iced::Theme::Light; // our styles do not look at it
@@ -606,19 +609,21 @@ mod tests {
     }
 
     /// A selection stands out from the editor, and highlighted code has a contrast of at
-    /// least 3 to 1 on it (`docs/design/app.md`). A colour that has less than `enough` on
-    /// the editor itself is left out, because it is too faint for that (`Known problems` in
-    /// `docs/specs/themes.md`).
+    /// least 3 to 1 on it (`docs/design/app.md`). That a selection needs 1.2 is our own
+    /// limit, a little below what the two have today.
     ///
-    /// The light selection takes about a quarter of the contrast away, so a colour needs
-    /// 3.96 on the editor to keep 3. On the dark one every solid colour gains contrast, so
-    /// the limit there is 3 itself. That a selection needs 1.2 is our own limit, a little
-    /// below what the two have today.
+    /// The colours left out belong to scopes that no language has (ADR-0284). The one scope
+    /// listed here has only blanks, those in a line such as `- - -` in Markdown.
     #[test]
     fn a_selection_can_be_seen_and_code_on_it_can_be_read() {
-        for (mode, t, enough) in [
-            (ThemeMode::Light, LIGHT, 3.96),
-            (ThemeMode::Dark, DARK, 3.0),
+        let scopes = every_scope();
+        for (mode, t, blanks) in [
+            (
+                ThemeMode::Light,
+                LIGHT,
+                &["text.html.markdown meta.separator"][..],
+            ),
+            (ThemeMode::Dark, DARK, &[]),
         ] {
             let editor = editor(t)(&iced::Theme::Light, text_editor::Status::Active);
             let selection = over(editor.selection, t.app_bg);
@@ -626,18 +631,53 @@ mod tests {
                 selection.relative_contrast(t.app_bg) > 1.2,
                 "{mode:?}: the selection is too hard to see"
             );
-            for item in &notepad_syntax::highlight_theme(mode).scopes {
-                let Some(c) = item.style.foreground else {
-                    continue;
-                };
+            let on_selection = |c: syntect::highlighting::Color| {
                 let text = Color::from_rgba8(c.r, c.g, c.b, f32::from(c.a) / 255.0);
-                let on = |fill| over(text, fill).relative_contrast(fill);
-                assert!(
-                    on(t.app_bg) < enough || on(selection) >= 3.0,
-                    "{mode:?}: {c:?} has only {:.2} to 1 while it is selected",
-                    on(selection)
-                );
+                over(text, selection).relative_contrast(selection)
+            };
+            let theme = notepad_syntax::highlight_theme(mode);
+            // Code that no entry of the theme is for.
+            assert!(
+                theme.settings.foreground.map(on_selection) >= Some(3.0),
+                "{mode:?}: plain code has less than 3 to 1 while selected"
+            );
+            let faint: Vec<String> = theme
+                .scopes
+                .iter()
+                .filter(|item| {
+                    let colour = item.style.foreground;
+                    colour.is_some_and(|c| on_selection(c) < 3.0)
+                })
+                .flat_map(|item| &item.scope.selectors)
+                .map(|selector| &selector.path)
+                .filter(|path| {
+                    let mut parts = path.as_slice().iter();
+                    parts.all(|part| scopes.iter().any(|&scope| part.is_prefix_of(scope)))
+                })
+                .map(|path| path.to_string().trim_end().to_owned())
+                .collect();
+            assert_eq!(faint, blanks, "{mode:?}: less than 3 to 1 while selected");
+        }
+    }
+
+    /// Every scope that some language can give to text.
+    fn every_scope() -> BTreeSet<Scope> {
+        let mut scopes = BTreeSet::new();
+        let languages = notepad_syntax::syntax_set().clone().into_builder();
+        for language in languages.syntaxes() {
+            scopes.insert(language.scope);
+            for context in language.contexts.values() {
+                scopes.extend(&context.meta_scope);
+                scopes.extend(&context.meta_content_scope);
+                for pattern in &context.patterns {
+                    if let Pattern::Match(found) = pattern {
+                        scopes.extend(&found.scope);
+                        let captures = found.captures.iter().flatten();
+                        scopes.extend(captures.flat_map(|(_, scopes)| scopes));
+                    }
+                }
             }
         }
+        scopes
     }
 }

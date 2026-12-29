@@ -72,27 +72,30 @@ file is stored. An error is shown there too.
   `status::tests::document_length_and_line_count`, `status::tests::word_count_is_unicode_aware`,
   `status::tests::trailing_newline_counts_a_final_empty_line`,
   `status::tests::a_selection_around_the_caret_counts_in_full`,
-  `tests::status_reports_the_caret_line_and_column`, `tests::status_reports_the_selection_length`,
-  `tests::a_double_clicked_word_and_a_triple_clicked_line_count_in_the_status_bar`.
+  `status_bar::tests::status_reports_the_caret_line_and_column`, `status_bar::tests::status_reports_the_selection_length`,
+  `status_bar::ui_tests::the_status_bar_says_how_much_is_selected`,
+  `status_bar::tests::a_double_clicked_word_and_a_triple_clicked_line_count_in_the_status_bar`.
 - The lines beside the text:
   `tests::the_status_bar_and_go_to_line_count_the_editors_lines_in_text_with_a_cr`,
   `tests::line_numbers_follow_the_editor_where_the_text_alone_does_not_tell`,
   `tests::buffer_sync::the_buffer_always_holds_the_documents_text`.
 - Always up to date: `tests::readouts_follow_caret_moves_edits_and_undo`,
   `tests::readouts_follow_a_tab_switch`, `tests::readouts_follow_a_find_reveal`,
-  `tests::readouts_follow_language_and_encoding_changes`, `tests::status_follows_go_to_line`.
+  `tests::readouts_follow_language_and_encoding_changes`, `status_bar::tests::status_follows_go_to_line`.
 - Fast in a large document: `status_and_dirty_on_a_200k_line_document_cost_nothing_per_message`.
 - Language, line ending and encoding: `status::tests::eol_encoding_and_language_pass_through`,
-  `tests::status_reflects_language_eol_and_encoding_after_load`,
-  `tests::opening_utf16_le_bom_bytes_decodes_and_status_names_the_encoding`,
-  `tests::set_encoding_on_an_untitled_tab_converts_and_marks_dirty`.
-- Errors: `tests::a_failed_read_shows_an_error_without_touching_docs`,
-  `tests::a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not`,
-  `tests::dismissing_the_error_restores_the_status_row_without_touching_the_doc`.
-- After the start: `ui_tests::the_status_bar_is_right_immediately_after_the_start`.
+  `status_bar::tests::status_reflects_language_eol_and_encoding_after_load`,
+  `opening::tests::opening_utf16_le_bom_bytes_decodes_and_status_names_the_encoding`,
+  `status_bar::tests::set_encoding_on_an_untitled_tab_converts_and_marks_dirty`.
+- Errors: `opening::tests::a_failed_read_shows_an_error_without_touching_docs`,
+  `status_bar::tests::a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not`,
+  `status_bar::tests::dismissing_the_error_restores_the_status_row_without_touching_the_doc`.
+- After the start: `status_bar::ui_tests::the_status_bar_is_right_immediately_after_the_start`.
+- Each value in its place: `status_bar::ui_tests::the_status_bar_shows_each_value_in_its_place`.
+- In a narrow window: `status_bar::ui_tests::the_status_bar_has_two_rows_in_a_narrow_window`.
 - Half a second before the `×` works: `pause::tests::no_button_does_anything_before_the_pause_is_over`,
   `pause::tests::an_error_in_the_place_of_another_one_has_a_new_pause`.
-- No test: the wording of the bar, and the second row in a narrow window.
+- No test: the order of the values in the row.
 - First contact: `evals/status-bar.md`.
 
 ## Changes
@@ -102,3 +105,4 @@ file is stored. An error is shown there too.
 | #157 | Written down as it is today | accepted |
 | #155 | In text with single carriage returns, the status bar and `Go to line:` count the lines that the editor shows | accepted |
 | #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). That is so for the `×` of an error too | accepted |
+| #616 | The row at the bottom of the window is in a file of its own, `crates/iced/src/status_bar.rs`, with its tests (ADR-0280). The app does the same as before. The tests move with the code. Three are new, because no test noticed if the row did not wrap in a narrow window (ADR-0056), if it did not show how much is selected, or if it showed one value in the place of another | accepted |

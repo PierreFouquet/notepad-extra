@@ -100,8 +100,7 @@ impl SyntectHighlighter {
             .find_syntax_by_name(settings.syntax)
             .unwrap_or_else(|| syntaxes.find_syntax_plain_text());
 
-        // The theme belongs to the built-in set, which lives as long as the program
-        // (#36).
+        // The theme is made once and lives as long as the program (#36).
         let theme = notepad_syntax::highlight_theme(settings.theme);
 
         let inner = SyntectInner::new(theme);
@@ -316,6 +315,26 @@ mod tests {
             colors.len() > 1,
             "TOML should be syntax-highlighted, not flat"
         );
+    }
+
+    /// In a Markdown line such as `- - -`, the blanks have a colour that is too faint to
+    /// read, so nothing else may have it (ADR-0284).
+    #[test]
+    fn only_blanks_have_the_faint_colour_of_a_markdown_line() {
+        let is_faint = |h: &Highlight| {
+            let c = h.0.foreground;
+            [c.r, c.g, c.b] == [0xb3; 3]
+        };
+        for line in ["- - -", "* * *", "_ _ _", "  -  -  -  "] {
+            let mut hl = SyntectHighlighter::new(&settings("Markdown"));
+            let faint: String = hl
+                .highlight_line(line)
+                .filter(|(_, h)| is_faint(h))
+                .map(|(range, _)| &line[range])
+                .collect();
+            assert!(!faint.is_empty(), "{line}");
+            assert_eq!(faint.trim(), "", "{line}");
+        }
     }
 
     /// Plain text is all in one colour, even if it looks like code.

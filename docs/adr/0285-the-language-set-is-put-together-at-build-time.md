@@ -49,8 +49,9 @@ that there are over 200.
 - syntect prepares each pattern when it first needs it. So the first `sshd_config` in a run of the app
   takes about 0.18 seconds to colour, where it was 0.1, and the first Racket file 0.1 seconds, where
   it was 0.003. After that, both are quick, except for a line of Racket with a very long number: with
-  1,000 digits or more it takes about 0.15 seconds after each edit of that line. We leave that to the project,
-  because our copy of its file has no changes.
+  1,000 digits or more it takes about 0.15 seconds after each edit of that line. The
+  pattern is only slow in our engine and not in Sublime Text, so there is nothing for the project to fix.
+  We leave it, because our copy of its file has no changes, and such numbers are rare.
 - Language files are written for Sublime Text. What syntect does not know in them, or what counts on
   the end of a line, which our editor leaves out, gives no error but wrong colours. So a test compares
   a sample in each of our languages with and without line ends. Another one cuts each line of the SSH

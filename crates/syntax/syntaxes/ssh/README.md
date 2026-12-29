@@ -16,8 +16,9 @@
   - What ends before white space also ends at the end of a line. In Sublime Text, the line's `\n`
     counts as white space, but our editor hands over each line without it (ADR-0063). For the same
     reason, an empty line in `known_hosts` starts nothing.
-  - A line that is not finished changes no colours after it. In the project's files, a quote or a
-    bracket that is not closed yet often colours the lines below, too.
+  - A line that is not finished changes no colours after it. In our editor, a quote or a bracket that is
+    not closed yet would often colour the lines below, too. In Sublime Text that happens only in
+    `authorized_keys` and in the `Match` lines of `sshd_config`.
   - A file path is a string as well as a name, because our light theme has no colour for names.
   - In `authorized_keys`, the options after `from="…",` and `principals="…",` have their colours. The
     project's pattern takes the comma that should end the value.
@@ -33,6 +34,12 @@
 They take the place of the older versions in `two-face`, which have no licence (ADR-0286).
 
 syntect does not know `branch` either, so an underlined heading in a `.pem` file has no colour.
+
+We have offered three of these fixes to the project: the options in `authorized_keys`
+([#49](https://github.com/robballou/sublimetext-sshconfig/pull/49)), the settings that take yes or no
+([#50](https://github.com/robballou/sublimetext-sshconfig/pull/50)), and the quote in a `Match` line
+([#51](https://github.com/robballou/sublimetext-sshconfig/pull/51)). When we take a version that has
+one of them, `convert.py` no longer needs its own.
 
 ## Taking a newer version
 

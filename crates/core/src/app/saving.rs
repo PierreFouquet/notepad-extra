@@ -123,7 +123,7 @@ pub(super) fn save_done(
         }
         let is_saving = state.is_being_saved(id);
         if let Some(doc) = state.doc_mut(id) {
-            // After Save As the file may have another name, so detect the
+            // After Save As the file may have another name or folder, so detect the
             // language again. One that the user picked stays (ADR-0065).
             doc.detected_lang = notepad_syntax::detect(&path.to_string_lossy());
             doc.path = Some(path.clone());
@@ -501,6 +501,18 @@ mod tests {
         assert!(!s.active_doc().dirty());
         assert_eq!(s.active_doc().language(), "Python");
         assert_eq!(s.active_doc().title(), "new.py");
+    }
+
+    #[test]
+    fn opening_and_saving_look_at_the_folder_for_the_language() {
+        let mut s = State::default();
+        load(&mut s, "/home/me/.ssh/config", "Host a");
+        assert_eq!(s.active_doc().language(), "SSH Config");
+        let id = s.active_doc().id;
+        saved(&mut s, id, "/etc/ssh/sshd_config.d/a.conf");
+        assert_eq!(s.active_doc().language(), "SSHD Config");
+        saved(&mut s, id, "/home/me/config");
+        assert_eq!(s.active_doc().language(), notepad_syntax::PLAIN_TEXT);
     }
 
     /// The file of document `id` was read again and holds `text`.

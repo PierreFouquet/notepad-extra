@@ -103,8 +103,8 @@ name, and the user can choose another one.
   `tests::unknown_and_extensionless_paths_are_plain_text`,
   `tests::detect_never_panics_and_returns_known`, `the_files_get_the_languages_from_our_folder`,
   `our_languages_take_no_names_from_the_others`.
-- A file on the command line gets its folder:
-  `opening::tests::boot_opens_a_file_that_is_named_twice_once`.
+- The app looks at the folder too: `app::saving::tests::opening_and_saving_look_at_the_folder_for_the_language`,
+  and for a file on the command line `opening::tests::boot_opens_a_file_that_is_named_twice_once`.
 - A name that is not UTF-8: `app::tests::a_file_whose_name_is_not_utf_8_gets_its_language`.
 - The list: `tests::bundled_syntaxes_load`, `tests::catalog_covers_every_syntax_exactly_once`,
   `tests::only_the_placeholder_and_two_ssh_helpers_are_not_in_the_list`,

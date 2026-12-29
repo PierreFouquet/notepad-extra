@@ -508,12 +508,15 @@ fn a_very_long_line_of_jump_hosts_is_quick() {
 }
 
 /// The project's own pattern for the last line of a key repeats words of its first line. syntect
-/// then makes a new pattern for each line of the key, which takes about a hundred times as long.
+/// then makes a new pattern for each line of the key, which takes over a hundred times as long.
 #[test]
 fn a_long_key_is_quick() {
-    let mut lines = vec!["mDMEZ2FtZRYJKwYBBAHaRw8BAQdAmDMEZ2FtZRYJKwYBBAHaRw8BAQdA"; 2_000];
-    let time = |lines: &[&str]| time_to_parse("Private Encrypted Mail (PEM) Key", lines);
-    time(&lines[..10]);
+    let mut lines = vec!["mDMEZ2FtZRYJKwYBBAHaRw8BAQdAmDMEZ2FtZRYJKwYBBAHaRw8BAQdA"; 200];
+    // The shortest of many short runs: on a busy machine, a long run always has pauses in it.
+    let time = |lines: &[&str]| {
+        let run = |_| time_to_parse("Private Encrypted Mail (PEM) Key", lines);
+        (0..30).map(run).min().unwrap()
+    };
     // Without the first line, these are no key, only lines of text.
     let text = time(&lines);
     lines[0] = "-----BEGIN PGP MESSAGE-----";

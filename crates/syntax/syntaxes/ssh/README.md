@@ -14,7 +14,7 @@
   - The names under `hidden_file_extensions`, such as `id_rsa` and `.crt`, are ordinary file names,
     because syntect does not know that key. Some names that OpenSSH gives to keys and that the project
     lacks are added, such as `id_ecdsa` (#661). They are in `pathnames.h` and `ssh-keygen.c` of
-    OpenSSH, here of version 10.7.
+    OpenSSH, here of version 10.7. Only `ssh_host_dsa_key` is from older versions, such as 10.0.
   - What ends before white space also ends at the end of a line. In Sublime Text, the line's `\n`
     counts as white space, but our editor hands over each line without it (ADR-0063). For the same
     reason, an empty line in `known_hosts` starts nothing.

@@ -176,7 +176,7 @@ contexts:
     scope: punctuation.definition.string.begin.ssh.common
     push:
     - meta_content_scope: string.quoted.double.ssh.common
-    - match: '"'
+    - match: '"|$'
       scope: punctuation.definition.string.end.ssh.common
       pop: '1'
     - include: wildcards
@@ -250,7 +250,7 @@ contexts:
     scope: punctuation.definition.string.begin.known_hosts
     push:
     - meta_scope: meta.brackets.host.known_hosts
-    - match: (\])(?:(:)({{zero_to_65535}}))?
+    - match: (\])(?:(:)({{zero_to_65535}}))?|$
       captures:
         1: punctuation.definition.string.end.known_hosts
         2: punctuation.separator.sequence.known_hosts
@@ -261,7 +261,7 @@ contexts:
     - match: ''
       push:
       - meta_scope: meta.string.host.known_hosts string.quoted.other.known_hosts
-      - match: (?=,|\])
+      - match: (?=,|\])|$
         pop: '1'
       - include: wildcards
       - include: punctuation-dot-sequence

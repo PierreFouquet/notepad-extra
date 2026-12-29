@@ -112,7 +112,7 @@ name, and the user can choose another one.
   `each_of_our_languages_has_its_colours`, `a_file_path_has_a_colour_in_both_themes`,
   `a_very_long_line_of_jump_hosts_is_quick`,
   `the_numbered_parts_of_a_pattern_have_their_colours`,
-  `a_quote_that_is_not_closed_ends_with_its_line`.
+  `a_line_that_is_not_finished_changes_no_colours_after_it`.
 - A choice by hand: `app::language_and_encoding::tests::set_language_overrides_detection_without_losing_it`,
   `app::language_and_encoding::tests::set_language_none_reverts_to_auto_detect`,
   `app::language_and_encoding::tests::plain_text_override_disables_highlighting`,

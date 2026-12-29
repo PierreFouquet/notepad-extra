@@ -166,7 +166,7 @@ contexts:
     scope: punctuation.definition.string.begin.ssh.common
     push:
     - meta_content_scope: string.quoted.double.ssh.common
-    - match: '"'
+    - match: '"|$'
       scope: punctuation.definition.string.end.ssh.common
       pop: '1'
     - include: wildcards
@@ -281,16 +281,30 @@ contexts:
     captures:
       1: keyword.other.ssh_config
       2: string.quoted.double.ssh_config punctuation.definition.string.begin.ssh_config
-    escape: (?<!\\)\"(?=\s*(?:#.*)?)
+    escape: (?<!\\)\"(?=\s*(?:#.*)?)|$
     escape_captures:
       0: meta.block.match.ssh_config meta.statement.conditional.ssh_config string.quoted.double.ssh_config punctuation.definition.string.end.ssh_config
     embed_scope: string.quoted.double.ssh_config
     embed: scope:source.shell.bash
+    with_prototype:
+    - match: (?=(?<!\\)\"(?=\s*(?:#.*)?)|$)
+      pop: '1'
+    - match: '%%'
+      scope: constant.character.escape.ssh
+    - match: (?:%[%CdhijkLlnpru])
+      scope: constant.other.placeholder.ssh
   - match: '\b((?xi: exec ))\b[ \t]+'
     captures:
       1: keyword.other.ssh_config
     embed: scope:source.shell.bash
     escape: (?=\s*(?:{{match_parameters}}|$))
+    with_prototype:
+    - match: (?=(?=\s*(?:{{match_parameters}}|$)))
+      pop: '1'
+    - match: '%%'
+      scope: constant.character.escape.ssh
+    - match: (?:%[%CdhijkLlnpru])
+      scope: constant.other.placeholder.ssh
   - match: '\b(?xi: (?:original)? host )\b'
     scope: keyword.other.ssh_config
     push:
@@ -333,7 +347,7 @@ contexts:
     - meta_content_scope: meta.mapping.value.ssh_config meta.string.host.ssh_config
     - include: pop-nl
     - include: ip-addresses
-    - match: (?=\S)
+    - match: (?=\S+)
       push:
       - meta_content_scope: string.unquoted.hostname.ssh_config
       - include: pop-before-nl
@@ -388,15 +402,13 @@ contexts:
     - match: '@'
       scope: punctuation.separator.ssh_config
       pop: '1'
-  - match: :$
-    scope: punctuation.separator.ssh_config
   - match: :(?={{zero_to_65535}}(?![\w:]))
     scope: punctuation.separator.ssh_config
     push:
     - match: (?=\D)
       pop: '1'
     - include: port-numbers
-  - match: (?=\S)
+  - match: (?=[^\s,:"])
     push:
     - meta_content_scope: string.unquoted.hostname.ssh_config
     - match: (?=(?:[\s,:"]|$))
@@ -422,9 +434,23 @@ contexts:
         1: meta.mapping.value.ssh_config string.quoted.double.ssh_config punctuation.definition.string.end.ssh_config
       embed_scope: string.quoted.double.ssh_config source.shell.embedded.ssh.proxycommand
       embed: scope:source.shell.bash
+      with_prototype:
+      - match: (?=(")|(?=\n|$))
+        pop: '1'
+      - match: '%%'
+        scope: constant.character.escape.ssh
+      - match: (?:%[%hnpr])
+        scope: constant.other.placeholder.ssh
     - match: (?=\S)
       escape: (?=\n|$)
       embed: scope:source.shell.bash
+      with_prototype:
+      - match: (?=(?=\n|$))
+        pop: '1'
+      - match: '%%'
+        scope: constant.character.escape.ssh
+      - match: (?:%[%hnpr])
+        scope: constant.other.placeholder.ssh
   parameter-localcommand:
   - match: ^\s*((?i:LocalCommand))\b\s*(=)?
     captures:
@@ -441,9 +467,23 @@ contexts:
         1: meta.mapping.value.ssh_config string.quoted.double.ssh_config punctuation.definition.string.end.ssh_config
       embed_scope: string.quoted.double.ssh_config source.shell.embedded.ssh.localcommand
       embed: scope:source.shell.bash
+      with_prototype:
+      - match: (?=(")|(?=$))
+        pop: '1'
+      - match: '%%'
+        scope: constant.character.escape.ssh
+      - match: (?:%[%CdhikLlnpruT])
+        scope: constant.other.placeholder.ssh
     - match: (?=\S)
       escape: (?=$)
       embed: scope:source.shell.bash
+      with_prototype:
+      - match: (?=(?=$))
+        pop: '1'
+      - match: '%%'
+        scope: constant.character.escape.ssh
+      - match: (?:%[%CdhikLlnpruT])
+        scope: constant.other.placeholder.ssh
   parameter-knownhostscommand:
   - match: ^\s*((?i:KnownHostsCommand))\b\s*(=)?
     captures:
@@ -460,9 +500,23 @@ contexts:
         1: meta.mapping.value.ssh_config string.quoted.double.ssh_config punctuation.definition.string.end.ssh_config
       embed_scope: string.quoted.double.ssh_config source.shell.embedded.ssh.knownhostscommand
       embed: scope:source.shell.bash
+      with_prototype:
+      - match: (?=(")|(?=$))
+        pop: '1'
+      - match: '%%'
+        scope: constant.character.escape.ssh
+      - match: (?:%[%CdfHhIiKkLlnprtu])
+        scope: constant.other.placeholder.ssh
     - match: (?=\S)
       escape: (?=$)
       embed: scope:source.shell.bash
+      with_prototype:
+      - match: (?=(?=$))
+        pop: '1'
+      - match: '%%'
+        scope: constant.character.escape.ssh
+      - match: (?:%[%CdfHhIiKkLlnprtu])
+        scope: constant.other.placeholder.ssh
   parameter-remotecommand:
   - match: ^\s*((?i:RemoteCommand))\b\s*(=)?
     captures:
@@ -479,9 +533,23 @@ contexts:
         1: meta.mapping.value.ssh_config string.quoted.double.ssh_config punctuation.definition.string.end.ssh_config
       embed_scope: string.quoted.double.ssh_config source.shell.embedded.ssh
       embed: scope:source.shell.bash
+      with_prototype:
+      - match: (?=(")|(?=$))
+        pop: '1'
+      - match: '%%'
+        scope: constant.character.escape.ssh
+      - match: (?:%[%CdhijkLlnpru])
+        scope: constant.other.placeholder.ssh
     - match: (?=\S)
       escape: (?=$)
       embed: scope:source.shell.bash
+      with_prototype:
+      - match: (?=(?=$))
+        pop: '1'
+      - match: '%%'
+        scope: constant.character.escape.ssh
+      - match: (?:%[%CdhijkLlnpru])
+        scope: constant.other.placeholder.ssh
   parameter-with-boolean-values:
   - match: "(?xi:\n  ^\\s*\n  ((?: Pubkey | HostBased | Password | ChallengeResponse\n    | KbdInteractive | (?:Rhosts)? RSA\n    ) Authentication # Auth\n  | ForwardX11(?:Trusted)? | ClearAllForwardings\n  | ExitOnForwardFailure # Fwds\n  | BatchMode | CanonicalizeFallbackLocal | CheckHostIP | Compression\n  | EnableEscapeCommandLine | EnableSSHKeySign\n  | ForkAfterAuthentication | GatewayPorts | HashKnownHosts\n  | IdentitiesOnly | NoHostAuthenticationForLocalhost\n  | PermitLocalCommand | ProxyUseFdpass | RefuseConnection | StdinNull\n  | StreamLocalBindUnlink | TCPKeepAlive\n  | UseKeychain | UsePrivilegedPort | VisualHostKey\n  | GSSAPI (?:\n      Authentication | KeyExchange | DelegateCredentials\n      | RenewalForcesRekey | TrustDNS ) # GSSAPI\n  )\n  \\b[ \\t]*(=)?\n)"
     captures:

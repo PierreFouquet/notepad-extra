@@ -29,9 +29,21 @@ KNOWN_NAMES = ["authorized_keys2", "known_hosts.old"]
 HOST_START = r"^((@)(?:revoked|cert-authority))?"
 FIXED_HOST_START = r"^(?=.)((@)(?:revoked|cert-authority))?"
 
-# The `:` before the port in `ProxyJump host:22`. As long as the port is missing, this does not
-# fit, and the host name that starts at the `:` instead would go on in the next line.
-PORT = r":(?={{zero_to_65535}}(?![\w:]))"
+# The start of a host in `ProxyJump`. It also fits a `"`, and a `:` without a port after it, but a
+# host ends there. As the last letter of a line, that would go on in the next one. And it reads on
+# to the end of the word, again for each part of it.
+JUMP_HOST = r"(?=\S+)"
+JUMP_HOST_END = {"match": r'(?=[\s,:"])', "pop": "1"}
+FIXED_JUMP_HOST = r'(?=[^\s,:"])'
+
+# What closes a quote, a command in quotes, and the brackets and the host in `[host]:22`. If it is
+# missing, as while somebody types, the text would go on in the next line.
+CLOSING = [
+    '"',
+    r'(?<!\\)\"(?=\s*(?:#.*)?)',
+    r"(\])(?:(:)({{zero_to_65535}}))?",
+    r"(?=,|\])",
+]
 
 # The scope of a file path. The light theme has no colour for names, so a path is a string as well.
 PATH = "meta.path.ssh.common entity.name.ssh.common"
@@ -59,6 +71,9 @@ HEADER = """\
 """
 
 
+ORIGINAL = Path(__file__).parent / "original"
+
+
 class Loader(yaml.SafeLoader):
     """Reads everything but `true` and `false` as text, also `yes`, `off` and numbers."""
 
@@ -73,11 +88,30 @@ class Dumper(yaml.SafeDumper):
         return True
 
 
+def read(file):
+    # PyYAML refuses `%YAML 1.2`.
+    return yaml.load(file.read_text(encoding="utf-8").replace("%YAML 1.2\n", "", 1), Loader)
+
+
+def load_shells(folder):
+    """The scope of each of the project's shell languages, and the patterns for its tokens.
+
+    They extend a file of Sublime Text that we do not have. All they add are tokens, such as `%h`.
+    """
+    shells = {}
+    for file in folder.glob("*.sublime-syntax"):
+        shell = read(file)
+        tokens = shell["variables"]["ssh_config_character_escapes"]
+        shells[shell["scope"]] = [
+            {"match": "%%", "scope": "constant.character.escape.ssh"},
+            {"match": tokens, "scope": "constant.other.placeholder.ssh"},
+        ]
+    return shells
+
+
 def load(folder, file):
     """A language together with all that it extends."""
-    # PyYAML refuses `%YAML 1.2`.
-    text = (folder / file).read_text(encoding="utf-8").replace("%YAML 1.2\n", "", 1)
-    language = yaml.load(text, Loader)
+    language = read(folder / file)
     base = language.pop("extends", None)
     if base is None:
         return language
@@ -93,17 +127,13 @@ def load(folder, file):
     return language | {"variables": variables, "contexts": contexts}
 
 
+SHELLS = load_shells(ORIGINAL / "embed")
+
+
 def convert(value):
     """The patterns of `value`, changed so that syntect reads them as they are meant."""
     if isinstance(value, list):
-        converted = []
-        for item in value:
-            if item == MISTAKE:
-                continue
-            if isinstance(item, dict) and item.get("match") == PORT:
-                converted.append({"match": ":$", "scope": item["scope"]})
-            converted.append(convert(item))
-        return converted
+        return [convert(item) for item in value if item != MISTAKE]
     if not isinstance(value, dict):
         return value
     converted = {}
@@ -112,16 +142,25 @@ def convert(value):
             # A number that is text here makes syntect skip the scope without an error.
             converted[key] = {int(group): scope for group, scope in item.items()}
         elif key in ("match", "escape"):
-            converted[key] = FIXED_HOST_START if item == HOST_START else end_with_the_line(item)
-            # The same, but without reading on to the end of the word, again for each part of it.
-            converted[key] = converted[key].replace(r"(?=\S+)", r"(?=\S)")
-            converted[key] = converted[key].replace(HOST_BEFORE_PORT, FIXED_HOST_BEFORE_PORT)
+            if item in CLOSING and (key == "escape" or "pop" in value):
+                item += "|$"
+            if item == HOST_START:
+                item = FIXED_HOST_START
+            elif item == JUMP_HOST and JUMP_HOST_END in value["push"]:
+                item = FIXED_JUMP_HOST
+            item = item.replace(HOST_BEFORE_PORT, FIXED_HOST_BEFORE_PORT)
+            converted[key] = end_with_the_line(item)
         elif key == "with_prototype" and value.get("push") == "value-option-body":
             converted[key] = convert([pattern for pattern in item if pattern != COMMAS])
         elif item == PATH:
             converted[key] = COLOURED_PATH
         else:
             converted[key] = convert(item)
+    command = converted.get("embed", "").removeprefix("scope:")
+    if command in SHELLS:
+        # With patterns of our own, syntect does not add the one that ends the command.
+        end = {"match": f"(?={converted['escape']})", "pop": "1"}
+        converted |= {"embed": "scope:source.shell.bash", "with_prototype": [end, *SHELLS[command]]}
     return converted
 
 
@@ -136,9 +175,8 @@ def end_with_the_line(pattern):
 
 
 def main():
-    source = Path(__file__).parent / "original"
     for title in LANGUAGES:
-        language = load(source, f"{title}.sublime-syntax")
+        language = load(ORIGINAL, f"{title}.sublime-syntax")
         hidden = language.pop("hidden_file_extensions", [])
         known = [file for file in hidden if file in KNOWN_NAMES]
         if known:
@@ -147,7 +185,6 @@ def main():
         contexts = language["contexts"]
         language["contexts"] = {name: convert(patterns) for name, patterns in contexts.items()}
         text = yaml.dump(language, Dumper=Dumper, sort_keys=False, allow_unicode=True, width=1000)
-        text = re.sub(r"scope:source\.shell\.embedded\.ssh[a-z.]*", "scope:source.shell.bash", text)
         target = Path(__file__).parent / f"{title}.sublime-syntax"
         target.write_text(HEADER.format(name=title) + text, encoding="utf-8", newline="\n")
 

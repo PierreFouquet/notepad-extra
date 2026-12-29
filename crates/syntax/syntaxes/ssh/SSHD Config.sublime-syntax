@@ -177,7 +177,7 @@ contexts:
     scope: punctuation.definition.string.begin.ssh.common
     push:
     - meta_content_scope: string.quoted.double.ssh.common
-    - match: '"'
+    - match: '"|$'
       scope: punctuation.definition.string.end.ssh.common
       pop: '1'
     - include: wildcards
@@ -347,9 +347,23 @@ contexts:
         1: meta.mapping.value.sshd_config string.quoted.double.sshd_config punctuation.definition.string.end.sshd_config
       embed_scope: string.quoted.double.ssh_config source.shell.embedded.ssh.authorizedkeyscommand
       embed: scope:source.shell.bash
+      with_prototype:
+      - match: (?=(")|(?=$))
+        pop: '1'
+      - match: '%%'
+        scope: constant.character.escape.ssh
+      - match: (?:%[%CDfhkstUu])
+        scope: constant.other.placeholder.ssh
     - match: (?=\S)
       escape: (?=$)
       embed: scope:source.shell.bash
+      with_prototype:
+      - match: (?=(?=$))
+        pop: '1'
+      - match: '%%'
+        scope: constant.character.escape.ssh
+      - match: (?:%[%CDfhkstUu])
+        scope: constant.other.placeholder.ssh
   parameter-authorizedprincipalscommand:
   - match: ^\s*((?i:AuthorizedPrincipalsCommand))\b\s*(=)?
     captures:
@@ -365,9 +379,23 @@ contexts:
         1: meta.mapping.value.sshd_config string.quoted.double.sshd_config punctuation.definition.string.end.sshd_config
       embed_scope: string.quoted.double.ssh_config source.shell.embedded.ssh.authorizedprincipalscommand
       embed: scope:source.shell.bash
+      with_prototype:
+      - match: (?=(")|(?=$))
+        pop: '1'
+      - match: '%%'
+        scope: constant.character.escape.ssh
+      - match: (?:%[%CDFfhiKksTtUu])
+        scope: constant.other.placeholder.ssh
     - match: (?=\S)
       escape: (?=$)
       embed: scope:source.shell.bash
+      with_prototype:
+      - match: (?=(?=$))
+        pop: '1'
+      - match: '%%'
+        scope: constant.character.escape.ssh
+      - match: (?:%[%CDFfhiKksTtUu])
+        scope: constant.other.placeholder.ssh
   parameter-crypto:
   - match: "(?xi:\n  ^\\s*\n  ( CASignatureAlgorithms | Ciphers | HostbasedAcceptedAlgorithms\n  | HostbasedKeyTypes | HostKeyAlgorithms | KexAlgorithms | MACs\n  | PubkeyAcceptedAlgorithms | PubkeyAcceptedKeyTypes\n  )\n  \\b[ \\t]*(=)?\n)"
     captures:

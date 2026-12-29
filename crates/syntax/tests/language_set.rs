@@ -175,12 +175,14 @@ Host work *.example.org !old
   ProxyJump me@jump:22
   ProxyJump me@unfinished:
   ProxyCommand nc %h %p
+  LocalCommand \"echo %d\"
+  KnownHostsCommand /usr/bin/hosts %H
   ServerAliveInterval 1m
   PubkeyAuthentication host-bound
   RefuseConnection \"not from here\"
 # A comment
 
-Match host work exec \"test -f x\"
+Match host work user \"me\" exec \"test -f %i\"
   ForwardAgent no
 ",
         &[
@@ -193,6 +195,10 @@ Match host work exec \"test -f x\"
             ("jump", "string.unquoted.hostname"),
             ("ProxyCommand", "keyword.other"),
             ("nc", "variable.function.shell"),
+            ("%p", "constant.other.placeholder"),
+            ("%d", "constant.other.placeholder"),
+            ("%H", "constant.other.placeholder"),
+            ("%i", "constant.other.placeholder"),
             ("host-bound", "string.unquoted"),
             ("Match", "keyword.control"),
             ("no", "constant.language.boolean"),
@@ -209,10 +215,11 @@ Compression delayed
 PermitUserEnvironment LANG,LC_*
 KexAlgorithms curve25519-sha256
 Subsystem sftp /usr/lib/openssh/sftp-server
-AuthorizedKeysCommand /usr/bin/keys %u
+AuthorizedKeysCommand /usr/bin/keys %k
+Banner \"/etc/issue\"
 
 #Banner none
-Match User backup,!root
+Match User backup,!root Group \"one two\"
   ChrootDirectory /srv/%u
   ForceCommand internal-sftp
 ",
@@ -229,6 +236,9 @@ Match User backup,!root
             ("backup", "string.unquoted"),
             ("internal-sftp", "variable.function.shell"),
             ("/usr/bin/keys", "variable.function.shell"),
+            ("%k", "constant.other.placeholder"),
+            ("issue", "string.quoted"),
+            ("one two", "string.quoted"),
         ],
     ),
     (
@@ -408,25 +418,28 @@ fn a_file_path_has_a_colour_in_both_themes() {
     }
 }
 
-/// With the project's own pattern, each part of the line is read on to the end of the line. A
-/// line that is 16 times as long then takes about 200 times as long.
+/// With the project's own pattern, each part of the line is read on to the end of the line. One
+/// long line then takes at least four times as long as the same text in 16 lines.
 #[test]
 fn a_very_long_line_of_jump_hosts_is_quick() {
     let syntax = syntax_set().find_syntax_by_name("SSH Config").unwrap();
-    let time = |hosts: usize| {
+    let time = |lines: usize, hosts: usize| {
         let line = format!("ProxyJump {}", "a:".repeat(hosts));
-        let start = std::time::Instant::now();
         let mut state = ParseState::new(syntax);
-        state
-            .parse_line(&line, syntax_set())
-            .expect("a line that parses");
+        let start = std::time::Instant::now();
+        for _ in 0..lines {
+            state
+                .parse_line(&line, syntax_set())
+                .expect("a line that parses");
+        }
         start.elapsed()
     };
-    time(10);
-    let (short, long) = (time(1_000), time(16_000));
+    time(1, 10);
+    // The same amount of text, so that other programs slow both down alike.
+    let (short, long) = (time(16, 1_000), time(1, 16_000));
     assert!(
-        long < short * 80,
-        "{short:?} for 1,000, {long:?} for 16,000"
+        long < short * 5 / 2,
+        "{short:?} in 16 lines, {long:?} in one"
     );
 }
 
@@ -442,18 +455,40 @@ fn joined(found: &[(String, String)]) -> Vec<(String, &str)> {
     pieces
 }
 
-/// The project ends such a text with `pop: 2`, which syntect reads as `pop: 1`.
+/// While somebody types, a line often ends inside a quote, a bracket or a command. The colours
+/// of the line after it must not change with it.
 #[test]
-fn a_quote_that_is_not_closed_ends_with_its_line() {
-    for (language, text) in [
-        ("SSHD Config", "Banner \"/etc/issue\nPort 22"),
-        ("SSH Config", "IdentityFile \"~/.ssh/id\nPort 22"),
+fn a_line_that_is_not_finished_changes_no_colours_after_it() {
+    for (language, next) in [
+        ("SSH Config", "Port 22"),
+        ("SSHD Config", "Port 22"),
+        (
+            "Known Hosts",
+            "example.org ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB",
+        ),
+        ("Authorized Keys", "no-pty ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB"),
+        ("Public Key", "ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB"),
+        // In Racket and in a `.pem` file, a text may go on in the next line.
     ] {
-        let found = scopes(syntax_set(), language, text, "");
-        assert!(has(&found, "Port", "keyword"), "{language}: {found:?}");
-        let quoted = found
-            .iter()
-            .any(|(_, scopes)| scopes.contains("string.quoted"));
-        assert!(quoted, "{language}: {found:?}");
+        // `meta` scopes only say where something is, as in a `Match` block, and have no colour.
+        let colours = |text: &str| {
+            let found = scopes(syntax_set(), language, text, "").into_iter();
+            let coloured = found.map(|(piece, scopes)| {
+                let scopes = scopes.split(' ').filter(|one| !one.starts_with("meta."));
+                (piece, scopes.collect::<Vec<_>>().join(" "))
+            });
+            coloured.collect::<Vec<_>>()
+        };
+        let expected = colours(next);
+        let (_, sample, _) = SAMPLES.iter().find(|(name, ..)| *name == language).unwrap();
+        for line in sample.lines() {
+            for (end, _) in line.char_indices().chain([(line.len(), ' ')]) {
+                for typed in ["", " ", "\""] {
+                    let half = format!("{}{typed}", &line[..end]);
+                    let found = colours(&format!("{half}\n{next}"));
+                    assert!(found.ends_with(&expected), "{language}, {half}: {found:?}");
+                }
+            }
+        }
     }
 }

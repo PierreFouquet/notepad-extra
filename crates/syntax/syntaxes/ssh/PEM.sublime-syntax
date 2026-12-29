@@ -168,7 +168,7 @@ contexts:
     scope: punctuation.definition.string.begin.ssh.common
     push:
     - meta_content_scope: string.quoted.double.ssh.common
-    - match: '"'
+    - match: '"|$'
       scope: punctuation.definition.string.end.ssh.common
       pop: '1'
     - include: wildcards

@@ -53,4 +53,5 @@ that there are over 200.
   because our copy of its file has no changes.
 - Language files are written for Sublime Text. What syntect does not know in them, or what counts on
   the end of a line, which our editor leaves out, gives no error but wrong colours. So a test compares
-  a sample in each of our languages with and without line ends.
+  a sample in each of our languages with and without line ends. Another one cuts each line of the SSH
+  samples off after each letter, and the line after it has to keep its colours.

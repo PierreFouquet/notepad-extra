@@ -21,8 +21,29 @@ LANGUAGES = [
     "SSHD Config",
 ]
 
-# Names that `ssh-keygen` gives to keys, too, and that the project does not list.
-MORE_NAMES = {"PEM": ["id_ecdsa", "id_ecdsa_sk", "id_ed25519_sk", "ssh_host_dsa_key"]}
+# Names that `ssh-keygen` gives to keys, too, and that the project does not list. Those with `_rk`
+# are for keys that `ssh-keygen -K` reads from a security key.
+MORE_NAMES = {
+    "PEM": [
+        "id_ecdsa",
+        "id_ecdsa_sk",
+        "id_ecdsa_sk_rk",
+        "id_ecdsa384_sk",
+        "id_ecdsa384_sk_rk",
+        "id_ed25519_sk",
+        "id_ed25519_sk_rk",
+        "id_mldsa44_ed25519",
+        "id_mldsa87_p384",
+        "ssh_host_dsa_key",
+        "ssh_host_mldsa44_ed25519_key",
+        "ssh_host_mldsa87_p384_key",
+    ]
+}
+
+# The last line of a key in a `.pem` file. The project's pattern repeats words of the first line, and
+# syntect makes such a pattern again for each line of the key. A long file took seconds.
+KEY_END = r"^\1END \2\3"
+FIXED_KEY_END = r"^-{4}[ -]END .*[ -]-{4}"
 
 # The start of a line in `known_hosts`. In an empty line, syntect would not end what starts
 # there, and it would go on in the next line. So the line has to hold something.
@@ -148,6 +169,8 @@ def convert(value):
                 item = FIXED_HOST_START
             elif item == JUMP_HOST and JUMP_HOST_END in value["push"]:
                 item = FIXED_JUMP_HOST
+            elif item == KEY_END:
+                item = FIXED_KEY_END
             item = item.replace(HOST_BEFORE_PORT, FIXED_HOST_BEFORE_PORT)
             converted[key] = end_with_the_line(item)
         elif key == "with_prototype" and value.get("push") == "value-option-body":

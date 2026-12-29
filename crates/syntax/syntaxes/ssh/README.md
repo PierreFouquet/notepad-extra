@@ -12,8 +12,9 @@
   the files as they are:
   - A file that extends another one holds the contents of both.
   - The names under `hidden_file_extensions`, such as `id_rsa` and `.crt`, are ordinary file names,
-    because syntect does not know that key. Some names of keys that the project lacks are added, such as
-    `id_ecdsa` (#661).
+    because syntect does not know that key. Some names that OpenSSH gives to keys and that the project
+    lacks are added, such as `id_ecdsa` (#661). They are in `pathnames.h` and `ssh-keygen.c` of
+    OpenSSH, here of version 10.7.
   - What ends before white space also ends at the end of a line. In Sublime Text, the line's `\n`
     counts as white space, but our editor hands over each line without it (ADR-0063). For the same
     reason, an empty line in `known_hosts` starts nothing.
@@ -28,6 +29,8 @@
     there, and values that are fine, such as `Compression delayed`.
   - In `ProxyJump`, no host starts at a `:` or a `"`, and looking for one does not read on to the end of
     the word. A very long line took seconds.
+  - In a `.pem` file, any line such as `-----END … -----` ends the key. The project asks for the same kind
+    as in the first line, and with that, syntect took seconds for a file of 10,000 lines.
   - Shell commands inside these files have the colours of Bash. The project's own shell languages, in
     `original/embed/`, build on a file of Sublime Text that we do not have. We take from them which
     tokens a command can hold, such as `%h`, so these have their colours.

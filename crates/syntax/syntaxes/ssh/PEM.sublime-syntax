@@ -22,8 +22,16 @@ file_extensions:
 - ssh_host_rsa_key
 - id_ecdsa
 - id_ecdsa_sk
+- id_ecdsa_sk_rk
+- id_ecdsa384_sk
+- id_ecdsa384_sk_rk
 - id_ed25519_sk
+- id_ed25519_sk_rk
+- id_mldsa44_ed25519
+- id_mldsa87_p384
 - ssh_host_dsa_key
+- ssh_host_mldsa44_ed25519_key
+- ssh_host_mldsa87_p384_key
 first_line_match: "^(?x:\n  (-{4}[ -])\n  BEGIN [ ]\n  ( (?:[0-9A-Z -]+[ ])? (?: PUBLIC | PRIVATE ) [ ] KEY\n  | (?:[0-9A-Z -]+[ ])? CERTIFICATE (?:[ ] REQUEST )?\n  | (?:[0-9A-Z -]+[ ])? PARAMETERS\n  | X509 [ ] CRL\n  | PKCS7\n  | PKCS [ ] \\#7 [ ] SIGNED [ ] DATA\n  | CMS\n  | PGP [ ] MESSAGE (?:,[ ] PART [ ] \\d+(?:/\\d+)?)?\n  | PGP [ ] (?: PUBLIC | PRIVATE ) [ ] KEY [ ] BLOCK\n  | PGP [ ] SIGNATURE\n  )\n  ([ -]-{4})\n)"
 contexts:
   main:
@@ -234,7 +242,7 @@ contexts:
     pop: '1'
   pem-key:
   - meta_scope: meta.block.pem
-  - match: ^\1END \2\3
+  - match: ^-{4}[ -]END .*[ -]-{4}
     scope: punctuation.section.block.end.pem
     pop: '1'
   - include: comments-number-sign

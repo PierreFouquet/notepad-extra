@@ -3,8 +3,8 @@
 //! There is **one** [`SyntaxSet`], for finding a file's language, for the list to
 //! pick from and for the highlighting (ADR-0151). This crate offers:
 //!
-//! * [`detect`]: the **name** of a file's language, from the name of the file (for
-//!   auto-detection and the status bar).
+//! * [`detect`]: the **name** of a file's language, from the name of the file, and for a
+//!   few files from their folder (for auto-detection and the status bar).
 //! * [`catalog`]: the languages in groups, for the picker.
 //! * [`syntax_set`]: the set that the shell highlights with.
 //! * [`ThemeMode`] and [`highlight_theme`]: the colours of the code in the light and in

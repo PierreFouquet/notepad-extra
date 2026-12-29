@@ -115,12 +115,22 @@ fn the_files_get_the_languages_from_our_folder() {
         ("id_dsa", key),
         ("id_ecdsa", key),
         ("id_ecdsa_sk", key),
+        ("id_ecdsa_sk_rk", key),
+        ("id_ecdsa384_sk", key),
+        ("id_ecdsa384_sk_rk", key),
         ("/home/me/.ssh/id_ed25519", key),
         ("id_ed25519_sk", key),
+        ("id_ed25519_sk_rk", key),
+        ("id_ed448", key),
+        ("id_eddsa", key),
+        ("id_mldsa44_ed25519", key),
+        ("id_mldsa87_p384", key),
         ("ssh_host_rsa_key", key),
         ("ssh_host_dsa_key", key),
         ("ssh_host_ecdsa_key", key),
         ("ssh_host_ed25519_key", key),
+        ("ssh_host_mldsa44_ed25519_key", key),
+        ("ssh_host_mldsa87_p384_key", key),
         ("server.crt", key),
         ("server.cer", key),
         ("server.cert", key),
@@ -130,6 +140,22 @@ fn the_files_get_the_languages_from_our_folder() {
     ] {
         assert_eq!(detect(file), language, "{file}");
     }
+}
+
+/// Our languages come last in the set, so a name that one of them shares with another language
+/// would be taken from that one without an error.
+#[test]
+fn our_languages_take_no_names_from_the_others() {
+    let names = |ours: bool| -> BTreeSet<String> {
+        let syntaxes = syntax_set().syntaxes().iter();
+        syntaxes
+            .filter(|syntax| OURS.contains(&syntax.name.as_str()) == ours)
+            .flat_map(|syntax| &syntax.file_extensions)
+            .map(|name| name.to_ascii_lowercase())
+            .collect()
+    };
+    let shared: Vec<_> = names(true).intersection(&names(false)).cloned().collect();
+    assert_eq!(shared, Vec::<String>::new());
 }
 
 /// The scopes of each piece of `text`, with the pieces. `line_end` is what each line is
@@ -338,6 +364,7 @@ mDMEZ2FtZRYJKwYBBAHa
         &[
             ("-----BEGIN CERTIFICATE-----", "punctuation.section.block"),
             ("MIIBIjANBgkqhkiG9w0B", "string.unquoted"),
+            ("-----END CERTIFICATE-----", "punctuation.section.block"),
             (
                 "-----BEGIN PGP PUBLIC KEY BLOCK-----",
                 "punctuation.section.block",
@@ -427,8 +454,8 @@ fn each_of_our_languages_has_its_colours() {
     );
 }
 
-/// This is not in `SAMPLES`, because the check for secrets takes a whole private key in a file for
-/// a real one.
+/// This is not in `SAMPLES`, because programs that look for secrets in a repository take a whole
+/// private key in a file for a real one.
 #[test]
 fn a_private_key_has_its_colours() {
     for kind in ["OPENSSH", "RSA", "EC", "ENCRYPTED"] {
@@ -467,17 +494,9 @@ fn a_file_path_has_a_colour_in_both_themes() {
 /// long line then takes at least four times as long as the same text in 16 lines.
 #[test]
 fn a_very_long_line_of_jump_hosts_is_quick() {
-    let syntax = syntax_set().find_syntax_by_name("SSH Config").unwrap();
     let time = |lines: usize, hosts: usize| {
         let line = format!("ProxyJump {}", "a:".repeat(hosts));
-        let mut state = ParseState::new(syntax);
-        let start = std::time::Instant::now();
-        for _ in 0..lines {
-            state
-                .parse_line(&line, syntax_set())
-                .expect("a line that parses");
-        }
-        start.elapsed()
+        time_to_parse("SSH Config", &vec![line.as_str(); lines])
     };
     time(1, 10);
     // The same amount of text, so that other programs slow both down alike.
@@ -486,6 +505,33 @@ fn a_very_long_line_of_jump_hosts_is_quick() {
         long < short * 5 / 2,
         "{short:?} in 16 lines, {long:?} in one"
     );
+}
+
+/// The project's own pattern for the last line of a key repeats words of its first line. syntect
+/// then makes a new pattern for each line of the key, which takes about a hundred times as long.
+#[test]
+fn a_long_key_is_quick() {
+    let mut lines = vec!["mDMEZ2FtZRYJKwYBBAHaRw8BAQdAmDMEZ2FtZRYJKwYBBAHaRw8BAQdA"; 2_000];
+    let time = |lines: &[&str]| time_to_parse("Private Encrypted Mail (PEM) Key", lines);
+    time(&lines[..10]);
+    // Without the first line, these are no key, only lines of text.
+    let text = time(&lines);
+    lines[0] = "-----BEGIN PGP MESSAGE-----";
+    let key = time(&lines);
+    assert!(key < text * 30, "{text:?} as text, {key:?} as a key");
+}
+
+/// How long it takes to find the scopes of `lines`.
+fn time_to_parse(language: &str, lines: &[&str]) -> std::time::Duration {
+    let syntax = syntax_set().find_syntax_by_name(language).unwrap();
+    let mut state = ParseState::new(syntax);
+    let start = std::time::Instant::now();
+    for line in lines {
+        state
+            .parse_line(line, syntax_set())
+            .expect("a line that parses");
+    }
+    start.elapsed()
 }
 
 /// Neighbours with the same scopes as one piece.

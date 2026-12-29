@@ -291,6 +291,8 @@ EOF
   printf '\n================================================================================\n'
   cat packaging/licences/syntaxes-and-themes.txt || exit
   printf '\n================================================================================\n'
+  cat packaging/licences/syntaxes-and-themes-by-hand.txt || exit
+  printf '\n================================================================================\n'
   cat "$runtime" || exit
 )
 
@@ -330,6 +332,8 @@ EOF
     { echo "self-test: a folder of licences was not read" >&2; exit 1; }
   [[ $texts == *$'\nCopyright of a protocol\n'* && $texts != *CDATA* ]] ||
     { echo "self-test: not the notice in the protocol file, or with its wrapping" >&2; exit 1; }
+  [[ $texts == *'two-face does not list'* ]] ||
+    { echo "self-test: no texts of the themes and syntaxes kept by hand" >&2; exit 1; }
   [[ $texts == *'Only in the AppImage'* ]] ||
     { echo "self-test: no texts of the AppImage runtime" >&2; exit 1; }
   [[ $texts == *$'  plain 1.0.0: LICENSE\n  wrapped 1.0.0: LICENSE-MIT\n\nDo as you like.\nNo warranty.\n'* ]] ||

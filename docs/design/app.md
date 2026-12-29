@@ -98,6 +98,8 @@ Each is a function in `theme.rs`. Styles are written there and nowhere else.
 | Text field | `input` | Typing. The outline turns `accent` while it is focused |
 | Editor | `editor` | The text of the active file, with its line numbers |
 | Tab | `tab_top`, `tab_body`, `tab_label`, `tab_close` | An open file, and nothing else |
+| Window | `window` | What lies behind everything else |
+| Message over the window | `drop_message` | Saying what happens if the files that are dragged over it are dropped |
 | Card | `card` | Everything that floats or asks: find, questions, menus, About |
 | Bar | `bar`, `status_bar` | A full-width strip, or a thin dividing line |
 | Pill | `pill` | A short state that cannot be clicked |

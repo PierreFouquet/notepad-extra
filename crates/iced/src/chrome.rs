@@ -148,6 +148,7 @@ pub fn lifted<'a, Message: 'a>(
 mod tests {
     use super::*;
     use crate::fonts;
+    use crate::test_support::{code_of, sources};
     use iced::widget::{Id, pick_list};
     use iced::{Point, Size};
     use iced_test::Simulator;
@@ -214,24 +215,16 @@ mod tests {
     /// also sees those that no test builds.
     #[test]
     fn only_this_file_makes_a_control_that_needs_the_font() {
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut read = 0;
-        for entry in std::fs::read_dir(src).expect("the sources") {
-            let path = entry.expect("a file").path();
-            let name = path.file_name().expect("a name").to_string_lossy();
-            // An editor puts files with a dot in front beside the one that is open in it.
-            if name == "chrome.rs" || name.starts_with('.') {
+        for (name, source) in sources() {
+            if name == "chrome.rs" {
                 continue;
             }
-            let source = std::fs::read_to_string(&path).expect("a source file");
-            read += 1;
             assert_eq!(
                 bare_controls(&source),
                 Vec::<String>::new(),
                 "{name}: take it from `Chrome`, and put a `pick_list` right into its `dropdown`"
             );
         }
-        assert!(read > 10, "only {read} files");
     }
 
     #[test]
@@ -276,12 +269,7 @@ mod tests {
     /// such as `row!["Name"]`, is not among them. The test of the window sees those in the parts
     /// that it builds.
     fn bare_controls(source: &str) -> Vec<String> {
-        let code: String = source
-            .lines()
-            .take_while(|line| !line.ends_with("tests {"))
-            .filter(|line| !line.trim_start().starts_with("//"))
-            .collect::<Vec<_>>()
-            .join("\n");
+        let code = code_of(source);
         let is_name = |c: char| c.is_alphanumeric() || c == '_';
         let mut found = Vec::new();
         for call in [

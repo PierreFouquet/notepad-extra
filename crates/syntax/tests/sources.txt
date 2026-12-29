@@ -1,0 +1,121 @@
+# Where each theme and language that is built in comes from, for the test in
+# `acknowledgements.rs`. A line is `source: name | name`. The source is a path in bat 0.27.0,
+# from which two-face takes its files. `themes/InspiredGitHub.tmtheme`, `themes/spacegray` and
+# `syntect` come from syntect. Before you add a name, look up the licence of its source.
+syntaxes/01_Packages: ASP | ActionScript | AppleScript | Batch File | BibTeX | Bourne Again Shell (bash) | C | C++ | CSS | Clojure | D | DMD Output | Diff | Erlang | Git Attributes | Git Commit | Git Common | Git Config | Git Ignore | Git Link | Git Log | Git Mailmap | Git Rebase Todo | Go | Graphviz (DOT) | Groovy | HTML | HTML (ASP) | HTML (Erlang) | HTML (Rails) | HTML (Tcl) | Haskell | JSON | Java | Java Properties | Java Server Page (JSP) | JavaScript | JavaScript (Rails) | Javadoc | LaTeX | LaTeX Log | Lisp | Literate Haskell | Lua | MATLAB | Make Output | Makefile | Markdown | MultiMarkdown | NAnt Build File | OCaml | OCamllex | OCamlyacc | Objective-C | Objective-C++ | PHP | PHP Source | Pascal | Perl | Python | R | R Console | Rd (R Documentation) | Regular Expression | Regular Expressions (Javascript) | Regular Expressions (PHP) | Regular Expressions (Python) | Ruby | Ruby Haml | Ruby on Rails | SQL | SQL (Rails) | Scala | Shell-Unix-Generic | Tcl | TeX | Textile | XML | camlp4 | commands-builtin-shell-bash | reStructuredText
+syntaxes/01_Packages/C#/C#.sublime-syntax: C#
+syntaxes/01_Packages/Rust: Cargo Build Results | Rust
+syntaxes/01_Packages/YAML/YAML.sublime-syntax: YAML
+syntaxes/02_Extra/AWK: AWK
+syntaxes/02_Extra/Ada: Ada
+syntaxes/02_Extra/Apache: Apache Conf
+syntaxes/02_Extra/AsciiDoc: AsciiDoc (Asciidoctor)
+syntaxes/02_Extra/Assembly (x86_64).sublime-syntax: x86_64 Assembly
+syntaxes/02_Extra/CFML: CFML | CFML Script | CFML Script (Tags) | TestBox
+syntaxes/02_Extra/CMake: CMake | CMake C Header | CMake C++ Header | CMakeCache | CMakeCommands
+syntaxes/02_Extra/COBOL: ACUCOBOL | COBOL | OpenCOBOL | Unit Test Report | dir | jcl
+syntaxes/02_Extra/CSV: Comma Separated Values | Pipe Separated Values | Semi-Colon Separated Values | Separated Values | Tab Separated Values
+syntaxes/02_Extra/CUE: CUE
+syntaxes/02_Extra/Cabal.sublime-syntax: Cabal
+syntaxes/02_Extra/Caddy: Caddyfile
+syntaxes/02_Extra/CoffeeScript: CoffeeScript
+syntaxes/02_Extra/CpuInfo.sublime-syntax: CpuInfo
+syntaxes/02_Extra/Crontab: Crontab
+syntaxes/02_Extra/Crystal: Crystal
+syntaxes/02_Extra/Dart: Dart
+syntaxes/02_Extra/Docker: Dockerfile | Dockerfile (with bash)
+syntaxes/02_Extra/DotENV: DotENV
+syntaxes/02_Extra/Elixir: Elixir | HTML (EEx)
+syntaxes/02_Extra/Elm: Elm | Elm Compile Messages | Elm Documentation
+syntaxes/02_Extra/Email: Email
+syntaxes/02_Extra/FSharp: F#
+syntaxes/02_Extra/Fish: Fish
+syntaxes/02_Extra/Fortran: Fortran (Fixed Form) | Fortran (Modern) | Fortran Namelist | GFortran Build Results | OpenMP (Fortran)
+syntaxes/02_Extra/Fstab.sublime-syntax: fstab
+syntaxes/02_Extra/GDScript-sublime: GDScript (Godot Engine)
+syntaxes/02_Extra/GLSL: GLSL
+syntaxes/02_Extra/Gomod: Gomod | Gosum
+syntaxes/02_Extra/GraphQL: GraphQL
+syntaxes/02_Extra/Groff: Groff/troff
+syntaxes/02_Extra/Group.sublime-syntax: group
+syntaxes/02_Extra/HTML_(Twig): HTML (Twig)
+syntaxes/02_Extra/INI: INI
+syntaxes/02_Extra/Idris2: Idris
+syntaxes/02_Extra/Jinja2: HTML (Jinja2) | Jinja2
+syntaxes/02_Extra/Jsonnet: jsonnet
+syntaxes/02_Extra/Julia: Julia
+syntaxes/02_Extra/Kotlin: Kotlin
+syntaxes/02_Extra/LESS: Less
+syntaxes/02_Extra/LLVM: LLVM
+syntaxes/02_Extra/Lean: Lean 4
+syntaxes/02_Extra/LiveScript.sublime-syntax: LiveScript
+syntaxes/02_Extra/Manpage.sublime-syntax: Manpage
+syntaxes/02_Extra/MediaWiki: MediaWiki | MediawikerPanel
+syntaxes/02_Extra/MemInfo.sublime-syntax: MemInfo
+syntaxes/02_Extra/NSIS: NSIS
+syntaxes/02_Extra/Nginx: nginx
+syntaxes/02_Extra/Nim.sublime-syntax: Nim
+syntaxes/02_Extra/Ninja: Ninja
+syntaxes/02_Extra/Nix: Nix
+syntaxes/02_Extra/Org_mode: orgmode
+syntaxes/02_Extra/Passwd.sublime-syntax: passwd
+syntaxes/02_Extra/Protobuf: Protocol Buffer | Protocol Buffer (TEXT)
+syntaxes/02_Extra/Puppet: Puppet
+syntaxes/02_Extra/PureScript: PureScript
+syntaxes/02_Extra/QML: QML
+syntaxes/02_Extra/Racket: Racket
+syntaxes/02_Extra/Rego.sublime-syntax: Rego
+syntaxes/02_Extra/Requirementstxt.sublime-syntax: Requirements.txt
+syntaxes/02_Extra/Resolv.sublime-syntax: resolv
+syntaxes/02_Extra/Robot: Robot Framework
+syntaxes/02_Extra/SCSS_Sass: SCSS | Sass
+syntaxes/02_Extra/SML.sublime-syntax: SML
+syntaxes/02_Extra/Slim: Ruby Slim
+syntaxes/02_Extra/SmartVHDL: Navigational Bar VHDL | VHDL
+syntaxes/02_Extra/Strace: Strace
+syntaxes/02_Extra/Stylus: Stylus
+syntaxes/02_Extra/SublimeEthereum: Solidity | Vyper
+syntaxes/02_Extra/SublimeJQ: JQ
+syntaxes/02_Extra/Svelte: Svelte
+syntaxes/02_Extra/Swift: Swift
+syntaxes/02_Extra/SystemVerilog: Navigational Bar SV | SystemVerilog
+syntaxes/02_Extra/TOML: TOML
+syntaxes/02_Extra/Terraform: JSON (Terraform) | Terraform
+syntaxes/02_Extra/TodoTxt: Todo.txt
+syntaxes/02_Extra/TypeScript: TypeScript | TypeScriptReact
+syntaxes/02_Extra/Verilog: Verilog
+syntaxes/02_Extra/VimL: VimL
+syntaxes/02_Extra/Vue: Vue Component
+syntaxes/02_Extra/Zig: Zig
+syntaxes/02_Extra/apt-source-list.sublime-syntax: debsources
+syntaxes/02_Extra/cmd-help: Command Help
+syntaxes/02_Extra/gnuplot: gnuplot
+syntaxes/02_Extra/http-request-response: HTTP Request and Response
+syntaxes/02_Extra/log.sublime-syntax: log
+syntaxes/02_Extra/show-nonprintable.sublime-syntax: Highlight non-printables
+syntaxes/02_Extra/ssh-config: Authorized Keys | Known Hosts | Private Key | SSH Common | SSH Config | SSH Crypto | SSHD Config
+syntaxes/02_Extra/sublime-odin: Odin
+syntaxes/02_Extra/syslog.sublime-syntax: syslog
+syntaxes/02_Extra/typst-syntax-highlight: Typst | Typst Build Results | Typst Code
+syntaxes/02_Extra/varlink: varlink
+syntaxes/02_Extra/vscode-wgsl: WGSL
+syntect: Plain Text
+themes/1337-Scheme: 1337
+themes/Catppuccin: Catppuccin Frappe | Catppuccin Latte | Catppuccin Macchiato | Catppuccin Mocha
+themes/Coldark: Coldark-Cold | Coldark-Dark
+themes/DarkNeon: DarkNeon
+themes/InspiredGitHub.tmtheme: InspiredGitHub
+themes/Nord-sublime: Nord
+themes/Solarized: Solarized (dark) | Solarized (light)
+themes/TwoDark: TwoDark
+themes/ansi.tmTheme: ansi
+themes/base16-256.tmTheme: base16-256
+themes/base16.tmTheme: base16
+themes/dracula-sublime: Dracula
+themes/github-sublime-theme: GitHub
+themes/gruvbox: gruvbox-dark | gruvbox-light
+themes/onehalf: OneHalfDark | OneHalfLight
+themes/spacegray: base16-eighties.dark | base16-mocha.dark | base16-ocean.dark | base16-ocean.light
+themes/sublime-monokai-extended: Monokai Extended | Monokai Extended Bright | Monokai Extended Light | Monokai Extended Origin
+themes/sublime-snazzy: Sublime Snazzy
+themes/zenburn: zenburn

@@ -81,6 +81,9 @@ const COMPILE_SIZE_LIMIT: usize = 1 << 20; // 1 MiB
 
 /// A compiled search. For a regular expression, a replacement can use groups such
 /// as `$1`; for plain text it is inserted as it is.
+///
+/// No method gives or replaces an empty match inside a `\n\r` that is one line ending
+/// (ADR-0134).
 #[derive(Debug, Clone)]
 pub struct Matcher {
     re: Regex,
@@ -126,15 +129,24 @@ impl Matcher {
     /// The first match that starts at byte `from` or later. Any `from` is allowed:
     /// it is moved back to a character boundary inside the text.
     pub fn find_from(&self, text: &str, from: usize) -> Option<Match> {
-        let from = floor_boundary(text, from);
-        self.re.find_at(text, from).map(to_match)
+        let mut from = floor_boundary(text, from);
+        let mut lf_cr = LfCr::new(text);
+        loop {
+            let found = to_match(self.re.find_at(text, from)?);
+            if !lf_cr.holds(found) {
+                return Some(found);
+            }
+            from = resume_after(text, found);
+        }
     }
 
     /// The matches from first to last, without overlaps. Searching from a place in the
     /// middle of one can find a part of it, so what goes to the next or the previous
     /// match takes it from here (#231).
     pub fn matches<'a>(&'a self, text: &'a str) -> impl Iterator<Item = Match> + 'a {
-        self.re.find_iter(text).map(to_match)
+        let mut lf_cr = LfCr::new(text);
+        let all = self.re.find_iter(text).map(to_match);
+        all.filter(move |&found| !lf_cr.holds(found))
     }
 
     /// How many matches there are, and which of them starts at byte `start`, counted
@@ -144,9 +156,9 @@ impl Matcher {
         // The find bar needs both after every edit, so do not count twice (#126).
         let mut count = 0usize;
         let mut ordinal = 0usize;
-        for m in self.re.find_iter(text) {
+        for m in self.matches(text) {
             count += 1;
-            if start == Some(m.start()) {
+            if start == Some(m.start) {
                 ordinal = count;
             }
         }
@@ -177,6 +189,7 @@ impl Matcher {
             count: 0,
             old: *selection,
             new: selection,
+            lf_cr: LfCr::new(text),
         };
         let out = self.re.replace_all(text, expander.by_ref()).into_owned();
         (out, expander.count)
@@ -186,11 +199,11 @@ impl Matcher {
     /// if there is none. Returns the new text and where the replacement is in it,
     /// or `None` if nothing matches.
     pub fn replace_next(&self, text: &str, from: usize, replacement: &str) -> Option<Replacement> {
-        let from = floor_boundary(text, from);
-        let caps = self
-            .re
-            .captures_at(text, from)
-            .or_else(|| self.re.captures(text))?;
+        let found = self
+            .find_from(text, from)
+            .or_else(|| self.find_from(text, 0))?;
+        // Again from where it starts, for its groups.
+        let caps = self.re.captures_at(text, found.start)?;
         let m = caps.get(0).expect("group 0 always present on a match");
         let (start, end) = (m.start(), m.end());
         // Write straight into the new text (ADR-0136). `replacement.len()` is exact
@@ -239,13 +252,18 @@ struct Expander<'a> {
     old: (usize, usize),
     /// Where it is in the new text, as far as that is written.
     new: &'a mut (usize, usize),
+    lf_cr: LfCr<'a>,
 }
 
 impl Replacer for Expander<'_> {
     fn replace_append(&mut self, caps: &regex::Captures<'_>, dst: &mut String) {
+        let m = caps.get(0).expect("group 0 always present on a match");
+        // It is empty, so writing nothing leaves the text as it is.
+        if self.lf_cr.holds(to_match(m)) {
+            return;
+        }
         self.count += 1;
         self.matcher.expand_into(caps, self.replacement, dst);
-        let m = caps.get(0).expect("group 0 always present on a match");
         let (a, b) = self.old;
         let selects_this = a != b && m.start() <= a.min(b) && a.max(b) <= m.end();
         let moved = |old: usize| dst.len() + old.saturating_sub(m.end());
@@ -255,6 +273,44 @@ impl Replacer for Expander<'_> {
         if b > m.start() || selects_this {
             self.new.1 = moved(b);
         }
+    }
+}
+
+/// Finds the empty matches that lie inside a `\n\r` that is one line ending, which the
+/// `regex` crate takes for two (ADR-0134). Line endings are read from left to right, as
+/// the editor reads a file: in `\r\n\r\n` there is no `\n\r`, and in `\n\r\n` no `\r\n`.
+struct LfCr<'a> {
+    text: &'a [u8],
+    /// Where the last ending that was looked at begins, or the text.
+    ending: usize,
+}
+
+impl<'a> LfCr<'a> {
+    fn new(text: &'a str) -> Self {
+        LfCr {
+            text: text.as_bytes(),
+            ending: 0,
+        }
+    }
+
+    /// Whether `m` is empty and inside such an ending. It has to be asked with matches from
+    /// first to last. Then all calls together walk through the text at most once.
+    fn holds(&mut self, m: Match) -> bool {
+        let Some(lf) = m.start.checked_sub(1) else {
+            return false;
+        };
+        if !m.is_empty() || !self.text[lf..].starts_with(b"\n\r") {
+            return false;
+        }
+        // Where `\n` and `\r` take turns, they pair up from the first of them. So it
+        // depends on whether that one is a `\n`.
+        let mut first = lf;
+        while first > self.ending && matches!(&self.text[first - 1..=first], b"\r\n" | b"\n\r") {
+            first -= 1;
+        }
+        let inside = self.text[first] == b'\n';
+        self.ending = if inside { lf } else { lf - 1 };
+        inside
     }
 }
 
@@ -638,6 +694,70 @@ mod tests {
         assert_eq!(find("^|$", "a\r\nb"), [(0, 0), (1, 1), (3, 3), (4, 4)]);
     }
 
+    /// The starts of the matches of `^$`, after checking that all ways to search agree.
+    fn empty_lines(text: &str) -> Vec<usize> {
+        let m = Matcher::new("^$", opts(false, false, true)).unwrap();
+        let starts: Vec<_> = find_all(&m, text).iter().map(|h| h.start).collect();
+        for from in 0..=text.len() {
+            let next = starts.iter().copied().find(|&start| start >= from);
+            assert_eq!(m.find_from(text, from).map(|h| h.start), next, "{from}");
+        }
+        for (i, &start) in starts.iter().enumerate() {
+            let want = (starts.len(), i + 1);
+            assert_eq!(m.count_and_ordinal(text, Some(start)), want);
+        }
+        let (out, n) = m.replace_all(text, "X", &mut (0, 0));
+        assert_eq!(n, starts.len());
+        let mut want = text.to_string();
+        for &start in starts.iter().rev() {
+            want.insert(start, 'X');
+        }
+        assert_eq!(out, want);
+        starts
+    }
+
+    #[test]
+    fn an_lf_cr_is_one_line_ending_in_a_regex() {
+        // The file of the issue has one empty line, the last.
+        assert_eq!(empty_lines("one\n\rtwo\n\r"), [10]);
+        // Two endings have an empty line between them, and `\r\n` goes first.
+        assert_eq!(empty_lines("\r\n\r\n\r\n"), [0, 2, 4, 6]);
+        // Twice `\n\r`, which no opened file holds, because opening turns `\r\n` into `\n`.
+        // The editor has an empty line at 2 too. The engine takes the `\r` and the `\n` around
+        // that place for one ending, and finds nothing there.
+        assert_eq!(empty_lines("\n\r\n\r"), [0, 4]);
+        // `\n\r`, then `\n`, as after Enter at the start of a line. Here too the engine does
+        // not see the empty line between them.
+        assert!(empty_lines("a\n\r\nb").is_empty());
+        // `\r\n`, then `\r`.
+        assert_eq!(empty_lines("a\r\n\rb"), [3]);
+        // `\n`, then `\n\r`.
+        assert_eq!(empty_lines("a\n\n\rb"), [2]);
+        // `\r`, `\r`, and no ending before or behind them.
+        assert_eq!(empty_lines("\r\r"), [0, 1, 2]);
+    }
+
+    #[test]
+    fn a_match_that_is_not_empty_stays_inside_an_lf_cr() {
+        let m = Matcher::new("\r", opts(false, false, true)).unwrap();
+        assert_eq!(find_all(&m, "a\n\rb"), [Match { start: 2, end: 3 }]);
+        // An end of the selection behind the place that is left out moves along as before.
+        let m = Matcher::new("^", opts(false, false, true)).unwrap();
+        let mut selection = (3, 4);
+        let (out, n) = m.replace_all("a\n\rb\n", "> ", &mut selection);
+        assert_eq!((&*out, n), ("> a\n\r> b\n> ", 3));
+        assert_eq!(selection, (5, 8));
+    }
+
+    #[test]
+    fn replace_next_passes_over_the_middle_of_an_lf_cr() {
+        let m = Matcher::new("^", opts(false, false, true)).unwrap();
+        let rep = m.replace_next("a\n\rb", 2, "> ").unwrap();
+        assert_eq!((&*rep.text, rep.range.start), ("a\n\r> b", 3));
+        let m = Matcher::new("^$", opts(false, false, true)).unwrap();
+        assert_eq!(m.replace_next("a\n\rb", 0, "X"), None);
+    }
+
     #[test]
     fn unicode_matches_on_char_boundaries() {
         let m = literal("é");
@@ -792,6 +912,24 @@ mod tests {
         pub fn ordinal_of(m: &Matcher, text: &str, start: usize) -> usize {
             let found = m.matches(text).position(|hit| hit.start == start);
             found.map_or(0, |i| i + 1)
+        }
+
+        /// The matches of the engine, without the empty ones inside a `\n\r`. The line
+        /// endings are read from the start of the text, one after the other.
+        pub fn matches(m: &Matcher, text: &str) -> Vec<super::super::Match> {
+            let mut inside = Vec::new();
+            let mut at = 0;
+            while at < text.len() {
+                let rest = &text.as_bytes()[at..];
+                if rest.starts_with(b"\n\r") {
+                    inside.push(at + 1);
+                }
+                let two = rest.starts_with(b"\r\n") || rest.starts_with(b"\n\r");
+                at += if two { 2 } else { 1 };
+            }
+            let all = m.re.find_iter(text).map(super::super::to_match);
+            all.filter(|h| !(h.is_empty() && inside.contains(&h.start)))
+                .collect()
         }
 
         pub fn line_count(text: &str) -> usize {
@@ -1022,6 +1160,30 @@ mod tests {
             let mut moved = (place, 0);
             m.replace_all(&text, &replacement, &mut moved);
             prop_assert_eq!(Some(moved.0), marked.find('|'));
+        }
+
+        /// With any mix of line endings, the matches are those of the simple version, and
+        /// the count and `replace_all` go by them.
+        #[test]
+        fn matches_around_line_endings_match_the_reference(
+            pattern in prop::sample::select(vec!["^", "$", "^$", "a*", "\r|$", "$|\n"]),
+            text in "[a\n\r]{0,40}",
+        ) {
+            let m = Matcher::new(pattern, opts(false, false, true)).unwrap();
+            let want = reference::matches(&m, &text);
+            prop_assert_eq!(&find_all(&m, &text), &want);
+            prop_assert_eq!(m.count_and_ordinal(&text, None), (want.len(), 0));
+            let mut replaced = text.clone();
+            for hit in want.iter().rev() {
+                replaced.replace_range(hit.start..hit.end, "x");
+            }
+            prop_assert_eq!(
+                m.replace_all(&text, "x", &mut (0, 0)),
+                (replaced, want.len())
+            );
+            for hit in want {
+                prop_assert_eq!(m.find_from(&text, hit.start), Some(hit));
+            }
         }
 
         /// Going to a line always gives a character boundary inside the text.

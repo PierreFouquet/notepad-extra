@@ -35,7 +35,8 @@ Close the other editor and start the app.
 5. Let the app decide the language of `sample.txt` again.
 6. In an empty new tab, type `<b>hello</b>` and have it coloured as HTML.
 7. Open the file `config` in the folder `.ssh`, and then the copy. If the window for choosing a file does
-   not show the folder, drag the file into the app.
+   not show the folder, close the app and start it in a terminal with the file:
+   `notepad-extra .ssh/config`.
 8. Open two long files in the same language, each with a few hundred lines. Go to the end of the first
    one, change to the second one and scroll down.
 

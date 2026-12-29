@@ -7,8 +7,8 @@ Governs: crates/core/src/document.rs, crates/core/src/app.rs, crates/core/src/ap
 
 ## Context
 
-The language of a tab is told from its file name (ADR-0064). The user can choose another one. Saving
-under a new name looks at the file name again. Reloading a file, or reopening it in another
+The language of a tab is told from its file name (ADR-0064), and for some settings of SSH from the folder
+too (ADR-0288). The user can choose another one. Saving under a new name looks at the file name again. Reloading a file, or reopening it in another
 encoding, puts a new text in the tab. None of these should undo the choice.
 
 ## Decision

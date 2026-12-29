@@ -153,6 +153,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 
 ### Known problems
 
+- #664: on Linux with Wayland, dropping files on the window does nothing.
 - #357: in an `LF` file, a lone carriage return that ends up right before a line break is saved as a
   Windows line ending, for example when it is pasted at the end of a line.
 - #370: a line ending of the classic Mac OS that is cut or copied and pasted again becomes a `\n`.

@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-12-29
 Issue: #661
-Governs: crates/syntax/src/lib.rs
+Governs: crates/syntax/src/lib.rs, crates/iced/src/opening.rs
 
 ## Context
 
@@ -35,8 +35,10 @@ the current folder to such a name before it opens the file, so this works there 
 
 - Detection still needs only a path, and works for a file that does not exist yet.
 - A copy of `~/.ssh/config` in another folder is plain text. The user can pick its language (ADR-0065).
-- If the name on the command line ends in `../config`, the app does not know on Linux and macOS which
-  folder that is, and the file is plain text. To find out, it would have to ask the disk for the real
-  path, which can take long on a network drive (#424).
-- Another program whose files can only be told by their folder needs a row in the table. If it grows
-  past a handful, a more general rule would be better.
+- If the name on the command line has `../` right in front of the file, such as `../config`, the app does
+  not know on Linux and macOS which folder that is, and the file goes by its name alone. The same happens
+  if the current folder is a link to one with another name, because the system gives the app the other
+  name. To know better, the app would have to ask the disk for the real path, which can take long on a
+  network drive (#424).
+- Another program whose files can only be told by their folder needs a decision of its own. If there are
+  more than a handful, a more general rule would be better.

@@ -10,16 +10,17 @@ name, and the user can choose another one.
 
 ### Which language a file gets
 
-- The language comes from the file name alone, but for the few SSH files below. What is inside the file
-  is never looked at (ADR-0064).
+- The language comes from the file name alone, except for some settings of SSH, where the folder counts
+  too. What is inside the file is never looked at (ADR-0064).
 - A name that is not valid UTF-8 (on Linux) counts too, with `�` where it cannot be read. For some
   names in old encodings this does not work yet (#515).
 - The folder counts for some settings of SSH, and it is looked at first (ADR-0288). `config` in a folder
   called `.ssh` is `SSH Config`. Files that end in `.conf` are `SSH Config` in a folder called
-  `ssh_config.d`, and `SSHD Config` in `sshd_config.d`. Everywhere else, `.conf` is `nginx` and `config` is
-  `Plain Text`.
+  `ssh_config.d`, and `SSHD Config` in `sshd_config.d`. Upper and lower case are the same. Everywhere else,
+  `.conf` is `nginx` and `config` is `Plain Text`.
 - That also works for a file that is named on the command line without its folder, as in
-  `notepad-extra config`. It does not work on Linux and macOS for a name that ends in `../config`.
+  `notepad-extra config`. On Linux and macOS it does not work for a name with `../` right in front of the
+  file, such as `../config`, and not if the current folder is a link to one with another name.
 - For all other files, the extension is tried first, in upper or lower case: `script.PY` is Python.
 - If the extension is missing or unknown, the whole file name is tried: `Dockerfile`, `Makefile`,
   `.gitignore`, `.bashrc`, `.zshrc` and `.profile` are all recognised.
@@ -31,7 +32,7 @@ name, and the user can choose another one.
   `.pem` files.
 - Everything else is `Plain Text`: `.txt`, an unknown extension, a name without an extension such as
   `README`, and `bashrc` without its dot.
-- A new tab is `Plain Text` until it is saved with an extension the app knows.
+- A new tab is `Plain Text` until it is saved as a file whose language the app knows.
 - Save As tells the language again from the new name and folder, unless the user chose one.
 
 ### Choosing a language
@@ -55,7 +56,7 @@ name, and the user can choose another one.
 - A chosen language is used in that tab only, whatever the file is called (ADR-0065).
 - It stays through editing, saving, Save As, reloading, and switching tabs. It is gone when the tab
   is closed.
-- `Auto-detect` drops the choice, and the file name decides again.
+- `Auto-detect` drops the choice, and the app tells the language itself again.
 - `Plain Text` turns the colours off for that tab.
 - Choosing a language changes neither the text nor the unsaved mark.
 - Opening a file into the one untouched `Untitled` tab replaces that tab, and a language chosen
@@ -83,6 +84,7 @@ name, and the user can choose another one.
   letter, and the file gets no language.
 - #138: a jump over many lines that were not shown yet, such as to the end of a very long file,
   waits for all of them. At 200,000 lines of Rust that is about 40 seconds.
+- #663: a line of Bash with hundreds of spaces in a row takes long to colour, 0.5 s for 1,000 of them.
 
 ## Out of scope
 

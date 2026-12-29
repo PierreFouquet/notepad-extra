@@ -33,8 +33,8 @@ impl Shell {
             // shows no error.
             .filter(|path| arg_names_a_file(path))
             .map(|path| {
-                // A drop and the picker give the full path, and a tab is found by it
-                // before the file is read (ADR-0221).
+                // A drop and the picker give the full path. A tab is found by it before
+                // the file is read (ADR-0221), and some languages by the folder (ADR-0288).
                 let file = FileToRead::opening(std::path::absolute(&path).unwrap_or(path));
                 let result = core::io::read_file_bytes(&file.path);
                 self.dispatch(Message::FileRead { file, result })

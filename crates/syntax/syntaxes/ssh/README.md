@@ -12,9 +12,11 @@
   the files as they are:
   - A file that extends another one holds the contents of both.
   - The names under `hidden_file_extensions`, such as `id_rsa` and `.crt`, are ordinary file names,
-    because syntect does not know that key. Some names that OpenSSH gives to keys and that the project
-    lacks are added, such as `id_ecdsa` (#661). They are in `pathnames.h` and `ssh-keygen.c` of
-    OpenSSH, here of version 10.7. Only `ssh_host_dsa_key` is from older versions, such as 10.0.
+    because syntect does not know that key. Only `syntax_test_crypto`, for the project's own tests, is
+    left out.
+  - We add some names that OpenSSH gives to keys and that the project lacks, such as `id_ecdsa` (#661).
+    They come from `pathnames.h` in OpenSSH 10.7. Those with `_rk` are put together in `ssh-keygen.c`,
+    and `ssh_host_dsa_key` is from older versions, such as 10.0.
   - What ends before white space also ends at the end of a line. In Sublime Text, the line's `\n`
     counts as white space, but our editor hands over each line without it (ADR-0063). For the same
     reason, an empty line in `known_hosts` starts nothing.
@@ -50,7 +52,8 @@ one of them, see whether `convert.py` still needs its own.
 You need Python 3 with PyYAML.
 
 1. Put the files of the project's folder `syntax`, with `embed`, into `original/`, and its `LICENSE.md` here.
-2. Run `python3 convert.py` here. It writes our files again.
+2. In `MORE_NAMES` in `convert.py`, add names of keys that are new in OpenSSH, and take out those that the
+   project has by now. Then run `python3 convert.py` here. It writes our files again.
 3. Look at what has changed with `git diff`, and run the tests of `notepad-syntax`. A feature of
    Sublime Text that syntect does not know often gives no error. The colours are only missing, or
    go on in the next line. Two tests find some of this in `SAMPLES` in

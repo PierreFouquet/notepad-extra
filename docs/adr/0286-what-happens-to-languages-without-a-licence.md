@@ -30,8 +30,8 @@ nobody has looked up.
 
 ## Consequences
 
-- Files in Racket have many more colours. `sshd_config` and `authorized_keys` have a few less, and
-  Jinja2 files too.
+- Files in Racket have many more colours, and `sshd_config` has a few more. The other SSH files have
+  about as many as before, and Jinja2 files a few less.
 - The SSH project ships the text of the GPL, version 3, and says nothing about later versions, so we
   take it as version 3 only. That fits our licence today (ADR-0016). Our own code can still be used
   under a later GPL, but the app as a whole only without these files, or if their authors agree.

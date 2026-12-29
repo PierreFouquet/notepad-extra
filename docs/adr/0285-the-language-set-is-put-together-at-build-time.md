@@ -18,7 +18,7 @@ The set could be put together at one of three times:
 - **When the app starts.** That takes 0.3 to 0.9 seconds each time.
 - **Once, by hand, with the finished file in the repository.** Nobody can read or review a file of
   1.2 MB like that, and distributions want to build it from its sources.
-- **When the app is built.** The build takes up to 5 seconds longer.
+- **When the app is built.** The build takes 6 to 8 seconds longer.
 
 ## Decision
 
@@ -44,6 +44,10 @@ that there are over 200.
 - A language that `two-face` lacks can be added as a file.
 - A new `two-face` can rename or drop a language that we replace. The build then fails, so that
   somebody looks at it. A test compares all other languages with those of `two-face`.
-- The file grows from 981 KB to 1,166 KB. Loading it takes about 1 to 2 ms longer in a release build.
-- The first `sshd_config` in a run of the app takes about 0.12 seconds to colour, where it was 0.03,
-  and the first Racket file 0.04 seconds, where it was 0.004. After that, both are quick.
+- The file grows from 981 KB to 1,168 KB. Loading it takes about 1 to 2 ms longer in a release build.
+- syntect prepares each pattern when it first needs it. So the first `sshd_config` in a run of the app
+  takes about 0.18 seconds to colour, where it was 0.1, and the first Racket file 0.1 seconds, where
+  it was 0.003. After that, both are quick.
+- Language files are written for Sublime Text. What syntect does not know in them, or what counts on
+  the end of a line, which our editor leaves out, gives no error but wrong colours. So a test compares
+  a sample in each of our languages with and without line ends.

@@ -23,6 +23,7 @@ the ones made for lines without a line end, because the editor hands over each l
 
 - Everything is built into the app, so nothing is fetched while it runs (ADR-0001), and no C library
   comes in (ADR-0002).
-- Which languages exist is decided by `bat` and `two-face`. A new release of `two-face` can add or
-  rename some. Tests check the names the app relies on.
+- Which languages exist is decided by `bat` and `two-face`, but for a few that the app leaves out or
+  brings itself (ADR-0285). A new release of `two-face` can add or rename some. Tests check the names
+  the app relies on.
 - Some file extensions are still missing. A short list of our own fills those gaps (ADR-0151).

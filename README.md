@@ -27,14 +27,16 @@ Notepad++.
 
 ### Adding a language
 
-The languages come from [syntect](https://github.com/trishume/syntect) and
-[`two-face`](https://github.com/CosmicHorrorDev/two-face) and are built into the program. If a file is
-not highlighted:
+Most languages come from [`two-face`](https://github.com/CosmicHorrorDev/two-face), and a few from the
+files in [`crates/syntax/syntaxes/`](crates/syntax/syntaxes). They are put together when the app is built
+(ADR-0285), and [syntect](https://github.com/trishume/syntect) reads them. If a file is not highlighted:
 
 - If only the **file extension** is unknown and the language itself is there, add a line to
   `EXT_ALIASES` in [`crates/syntax/src/lib.rs`](crates/syntax/src/lib.rs). A test checks that the
   language exists.
-- If the **language** is missing, add its `.sublime-syntax` file to the set that the crate loads.
+- If the **language** is missing, make a folder in `crates/syntax/syntaxes/` with its `.sublime-syntax`
+  file, its licence, and a `README.md` like those in the other folders. The tests say what else has to
+  know about it.
 
 It has to work offline and in pure Rust (ADR-0002, ADR-0062).
 

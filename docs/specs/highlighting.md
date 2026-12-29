@@ -18,7 +18,8 @@ name, and the user can choose another one.
 - If the extension is missing or unknown, the whole file name is tried: `Dockerfile`, `Makefile`,
   `.gitignore`, `.bashrc`, `.zshrc` and `.profile` are all recognised.
 - A few extensions use the language they are closest to: `.jsonc`, `.json5` and `.ndjson` as JSON,
-  `.mjs`, `.cjs` and `.jsx` as JavaScript, `.mkd` as Markdown.
+  `.mjs`, `.cjs` and `.jsx` as JavaScript, `.mkd` as Markdown, and `.j2`, `.jinja` and `.jinja2` as
+  `HTML (Twig)` (ADR-0286).
 - Everything else is `Plain Text`: `.txt`, an unknown extension, a name without an extension such as
   `README`, and `bashrc` without its dot.
 - A new tab is `Plain Text` until it is saved with an extension the app knows.
@@ -37,8 +38,9 @@ name, and the user can choose another one.
   Web · Markup, Scripting, Systems · Compiled, Data · Config, Other.
 - Popular holds Rust, Python, JavaScript, TypeScript, Java, C#, Go, C, C++, HTML, CSS, JSON and
   Markdown.
-- Every language is in exactly one group, and each group is in alphabetical order. There are at
-  least 150 of them (ADR-0063).
+- Every language is in exactly one group, and each group is in alphabetical order. There are over
+  200 of them (ADR-0063, ADR-0285). `SSH Common` and `SSH Crypto` are not in the list, because no file
+  is written in them.
 - The names of the groups are rows in the list too, such as `──  Popular  ──`. Choosing one does
   nothing.
 - A chosen language is used in that tab only, whatever the file is called (ADR-0065).
@@ -89,9 +91,11 @@ name, and the user can choose another one.
   `tests::shell_dotfiles_detect_as_a_shell_not_plain_text`,
   `tests::dotless_shell_config_names_are_intentionally_plain_text`,
   `tests::unknown_and_extensionless_paths_are_plain_text`,
-  `tests::detect_never_panics_and_returns_known`.
+  `tests::detect_never_panics_and_returns_known`, `the_files_get_the_languages_from_our_folder`.
 - A name that is not UTF-8: `app::tests::a_file_whose_name_is_not_utf_8_gets_its_language`.
 - The list: `tests::bundled_syntaxes_load`, `tests::catalog_covers_every_syntax_exactly_once`,
+  `tests::only_the_placeholder_and_two_ssh_helpers_are_not_in_the_list`,
+  `every_package_describes_the_app_in_the_same_words` (that there are over 200),
   `tests::popular_group_leads_and_contains_rust`,
   `tests::group_languages_are_sorted_case_insensitively`,
   `controls_bar::tests::language_options_lead_with_auto_and_plain_text_and_include_headers`,
@@ -101,6 +105,12 @@ name, and the user can choose another one.
   `controls_bar::tests::a_detected_language_is_still_marked_in_the_list`,
   `controls_bar::ui_tests::a_click_on_the_detected_language_chooses_it`,
   `controls_bar::ui_tests::the_picker_holds_a_long_name_with_detected_behind_it`.
+- The set that is put together from `two-face` and our own files:
+  `every_other_language_is_the_one_of_two_face`,
+  `every_reference_between_the_languages_leads_somewhere`, `no_two_languages_have_the_same_name`,
+  `every_line_has_the_colours_it_has_with_a_line_end`,
+  `the_numbered_parts_of_a_pattern_have_their_colours`,
+  `a_quote_that_is_not_closed_ends_with_its_line`.
 - A choice by hand: `app::language_and_encoding::tests::set_language_overrides_detection_without_losing_it`,
   `app::language_and_encoding::tests::set_language_none_reverts_to_auto_detect`,
   `app::language_and_encoding::tests::plain_text_override_disables_highlighting`,

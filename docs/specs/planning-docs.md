@@ -1,7 +1,7 @@
 # Planning and decision docs
 
 Status: accepted
-Issue: #157, #206, #265, #303, #626
+Issue: #157, #206, #265, #303, #626, #660
 
 Notepad Extra gets the planning scaffolding that
 [Folio](https://github.com/tinpotnick/folio/tree/main/docs) uses: decisions, specs, reviewer
@@ -134,7 +134,8 @@ evals/                  first-contact checks, one per user-visible feature
 - **Specialists** read the change. **Users** try the built app and use only what their persona would.
   What they cannot try, such as a Mac from a Linux machine, they list as not tried.
 - Each round's findings, and what was done about them, are a file in `docs/critiques/`. It names the
-  personas that ran and the ones that were skipped. The PR links to it instead of repeating it.
+  personas that ran and the ones that were skipped, with the reasons. The PR links to it instead of
+  repeating it.
 - After three failed attempts at the same problem, an agent stops and writes `docs/blockers/<task>.md`
   with the exact failure and what it tried.
 
@@ -189,6 +190,13 @@ evals/                  first-contact checks, one per user-visible feature
 | Translation, from the start of #56 | Translator | Non-English writer |
 
 - A change that fits several rows gets the personas of all of them.
+- The table is a suggestion. Before the first round, a list shows which personas will run, and which
+  ones from the table will not. Each has a reason, which says what in this change that persona can
+  find, or why there is nothing for them. A coding agent shows the list to the person it works for,
+  asks in the same message which model the reviewers should use, and waits for the answer. That person
+  can add or take out any persona.
+- The answer holds for all rounds of the change. If a fix touches something new, the agent shows what
+  it would add and asks again.
 - Before a release, every persona runs, except the Plugin author and the Translator until their
   feature has been started.
 - **Bugs** found outside the change follow AGENTS.md §2: a small one is fixed under its own issue, a
@@ -232,8 +240,8 @@ Reviewers check that.
 ## Acceptance
 
 - `scripts/planning-docs.sh --check` and its `--self-test` pass in CI.
-- No test: that a comment holds no decision, that a text says what is true, and that a change was
-  accepted before its code. Reviewers check these.
+- No test: that a comment holds no decision, that a text says what is true, that a change was accepted
+  before its code, and that the reason for a persona is a good one. Reviewers check these.
 
 ## Changes
 
@@ -246,3 +254,4 @@ Reviewers check that.
 | #303 | Write the simplest code that does the whole job, and make it fast. The performance reviewer looks at every change to Rust code or to a dependency | accepted |
 | #626 | The check compares the whole path of a test named under `Acceptance`, and not only its last part. A test is named by its name alone or by the path that `cargo test` prints, so a path that starts with `tests::` or `ui_tests::` means `main.rs` or `lib.rs`. For a test in `tests/stress.rs` the path starts with `stress::`, which `cargo test` leaves out. Parts at the front of a path may no longer be left out, because then `tests::x` would also fit a test that has moved into another file. The `--self-test` gives it a right name with a wrong path. The maintainer decided on 28 December 2026: "Yes, allow both ways and check each one fully." | accepted |
 | #616 | Each part of the window and each group of commands in the core has a file of its own, with its tests, and what several of them use is in a shared file (`docs/design/code.md` rule 7, ADR-0280). Only code moves. Each part has commits and reviews of its own, and several may share a pull request. No test: it is a rule that reviewers check | accepted |
+| #660 | Before the first review round, a list shows which personas will run and which ones of the table "Who reviews what" will not, each with its reason in this change. The table is a suggestion. A coding agent shows the list to the person it works for, who can add or take out any persona, asks in the same message which model the reviewers should use, and waits for the answer. It holds for all rounds, unless a fix touches something new. The critique gives the reasons too, also for the personas that ran (ADR-0287). No test: no script can tell whether a reason is a good one, so reviewers check it. The maintainer decided on 29 December 2026: "Please ensure you tell me why the choices happened. Include it in this PR please.", and on the four points of the idea: "I like this, so yes, this." | accepted |

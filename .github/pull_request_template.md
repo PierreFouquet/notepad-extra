@@ -58,7 +58,7 @@ window. Tick the kinds of tests that fit this change, and say why the others do 
 
 - [ ] Two full reviews ran, the second after the first one's fixes. Critiques: `docs/critiques/…`
 - [ ] Chunked reviews ran, one per part. Critiques: `docs/critiques/…`
-- [ ] The personas for this kind of change ran, or the critique says why one was skipped.
+- [ ] The list of personas, with a reason for each, was shown before the first round, and the critiques have it.
 - [ ] Findings outside the change were fixed here under their issue, or filed as their own issue: …
 
 ## Design and decisions

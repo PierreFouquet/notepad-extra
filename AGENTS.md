@@ -128,9 +128,16 @@ fixed.
 A reviewer takes on one or more personas from
 [`docs/reviewers/`](docs/reviewers/README.md) and works through their checklists (ADR-0116).
 The table in [`docs/specs/planning-docs.md`](docs/specs/planning-docs.md#who-reviews-what)
-says which ones a change needs. Before a release, all of them run, except the plugin
+suggests which ones a change needs. Before a release, all of them run, except the plugin
 author and the translator until their feature has been started. What a round found,
 and what was done about it, is a file in [`docs/critiques/`](docs/critiques/README.md).
+
+**Before the first round, say who will review and why** (ADR-0287). List the personas
+that will run, and the ones from the table that will not, each with its reason in this
+change. A coding agent shows this list to the person it works for, asks in the same
+message which model the reviewers should use, and waits for the answer. That person can
+add or take out any persona. The answer holds for all rounds of the change, unless a fix
+touches something new.
 
 1. **Two full reviews, one after the other.** Each reads the whole change against
    its base (`main`, or the branch a stacked PR builds on): the code, the tests, the

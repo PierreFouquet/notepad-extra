@@ -280,3 +280,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0284](0284-faint-code-colours-are-made-stronger.md) | Code has the colours of InspiredGitHub and Monokai Extended, a few made stronger | accepted |
 | [0285](0285-the-language-set-is-put-together-at-build-time.md) | The language set is put together when the app is built | accepted |
 | [0286](0286-what-happens-to-languages-without-a-licence.md) | Of nine languages without a licence, one goes, two are replaced and six stay | accepted |
+| [0287](0287-the-choice-of-reviewers-is-shown-with-reasons.md) | Which personas review a change is shown with reasons before the first round | accepted |

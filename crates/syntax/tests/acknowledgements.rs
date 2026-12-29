@@ -76,7 +76,6 @@ const NO_NOTICE: &[&str] = &[
 /// Sources for which we found no licence. What to do about them is open (#652). Add
 /// nothing here without asking the maintainer.
 const NO_LICENCE_FOUND: &[&str] = &[
-    "syntaxes/02_Extra/FSharp",
     "syntaxes/02_Extra/Fortran",
     "syntaxes/02_Extra/INI",
     "syntaxes/02_Extra/Jinja2",

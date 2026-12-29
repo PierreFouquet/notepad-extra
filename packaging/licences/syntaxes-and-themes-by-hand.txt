@@ -77,7 +77,6 @@ For:
   syntaxes/02_Extra/Passwd.sublime-syntax
   syntaxes/02_Extra/Requirementstxt.sublime-syntax
   syntaxes/02_Extra/Resolv.sublime-syntax
-  syntaxes/02_Extra/VimHelp.sublime-syntax
   syntaxes/02_Extra/log.sublime-syntax
   syntaxes/02_Extra/show-nonprintable.sublime-syntax
   syntaxes/02_Extra/syslog.sublime-syntax

@@ -165,7 +165,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0150](0150-title-case-follows-unicode-words.md) | Title case finds words by the Unicode rules | accepted |
 | [0151](0151-one-syntax-set.md) | One set of languages serves detection, the picker and the colours | accepted |
 | [0152](0152-the-core-knows-languages-by-name.md) | The core knows languages only by their name | accepted |
-| [0153](0153-code-colours-inspired-github-and-monokai.md) | Code is coloured with InspiredGitHub in light and Monokai Extended in dark | accepted |
+| [0153](0153-code-colours-inspired-github-and-monokai.md) | Code is coloured with InspiredGitHub in light and Monokai Extended in dark | superseded by ADR-0284 |
 | [0154](0154-own-index-for-languages.md) | Languages are looked up in an index of our own | accepted |
 | [0155](0155-language-list-grouped-by-hand.md) | The language list is grouped by hand | accepted |
 | [0156](0156-shell-files-without-their-dot.md) | bashrc without its dot is plain text | accepted |
@@ -277,3 +277,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0281](0281-a-try-that-hangs-is-stopped-and-a-hung-mac-job-runs-again.md) | A try that hangs is stopped, and a job that froze on a Mac may run again | accepted |
 | [0282](0282-packages-are-built-on-machines-named-by-version.md) | Packages are built on machines named by their version | accepted |
 | [0283](0283-one-value-makes-the-shared-controls.md) | One value holds the font and the colours and makes the shared controls | accepted |
+| [0284](0284-faint-code-colours-are-made-stronger.md) | Code has the colours of InspiredGitHub and Monokai Extended, a few made stronger | accepted |

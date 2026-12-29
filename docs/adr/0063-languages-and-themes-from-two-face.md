@@ -9,7 +9,7 @@ Governs: crates/syntax
 
 syntect, which does the highlighting (ADR-0062), brings its own languages and colour themes. Its
 languages are a dated set that lacks TOML, TypeScript, Kotlin, Swift, Dockerfiles and more. Its
-themes lack Monokai, which the dark theme uses (ADR-0153).
+themes lack Monokai, which the dark theme uses (ADR-0284).
 
 The crate `two-face` packs the much larger set that the program `bat` maintains: over 200 languages
 and about 30 themes, in the form syntect reads.

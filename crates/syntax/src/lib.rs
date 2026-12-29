@@ -18,9 +18,9 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
-use syntect::highlighting::Theme;
+use syntect::highlighting::{Color, Theme};
 use syntect::parsing::SyntaxSet;
-use two_face::theme::{EmbeddedLazyThemeSet, EmbeddedThemeName};
+use two_face::theme::EmbeddedThemeName;
 
 /// The name of the language that means "no highlighting". It is syntect's own
 /// language for plain text, so a file for which [`detect`] returns it looks the
@@ -52,22 +52,48 @@ pub enum ThemeMode {
     Dark,
 }
 
-/// The themes that are built in (from two-face, about 30; ADR-0063). Loaded once.
-fn embedded_themes() -> &'static EmbeddedLazyThemeSet {
-    static SET: OnceLock<EmbeddedLazyThemeSet> = OnceLock::new();
-    SET.get_or_init(two_face::theme::extra)
-}
+/// The colours of InspiredGitHub that are too faint on selected text, each with the
+/// stronger one that takes its place (ADR-0284). They are written as `0xRRGGBBAA`.
+const LIGHT_STRONGER: &[(u32, u32)] = &[
+    (0x969896ff, 0x7e807eff),
+    (0x63a35cff, 0x558c4fff),
+    (0x62a35cff, 0x548c4fff),
+    (0x55a532ff, 0x4a8f2bff),
+    (0xed6a43ff, 0xe74616ff),
+];
 
-/// The syntect [`Theme`] for the code in the light or dark theme (#36, ADR-0153):
+/// The same for Monokai Extended: a white that is too transparent.
+const DARK_STRONGER: &[(u32, u32)] = &[(0xffffff33, 0xffffff5e)];
+
+/// The syntect [`Theme`] for the code in the light or dark theme (#36, ADR-0284):
 ///
 /// * [`ThemeMode::Light`]: **InspiredGitHub**, the colours of GitHub's light theme.
 /// * [`ThemeMode::Dark`]: **Monokai Extended**.
+///
+/// Both come from two-face (ADR-0063), and a few faint colours are made stronger. Each
+/// theme is made at the first call for it.
 pub fn highlight_theme(mode: ThemeMode) -> &'static Theme {
-    let name = match mode {
-        ThemeMode::Light => EmbeddedThemeName::InspiredGithub,
-        ThemeMode::Dark => EmbeddedThemeName::MonokaiExtended,
+    static LIGHT: OnceLock<Theme> = OnceLock::new();
+    static DARK: OnceLock<Theme> = OnceLock::new();
+    let (made, name, stronger) = match mode {
+        ThemeMode::Light => (&LIGHT, EmbeddedThemeName::InspiredGithub, LIGHT_STRONGER),
+        ThemeMode::Dark => (&DARK, EmbeddedThemeName::MonokaiExtended, DARK_STRONGER),
     };
-    embedded_themes().get(name)
+    made.get_or_init(|| {
+        let mut theme = two_face::theme::extra().get(name).clone();
+        for colour in theme
+            .scopes
+            .iter_mut()
+            .filter_map(|item| item.style.foreground.as_mut())
+        {
+            let hex = u32::from_be_bytes([colour.r, colour.g, colour.b, colour.a]);
+            if let Some(&(_, new)) = stronger.iter().find(|&&(old, _)| old == hex) {
+                let [r, g, b, a] = new.to_be_bytes();
+                *colour = Color { r, g, b, a };
+            }
+        }
+        theme
+    })
 }
 
 /// File extensions that the set does not have, each with the **name** of its
@@ -439,6 +465,46 @@ mod tests {
             (dbg.r, dbg.g, dbg.b),
             "the two themes must not share a background"
         );
+    }
+
+    #[test]
+    fn every_stronger_colour_takes_the_place_of_one_in_the_theme() {
+        // An update of the themes that changes one of these colours would otherwise
+        // leave its entry unused (#362).
+        for (mode, name, stronger) in [
+            (
+                ThemeMode::Light,
+                EmbeddedThemeName::InspiredGithub,
+                LIGHT_STRONGER,
+            ),
+            (
+                ThemeMode::Dark,
+                EmbeddedThemeName::MonokaiExtended,
+                DARK_STRONGER,
+            ),
+        ] {
+            let colours = |theme: &Theme| -> Vec<Option<u32>> {
+                let hex = |c: Color| u32::from_be_bytes([c.r, c.g, c.b, c.a]);
+                let items = theme.scopes.iter();
+                items.map(|item| item.style.foreground.map(hex)).collect()
+            };
+            let built_in = colours(two_face::theme::extra().get(name));
+            for (old, _) in stronger {
+                assert!(
+                    built_in.contains(&Some(*old)),
+                    "{mode:?}: {old:08x} is not used"
+                );
+            }
+            // All other colours stay, also white that is not see-through.
+            for (was, is) in built_in.into_iter().zip(colours(highlight_theme(mode))) {
+                let listed = stronger.iter().find(|&&(old, _)| Some(old) == was);
+                let expected = listed.map_or(was, |&(_, new)| Some(new));
+                assert!(
+                    is == expected,
+                    "{mode:?}: {was:08x?} became {is:08x?} and not {expected:08x?}"
+                );
+            }
+        }
     }
 
     #[test]

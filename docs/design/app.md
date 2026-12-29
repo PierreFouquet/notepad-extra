@@ -57,7 +57,8 @@ own. Everything is checked in both themes.
 
 - Text has a contrast of at least 4.5 to 1 against what is behind it, in both themes and in every
   state, including button text and selected text. Text of 22 px and up needs 3 to 1.
-- Highlighted code keeps the colours of its own theme. While it is selected it still needs 3 to 1.
+- Highlighted code has the colours of its own theme, with a few faint ones made stronger (ADR-0284).
+  While it is selected it still needs 3 to 1.
 - Colour is never the only sign. Whatever it says is also said by a word, a filled shape or a
   position.
 

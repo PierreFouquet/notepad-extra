@@ -1,7 +1,7 @@
 # Where each theme and language that is built in comes from, for the test in
 # `acknowledgements.rs`. A line is `source: name | name`. The source is a path in bat 0.27.0,
-# of which two-face takes its files; `themes/InspiredGitHub.tmtheme` and `themes/spacegray`
-# come from syntect. Before you add a name, look up the licence of its source.
+# from which two-face takes its files. `themes/InspiredGitHub.tmtheme`, `themes/spacegray` and
+# `syntect` come from syntect. Before you add a name, look up the licence of its source.
 syntaxes/01_Packages: ASP | ActionScript | AppleScript | Batch File | BibTeX | Bourne Again Shell (bash) | C | C++ | CSS | Clojure | D | DMD Output | Diff | Erlang | Git Attributes | Git Commit | Git Common | Git Config | Git Ignore | Git Link | Git Log | Git Mailmap | Git Rebase Todo | Go | Graphviz (DOT) | Groovy | HTML | HTML (ASP) | HTML (Erlang) | HTML (Rails) | HTML (Tcl) | Haskell | JSON | Java | Java Properties | Java Server Page (JSP) | JavaScript | JavaScript (Rails) | Javadoc | LaTeX | LaTeX Log | Lisp | Literate Haskell | Lua | MATLAB | Make Output | Makefile | Markdown | MultiMarkdown | NAnt Build File | OCaml | OCamllex | OCamlyacc | Objective-C | Objective-C++ | PHP | PHP Source | Pascal | Perl | Python | R | R Console | Rd (R Documentation) | Regular Expression | Regular Expressions (Javascript) | Regular Expressions (PHP) | Regular Expressions (Python) | Ruby | Ruby Haml | Ruby on Rails | SQL | SQL (Rails) | Scala | Shell-Unix-Generic | Tcl | TeX | Textile | XML | camlp4 | commands-builtin-shell-bash | reStructuredText
 syntaxes/01_Packages/C#/C#.sublime-syntax: C#
 syntaxes/01_Packages/Rust: Cargo Build Results | Rust

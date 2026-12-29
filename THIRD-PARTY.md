@@ -49,6 +49,27 @@ takes the notice of iced from the end of this file.
   when the copy can go.
 - **With the GPL:** both licences allow the code to be part of a GPL-3 program.
 
+### `crates/syntax/syntaxes/racket/`: the language Racket
+
+- **From:** [sublime-racket](https://github.com/follesoe/sublime-racket), the file
+  `resources/Racket.sublime-syntax` at
+  [`1abb984`](https://github.com/follesoe/sublime-racket/commit/1abb984c981d5accbfd99a65ff3b46b04329816b).
+- **Licence:** MIT, Copyright (c) 2026 Ilya Shchepetkov. The text is in the folder.
+- **Our changes:** none. [README.md](crates/syntax/syntaxes/racket/README.md) in the folder says how to
+  take a newer version.
+- **With the GPL:** MIT code may be part of a GPL program.
+
+### `crates/syntax/syntaxes/ssh/`: the languages of the SSH files
+
+- **From:** [sublimetext-sshconfig](https://github.com/robballou/sublimetext-sshconfig), the folder
+  `syntax` at
+  [`0632943`](https://github.com/robballou/sublimetext-sshconfig/commit/06329437990c475a896b9867ebeec86d6fef827a).
+- **Licence:** GPL-3.0, Copyright (C) 2014 Rob Ballou, (C) 2018 Michael Lyons. The text is in the folder.
+- **Our changes:** a script, `convert.py`, has written them so that syntect can read them.
+  [README.md](crates/syntax/syntaxes/ssh/README.md) in the folder lists what it changes.
+- **With the GPL:** it is the same licence, but the project says nothing about later versions. So the app
+  as a whole could only move to a later GPL without these files, or if their authors agree (ADR-0286).
+
 ## Font
 
 ### `crates/iced/fonts/dejavu-sans-mono/`: DejaVu Sans Mono

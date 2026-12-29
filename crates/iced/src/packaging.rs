@@ -143,7 +143,8 @@ fn every_package_describes_the_app_in_the_same_words() {
         .split('+')
         .find_map(|text| text.rsplit(' ').next()?.parse().ok())
         .expect("no number before a \"+\"");
-    let languages = notepad_syntax::syntax_set().syntaxes().len();
+    let groups = notepad_syntax::catalog().iter();
+    let languages: usize = groups.map(|group| group.languages.len()).sum();
     assert!(
         (claimed..claimed + 100).contains(&languages),
         "{claimed}+ languages, but there are {languages}"

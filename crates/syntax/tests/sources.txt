@@ -1,7 +1,11 @@
 # Where each theme and language that is built in comes from, for the test in
 # `acknowledgements.rs`. A line is `source: name | name`. The source is a path in bat 0.27.0,
 # from which two-face takes its files. `themes/InspiredGitHub.tmtheme`, `themes/spacegray` and
-# `syntect` come from syntect. Before you add a name, look up the licence of its source.
+# `syntect` come from syntect, and what starts with `crates/` is in this repository. Before you add
+# a name, look up the licence of its source.
+crates/syntax/build.rs: Left out
+crates/syntax/syntaxes/racket: Racket
+crates/syntax/syntaxes/ssh: Authorized Keys | Known Hosts | Private Encrypted Mail (PEM) Key | Public Key | SSH Common | SSH Config | SSH Crypto | SSHD Config
 syntaxes/01_Packages: ASP | ActionScript | AppleScript | Batch File | BibTeX | Bourne Again Shell (bash) | C | C++ | CSS | Clojure | D | DMD Output | Diff | Erlang | Git Attributes | Git Commit | Git Common | Git Config | Git Ignore | Git Link | Git Log | Git Mailmap | Git Rebase Todo | Go | Graphviz (DOT) | Groovy | HTML | HTML (ASP) | HTML (Erlang) | HTML (Rails) | HTML (Tcl) | Haskell | JSON | Java | Java Properties | Java Server Page (JSP) | JavaScript | JavaScript (Rails) | Javadoc | LaTeX | LaTeX Log | Lisp | Literate Haskell | Lua | MATLAB | Make Output | Makefile | Markdown | MultiMarkdown | NAnt Build File | OCaml | OCamllex | OCamlyacc | Objective-C | Objective-C++ | PHP | PHP Source | Pascal | Perl | Python | R | R Console | Rd (R Documentation) | Regular Expression | Regular Expressions (Javascript) | Regular Expressions (PHP) | Regular Expressions (Python) | Ruby | Ruby Haml | Ruby on Rails | SQL | SQL (Rails) | Scala | Shell-Unix-Generic | Tcl | TeX | Textile | XML | camlp4 | commands-builtin-shell-bash | reStructuredText
 syntaxes/01_Packages/C#/C#.sublime-syntax: C#
 syntaxes/01_Packages/Rust: Cargo Build Results | Rust
@@ -41,7 +45,6 @@ syntaxes/02_Extra/Group.sublime-syntax: group
 syntaxes/02_Extra/HTML_(Twig): HTML (Twig)
 syntaxes/02_Extra/INI: INI
 syntaxes/02_Extra/Idris2: Idris
-syntaxes/02_Extra/Jinja2: HTML (Jinja2) | Jinja2
 syntaxes/02_Extra/Jsonnet: jsonnet
 syntaxes/02_Extra/Julia: Julia
 syntaxes/02_Extra/Kotlin: Kotlin
@@ -63,7 +66,6 @@ syntaxes/02_Extra/Protobuf: Protocol Buffer | Protocol Buffer (TEXT)
 syntaxes/02_Extra/Puppet: Puppet
 syntaxes/02_Extra/PureScript: PureScript
 syntaxes/02_Extra/QML: QML
-syntaxes/02_Extra/Racket: Racket
 syntaxes/02_Extra/Rego.sublime-syntax: Rego
 syntaxes/02_Extra/Requirementstxt.sublime-syntax: Requirements.txt
 syntaxes/02_Extra/Resolv.sublime-syntax: resolv
@@ -93,7 +95,6 @@ syntaxes/02_Extra/gnuplot: gnuplot
 syntaxes/02_Extra/http-request-response: HTTP Request and Response
 syntaxes/02_Extra/log.sublime-syntax: log
 syntaxes/02_Extra/show-nonprintable.sublime-syntax: Highlight non-printables
-syntaxes/02_Extra/ssh-config: Authorized Keys | Known Hosts | Private Key | SSH Common | SSH Config | SSH Crypto | SSHD Config
 syntaxes/02_Extra/sublime-odin: Odin
 syntaxes/02_Extra/syslog.sublime-syntax: syslog
 syntaxes/02_Extra/typst-syntax-highlight: Typst | Typst Build Results | Typst Code

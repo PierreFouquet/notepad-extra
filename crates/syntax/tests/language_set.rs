@@ -1,0 +1,300 @@
+//! The set of languages that `build.rs` puts together (#659, ADR-0285), against the one
+//! of two-face, and what the files in `syntaxes/` do.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use notepad_syntax::{detect, syntax_set};
+use syntect::parsing::{ParseState, ScopeStack, ScopeStackOp, SyntaxSet};
+
+/// The languages of two-face that are not in the app (ADR-0286).
+const TAKEN_OUT: &[&str] = &[
+    "Authorized Keys",
+    "HTML (Jinja2)",
+    "Jinja2",
+    "Known Hosts",
+    "Private Key",
+    "Racket",
+    "SSH Common",
+    "SSH Config",
+    "SSH Crypto",
+    "SSHD Config",
+];
+
+/// The languages in `syntaxes/`, in the order of their files.
+const OURS: &[&str] = &[
+    "Racket",
+    "Authorized Keys",
+    "Known Hosts",
+    "Private Encrypted Mail (PEM) Key",
+    "Public Key",
+    "SSH Common",
+    "SSH Config",
+    "SSH Crypto",
+    "SSHD Config",
+];
+
+#[test]
+fn every_other_language_is_the_one_of_two_face() {
+    let theirs = two_face::syntax::extra_no_newlines().into_builder();
+    let ours = syntax_set().clone().into_builder();
+    let (theirs, ours) = (theirs.syntaxes(), ours.syntaxes());
+
+    // A reference from one language to another is its position in the set, and is compared
+    // here too. So this fails if a language is taken out without anything in its place.
+    let mut taken_out = Vec::new();
+    for (their, our) in theirs.iter().zip(ours) {
+        if TAKEN_OUT.contains(&their.name.as_str()) {
+            taken_out.push(their.name.as_str());
+            assert_eq!((our.name.as_str(), our.hidden), ("Left out", true));
+            assert!(our.file_extensions.is_empty());
+            let mut contexts = our.contexts.values();
+            let patterns = contexts.find(|context| context.patterns.len() > 1);
+            assert!(patterns.is_none(), "{} is not empty", their.name);
+        } else {
+            // No `assert_eq!`: it would print whole languages.
+            assert!(their == our, "{} differs from {}", our.name, their.name);
+        }
+    }
+    taken_out.sort_unstable();
+    assert_eq!(taken_out, TAKEN_OUT);
+
+    let added = &ours[theirs.len()..];
+    let added: Vec<&str> = added.iter().map(|syntax| syntax.name.as_str()).collect();
+    assert_eq!(added, OURS);
+}
+
+#[test]
+fn every_reference_between_the_languages_leads_somewhere() {
+    assert_eq!(syntax_set().find_unlinked_contexts(), Default::default());
+}
+
+/// Two languages with one name could not be told apart in the list.
+#[test]
+fn no_two_languages_have_the_same_name() {
+    let set = syntax_set().syntaxes().iter().map(|s| s.name.as_str());
+    let mut names: Vec<&str> = set.filter(|name| *name != "Left out").collect();
+    names.sort_unstable();
+    let all = names.len();
+    names.dedup();
+    assert_eq!(names.len(), all);
+}
+
+/// Its files had no licence, so nothing of them may be in the app (ADR-0286).
+#[test]
+fn no_language_holds_anything_of_jinja() {
+    let set = syntax_set().clone().into_builder();
+    for syntax in set.syntaxes() {
+        let text = format!("{syntax:?}").to_lowercase();
+        assert!(!text.contains("jinja"), "{}", syntax.name);
+    }
+}
+
+#[test]
+fn the_files_get_the_languages_from_our_folder() {
+    let key = "Private Encrypted Mail (PEM) Key";
+    for (file, language) in [
+        ("a.rkt", "Racket"),
+        ("a.rktl", "Racket"),
+        ("a.rktd", "Racket"),
+        ("ssh_config", "SSH Config"),
+        ("sshd_config", "SSHD Config"),
+        ("known_hosts", "Known Hosts"),
+        ("known_hosts.old", "Known Hosts"),
+        ("authorized_keys", "Authorized Keys"),
+        ("authorized_keys2", "Authorized Keys"),
+        ("id_ed25519.pub", "Public Key"),
+        ("key.pem", key),
+    ] {
+        assert_eq!(detect(file), language, "{file}");
+    }
+}
+
+/// The scopes of each piece of `text`, with the pieces. `line_end` is what each line is
+/// handed over with.
+fn scopes(set: &SyntaxSet, language: &str, text: &str, line_end: &str) -> Vec<(String, String)> {
+    // The last one with this name is ours. The one of two-face, if it is there, comes first.
+    let mut syntaxes = set.syntaxes().iter().rev();
+    let syntax = syntaxes.find(|syntax| syntax.name == language).unwrap();
+    let mut state = ParseState::new(syntax);
+    let mut stack = ScopeStack::new();
+    let mut found = Vec::new();
+    for line in text.lines() {
+        let whole = format!("{line}{line_end}");
+        let changes = state.parse_line(&whole, set).expect("a line that parses");
+        let mut start = 0;
+        for (end, change) in changes.iter().chain([&(line.len(), ScopeStackOp::Noop)]) {
+            let end = (*end).min(line.len());
+            if start < end {
+                found.push((line[start..end].to_owned(), stack.to_string()));
+            }
+            start = end;
+            stack.apply(change).expect("scopes that fit together");
+        }
+    }
+    found
+}
+
+/// Whether `piece` has a scope that begins with `scope`.
+fn has(found: &[(String, String)], piece: &str, scope: &str) -> bool {
+    let mut pieces = found.iter().filter(|(text, _)| text.trim() == piece);
+    pieces.any(|(_, scopes)| scopes.split(' ').any(|one| one.starts_with(scope)))
+}
+
+/// syntect leaves out a part of a pattern without an error if its number is written as text
+/// (`syntaxes/ssh/convert.py`). `#` and `Port` get their scopes from such numbers.
+#[test]
+fn the_numbered_parts_of_a_pattern_have_their_colours() {
+    let found = scopes(syntax_set(), "SSHD Config", "#Port 22", "");
+    let comment = has(&found, "#", "punctuation.definition.comment");
+    assert!(comment, "{found:?}");
+    assert!(has(&found, "Port", "meta.keyword.comment"), "{found:?}");
+}
+
+/// Texts in our languages, with something of each kind that can end with its line.
+const SAMPLES: &[(&str, &str)] = &[
+    (
+        "SSH Config",
+        "Include config.d/*
+Host work *.example.org !old
+  HostName 10.0.0.1
+  Port 2222
+  IdentityFile ~/.ssh/id_ed25519
+  Ciphers aes256-ctr,aes128-ctr
+  ProxyJump me@jump:22
+  ProxyCommand nc %h %p
+  ServerAliveInterval 1m
+# A comment
+
+Match host work exec \"test -f x\"
+  ForwardAgent no
+",
+    ),
+    (
+        "SSHD Config",
+        "Port 22
+HostKey /etc/ssh/ssh_host_ed25519_key
+PermitRootLogin no
+LoginGraceTime 2m
+KexAlgorithms curve25519-sha256
+Subsystem sftp /usr/lib/openssh/sftp-server
+
+#Banner none
+Match User backup,!root
+  ChrootDirectory /srv/%u
+  ForceCommand internal-sftp
+",
+    ),
+    (
+        "Known Hosts",
+        "# A comment
+
+# Another one after an empty line
+example.org,10.0.0.1 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7W me@home
+@revoked *.example.org ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB
+
+[example.org]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7W
+",
+    ),
+    (
+        "Authorized Keys",
+        "# A comment
+
+command=\"/bin/ls -l\",no-pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7W me@home
+from=\"10.0.0.0/8\" ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7W
+",
+    ),
+    (
+        "Public Key",
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7W me@home
+
+ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB
+",
+    ),
+    (
+        "Private Encrypted Mail (PEM) Key",
+        "-----BEGIN CERTIFICATE-----
+MIIBIjANBgkqhkiG9w0B
+-----END CERTIFICATE-----
+
+A text between two keys
+---- BEGIN SSH2 PUBLIC KEY ----
+Comment: \"a key\"
+x-note: one line that \\
+goes on in the next
+
+AAAAB3NzaC1yc2EAAAAD
+---- END SSH2 PUBLIC KEY ----
+",
+    ),
+    (
+        "Racket",
+        "#lang racket
+; A comment
+(define (add a [b 1]) ; another one
+  #| two
+     lines |#
+  (+ a b))
+
+(define text \"one
+two\")
+(displayln '(a . #t))
+",
+    ),
+];
+
+/// The projects write their files for lines that end in `\n`, but the editor hands over
+/// each line without it. What ends at that `\n` must not go on in the next line.
+#[test]
+fn every_line_has_the_colours_it_has_with_a_line_end() {
+    let mut with_line_ends = two_face::syntax::extra_newlines().into_builder();
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("syntaxes");
+    for project in ["racket", "ssh"] {
+        with_line_ends
+            .add_from_folder(folder.join(project), true)
+            .expect("the files in our folder");
+    }
+    let with_line_ends = with_line_ends.build();
+    for (language, text) in SAMPLES {
+        let expected = scopes(&with_line_ends, language, text, "\n");
+        let found = scopes(syntax_set(), language, text, "");
+        // Pieces can be cut in different places where the scopes are the same.
+        assert_eq!(joined(&found), joined(&expected), "{language}");
+    }
+    let sampled = SAMPLES.iter().map(|(language, _)| *language);
+    let helpers = ["SSH Common", "SSH Crypto"];
+    assert_eq!(
+        sampled.chain(helpers).collect::<BTreeSet<_>>(),
+        BTreeSet::from_iter(OURS.iter().copied()),
+        "each of our languages has a sample"
+    );
+}
+
+/// Neighbours with the same scopes as one piece.
+fn joined(found: &[(String, String)]) -> Vec<(String, &str)> {
+    let mut pieces: Vec<(String, &str)> = Vec::new();
+    for (text, scopes) in found {
+        match pieces.last_mut() {
+            Some((last, same)) if same == scopes => last.push_str(text),
+            _ => pieces.push((text.clone(), scopes)),
+        }
+    }
+    pieces
+}
+
+/// The project ends such a text with `pop: 2`, which syntect reads as `pop: 1`.
+#[test]
+fn a_quote_that_is_not_closed_ends_with_its_line() {
+    for (language, text) in [
+        ("SSHD Config", "Banner \"/etc/issue\nPort 22"),
+        ("SSH Config", "IdentityFile \"~/.ssh/id\nPort 22"),
+    ] {
+        let found = scopes(syntax_set(), language, text, "");
+        assert!(has(&found, "Port", "keyword"), "{language}: {found:?}");
+        let quoted = found
+            .iter()
+            .any(|(_, scopes)| scopes.contains("string.quoted"));
+        assert!(quoted, "{language}: {found:?}");
+    }
+}

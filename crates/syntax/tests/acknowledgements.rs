@@ -1,4 +1,4 @@
-//! The notices of the syntax definitions and themes that two-face brings (#204). Those
+//! The notices of the syntax definitions and themes that are built in (#204). Those
 //! that two-face lists are only to be had from Rust, so a test here keeps the file that
 //! `scripts/license-audit.sh` puts into the licence texts. It does not list all, so
 //! another test holds what is built in against `sources.txt` (#650).
@@ -71,19 +71,18 @@ const NO_NOTICE: &[&str] = &[
     "themes/github-sublime-theme",
     // Made in code by syntect, whose licence is with those of the crates.
     "syntect",
+    // The empty language, which is our own.
+    "crates/syntax/build.rs",
 ];
 
-/// Sources for which we found no licence. What to do about them is open (#652). Add
-/// nothing here without asking the maintainer.
+/// Sources for which we found no licence. The maintainer has decided to keep them
+/// (ADR-0286). Add nothing here without asking the maintainer.
 const NO_LICENCE_FOUND: &[&str] = &[
     "syntaxes/02_Extra/Fortran",
     "syntaxes/02_Extra/INI",
-    "syntaxes/02_Extra/Jinja2",
     "syntaxes/02_Extra/LESS",
-    "syntaxes/02_Extra/Racket",
     "syntaxes/02_Extra/TodoTxt",
     "syntaxes/02_Extra/Verilog",
-    "syntaxes/02_Extra/ssh-config",
 ];
 
 /// Every theme and language that is built in has a source in `sources.txt`, and the
@@ -92,7 +91,7 @@ const NO_LICENCE_FOUND: &[&str] = &[
 #[test]
 fn every_built_in_theme_and_language_has_a_known_licence() {
     let themes: syntect::highlighting::ThemeSet = two_face::theme::extra().into();
-    let syntaxes = two_face::syntax::extra_no_newlines();
+    let syntaxes = notepad_syntax::syntax_set();
     let built_in: BTreeSet<(bool, &str)> = themes
         .themes
         .keys()

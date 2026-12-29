@@ -18,7 +18,7 @@ and the shell use.
 
 ## Consequences
 
-- A language is added in one place.
+- A language is added in one crate. Outside it, only its licence has to be named.
 - A language that is detected or picked can always be highlighted.
 - The set lacks a few file extensions, such as `.jsonc` and `.mjs`. A short list maps each to a
   language of the set. It is asked last, so it only fills gaps and never overrules the set.

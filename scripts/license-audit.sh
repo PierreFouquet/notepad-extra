@@ -9,8 +9,9 @@
 # only of licences in the ALLOWED list below. One that comes *only* under a copyleft
 # licence fails, until a person decides about it: ADR-0097.
 #
-# The code and the font that we have copied into this repository (iced's `text_editor`,
-# DejaVu Sans Mono) are not dependencies. They are in THIRD-PARTY.md (#77).
+# The code, the languages and the font that we have copied into this repository (iced's
+# `text_editor`, Racket and the SSH files, DejaVu Sans Mono) are not dependencies. They are in
+# THIRD-PARTY.md (#77).
 #
 # It also writes the licence texts of everything that is built into the app (#204), for
 # Linux, Windows and macOS. Every package carries that file.
@@ -261,6 +262,9 @@ their notices and licence texts. Where one of them offers a choice of licences, 
 Extra takes a permissive one. The texts of the other choices are here too where a crate
 ships them.
 
+The languages of the SSH files are under version 3 of the GPL and no later one, so the app
+as a whole is too. The text of the GPL is near the end of this file.
+
 This file is for Linux, Windows and macOS, so parts of it are not in every build. It goes
 by whole crates, and the app does not use every part of each, for example most of the
 Wayland protocols.
@@ -292,6 +296,10 @@ EOF
   cat packaging/licences/syntaxes-and-themes.txt || exit
   printf '\n================================================================================\n'
   cat packaging/licences/syntaxes-and-themes-by-hand.txt || exit
+  # The portable `.exe` carries no other copy of it, and the SSH languages have to come with one.
+  printf '\n================================================================================\n'
+  printf 'For:\n  Notepad Extra itself\n  crates/syntax/syntaxes/ssh\n\n'
+  cat LICENSE || exit
   printf '\n================================================================================\n'
   cat "$runtime" || exit
 )
@@ -438,8 +446,9 @@ Gentoo #13) and for the plan for dependencies (#17). Make this file again with
 - **Listed for:** \`$TARGET\`, which the Linux distributions build for. Crates that only
   Windows or macOS use are left out.
 - **External crates:** $total. Our own three crates are not counted; they are GPL-3.0-or-later.
-- **Copied code and a font** (our copy of iced's \`text_editor\`, DejaVu Sans Mono) are not
-  crates. See [THIRD-PARTY.md](../THIRD-PARTY.md) (#77).
+- **Copied code, languages and a font** (our copy of iced's \`text_editor\`, MIT; the language Racket,
+  MIT; the languages of the SSH files, GPL-3.0; DejaVu Sans Mono) are not crates. See
+  [THIRD-PARTY.md](../THIRD-PARTY.md) (#77).
 - **The dependency lists for each distribution** (Gentoo \`CRATES=\`, RPM \`Provides:\` for
   built-in crates) are in [deps/](deps/). \`scripts/packaging-deps.sh\` makes them.
 

@@ -9,8 +9,9 @@ Gentoo #13) and for the plan for dependencies (#17). Make this file again with
 - **Listed for:** `x86_64-unknown-linux-gnu`, which the Linux distributions build for. Crates that only
   Windows or macOS use are left out.
 - **External crates:** 246. Our own three crates are not counted; they are GPL-3.0-or-later.
-- **Copied code and a font** (our copy of iced's `text_editor`, DejaVu Sans Mono) are not
-  crates. See [THIRD-PARTY.md](../THIRD-PARTY.md) (#77).
+- **Copied code, languages and a font** (our copy of iced's `text_editor`, MIT; the language Racket,
+  MIT; the languages of the SSH files, GPL-3.0; DejaVu Sans Mono) are not crates. See
+  [THIRD-PARTY.md](../THIRD-PARTY.md) (#77).
 - **The dependency lists for each distribution** (Gentoo `CRATES=`, RPM `Provides:` for
   built-in crates) are in [deps/](deps/). `scripts/packaging-deps.sh` makes them.
 

@@ -49,7 +49,7 @@ Which code from others the project uses, under which conditions, and how that is
   (ADR-0276).
 - The check fails for a font in a crate that the script does not know, and for a release of the
   AppImage's runtime whose texts are not there. It does not notice new texts in a new Rust.
-- `THIRD-PARTY.md` lists code and fonts that are copied into this repository, with where they come
+- `THIRD-PARTY.md` lists code, languages and fonts that are copied into this repository, with where they come
   from, their licence and what was changed.
 
 ### Copies and patches

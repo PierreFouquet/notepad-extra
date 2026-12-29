@@ -19,7 +19,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   crashing](starting-and-crashing.md).
 - Every readable file opens, whatever is in it; see [encodings](encodings.md).
 - A very large file asks first; see [large files](large-files.md).
-- The language is chosen from the file name (ADR-0064).
+- The language is chosen from the file name (ADR-0064), and for a few SSH files from the folder too
+  (ADR-0288); see [highlighting](highlighting.md).
 - A file that is missing, cannot be read or is a folder opens no tab.
 - Closing the file picker without a choice changes nothing.
 
@@ -28,7 +29,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 - `Save`, or Ctrl+S, writes the active tab to its file, even when nothing was changed.
 - An `Untitled` tab has no file, so `Save` shows the system's file picker first.
 - `Save As`, or Ctrl+Shift+S, always shows the file picker. Afterwards the tab belongs to the new
-  file: its name, and the language that goes with the name.
+  file: its name, and the language that goes with its name and folder.
 - A language that was chosen by hand stays (ADR-0065).
 - Closing the file picker without a choice changes nothing, and the tab stays unsaved.
 - Folders in the chosen path that do not exist are created.
@@ -152,6 +153,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 
 ### Known problems
 
+- #664: on Linux with Wayland, dropping files on the window does nothing.
 - #357: in an `LF` file, a lone carriage return that ends up right before a line break is saved as a
   Windows line ending, for example when it is pasted at the end of a line.
 - #370: a line ending of the classic Mac OS that is cut or copied and pasted again becomes a `\n`.

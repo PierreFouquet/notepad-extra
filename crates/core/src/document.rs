@@ -43,7 +43,7 @@ pub struct Document {
     content: String,
     /// The line ending of the file, which a save puts back.
     pub eol: EndOfLine,
-    /// The language found from the file name (#32), or
+    /// The language that [`notepad_syntax::detect`] finds from the path (#32), or
     /// [`notepad_syntax::PLAIN_TEXT`] for a new document or an unknown name. Worked
     /// out again on every load and save. A language chosen by hand comes first.
     pub detected_lang: &'static str,
@@ -278,7 +278,7 @@ impl Document {
     }
 
     /// The language in use: the one chosen by hand, or else the one found from the
-    /// file name. The status bar shows it, and the shell colours the text with it
+    /// path. The status bar shows it, and the shell colours the text with it
     /// (#32).
     pub fn language(&self) -> &'static str {
         self.manual_lang.unwrap_or(self.detected_lang)

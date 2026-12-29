@@ -33,7 +33,8 @@ the libraries in the app, and leads to the project's pages.
 
 - `Third-party licenses` closes the panel and opens the licence texts of the libraries in the app, in
   a tab named `THIRD-PARTY-LICENSES.txt` (ADR-0277). The text is that of the file of the same name in
-  the packages (ADR-0276), and it is built into the program, so no file and no network is needed.
+  the packages (ADR-0276), and it is built into the program, so no file and no network is needed. The
+  GPL, which the app itself is under, is near its end (ADR-0286).
 - The tab is like that of a file that has just been opened: it has no unsaved changes, and it takes
   the place of an untouched `Untitled` tab. It has no file, so `Save` asks where to.
 - If the tab is there already, the button goes to it, with whatever has been typed into it. Once it
@@ -54,7 +55,6 @@ the libraries in the app, and leads to the project's pages.
 
 - Looking for a newer version.
 - Naming the authors.
-- Showing the app's own licence without a browser.
 - Opening links that are in a document.
 
 ## Acceptance

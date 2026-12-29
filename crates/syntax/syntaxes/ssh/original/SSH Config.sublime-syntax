@@ -1,0 +1,473 @@
+%YAML 1.2
+---
+# https://www.sublimetext.com/docs/syntax.html
+# https://man7.org/linux/man-pages/man5/ssh_config.5.html
+# https://man.openbsd.org/ssh_config.5
+name: SSH Config
+scope: source.ssh_config
+version: 2
+extends: SSH Crypto.sublime-syntax
+
+file_extensions:
+  - ssh_config
+
+contexts:
+  main:
+    - include: comments
+    - include: host-block
+    - include: match
+    - include: naked-block
+
+  naked-block:
+    - match: (?=^\s*\S)
+      push:
+        - meta_scope: meta.block.naked.ssh_config
+        - include: pop-before-next-host
+        - include: comments
+        - include: parameters
+
+###[ OVERRIDES ]###############################################################
+
+  tokens:
+    - match: '%%'
+      scope: constant.character.escape.ssh_config
+    - match: '{{tokens_standard}}'
+      scope: constant.other.placeholder.ssh_config
+
+  environment-variables:
+    # https://man7.org/linux/man-pages/man5/ssh_config.5.html#ENVIRONMENT_VARIABLES
+    - include: scope:source.shell#parameter-expansions
+
+###[ HOST ]####################################################################
+
+  host-block:
+    - match: ^\s*((?i:Host))\b
+      captures:
+        1: meta.mapping.key.ssh_config keyword.declaration.host-alias.ssh_config
+      set: host-aliases
+
+  host-aliases:
+    - meta_scope: meta.block.host.ssh_config
+    - meta_content_scope: meta.mapping.value.host-aliases.ssh_config
+    - match: \n
+      scope: meta.mapping.value.host-aliases.ssh_config
+      set: host-body
+    - include: host-patterns
+
+  host-body:
+    - meta_content_scope: meta.block.host.ssh_config
+    - include: pop-before-next-host
+    - include: comments
+    - include: parameters
+
+###[ MATCH ]###################################################################
+
+  match:
+    - match: ^\s*((?i:Match))\b
+      captures:
+        1: keyword.control.conditional.ssh_config
+      set: match-conditions
+
+  match-conditions:
+    - meta_scope: meta.block.match.ssh_config
+    - meta_content_scope: meta.statement.conditional.ssh_config
+
+    - match: \n
+      set: match-body
+
+    - include: operator-exclamation
+    # Match predicates with no arguments
+    - include: match-all
+    - match: '\b(?xi: canonical | final )\b'
+      scope: keyword.other.ssh_config
+
+    # Match predicates with shell
+    # quoted shell
+    - match: '\b((?xi: exec ))\b\s*(\")'
+      captures:
+        1: keyword.other.ssh_config
+        2: string.quoted.double.ssh_config
+           punctuation.definition.string.begin.ssh_config
+      escape: (?<!\\)\"(?=\s*(?:#.*)?)
+      escape_captures:
+        0: meta.block.match.ssh_config
+           meta.statement.conditional.ssh_config
+           string.quoted.double.ssh_config
+           punctuation.definition.string.end.ssh_config
+      embed_scope: string.quoted.double.ssh_config
+      embed: scope:source.shell.embedded.ssh
+    # unquoted shell
+    - match: '\b((?xi: exec ))\b[ \t]+'
+      captures:
+        1: keyword.other.ssh_config
+      embed: scope:source.shell.embedded.ssh
+      escape: '(?=\s*(?:{{match_parameters}}|$))'
+
+    # Match predicates with host arguments
+    - match: '\b(?xi: (?:original)? host )\b'
+      scope: keyword.other.ssh_config
+      push:
+        - include: pop-before-match-parameter
+        - include: punctuation-comma-sequence
+        - include: host-patterns
+
+    # Match predicates with generic string arguments
+    - match: '\b(?xi: (?:local)? user | tagged | version | command | sessiontype )\b'
+      scope: keyword.other.ssh_config
+      push:
+        - include: pop-before-match-parameter
+        - include: string-patterns
+
+    # Match predicates with CIDR arguments
+    - match: '\b(?xi: localnetwork )\b'
+      scope: keyword.other.ssh_config
+      push:
+        - include: pop-before-match-parameter
+        - include: punctuation-comma-sequence
+        - include: ip-addresses-with-cidr
+
+  match-body:
+    - meta_content_scope: meta.block.match.ssh_config
+    - include: pop-before-next-host
+    - include: comments
+    - include: parameters
+
+###[ PARAMETERS ]##############################################################
+
+  parameters:
+    - include: parameter-hostname
+    - include: parameter-localcommand
+    - include: parameter-proxycommand
+    - include: parameter-proxyjump
+    - include: parameter-knownhostscommand
+    - include: parameter-remotecommand
+    - include: parameter-crypto
+    - include: parameter-with-boolean-values
+    - include: parameter-with-boolean-values-plus-ask
+    - include: parameter-generic
+
+  parameter-hostname:
+    - match: ^\s*((?i:HostName))\b\s*(=)?
+      captures:
+        1: meta.mapping.key.ssh_config keyword.declaration.host.ssh_config
+        2: keyword.operator.assignment.ssh_config
+      push:
+        - meta_content_scope: meta.mapping.value.ssh_config meta.string.host.ssh_config
+        - include: pop-nl
+        - include: ip-addresses
+        - match: (?=\S+)
+          push:
+            - meta_content_scope: string.unquoted.hostname.ssh_config
+            - include: pop-before-nl
+            - include: punctuation-dot-sequence
+            - match: '{{tokens_hostname}}'
+              scope: constant.character.escape.ssh_config
+            - match: '\s+(\S+)'
+              captures:
+                1: invalid.illegal.ssh_config
+
+  parameter-crypto:
+    - match: |-
+        (?xi:
+          ^\s*
+          ( CASignatureAlgorithms | Ciphers | HostbasedAcceptedAlgorithms
+          | HostbasedKeyTypes | HostKeyAlgorithms | KexAlgorithms | MACs
+          | PubkeyAcceptedAlgorithms | PubkeyAcceptedKeyTypes
+          )
+          \b[ \t]*(=)?
+        )
+      captures:
+        1: meta.mapping.key.ssh_config keyword.other.ssh_config
+        2: keyword.operator.assignment.ssh_config
+      with_prototype:
+        - include: ssh-key-types
+        - include: ssh-ciphers
+        - include: ssh-kex-algorithms
+        - include: ssh-mac-algorithms
+        - include: crypto-list-operators
+        - include: punctuation-comma-sequence
+      push: possibly-quoted-value
+
+  parameter-proxyjump:
+    - match: ^\s*((?i:ProxyJump))\b\s*(=)?
+      captures:
+        1: meta.mapping.key.ssh_config keyword.other.ssh_config
+        2: keyword.operator.assignment.ssh_config
+      push:
+        - meta_content_scope: meta.mapping.value.ssh_config
+        - include: pop-nl
+        - include: none-command-values
+        - match: '"'
+          scope: string.quoted.double.ssh_config
+                 punctuation.definition.string.begin.ssh_config
+          escape: '(")|(?=\n|$)'
+          escape_captures:
+            1: meta.mapping.value.ssh_config
+               string.quoted.double.ssh_config
+               punctuation.definition.string.end.ssh_config
+          embed_scope: string.quoted.double.ssh_config
+          embed: proxyjump-values
+        - match: (?=\S)
+          escape: (?=\n|$)
+          embed: proxyjump-values
+
+  proxyjump-values:
+    - include: ip-addresses
+    - include: punctuation-comma-sequence
+
+    # user
+    - match: (?=[\w%]+@)
+      push:
+        - meta_content_scope: meta.string.user.ssh_config string.unquoted.ssh_config
+        - match: '%%'
+          scope: constant.character.escape.ssh_config
+        - match: '{{tokens_proxycommand}}'
+          scope: constant.other.placeholder.ssh_config
+        - match: '@'
+          scope: punctuation.separator.ssh_config
+          pop: 1
+
+    # port
+    - match: ':(?={{zero_to_65535}}(?![\w:]))'
+      scope: punctuation.separator.ssh_config
+      push:
+        - match: (?=\D)
+          pop: 1
+        - include: port-numbers
+
+    # host or host nickname
+    - match: (?=\S+)
+      push:
+        - meta_content_scope: string.unquoted.hostname.ssh_config
+        - match: (?=[\s,:"])
+          pop: 1
+        - include: punctuation-dot-sequence
+        - match: '%%'
+          scope: constant.character.escape.ssh_config
+        - match: '{{tokens_proxycommand}}'
+          scope: constant.other.placeholder.ssh_config
+
+  parameter-proxycommand:
+    - match: ^\s*((?i:ProxyCommand))\b\s*(=)?
+      captures:
+        1: meta.mapping.key.ssh_config keyword.other.ssh_config
+        2: keyword.operator.assignment.ssh_config
+      push:
+        - meta_content_scope: meta.mapping.value.ssh_config
+        - include: pop-nl
+        - include: none-command-values
+        - match: '"'
+          scope: string.quoted.double.ssh_config
+                 punctuation.definition.string.begin.ssh_config
+          escape: '(")|(?=\n|$)'
+          escape_captures:
+            1: meta.mapping.value.ssh_config
+               string.quoted.double.ssh_config
+               punctuation.definition.string.end.ssh_config
+          embed_scope: string.quoted.double.ssh_config
+                       source.shell.embedded.ssh.proxycommand
+          embed: scope:source.shell.embedded.ssh.proxycommand
+        - match: (?=\S)
+          escape: (?=\n|$)
+          embed: scope:source.shell.embedded.ssh.proxycommand
+
+  parameter-localcommand:
+    - match: ^\s*((?i:LocalCommand))\b\s*(=)?
+      captures:
+        1: meta.mapping.key.ssh_config keyword.other.ssh_config
+        2: keyword.operator.assignment.ssh_config
+      push:
+        - meta_content_scope: meta.mapping.value.ssh_config
+        - include: pop-nl
+        - include: none-command-values
+        - match: '"'
+          scope: string.quoted.double.ssh_config
+                 punctuation.definition.string.begin.ssh_config
+          escape: '(")|(?=$)'
+          escape_captures:
+            1: meta.mapping.value.ssh_config
+               string.quoted.double.ssh_config
+               punctuation.definition.string.end.ssh_config
+          embed_scope: string.quoted.double.ssh_config
+                       source.shell.embedded.ssh.localcommand
+          embed: scope:source.shell.embedded.ssh.localcommand
+        - match: (?=\S)
+          escape: (?=$)
+          embed: scope:source.shell.embedded.ssh.localcommand
+
+  parameter-knownhostscommand:
+    - match: ^\s*((?i:KnownHostsCommand))\b\s*(=)?
+      captures:
+        1: meta.mapping.key.ssh_config keyword.other.ssh_config
+        2: keyword.operator.assignment.ssh_config
+      push:
+        - meta_content_scope: meta.mapping.value.ssh_config
+        - include: pop-nl
+        - include: none-command-values
+        - match: '"'
+          scope: string.quoted.double.ssh_config
+                 punctuation.definition.string.begin.ssh_config
+          escape: '(")|(?=$)'
+          escape_captures:
+            1: meta.mapping.value.ssh_config
+               string.quoted.double.ssh_config
+               punctuation.definition.string.end.ssh_config
+          embed_scope: string.quoted.double.ssh_config
+                       source.shell.embedded.ssh.knownhostscommand
+          embed: scope:source.shell.embedded.ssh.knownhostscommand
+        - match: (?=\S)
+          escape: (?=$)
+          embed: scope:source.shell.embedded.ssh.knownhostscommand
+
+  parameter-remotecommand:
+    - match: ^\s*((?i:RemoteCommand))\b\s*(=)?
+      captures:
+        1: meta.mapping.key.ssh_config keyword.other.ssh_config
+        2: keyword.operator.assignment.ssh_config
+      push:
+        - meta_content_scope: meta.mapping.value.ssh_config
+        - include: pop-nl
+        - include: none-command-values
+        - match: '"'
+          scope: string.quoted.double.ssh_config
+                 punctuation.definition.string.begin.ssh_config
+          escape: '(")|(?=$)'
+          escape_captures:
+            1: meta.mapping.value.ssh_config
+               string.quoted.double.ssh_config
+               punctuation.definition.string.end.ssh_config
+          embed_scope: string.quoted.double.ssh_config
+                       source.shell.embedded.ssh
+          embed: scope:source.shell.embedded.ssh
+        - match: (?=\S)
+          escape: (?=$)
+          embed: scope:source.shell.embedded.ssh
+
+  parameter-with-boolean-values:
+    - match: |-
+        (?xi:
+          ^\s*
+          ((?: Pubkey | HostBased | Password | ChallengeResponse
+            | KbdInteractive | (?:Rhosts)? RSA
+            ) Authentication # Auth
+          | ForwardX11(?:Trusted)? | ClearAllForwardings
+          | ExitOnForwardFailure # Fwds
+          | BatchMode | CanonicalizeFallbackLocal | CheckHostIP | Compression
+          | EnableEscapeCommandLine | EnableSSHKeySign
+          | ForkAfterAuthentication | GatewayPorts | HashKnownHosts
+          | IdentitiesOnly | NoHostAuthenticationForLocalhost
+          | PermitLocalCommand | ProxyUseFdpass | RefuseConnection | StdinNull
+          | StreamLocalBindUnlink | TCPKeepAlive
+          | UseKeychain | UsePrivilegedPort | VisualHostKey
+          | GSSAPI (?:
+              Authentication | KeyExchange | DelegateCredentials
+              | RenewalForcesRekey | TrustDNS ) # GSSAPI
+          )
+          \b[ \t]*(=)?
+        )
+      captures:
+        1: meta.mapping.key.ssh_config keyword.other.ssh_config
+        2: keyword.operator.assignment.ssh_config
+      with_prototype:
+        - include: boolean-with-typing
+        - match: '[^"\s]+'
+          scope: invalid.illegal.sshd_config
+      push: possibly-quoted-value
+
+  parameter-with-boolean-values-plus-ask:
+    - match: |-
+        (?xi:
+          ^\s*
+          ( UpdateHostKeys | VerifyHostKeyDNS )
+          \b[ \t]*(=)?
+        )
+      captures:
+        1: meta.mapping.key.ssh_config keyword.other.ssh_config
+        2: keyword.operator.assignment.ssh_config
+      with_prototype:
+        - include: boolean-with-typing
+        - include: ask
+        # Consume "ask" while typing as well, but unscoped
+        - match: \bas?\b
+        - match: '[^"\s]+'
+          scope: invalid.illegal.sshd_config
+      push: possibly-quoted-value
+
+  parameter-generic:
+    # the `1` is for "X11"
+    - match: ^\s*([a-zA-Z1]+)\b[ \t]*(=)?
+      captures:
+        1: meta.mapping.key.ssh_config keyword.other.ssh_config
+        2: keyword.operator.assignment.ssh_config
+      with_prototype:
+        - include: generic-parameter-values
+      push: possibly-quoted-value
+
+  ask:
+  - match: \bask\b
+    scope: constant.language.ssh_config
+
+  generic-parameter-values:
+    - include: environment-variables
+    - include: none
+    - include: boolean
+    - include: any
+    - include: ask
+    - match: \bauto(?:ask)?\b
+      scope: constant.language.ssh_config
+    - include: tokens
+    - include: wildcards
+    - include: operator-exclamation
+    - include: punctuation-comma-sequence
+    - include: ipv6-square-bracket
+    - include: ip-addresses-with-cidr
+    - include: time-values
+    - include: bytes-values
+    - include: log-level
+    - include: paths
+    - match: \b\d+(?=[\s,"])
+      scope: meta.number.integer.ssh_config
+             constant.numeric.value.ssh_config
+
+###[ PROTOTYPE ]###############################################################
+
+  pop-before-match-parameter:
+    - include: pop-before-nl
+    - match: '(?=\s*{{match_parameters}})'
+      pop: 1
+
+  pop-before-next-host:
+    - match: '(?=^\s*(?xi: Host | Match )\b)'
+      pop: 1
+
+  host-pattern:
+    - meta_content_scope: entity.name.label.host-alias.ssh_config
+    - include: punctuation-dot-sequence
+    - include: wildcards
+    - match: (?=\s|,)
+      pop: 1
+
+  host-patterns:
+    # https://man7.org/linux/man-pages/man5/ssh_config.5.html#PATTERNS
+    # https://man.openbsd.org/ssh_config.5#PATTERNS
+    - include: operator-exclamation
+    - include: punctuation-comma-sequence
+    - match: (?=\S)
+      push: host-pattern
+
+###############################################################################
+
+variables:
+  # https://man7.org/linux/man-pages/man5/ssh_config.5.html#TOKENS
+  # https://man.openbsd.org/ssh_config.5#TOKENS
+  tokens_standard: (?:%[%CdhikLlnpru])
+  tokens_knownhosts: (?:{{tokens_standard}}|%[%fHIKt])
+  tokens_hostname: (?:%[%h])
+  tokens_proxycommand: (?:%[%hnpr])
+  tokens_all: (?:{{tokens_knownhosts}}|%T)
+  tokens_localcommand: '{{tokens_all}}'
+  match_parameters: |-
+    \b(?xi:
+      all | canonical | final | exec | localnetwork | host | originalhost
+    | tagged | command | user | localuser | version | sessiontype
+    )\b

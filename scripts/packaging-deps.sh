@@ -18,7 +18,8 @@
 #                  (vendoring is discouraged on Debian).
 #
 # Licences are not covered here: scripts/license-audit.sh does that for the crates, and
-# THIRD-PARTY.md for the code and the font we have copied into this repository (#77).
+# THIRD-PARTY.md for the code, the languages and the font we have copied into this
+# repository (#77).
 #
 # Usage:
 #   scripts/packaging-deps.sh [all]        # (re)generate both offline lists

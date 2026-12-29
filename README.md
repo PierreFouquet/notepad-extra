@@ -27,14 +27,20 @@ Notepad++.
 
 ### Adding a language
 
-The languages come from [syntect](https://github.com/trishume/syntect) and
-[`two-face`](https://github.com/CosmicHorrorDev/two-face) and are built into the program. If a file is
-not highlighted:
+Most languages come from [`two-face`](https://github.com/CosmicHorrorDev/two-face), and a few from the
+files in [`crates/syntax/syntaxes/`](crates/syntax/syntaxes). They are put together when the app is built
+(ADR-0285), and [syntect](https://github.com/trishume/syntect) reads them. If a file is not highlighted:
 
 - If only the **file extension** is unknown and the language itself is there, add a line to
   `EXT_ALIASES` in [`crates/syntax/src/lib.rs`](crates/syntax/src/lib.rs). A test checks that the
   language exists.
-- If the **language** is missing, add its `.sublime-syntax` file to the set that the crate loads.
+- If the **language** is missing, make a folder in `crates/syntax/syntaxes/` with its `.sublime-syntax`
+  file, its licence, and a `README.md` like those in the other folders. Name it in
+  [THIRD-PARTY.md](THIRD-PARTY.md) and under [License](#license) below. The tests say what else has to
+  know about it. Then run `LICENSE_AUDIT_ONLINE=1 bash scripts/license-audit.sh --write`, which puts its
+  notice into the packages. It is in the group `Other` until `GROUP_ORDER` in the same `lib.rs` names it.
+- If `two-face` has the language, but **without a licence**, do the same, and name the old one in
+  `TAKEN_OUT` in [`crates/syntax/build.rs`](crates/syntax/build.rs).
 
 It has to work offline and in pure Rust (ADR-0002, ADR-0062).
 
@@ -223,6 +229,7 @@ scripts/                 # Checks for coverage, licences, packages, copied crate
 ## License
 
 Notepad Extra is licensed under GPL-3.0-or-later, see [LICENSE](LICENSE). It contains some work by
-others under permissive licences: iced's `text_editor` widget (MIT), a patched copy of cosmic-text (MIT
-OR Apache-2.0) and the font DejaVu Sans Mono (based on Bitstream Vera).
+others: iced's `text_editor` widget (MIT), a patched copy of cosmic-text (MIT OR Apache-2.0), the
+language files for Racket (MIT) and for SSH (GPL-3.0), and the font DejaVu Sans Mono (based on
+Bitstream Vera).
 [THIRD-PARTY.md](THIRD-PARTY.md) has the details.

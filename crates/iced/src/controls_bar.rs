@@ -114,7 +114,7 @@ impl Shell {
 }
 
 /// The picker entry that gives up the user's own choice, so that the language is
-/// detected from the file name again. No syntax has this name.
+/// detected again. No syntax has this name.
 const AUTO_DETECT_LABEL: &str = "Auto-detect";
 
 /// An entry of the language picker, or what it shows while it is closed.

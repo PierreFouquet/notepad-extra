@@ -27,4 +27,6 @@ wish. The maintainer decides about wishes. They do not become issues automatical
 - A review can be repeated by somebody else and finds the same kind of thing.
 - What a round found, and what was done about it, is kept in `docs/critiques/`, with the personas
   that were skipped and why.
+- The table is a suggestion. Who reviews a change is shown with reasons before the first round
+  (ADR-0287).
 - What a reviewer could not try, such as a Mac from a Linux machine, is listed as not tried.

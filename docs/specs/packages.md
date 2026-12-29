@@ -27,7 +27,8 @@ GitHub in the [spec for releases](releases.md).
 - The program in it is called `notepad-extra`, and its version is the one in the root `Cargo.toml`
   (ADR-0179).
 - It describes the app in the same words as the others.
-- It carries the text of the licence. The bare `.exe` cannot; its About panel names the licence.
+- It carries the text of the licence as a file. The bare `.exe` cannot. Its About panel names the
+  licence, and the text is in `THIRD-PARTY-LICENSES.txt` as well.
 - It carries `THIRD-PARTY-LICENSES.txt`, the licence texts of what is built into the app, next to our
   licence (in the `.deb` next to the copyright file, which names it). The bare `.exe` has the text in
   its [About panel](about-and-links.md#the-licences-of-the-libraries).
@@ -112,7 +113,9 @@ GitHub in the [spec for releases](releases.md).
 - The licence texts of other people's code: `every_package_carries_the_licences`, and the
   `smoke-*` scripts compare the file in the package with the one in the repository.
 - The licences of the themes and languages: `every_built_in_theme_and_language_has_a_known_licence`
-  and `the_notices_of_the_syntaxes_and_themes_are_up_to_date`.
+  and `the_notices_of_the_syntaxes_and_themes_are_up_to_date`. That nothing is left of the languages
+  that were taken out: `every_other_language_is_the_one_of_two_face` and
+  `no_language_holds_anything_of_jinja`.
 - The man page: `shortcuts::tests::the_man_page_names_every_shortcut`.
 - Tools: `the_packaging_tools_are_installed_at_their_pinned_versions`.
 - The source next to the AppImage: `packaging/appimage/fetch.sh --self-test`. A wrong sum, or a
@@ -147,3 +150,4 @@ GitHub in the [spec for releases](releases.md).
 | #564 | The `.dmg` for Apple's own chips is built on `macos-26`, and every package is built on a machine named by its version. A test fails if a build job, or any Mac or Windows job in `packaging.yml` or `release.yml`, is on a name that can move by itself | accepted |
 | #296 | The description of the Windows installer has a colon instead of a long dash: "Notepad Extra: small, fast, fully offline text and code editor". It says the same as before. The message about a missing build of the app when the AppImage is made is in plain words too | accepted |
 | #650 | `THIRD-PARTY-LICENSES.txt` also has the licence texts of the themes and languages that are built in and that `two-face` does not list, such as InspiredGitHub. A test fails for a theme or language whose source nobody has looked up | accepted |
+| #659 | `THIRD-PARTY-LICENSES.txt` has the notices of the new Racket and SSH languages, and that of ionide-fsgrammar, which F# comes from. `THIRD-PARTY.md` lists the files that are copied into the repository. Nothing of the old Jinja2, Racket and SSH files is in the app any more, and a test looks for them in the file with the languages (ADR-0286) | accepted |

@@ -10,19 +10,30 @@ name, and the user can choose another one.
 
 ### Which language a file gets
 
-- The language comes from the file name alone. What is inside the file is never looked at
-  (ADR-0064).
+- The language comes from the file name alone, except for some settings of SSH, where the folder counts
+  too. What is inside the file is never looked at (ADR-0064).
 - A name that is not valid UTF-8 (on Linux) counts too, with `�` where it cannot be read. For some
   names in old encodings this does not work yet (#515).
-- The extension is tried first, in upper or lower case: `script.PY` is Python.
+- The folder counts for some settings of SSH, and it is looked at first (ADR-0288). `config` in a folder
+  called `.ssh` is `SSH Config`. Files that end in `.conf` are `SSH Config` in a folder called
+  `ssh_config.d`, and `SSHD Config` in `sshd_config.d`. Upper and lower case are the same. Everywhere else,
+  `.conf` is `nginx` and `config` is `Plain Text`.
+- That also works for a file that is named on the command line without its folder, as in
+  `notepad-extra config`. On Linux and macOS it does not work for a name with `../` right in front of the
+  file, such as `../config`, and not if the current folder is a link to one with another name.
+- For all other files, the extension is tried first, in upper or lower case: `script.PY` is Python.
 - If the extension is missing or unknown, the whole file name is tried: `Dockerfile`, `Makefile`,
   `.gitignore`, `.bashrc`, `.zshrc` and `.profile` are all recognised.
 - A few extensions use the language they are closest to: `.jsonc`, `.json5` and `.ndjson` as JSON,
-  `.mjs`, `.cjs` and `.jsx` as JavaScript, `.mkd` as Markdown.
+  `.mjs`, `.cjs` and `.jsx` as JavaScript, `.mkd` as Markdown, and `.j2`, `.jinja` and `.jinja2` as
+  `HTML (Twig)` (ADR-0286).
+- Private keys (`id_rsa`, `id_ed25519` and the like, and those of a server, such as
+  `ssh_host_rsa_key`) and files that end in `.crt`, `.cer`, `.cert` or `.asc` get the same language as
+  `.pem` files.
 - Everything else is `Plain Text`: `.txt`, an unknown extension, a name without an extension such as
   `README`, and `bashrc` without its dot.
-- A new tab is `Plain Text` until it is saved with an extension the app knows.
-- Save As to another name tells the language again from the new name, unless the user chose one.
+- A new tab is `Plain Text` until it is saved as a file whose language the app knows.
+- Save As tells the language again from the new name and folder, unless the user chose one.
 
 ### Choosing a language
 
@@ -37,14 +48,15 @@ name, and the user can choose another one.
   Web · Markup, Scripting, Systems · Compiled, Data · Config, Other.
 - Popular holds Rust, Python, JavaScript, TypeScript, Java, C#, Go, C, C++, HTML, CSS, JSON and
   Markdown.
-- Every language is in exactly one group, and each group is in alphabetical order. There are at
-  least 150 of them (ADR-0063).
+- Every language is in exactly one group, and each group is in alphabetical order. There are over
+  200 of them (ADR-0063, ADR-0285). `SSH Common` and `SSH Crypto` are not in the list, because no file
+  is written in them.
 - The names of the groups are rows in the list too, such as `──  Popular  ──`. Choosing one does
   nothing.
 - A chosen language is used in that tab only, whatever the file is called (ADR-0065).
 - It stays through editing, saving, Save As, reloading, and switching tabs. It is gone when the tab
   is closed.
-- `Auto-detect` drops the choice, and the file name decides again.
+- `Auto-detect` drops the choice, and the app tells the language itself again.
 - `Plain Text` turns the colours off for that tab.
 - Choosing a language changes neither the text nor the unsaved mark.
 - Opening a file into the one untouched `Untitled` tab replaces that tab, and a language chosen
@@ -66,12 +78,13 @@ name, and the user can choose another one.
 ### Known problems
 
 - #144: two tabs of the same language share their state, so an open comment in one can colour the
-  other. Two long files can even lose their colours after a change of tab, until the text is
-  clicked.
+  other. A long file can even have no colours below its first part after a change of tab, and a click
+  into the text does not always bring them back.
 - #515: on Linux, some Japanese and Chinese names that are not UTF-8 are cut off in the middle of a
   letter, and the file gets no language.
 - #138: a jump over many lines that were not shown yet, such as to the end of a very long file,
   waits for all of them. At 200,000 lines of Rust that is about 40 seconds.
+- #663: a line of Bash with hundreds of spaces in a row takes long to colour, 0.5 s for 1,000 of them.
 
 ## Out of scope
 
@@ -87,11 +100,17 @@ name, and the user can choose another one.
   `tests::extension_aliases_fill_gaps_in_the_bundled_set`,
   `tests::every_alias_target_exists_in_the_set`, `tests::detects_well_known_files_by_full_name`,
   `tests::shell_dotfiles_detect_as_a_shell_not_plain_text`,
+  `tests::some_files_get_their_language_from_their_folder`,
   `tests::dotless_shell_config_names_are_intentionally_plain_text`,
   `tests::unknown_and_extensionless_paths_are_plain_text`,
-  `tests::detect_never_panics_and_returns_known`.
+  `tests::detect_never_panics_and_returns_known`, `the_files_get_the_languages_from_our_folder`,
+  `our_languages_take_no_names_from_the_others`.
+- The app looks at the folder too: `app::saving::tests::opening_and_saving_look_at_the_folder_for_the_language`,
+  and for a file on the command line `opening::tests::boot_opens_a_file_that_is_named_twice_once`.
 - A name that is not UTF-8: `app::tests::a_file_whose_name_is_not_utf_8_gets_its_language`.
 - The list: `tests::bundled_syntaxes_load`, `tests::catalog_covers_every_syntax_exactly_once`,
+  `tests::only_the_placeholder_and_two_ssh_helpers_are_not_in_the_list`,
+  `every_package_describes_the_app_in_the_same_words` (that there are over 200),
   `tests::popular_group_leads_and_contains_rust`,
   `tests::group_languages_are_sorted_case_insensitively`,
   `controls_bar::tests::language_options_lead_with_auto_and_plain_text_and_include_headers`,
@@ -101,6 +120,15 @@ name, and the user can choose another one.
   `controls_bar::tests::a_detected_language_is_still_marked_in_the_list`,
   `controls_bar::ui_tests::a_click_on_the_detected_language_chooses_it`,
   `controls_bar::ui_tests::the_picker_holds_a_long_name_with_detected_behind_it`.
+- The set that is put together from `two-face` and our own files:
+  `every_other_language_is_the_one_of_two_face`,
+  `every_reference_between_the_languages_leads_somewhere`, `no_two_languages_have_the_same_name`,
+  `every_line_has_the_colours_it_has_with_a_line_end`,
+  `each_of_our_languages_has_its_colours`, `a_private_key_has_its_colours`,
+  `a_file_path_has_a_colour_in_both_themes`, `a_very_long_line_of_jump_hosts_is_quick`,
+  `a_long_key_is_quick`,
+  `the_numbered_parts_of_a_pattern_have_their_colours`,
+  `a_line_that_is_not_finished_changes_no_colours_after_it`.
 - A choice by hand: `app::language_and_encoding::tests::set_language_overrides_detection_without_losing_it`,
   `app::language_and_encoding::tests::set_language_none_reverts_to_auto_detect`,
   `app::language_and_encoding::tests::plain_text_override_disables_highlighting`,
@@ -133,3 +161,5 @@ name, and the user can choose another one.
 | #157 | Written down as it is today | accepted |
 | #199 | A file whose name is not valid UTF-8 gets its language | accepted |
 | #251 | The `Language:` dropdown says `Rust (detected)` if the app worked the language out, and `Rust` if the user chose it; `Plain Text` the same way. The list keeps its names, and choosing the detected language turns it into a chosen one | accepted |
+| #659 | Files that end in `.j2`, `.jinja` or `.jinja2` open as `HTML (Twig)`, and `Jinja2` and `HTML (Jinja2)` are gone. Racket and the SSH files get the newer versions of their languages. `.rktl` and `.rktd` open as Racket, `.pub` as `Public Key`, and `.pem` as `Private Encrypted Mail (PEM) Key`, which replaces `Private Key`. `SSH Common` and `SSH Crypto` are no longer in the list, because no file is written in them. All other languages stay in it (ADR-0285, ADR-0286) | accepted |
+| #661 | `config` in a folder called `.ssh` opens as `SSH Config`. So do `.conf` files in a folder called `ssh_config.d`, and those in `sshd_config.d` open as `SSHD Config` instead of `nginx`. This also works for a file that is named on the command line without its folder. Private keys (`id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519` and the like, `ssh_host_rsa_key` and the like) and files that end in `.crt`, `.cer`, `.cert` or `.asc` open as `Private Encrypted Mail (PEM) Key`, as `.pem` files do. All other names keep their language (ADR-0288) | accepted |

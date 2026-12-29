@@ -3,21 +3,23 @@
 //! There is **one** [`SyntaxSet`], for finding a file's language, for the list to
 //! pick from and for the highlighting (ADR-0151). This crate offers:
 //!
-//! * [`detect`]: the **name** of a file's language, from the name of the file (for
-//!   auto-detection and the status bar).
+//! * [`detect`]: the **name** of a file's language, from the name of the file, and for a
+//!   few files from their folder (for auto-detection and the status bar).
 //! * [`catalog`]: the languages in groups, for the picker.
 //! * [`syntax_set`]: the set that the shell highlights with.
 //! * [`ThemeMode`] and [`highlight_theme`]: the colours of the code in the light and in
 //!   the dark theme (#36).
 //!
-//! The languages and themes come from two-face and are built into the app
-//! (ADR-0063). syntect uses its **fancy-regex** engine (ADR-0062).
+//! The themes and most of the languages come from two-face (ADR-0063), and a few
+//! languages from the files in `syntaxes/` (ADR-0285). All are built into the app. syntect
+//! uses its **fancy-regex** engine (ADR-0062).
 
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
+use syntect::dumps::from_uncompressed_data;
 use syntect::highlighting::{Color, Theme};
 use syntect::parsing::SyntaxSet;
 use two_face::theme::EmbeddedThemeName;
@@ -27,15 +29,21 @@ use two_face::theme::EmbeddedThemeName;
 /// same as one for which "Plain Text" was picked.
 pub const PLAIN_TEXT: &str = "Plain Text";
 
-/// All languages, over 200, from the larger set of **`two-face`** (ADR-0063).
+/// All languages, over 200, as the build script has put them together (ADR-0285).
 /// Loaded once.
+///
+/// In the place of each language of two-face that is not in the app, there is an empty
+/// one, called "Left out".
 ///
 /// Highlight each line *without* its `\n`: this set is made for that.
 pub fn syntax_set() -> &'static SyntaxSet {
     static SET: OnceLock<SyntaxSet> = OnceLock::new();
-    // It has to be the `_no_newlines` variant: iced's editor (cosmic-text) gives the
-    // highlighter each line without its `\n`.
-    SET.get_or_init(two_face::syntax::extra_no_newlines)
+    // The build script takes the `_no_newlines` variant of two-face's set: iced's editor
+    // (cosmic-text) gives the highlighter each line without its `\n`.
+    SET.get_or_init(|| {
+        from_uncompressed_data(include_bytes!(concat!(env!("OUT_DIR"), "/languages.bin")))
+            .expect("the build script has written the languages")
+    })
 }
 
 /// The light or dark theme (#36). It sets the colours of the interface and, through
@@ -111,10 +119,15 @@ const EXT_ALIASES: &[(&str, &str)] = &[
     ("jsx", "JavaScript"),
     // A Markdown extension that the grammar does not list.
     ("mkd", "Markdown"),
+    // Jinja2, which is almost the same language as Twig (ADR-0286).
+    ("j2", "HTML (Twig)"),
+    ("jinja", "HTML (Twig)"),
+    ("jinja2", "HTML (Twig)"),
 ];
 
 /// The **name** of the language for a path or a bare file name, or [`PLAIN_TEXT`].
-/// Only the name of the file counts, never its content (ADR-0064).
+/// Only the name of the file counts, never its content (ADR-0064), and for a few files
+/// the folder they are in (ADR-0288).
 ///
 /// The returned `&'static str` belongs to the [`syntax_set`], so it is cheap to
 /// keep on a document and to compare.
@@ -123,11 +136,16 @@ const EXT_ALIASES: &[(&str, &str)] = &[
 /// them, which takes a few milliseconds. After that, the cost does not depend on how
 /// many there are (ADR-0154).
 pub fn detect(path: &str) -> &'static str {
+    // 1. By folder. This comes first, or `.conf` files of SSH would be taken for nginx.
+    if let Some(syntax) = by_folder(path) {
+        return syntax;
+    }
+
     let index = index();
     let name = basename(path);
     let ext = extension_of(path);
 
-    // 1. By extension. syntect ignores ASCII case there (`MAIN.RS` is Rust), so the
+    // 2. By extension. syntect ignores ASCII case there (`MAIN.RS` is Rust), so the
     //    index has lower case only, and the extension is made lower case too. That
     //    allocates only if it has upper case.
     let ext_lower = ext.map(ascii_lowercase);
@@ -137,7 +155,7 @@ pub fn detect(path: &str) -> &'static str {
         return syntax;
     }
 
-    // 2. By the whole name. syntect lists names such as Dockerfile and Makefile among
+    // 3. By the whole name. syntect lists names such as Dockerfile and Makefile among
     //    its extensions, so a file without an extension can still be recognised.
     if !name.is_empty()
         && let Some(&syntax) = index.by_token.get(ascii_lowercase(name).as_ref())
@@ -145,7 +163,7 @@ pub fn detect(path: &str) -> &'static str {
         return syntax;
     }
 
-    // 3. By our own list of extensions that the set does not have (such as `.jsonc`).
+    // 4. By our own list of extensions that the set does not have (such as `.jsonc`).
     if let Some(ext) = &ext_lower
         && let Some(&syntax) = index.aliases.get(ext.as_ref())
     {
@@ -153,6 +171,20 @@ pub fn detect(path: &str) -> &'static str {
     }
 
     PLAIN_TEXT
+}
+
+/// The language of a file whose name alone does not tell it, such as `~/.ssh/config`
+/// (ADR-0288).
+fn by_folder(path: &str) -> Option<&'static str> {
+    let folder = path.rsplit(['/', '\\']).nth(1)?;
+    let name = ascii_lowercase(basename(path));
+    let language = match ascii_lowercase(folder).as_ref() {
+        ".ssh" if name == "config" => "SSH Config",
+        "ssh_config.d" if name.ends_with(".conf") => "SSH Config",
+        "sshd_config.d" if name.ends_with(".conf") => "SSHD Config",
+        _ => return None,
+    };
+    canonical(language)
 }
 
 /// `s` in ASCII lower case. If it is lower case already, as most extensions are, it
@@ -358,13 +390,18 @@ const GROUP_ORDER: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// What the [`syntax_set`] holds but the picker does not offer (ADR-0285): the empty
+/// language that `build.rs` puts in, and two that only the other SSH languages use.
+const NOT_LISTED: &[&str] = &["Left out", "SSH Common", "SSH Crypto"];
+
 /// The group for all languages that [`GROUP_ORDER`] does not name.
 const OTHER_GROUP: &str = "Other";
 
 /// All languages in groups, for the picker, made once from the [`syntax_set`].
-/// Every language except [`PLAIN_TEXT`] is in it once. The ones that no group names
-/// are under "Other". Empty groups are left out, and inside a group the order is
-/// alphabetical, without regard to case.
+/// Every language except [`PLAIN_TEXT`] is in it once, but for `SSH Common` and
+/// `SSH Crypto`, which no file is written in (ADR-0285). The ones that no group names are
+/// under "Other". Empty groups are left out, and inside a group the order is alphabetical,
+/// without regard to case.
 pub fn catalog() -> &'static [LanguageGroup] {
     static CATALOG: OnceLock<Vec<LanguageGroup>> = OnceLock::new();
     CATALOG.get_or_init(build_catalog)
@@ -377,7 +414,7 @@ fn build_catalog() -> Vec<LanguageGroup> {
         .syntaxes()
         .iter()
         .map(|s| s.name.as_str())
-        .filter(|&n| n != PLAIN_TEXT)
+        .filter(|n| *n != PLAIN_TEXT && !NOT_LISTED.contains(n))
         .collect();
 
     let mut groups: Vec<LanguageGroup> = Vec::new();
@@ -551,6 +588,10 @@ mod tests {
         assert_eq!(detect("server.cjs"), "JavaScript");
         assert_eq!(detect("App.jsx"), "JavaScript");
         assert_eq!(detect("notes.mkd"), "Markdown");
+        // Jinja2 as Twig (#659). Only the last extension counts.
+        for name in ["a.j2", "a.html.j2", "a.jinja", "a.jinja2"] {
+            assert_eq!(detect(name), "HTML (Twig)", "{name}");
+        }
         // Upper case does not matter here either.
         assert_eq!(detect("Config.JSONC"), "JSON");
     }
@@ -678,6 +719,38 @@ mod tests {
         assert_eq!(detect("Cargo.toml"), "TOML");
     }
 
+    #[test]
+    fn some_files_get_their_language_from_their_folder() {
+        for (path, language) in [
+            ("/home/me/.ssh/config", "SSH Config"),
+            (r"C:\Users\Me\.ssh\config", "SSH Config"),
+            (r"C:\Users\Me\.SSH\Config", "SSH Config"),
+            (".ssh/config", "SSH Config"),
+            ("/etc/ssh/ssh_config.d/20-work.conf", "SSH Config"),
+            ("/etc/ssh/sshd_config.d/50-cloud-init.conf", "SSHD Config"),
+            ("/etc/ssh/sshd_config.d/OLD.CONF", "SSHD Config"),
+            // Other files in these folders go by their name, as everywhere.
+            ("/home/me/.ssh/known_hosts", "Known Hosts"),
+            ("/home/me/.ssh/deploy.py", "Python"),
+            ("/home/me/.ssh/config.bak", PLAIN_TEXT),
+            ("/home/me/.ssh/my.conf", "nginx"),
+            ("/etc/ssh/ssh_config.d/README", PLAIN_TEXT),
+            ("/etc/ssh/sshd_config.d/README", PLAIN_TEXT),
+            ("/etc/ssh/ssh_config.d/myconf", PLAIN_TEXT),
+            ("/etc/ssh/sshd_config.d/myconf", PLAIN_TEXT),
+            // Only the folder that the file is in counts.
+            ("/home/me/.ssh/old/config", PLAIN_TEXT),
+            ("/etc/ssh/sshd_config.d/old/a.conf", "nginx"),
+            ("/repo/.git/config", PLAIN_TEXT),
+            ("/home/me/my.ssh/config", PLAIN_TEXT),
+            ("/etc/nginx/nginx.conf", "nginx"),
+            ("config", PLAIN_TEXT),
+            ("a.conf", "nginx"),
+        ] {
+            assert_eq!(detect(path), language, "{path}");
+        }
+    }
+
     /// The two shell grammars in two-face's set. A file such as `.bashrc` may get
     /// either of them, but not Plain Text (#97 item 6).
     const SHELL_SYNTAXES: &[&str] = &["Bourne Again Shell (bash)", "ShellScript (Bash)"];
@@ -716,7 +789,7 @@ mod tests {
     #[test]
     fn catalog_covers_every_syntax_exactly_once() {
         // All groups together must have every language of the set except Plain
-        // Text, and none of them twice.
+        // Text and those that are not listed, and none of them twice.
         let mut flattened: Vec<&str> = Vec::new();
         for group in catalog() {
             flattened.extend(group.languages.iter().copied());
@@ -732,12 +805,26 @@ mod tests {
             .syntaxes()
             .iter()
             .map(|s| s.name.as_str())
-            .filter(|&n| n != PLAIN_TEXT)
+            .filter(|n| *n != PLAIN_TEXT && !NOT_LISTED.contains(n))
             .collect();
         assert_eq!(
             unique, expected,
-            "catalog must list every syntax (except Plain Text) exactly once"
+            "catalog must list every other syntax exactly once"
         );
+    }
+
+    #[test]
+    fn only_the_placeholder_and_two_ssh_helpers_are_not_in_the_list() {
+        let listed: BTreeSet<&str> = catalog()
+            .iter()
+            .flat_map(|group| group.languages.iter().copied())
+            .collect();
+        let set = syntax_set().syntaxes().iter().map(|s| s.name.as_str());
+        let missing: BTreeSet<&str> = set.filter(|name| !listed.contains(name)).collect();
+        let expected = [PLAIN_TEXT, "Left out", "SSH Common", "SSH Crypto"];
+        assert_eq!(missing, BTreeSet::from(expected));
+        // Hidden too, but `.tfstate` files open in it (ADR-0285).
+        assert!(listed.contains(detect("terraform.tfstate")));
     }
 
     #[test]

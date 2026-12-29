@@ -17,7 +17,7 @@
     counts as white space, but our editor hands over each line without it (ADR-0063). For the same
     reason, an empty line in `known_hosts` starts nothing.
   - A line that is not finished changes no colours after it. In our editor, a quote or a bracket that is
-    not closed yet would often colour the lines below, too. In Sublime Text that happens only in
+    not closed yet would often colour the lines below, too. In Sublime Text we saw that only in
     `authorized_keys` and in the `Match` lines of `sshd_config`.
   - A file path is a string as well as a name, because our light theme has no colour for names.
   - In `authorized_keys`, the options after `from="…",` and `principals="…",` have their colours. The
@@ -39,7 +39,7 @@ We have offered three of these fixes to the project: the options in `authorized_
 ([#49](https://github.com/robballou/sublimetext-sshconfig/pull/49)), the settings that take yes or no
 ([#50](https://github.com/robballou/sublimetext-sshconfig/pull/50)), and the quote in a `Match` line
 ([#51](https://github.com/robballou/sublimetext-sshconfig/pull/51)). When we take a version that has
-one of them, `convert.py` no longer needs its own.
+one of them, see whether `convert.py` still needs its own.
 
 ## Taking a newer version
 

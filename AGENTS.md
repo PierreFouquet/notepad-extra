@@ -136,8 +136,8 @@ and what was done about it, is a file in [`docs/critiques/`](docs/critiques/READ
 that will run, and the ones from the table that will not, each with its reason in this
 change. A coding agent shows this list to the person it works for, asks in the same
 message which model the reviewers should use, and waits for the answer. That person can
-add or take out any persona. The answer holds for all rounds of the change, unless a fix
-touches something new.
+add or take out any persona. The answer holds for all rounds of the change. If a fix
+touches something new, show what you would add, and ask again.
 
 1. **Two full reviews, one after the other.** Each reads the whole change against
    its base (`main`, or the branch a stacked PR builds on): the code, the tests, the

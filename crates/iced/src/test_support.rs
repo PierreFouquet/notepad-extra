@@ -461,6 +461,34 @@ pub(crate) fn shell_to_replace(text: &str, query: &str, replacement: &str) -> Sh
     shell
 }
 
+/// The name and the text of each source file of the shell, for the tests that look for code
+/// that belongs in another file.
+pub(crate) fn sources() -> Vec<(String, String)> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(folder).expect("the sources") {
+        let entry = entry.expect("a file");
+        let name = entry.file_name().to_string_lossy().into_owned();
+        // An editor puts files with a dot in front beside the one that is open in it.
+        if !name.starts_with('.') {
+            let text = std::fs::read_to_string(entry.path()).expect("a source file");
+            files.push((name, text));
+        }
+    }
+    assert!(files.len() > 10, "only {} files", files.len());
+    files
+}
+
+/// The lines of `source` above its first test module, without those that are only a comment.
+pub(crate) fn code_of(source: &str) -> String {
+    source
+        .lines()
+        .take_while(|line| !line.ends_with("tests {"))
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// The helpers of the tests that build the window with the simulator. They are apart, because
 /// one of them has the name of a helper above.
 pub(crate) mod ui {

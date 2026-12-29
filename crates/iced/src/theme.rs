@@ -290,7 +290,11 @@ pub fn segment_group(t: Tokens) -> impl Fn(&iced::Theme) -> container::Style {
 
 /// The name of a tab, which is a button that selects it. Only the text has a
 /// colour. The fill comes from [`tab_body`] behind it.
-pub fn tab_label(fg: Color) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+pub fn tab_label(
+    active: bool,
+    t: Tokens,
+) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    let fg = if active { t.tab_active_fg } else { t.tab_fg };
     move |_, _status| button::Style {
         border: Border {
             color: Color::TRANSPARENT,
@@ -312,7 +316,7 @@ pub fn tab_close(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::
             border: Border {
                 color: Color::TRANSPARENT,
                 width: 0.0,
-                radius: 4.0.into(),
+                radius: 6.0.into(),
             },
             ..button_base(bg, fg, Color::TRANSPARENT)
         }
@@ -320,6 +324,24 @@ pub fn tab_close(t: Tokens) -> impl Fn(&iced::Theme, button::Status) -> button::
 }
 
 // ---- Containers -----------------------------------------------------------
+
+/// What lies behind the whole interface.
+pub fn window(t: Tokens) -> iced::theme::Style {
+    iced::theme::Style {
+        background_color: t.app_bg,
+        text_color: t.text,
+    }
+}
+
+/// The message in the middle of the window while files are dragged over it.
+pub fn drop_message(t: Tokens) -> impl Fn(&iced::Theme) -> container::Style {
+    move |_| container::Style {
+        text_color: Some(t.accent_fg),
+        background: Some(t.accent.into()),
+        border: border::rounded(10),
+        ..container::Style::default()
+    }
+}
 
 /// A plain area filled with `bg`, such as the toolbar, the tab strip or a divider.
 pub fn bar(bg: Color) -> impl Fn(&iced::Theme) -> container::Style {
@@ -489,6 +511,7 @@ pub fn picker_menu(t: Tokens) -> impl Fn(&iced::Theme) -> iced::widget::overlay:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{code_of, sources};
     use notepad_syntax::ThemeMode;
     use std::collections::BTreeSet;
     use syntect::parsing::Scope;
@@ -512,6 +535,129 @@ mod tests {
         }
     }
 
+    /// The test reads the sources, so that it also sees what no test builds.
+    #[test]
+    fn every_style_is_written_in_this_file() {
+        for (name, source) in sources() {
+            // The editor widget is iced's file (ADR-0068).
+            if name == "theme.rs" || name == "text_editor.rs" {
+                continue;
+            }
+            assert_eq!(
+                own_styles(&name, &source),
+                Vec::<String>::new(),
+                "{name}: write the style in theme.rs, as a function that `.style` gets"
+            );
+        }
+    }
+
+    #[test]
+    fn a_style_that_is_written_elsewhere_is_noticed() {
+        for written in [
+            ".style(move |_theme| look)",
+            ".style(\n    |theme: &iced::Theme| look,\n)",
+            ".style(container::rounded_box)",
+            ".style(my_look(t))",
+            // Only `chrome.rs` may have this one.
+            ".style(style)",
+            ".menu_style(my_look)",
+            ".class(my_class)",
+            "chrome.button(\"Save\", button::primary)",
+            "fn look(t: Tokens) -> container::Style {",
+            "let look = container::Style::default();",
+            "look.border.width = 2.0;",
+            "look.background = None;",
+            "style.background_color = t.app_bg;",
+            "look.text_color = c;",
+            "look.shadow.blur_radius = 4.0;",
+            "Color::from_rgb(1.0, 0.0, 0.0)",
+            "Color { a: 0.5, ..t.accent }",
+            "iced::color!(0xff0000)",
+            "t.accent.scale_alpha(0.5)",
+            "chrome.text(words).color(t.danger)",
+            "chrome.text(words).color_maybe(problem.then_some(t.danger))",
+        ] {
+            assert_eq!(own_styles("main.rs", written).len(), 1, "{written}");
+        }
+        for fine in [
+            ".style(theme::card(t))",
+            ".menu_style(\n    theme::picker_menu(t),\n)",
+            "match status { button::Status::Hovered => 1 }",
+            "use iced::widget::button::{self, Status};",
+            "fn label(fg: Color) {",
+            "Font { style: font::Style::Italic, ..font }",
+            "    // Color::BLACK in a comment",
+            "#[cfg(test)]\nmod tests {\n    Color::BLACK\n}",
+        ] {
+            assert_eq!(own_styles("main.rs", fine), Vec::<String>::new(), "{fine}");
+        }
+    }
+
+    /// The lines of `source`, above its first test module, that give something a look of its
+    /// own: a style that is not a function of this file, a change to one, or a colour that is
+    /// not one of [`Tokens`]. `file` is the name of the source, for what only that file may have.
+    fn own_styles(file: &str, source: &str) -> Vec<String> {
+        let mut code = code_of(source);
+        for (of, allowed) in [
+            // `Chrome::button` passes on the style that it gets.
+            ("chrome.rs", ".style(style)"),
+            // The window's style also changes with every message (ADR-0072).
+            ("main.rs", ".style(Shell::app_style)"),
+            ("main.rs", "-> iced::theme::Style {"),
+            ("main.rs", "style.background_color.b -="),
+            // The colours of highlighted code come from its own theme.
+            ("highlight.rs", "-> Color {"),
+            ("highlight.rs", "Color::from_rgba8(c.r"),
+        ] {
+            if file == of {
+                code = code.replace(allowed, "");
+            }
+        }
+        let mut found = Vec::new();
+        let mut find = |what: &str, is_fine: fn(&str) -> bool| {
+            for (at, _) in code.match_indices(what) {
+                if !is_fine(code[at + what.len()..].trim_start()) {
+                    let line = code[..at].rfind('\n').map_or(0, |end| end + 1);
+                    found.extend(code[line..].lines().next().map(str::to_owned));
+                }
+            }
+        };
+        for call in [".style(", ".menu_style(", ".class("] {
+            find(call, |style| style.starts_with("theme::"));
+        }
+        // One of iced's own styles for a button, which `Chrome::button` would take.
+        find("button::", |name| !name.starts_with(char::is_lowercase));
+        for part in [
+            "Style {",
+            "Style::default(",
+            ".border",
+            ".background",
+            ".shadow",
+            ".text_color",
+            ".color(",
+            ".color_maybe(",
+            ".scale_alpha(",
+            "Color::",
+            "Color {",
+            "color!",
+        ] {
+            find(part, |_| false);
+        }
+        found
+    }
+
+    /// The corners that `docs/design/app.md` gives controls and cards.
+    #[test]
+    fn the_cross_of_a_tab_has_the_corners_of_controls_and_the_drop_message_those_of_cards() {
+        let any = &iced::Theme::Light; // our styles do not look at it
+        for t in [LIGHT, DARK] {
+            for status in [button::Status::Active, button::Status::Hovered] {
+                assert_eq!(tab_close(t)(any, status).border.radius, 6.0.into());
+            }
+            assert_eq!(drop_message(t)(any).border.radius, 10.0.into());
+        }
+    }
+
     /// `top` as it looks when it is drawn over `below`.
     fn over(top: Color, below: Color) -> Color {
         let mix = |top_part: f32, below_part: f32| top.a * top_part + (1.0 - top.a) * below_part;
@@ -525,8 +671,6 @@ mod tests {
     /// Text has a contrast of at least 4.5 to 1 with what is behind it, in both themes
     /// and in every state (`docs/design/app.md`). A new style with text, or a new fill
     /// behind text, needs a line here. Another value for a colour does not.
-    ///
-    /// Not here: text that gets its colour where it is drawn, such as that of a [`tab_label`].
     #[test]
     fn the_text_of_every_style_stands_out_from_its_background() {
         let any = &iced::Theme::Light; // our styles do not look at it
@@ -568,6 +712,8 @@ mod tests {
                     ("toggle, off", toggle(t, false)(any, status)),
                     ("danger", danger(t)(any, status)),
                     ("segment", segment(t, 0.0.into())(any, status)),
+                    ("tab_label, active", tab_label(true, t)(any, status)),
+                    ("tab_label", tab_label(false, t)(any, status)),
                     ("tab_close", tab_close(t)(any, status)),
                 ] {
                     let what = format!("{what}, {status:?}");
@@ -578,9 +724,14 @@ mod tests {
                 ("card", card(t)(any)),
                 ("pill", pill(t)(any)),
                 ("status_bar", status_bar(t)(any)),
+                ("drop_message", drop_message(t)(any)),
             ] {
                 check(what, style.text_color.unwrap(), style.background.unwrap());
             }
+            let window = window(t);
+            check("window", window.text_color, window.background_color.into());
+            // The labels in the controls bar have no colour of their own, so they get this one.
+            check("controls bar", window.text_color, t.toolbar_bg.into());
             // The editor looks the same in every state.
             let editor = editor(t)(any, text_editor::Status::Active);
             check("editor", editor.value, editor.background);

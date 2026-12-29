@@ -1,7 +1,7 @@
 # Themes
 
 Status: accepted
-Issue: #157, #36, #70, #260
+Issue: #157, #36, #70, #260, #255
 
 The app has a light and a dark look, and one button to change between them.
 
@@ -46,14 +46,19 @@ The app has a light and a dark look, and one button to change between them.
   `highlight::tests::only_blanks_have_the_faint_colour_of_a_markdown_line`.
 - No test: the wording of the button.
 - Text that can be read: `theme::tests::the_text_of_every_style_stands_out_from_its_background`, for
-  the editor with its line numbers, buttons, fields, dropdowns, cards, pills and the status bar, and for
-  selected text in the editor and in fields. For selected code, and for the selection itself in the
-  editor: `theme::tests::a_selection_can_be_seen_and_code_on_it_can_be_read`.
+  the editor with its line numbers, buttons, tabs, fields, dropdowns, cards, pills, the labels in the
+  controls bar, the status bar and the message for dropped files, and for selected text in the editor and
+  in fields. For selected code, and for the selection itself in the editor:
+  `theme::tests::a_selection_can_be_seen_and_code_on_it_can_be_read`.
+- Styles in one place: `theme::tests::every_style_is_written_in_this_file`,
+  `theme::tests::a_style_that_is_written_elsewhere_is_noticed`. The first leaves out
+  `text_editor.rs`, which is iced's file. The band on the caret's line, the boxes around brackets, the
+  line beside the line numbers and the scroll bars get their shades there, from the colours of the theme.
+- The corners of the `×` and of the message for dropped files:
+  `theme::tests::the_cross_of_a_tab_has_the_corners_of_controls_and_the_drop_message_those_of_cards`.
 - No test: every part of the window follows the theme, and the controls from `chrome.rs` have its colours
   (ADR-0108).
 - No test: a selection in a text field is easy to see.
-- No test: the names of tabs, the labels in the controls bar and the message for dropped files can be
-  read.
 - First contact: `evals/themes.md`.
 
 ## Changes
@@ -66,3 +71,4 @@ The app has a light and a dark look, and one button to change between them.
 | #237 | Selected text has a background of its own, pale blue in the light theme and dark blue in the dark one. Plain text has a contrast of at least 4.5 to 1 with it, in the editor and in text fields. Highlighted code keeps its own colours, and some of them have less | accepted |
 | #260 | One part of the issue: which colours each theme has, and the `iced::Theme` made of them, are in `crates/iced/src/theme.rs`, not in `main.rs`. No colour changes. The other parts of the issue are changes of their own | accepted |
 | #362 | Six faint colours of highlighted code are a little stronger, so that all of it has a contrast of at least 3 to 1 while it is selected, in both themes | accepted |
+| #255 | Every style of the app is in `crates/iced/src/theme.rs`, also those of the message for dropped files and of the window's background. The `×` of a tab gets the corners of controls and that message those of cards, as `docs/design/app.md` says. Nothing else looks different. The shades that the editor widget mixes from the colours of the theme stay in `text_editor.rs`, because that is iced's file | accepted |

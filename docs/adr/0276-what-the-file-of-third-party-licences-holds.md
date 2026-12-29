@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-12-27
 Issue: #204
-Governs: scripts/license-audit.sh, packaging/licences, packaging/THIRD-PARTY-LICENSES.txt
+Governs: scripts/license-audit.sh, packaging/licences, packaging/THIRD-PARTY-LICENSES.txt, crates/syntax/tests/acknowledgements.rs, crates/syntax/tests/sources.txt
 
 ## Context
 

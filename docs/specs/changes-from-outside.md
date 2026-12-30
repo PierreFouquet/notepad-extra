@@ -105,7 +105,8 @@ decision to the user.
 - For a file that is there but cannot be read, `Keep in editor` holds until its time or its size changes,
   or until it can be read. If the app cannot even look at the file, for example because the drive no
   longer answers, it holds until that changes.
-- `Save As…` shows the file picker, so that both versions are kept.
+- `Save As…` shows the file picker, so that both versions are kept. It starts in the folder of the file. The
+  name is filled in only if the file is missing (ADR-0293).
 
 ### Saving over a change
 

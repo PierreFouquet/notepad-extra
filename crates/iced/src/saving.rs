@@ -11,9 +11,34 @@ use super::{Message, Question, Shell, core, look_at_file, on_own_thread};
 use iced::Task;
 use notepad_core::io::NotSaved;
 use notepad_core::{DiskMeta, TabId};
-use std::path::PathBuf;
+use rfd::AsyncFileDialog;
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::Duration;
 
 impl Shell {
+    /// [`Effect::PickSavePath`]: show the save dialog for document `id`, and report what was
+    /// picked with [`Message::SavePicked`].
+    pub(super) fn pick_save_path(&self, id: TabId) -> Task<Message> {
+        let picked = pick_save(self.save_dialog(id));
+        Task::perform(picked, move |path| Message::SavePicked { id, path })
+    }
+
+    /// The save dialog for document `id`, see [`dialog_for`].
+    fn save_dialog(&self, id: TabId) -> impl Future<Output = AsyncFileDialog> + use<> {
+        let (folder, name) = match self.core.save_target(id) {
+            // Enter must not pick a file that the user may want to keep (ADR-0293).
+            Some((file, is_kept)) => (file.parent(), file.file_name().filter(|_| !is_kept)),
+            None => (None, None),
+        };
+        // Without a portal, rfd starts zenity in this folder. If that is not possible, no
+        // dialog appears at all. Hence the `.`: in a folder that the user may not open,
+        // nothing can be looked at, not even that.
+        let can_open = |folder: &Path| folder.join(".").is_dir();
+        dialog_for(folder.map(Into::into), name.map(Into::into), can_open)
+    }
+
     /// [`Message::SavePicked`] with a file that was picked.
     pub(super) fn save_picked(&mut self, id: TabId, path: PathBuf) -> Task<Message> {
         // The tab can have the same file by another path, for example through a
@@ -131,15 +156,49 @@ impl Shell {
     }
 }
 
-/// In a test it picks nothing, like [`pick_open`].
-pub(super) async fn pick_save() -> Option<PathBuf> {
+/// In a test it picks nothing, like [`pick_open`], and only notes what the dialog would show.
+async fn pick_save(dialog: impl Future<Output = AsyncFileDialog>) -> Option<PathBuf> {
+    let dialog = dialog.await;
+    #[cfg(test)]
+    tests::SHOWN.set(format!("{dialog:?}"));
     if cfg!(test) {
         return None;
     }
-    rfd::AsyncFileDialog::new()
-        .save_file()
-        .await
-        .map(|h| h.path().to_path_buf())
+    let picked = dialog.save_file().await;
+    picked.map(|h| h.path().to_path_buf())
+}
+
+/// How long the save dialog waits for the drive of the file. When that no longer answers, the
+/// dialog is the way to save the text elsewhere, so it has to come soon.
+const FOLDER_LIMIT: Duration = Duration::from_secs(1);
+
+/// The save dialog, starting in this `folder` and with this `name` filled in (#295). The folder
+/// is left out if `can_open` says no or takes longer than [`FOLDER_LIMIT`]. What is not valid
+/// UTF-8 is left out too: rfd takes no such name, and without a portal it loses the file that is
+/// picked in such a folder (ADR-0293).
+async fn dialog_for(
+    folder: Option<PathBuf>,
+    name: Option<OsString>,
+    can_open: impl FnOnce(&Path) -> bool + Send + 'static,
+) -> AsyncFileDialog {
+    let mut dialog = AsyncFileDialog::new();
+    if let Some(name) = name.as_deref().and_then(OsStr::to_str) {
+        dialog = dialog.set_file_name(name);
+    }
+    let Some(folder) = folder.filter(|folder| folder.to_str().is_some()) else {
+        return dialog;
+    };
+    let looked_at = folder.clone();
+    let opens = on_own_thread(move || {
+        let (answer, opens) = mpsc::channel();
+        let look = move || answer.send(can_open(&looked_at));
+        std::thread::Builder::new().spawn(look).ok()?;
+        opens.recv_timeout(FOLDER_LIMIT).ok()
+    });
+    match opens.await.flatten() {
+        Some(true) => dialog.set_directory(folder),
+        _ => dialog,
+    }
 }
 
 /// Write the text of document `id` to `path`, with the line ending `eol` and in `encoding`
@@ -176,8 +235,164 @@ mod tests {
     use super::*;
     use crate::test_support::*;
     use crate::{CloseChoice, OverwriteChoice, QuitChoice};
+    use std::cell::RefCell;
     use std::collections::{HashMap, HashSet};
-    use std::path::Path;
+
+    thread_local! {
+        /// What rfd says about the last save dialog.
+        pub(super) static SHOWN: RefCell<String> = const { RefCell::new(String::new()) };
+    }
+
+    /// What it says about the dialog that `Save As` shows for document `id`.
+    fn save_as(shell: &mut Shell, id: TabId) -> String {
+        update_and_finish(shell, Message::SaveTabAs(id));
+        SHOWN.take()
+    }
+
+    /// What rfd says about a dialog that has only this folder and this name.
+    fn starts_in(folder: Option<&Path>, name: Option<&str>) -> String {
+        let mut dialog = AsyncFileDialog::new();
+        if let Some(folder) = folder {
+            dialog = dialog.set_directory(folder);
+        }
+        if let Some(name) = name {
+            dialog = dialog.set_file_name(name);
+        }
+        format!("{dialog:?}")
+    }
+
+    /// What it says about `dialog`.
+    fn shown(dialog: impl Future<Output = AsyncFileDialog>) -> String {
+        use iced_test::futures::futures::executor::block_on;
+        format!("{:?}", block_on(dialog))
+    }
+
+    #[test]
+    fn the_save_dialog_starts_at_the_file_of_the_tab_it_is_for() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (mut shell, _) = Shell::new();
+        let [first, second] = ["first", "second"].map(|name| {
+            let folder = dir.path().join(name);
+            std::fs::create_dir(&folder).expect("a folder");
+            let name = format!("{name}.txt");
+            let path = folder.join(&name);
+            let id = open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "text");
+            (id, starts_in(Some(&folder), Some(&name)))
+        });
+        assert_eq!(shell.core.active_doc().id, second.0);
+        for (id, expected) in [second, first] {
+            assert_eq!(save_as(&mut shell, id), expected);
+        }
+        // An `Untitled` tab has neither, also while a file is open beside it.
+        let _ = shell.update(Message::Core(core::Message::NewTab));
+        let untitled = shell.core.active_doc().id;
+        assert_eq!(save_as(&mut shell, untitled), starts_in(None, None));
+    }
+
+    #[test]
+    fn the_save_dialog_does_not_name_a_file_that_the_user_may_want_to_keep() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = |name| dir.path().join(name).to_str().expect("UTF-8").to_owned();
+        let only_folder = starts_in(Some(dir.path()), None);
+        let (mut shell, _) = Shell::new();
+        let changed = open_edited_and_changed(&mut shell, &path("changed.txt"));
+        assert_eq!(save_as(&mut shell, changed), only_folder);
+        let _ = shell.update(keep(&shell));
+        assert_eq!(save_as(&mut shell, changed), only_folder, "Keep mine");
+        let unreadable = open_unreadable(&mut shell, &path("unreadable.txt"));
+        assert_eq!(save_as(&mut shell, unreadable), only_folder);
+        // Once it is saved, there is nothing to ask any more.
+        saved(&mut shell, changed, &path("changed.txt"), changed_meta());
+        let with_name = starts_in(Some(dir.path()), Some("changed.txt"));
+        assert_eq!(save_as(&mut shell, changed), with_name);
+    }
+
+    #[test]
+    fn the_save_dialog_names_a_file_that_is_gone_but_not_its_folder_if_that_is_gone_too() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let folder = dir.path().join("folder");
+        std::fs::create_dir(&folder).expect("a folder");
+        let path = folder.join("a.txt");
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "text");
+        let with_folder = starts_in(Some(&folder), Some("a.txt"));
+        assert_eq!(save_as(&mut shell, id), with_folder);
+        update_and_finish(&mut shell, watched(&path));
+        assert!(shell.announces_disk_change(), "the file is gone");
+        assert_eq!(save_as(&mut shell, id), with_folder);
+        std::fs::remove_dir(&folder).expect("an empty folder");
+        assert_eq!(save_as(&mut shell, id), starts_in(None, Some("a.txt")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_save_dialog_does_not_start_in_a_folder_that_may_not_be_opened() {
+        // zenity starts in the folder, so without the right to do that there is no dialog.
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "text").expect("a file");
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "text");
+        let allow = |mode| {
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(dir.path(), mode).expect("chmod");
+        };
+        allow(0o600);
+        let is_root = path.exists();
+        let before = save_as(&mut shell, id);
+        update_and_finish(&mut shell, watched(&path));
+        let after = save_as(&mut shell, id);
+        allow(0o700); // or the folder could not be removed
+        let folder = is_root.then_some(dir.path());
+        assert_eq!(before, starts_in(folder, Some("a.txt")));
+        // The file can still be there, and `Save` would ask before it overwrites that.
+        assert_eq!(after, starts_in(folder, is_root.then_some("a.txt")));
+    }
+
+    #[test]
+    fn a_drive_that_does_not_answer_does_not_hold_up_the_save_dialog() {
+        // This drive answers after 20 seconds. Whoever waits for that gets the folder too.
+        use iced_test::futures::futures::FutureExt;
+        let (_answer, late) = std::sync::mpsc::channel::<()>();
+        let start = std::time::Instant::now();
+        let mut dialog = Box::pin(dialog_for(
+            Some("/drive".into()),
+            Some("a.txt".into()),
+            move |_| {
+                let _ = late.recv_timeout(Duration::from_secs(20));
+                true
+            },
+        ));
+        // iced polls a task on the window's thread first.
+        let polled = (&mut dialog).now_or_never();
+        assert!(polled.is_none(), "the window waits for the drive");
+        assert_eq!(shown(dialog), starts_in(None, Some("a.txt")));
+        // The limit is one second. The rest is for a slow computer.
+        assert!(start.elapsed() < Duration::from_secs(10));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_name_that_is_not_unicode_stays_out_of_the_save_dialog() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join(OsStr::from_bytes(b"\xff.txt"));
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(file_read(path, read_as("text")));
+        let id = shell.core.active_doc().id;
+        assert_eq!(save_as(&mut shell, id), starts_in(Some(dir.path()), None));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_is_not_unicode_stays_out_of_the_save_dialog() {
+        // Without a portal, what is picked there would be lost, or saved as `(null)`.
+        use std::os::unix::ffi::OsStrExt;
+        let folder = OsStr::from_bytes(b"/lat\xefn").into();
+        let dialog = dialog_for(Some(folder), Some("a.txt".into()), |_| true);
+        assert_eq!(shown(dialog), starts_in(None, Some("a.txt")));
+    }
 
     #[test]
     fn file_saved_clears_dirty_and_relabels() {

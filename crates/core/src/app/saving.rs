@@ -24,6 +24,17 @@ impl State {
         self.saving_to(id).is_some()
     }
 
+    /// The file that "Save" would write for document `id`, and whether the user may want to
+    /// keep what is in it (ADR-0293): "Save" would ask first, as far as the app knows, and the
+    /// file is not missing. While "Save As" is on its way, that is the new file.
+    pub fn save_target(&self, id: TabId) -> Option<(&Path, bool)> {
+        let doc = self.docs.iter().find(|doc| doc.id == id)?;
+        let file = file_of(self, doc)?;
+        let is_written = self.saves.iter().any(|save| save.path == *file);
+        let is_missing = doc.disk_status.is_missing() && !is_written;
+        Some((file, needs_an_answer(self, doc) && !is_missing))
+    }
+
     /// Whether the last save on its way to `path` is not one of document `id`. Then `path` gets
     /// the text of another tab (ADR-0221).
     pub fn another_tab_saves(&self, id: TabId, path: &Path) -> bool {
@@ -1555,6 +1566,55 @@ mod tests {
             update(&mut s, ended);
             update(&mut s, write_done(&fx));
             assert_eq!(s.active_doc().path, Some(PathBuf::from("/t/b.txt")));
+        }
+    }
+
+    #[test]
+    fn the_target_of_a_save_is_the_file_it_writes_and_says_if_the_user_may_want_to_keep_it() {
+        let a_txt = Path::new("/t/a.txt");
+        let mut s = State::default();
+        let untitled = s.active_doc().id;
+        assert_eq!(s.save_target(untitled), None);
+        assert_eq!(s.save_target(99), None, "no such tab");
+        update(&mut s, Message::Edited("text".into()));
+        let id = edited_and_changed_on_disk(&mut s, "/t/a.txt");
+        assert_eq!(s.save_target(id), Some((a_txt, true)), "changed");
+        let fx = overwrite(&mut s, id, None);
+        assert_eq!(s.save_target(id), Some((a_txt, false)), "being written");
+        update(&mut s, write_done(&fx));
+        assert_eq!(s.save_target(id), Some((a_txt, false)));
+        // Another tab gets the same file.
+        save_as(&mut s, untitled, "/t/a.txt");
+        assert_eq!(s.save_target(untitled), Some((a_txt, false)));
+        assert_eq!(s.save_target(id), Some((a_txt, true)), "another tab saves");
+        update(&mut s, disk_changed(id, Err(GONE_LOOK)));
+        assert_eq!(s.save_target(id), Some((a_txt, true)), "it still does");
+        // "Save As" is on its way to a new file.
+        save_as(&mut s, id, "/t/b.txt");
+        assert_eq!(s.save_target(id), Some((Path::new("/t/b.txt"), false)));
+
+        load_lossy(&mut s, "/t/lossy.txt");
+        let lossy = s.active_doc().id;
+        let expected = Some((Path::new("/t/lossy.txt"), true));
+        assert_eq!(s.save_target(lossy), expected);
+    }
+
+    #[test]
+    fn a_file_that_is_missing_is_not_there_to_be_kept() {
+        let mut s = State::default();
+        let changed = edited_and_changed_on_disk(&mut s, "/t/a.txt");
+        load_lossy(&mut s, "/t/b.txt");
+        let lossy = s.active_doc().id;
+        for (id, name) in [(changed, "a.txt"), (lossy, "b.txt")] {
+            let is_kept = |s: &State| s.save_target(id).map(|(_, is_kept)| is_kept);
+            update(
+                &mut s,
+                disk_changed(id, Err(Err(ErrorKind::PermissionDenied))),
+            );
+            assert_eq!(is_kept(&s), Some(true), "{name} may still be there");
+            update(&mut s, disk_changed(id, Err(GONE_LOOK)));
+            assert_eq!(is_kept(&s), Some(false), "{name}");
+            assert_eq!(save(&mut s, id), Some(ask_to_overwrite(id, name)));
         }
     }
 

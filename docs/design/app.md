@@ -62,7 +62,8 @@ own. Everything is checked in both themes.
 - Colour is never the only sign. Whatever it says is also said by a word, a filled shape or a
   position. Each bracket of a pair has a faint box in `accent` behind it, and a bracket without a partner
   has one in `danger`. Only their colours differ, so the second also has a solid line in `danger` under
-  it. It keeps both wherever the caret is, and the line can be seen on a selection too. In Plain Text no bracket is marked, and in
+  it. It keeps both wherever the caret is, and the line can be seen on a selection too. The line is a
+  seventh of the size of the text thick, and at least 2 px. In Plain Text no bracket is marked, and in
   Markdown no list number such as `1)` (ADR-0289).
 
 ## Text sizes and spacing

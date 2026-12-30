@@ -2426,10 +2426,14 @@ where
         // not the only sign. The selection has a solid colour, so the lines must be drawn after
         // it. They must be drawn before the caret, or iced would draw all of them again each
         // time it blinks (`docs/native-rendering.md`, trap 5).
+        //
+        // NOTEPAD-EXTRA(#668)
+        // The line is thicker in a larger text.
+        let thickness = (text_size.0 / 7.0).round().max(2.0);
         for &bracket in &lone {
             let line = Rectangle {
-                y: bracket.y + bracket.height - 2.0,
-                height: 2.0,
+                y: bracket.y + bracket.height - thickness,
+                height: thickness,
                 ..bracket
             };
             if let Some(clipped) = text_bounds.intersection(&(line + translation)) {
@@ -3225,11 +3229,12 @@ mod tests {
         // double-click on a word (#307), a click on a line number (#318), a double-click on an
         // empty line (#322), selected line breaks (#374), where the caret is (#381), cutting off
         // the text (#411), room for wide digits (#427), the brackets without a partner (#658),
-        // how strong the boxes behind brackets are (#666), list numbers in Markdown (#667), the licence text (#77) and these
+        // how strong the boxes behind brackets are (#666), list numbers in Markdown (#667), how
+        // thick the line under a bracket is (#668), the licence text (#77) and these
         // tests (#78).
         for expected in [
             25u32, 33, 34, 41, 77, 78, 79, 126, 137, 153, 220, 228, 229, 239, 251, 283, 284, 285,
-            307, 318, 322, 374, 381, 411, 427, 658, 666, 667,
+            307, 318, 322, 374, 381, 411, 427, 658, 666, 667, 668,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -3317,8 +3322,15 @@ mod tests {
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
             let theme = Tokens::iced_theme(mode);
             let tokens = Tokens::of(mode);
-            // The smallest and the largest size of the editor's text (6 and 96 pt).
-            for size in [8.0, 16.0, 128.0] {
+            // The smallest size of the editor's text, the one it starts with, a large one and the
+            // largest, and how thick the line is (#668).
+            for (size, thickness) in [
+                (6.0, 2.0),
+                (14.0, 2.0),
+                (16.0, 2.0),
+                (32.0, 5.0),
+                (96.0, 14.0),
+            ] {
                 let quads = |bracket, lone: &[usize], height| {
                     let content = content_of("()(");
                     let mut element: Element<'_, (), iced::Theme, iced::Renderer> =
@@ -3412,7 +3424,7 @@ mod tests {
                     panic!("{label}: {lines:?}");
                 };
                 assert_eq!((line.x, line.width), (box_bounds.x, box_bounds.width));
-                assert_eq!(line.height, 2.0, "{label}");
+                assert!((line.height - thickness).abs() < 0.01, "{label}: {line:?}");
                 assert!(
                     (line.y + line.height - box_bounds.y - box_bounds.height).abs() < 0.01,
                     "{label}: {line:?} is not along the bottom of {box_bounds:?}"
@@ -3421,7 +3433,7 @@ mod tests {
                 // Without room for the line and 1 px more, the box ends there, and the line must
                 // not land on what is below the text. There is as much space below the text as
                 // above it.
-                let missing = 3.0;
+                let missing = thickness + 1.0;
                 let height = 2.0 * box_bounds.y + box_bounds.height - missing;
                 let (boxes, lines) = quads(None, &[0], height);
                 let [(cut_off, _)] = boxes[..] else {

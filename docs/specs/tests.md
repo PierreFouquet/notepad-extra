@@ -28,7 +28,7 @@ A change has every kind that applies to it (ADR-0103):
 | Fuzz | Nothing that parses or decodes crashes, whatever it is given (ADR-0106, ADR-0107) | `crates/core/fuzz/fuzz_targets` |
 | Shell | A message reaches the core, its effects are carried out, the editor holds the text | `mod tests` in the files of `crates/iced/src` |
 | Interface | The real buttons and fields exist and do what they say (ADR-0108) | `mod ui_tests` in the files of `crates/iced/src` |
-| Look | The sizes and gaps are the ones on the design list, no label is cut off, and rows and edges line up (ADR-0292) | `crates/iced/src/look.rs` |
+| Look | The sizes and gaps are the ones on the design list, no label is cut off, and rows and edges line up, apart from what the tests list with its issue (ADR-0292) | `crates/iced/src/look.rs` |
 | Window | The editor's window appears, on X11 and on Wayland (ADR-0093) | `packaging/smoke-linux.sh binary` |
 
 - These have a fuzz target: streams of messages to the core, edits, search and replace, preferences,
@@ -96,6 +96,8 @@ A change has every kind that applies to it (ADR-0103):
 - Look: `the_sizes_and_gaps_in_the_code_are_the_ones_on_the_design_list`,
   `every_label_has_the_room_it_needs`, `what_is_in_one_row_has_the_same_middle`,
   `what_is_below_each_other_begins_at_the_same_edge`, `a_picture_can_be_made_and_is_not_empty`.
+- No test: dropdowns, the space between two parts, and where a menu floats.
+  [`docs/testing.md`](../testing.md#the-look-of-the-window) has an example.
 - Window: `packaging/smoke-linux.sh binary target/debug/notepad-extra`.
 - Scripts: `scripts/os-floors.sh --self-test`, `scripts/restart-unstarted-jobs.sh --self-test`,
   `scripts/planning-docs.sh --self-test`, `scripts/license-audit.sh --self-test`,

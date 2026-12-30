@@ -10,6 +10,7 @@ use super::test_support::{
 };
 use super::*;
 use crate::large_file::tests::many_lines;
+use iced::advanced::text::{self, Paragraph as _};
 use iced::widget::{button, text_input};
 use iced::{Padding, Rectangle, Size};
 use iced_test::selector::Candidate;
@@ -95,7 +96,7 @@ fn listed(list: &str) -> BTreeSet<Value> {
             values.insert(match numbers[..] {
                 [size] => (file.to_string(), format!("text {size}")),
                 [above, left] => padding_value(file, above, left),
-                _ => panic!("what are the numbers in {row:?}?"),
+                _ => panic!("{row:?} needs one number for a text size, or two for a padding"),
             });
         }
     }
@@ -212,7 +213,7 @@ fn the_sizes_and_gaps_in_the_code_are_the_ones_on_the_design_list() {
     assert!(
         new.is_empty(),
         "docs/design/app.md does not have these for their file: {new:#?}\n\
-         Use a value that it has. If iced has the same one anyway, leave it out. A new value has to be \
+         Use a value that it has. If iced uses that value anyway, remove the call. A new value has to be \
          accepted by the maintainer. Then add it to the list, and a new part to SET_IN too. `iced` stands \
          for what iced sets where our code sets nothing. If nothing uses that any more, take it out of \
          in_the_code()."
@@ -397,8 +398,8 @@ struct Thing {
     says: String,
     /// Where its words are, or the field.
     words: Rectangle,
-    /// Whether a part of it is in the window and not scrolled out of a list.
-    on_screen: bool,
+    /// Whether all of it can be seen in the list it is in, and nothing of it is scrolled out.
+    in_view: bool,
     /// Whether it begins in the part of a menu that can be seen. Only menus can scroll, apart from
     /// the text.
     in_menu: bool,
@@ -418,10 +419,13 @@ fn things(ui: &mut Simulator<'_, Message>) -> Vec<Thing> {
             Candidate::TextInput { .. } => String::new(),
             _ => return None::<()>,
         };
+        let height = found.bounds().height;
         things.push(Thing {
             says,
             words: found.bounds(),
-            on_screen: found.visible_bounds().is_some(),
+            in_view: found
+                .visible_bounds()
+                .is_some_and(|seen| seen.height > height - 0.5),
             in_menu: menu.is_some_and(|menu| menu.contains(found.bounds().position())),
         });
         None
@@ -504,8 +508,8 @@ const CUT_OFF: &[(&str, &[&str], &[f32])] = &[
     ),
     ("deleted file", &["Keep in editor"], &[800.0]),
     ("deleted file", &["Save As…", "Keep in editor"], &[600.0]),
-    // With a very long name of the file, no answer has room, and at 800 px the tab has none for
-    // its ×.
+    // With a very long name of the file, the answers of these questions have no room up to 1024 px,
+    // and some have none at 1920 px either. At 800 px the tab has none for its ×.
     ("changed file, long name", &["Reload", "Keep mine"], &NARROW),
     (
         "changed and edited file, long name",
@@ -528,15 +532,25 @@ const CUT_OFF: &[(&str, &[&str], &[f32])] = &[
     ("overwriting, long name", &["×"], &[800.0]),
 ];
 
-/// The sizes that `label` has on its own in a window of `width`, one for each text size on the design
-/// list.
+/// The sizes that `label` has on its own if its rows may be `width` wide, one for each text size on
+/// the design list. A word that is longer than that makes it wider.
 fn needs(label: &str, width: f32) -> Vec<Size> {
-    let chrome = Chrome::new(fonts::resolve(fonts::BUNDLED_FAMILY), theme::LIGHT);
     let sizes = listed(LIST).into_iter();
     let sizes = sizes.filter_map(|(_, value)| value.strip_prefix("text ")?.parse::<f32>().ok());
-    let texts = sizes.map(|size| chrome.text(label.to_owned()).size(size).into());
-    let texts = things(&mut simulator(iced::widget::column(texts), width));
-    texts.iter().map(|text| text.words.size()).collect()
+    let alone = |size: f32| {
+        <iced::Renderer as text::Renderer>::Paragraph::with_text(text::Text {
+            content: label,
+            bounds: Size::new(width, f32::INFINITY),
+            size: size.into(),
+            line_height: Default::default(),
+            font: fonts::resolve(fonts::BUNDLED_FAMILY),
+            align_x: Default::default(),
+            align_y: iced::alignment::Vertical::Top,
+            shaping: Default::default(),
+            wrapping: Default::default(),
+        })
+    };
+    sizes.map(|size| alone(size).min_bounds()).collect()
 }
 
 /// Whether `label` may break into several rows, as a sentence and a very long name may.
@@ -555,7 +569,7 @@ fn every_label_has_the_room_it_needs() {
             let room = if may_break(&thing.says) {
                 has.width.ceil()
             } else {
-                20_000.0
+                f32::INFINITY
             };
             let sizes = known_sizes
                 .entry((&*thing.says, room as u32))
@@ -582,7 +596,8 @@ fn every_label_has_the_room_it_needs() {
     let new = once(new.cloned());
     assert!(
         new.is_empty(),
-        "these labels do not have the room they need: {new:#?}"
+        "these labels do not have the room they need: {new:#?}\n\
+         If it was like this before your change, open an issue and add them to CUT_OFF"
     );
     known.retain(|label| !cut_off.contains(label));
     let gone = once(known);
@@ -599,10 +614,10 @@ fn what_is_in_one_row_has_the_same_middle() {
     let mut off = Vec::new();
     let mut further_tabs_are_off = false;
     for window in WINDOWS.iter() {
-        let on_screen = window.things.iter().filter(|thing| thing.on_screen);
-        let on_screen: Vec<_> = on_screen.collect();
-        for (i, a) in on_screen.iter().enumerate() {
-            for b in &on_screen[i + 1..] {
+        let in_view = window.things.iter().filter(|thing| thing.in_view);
+        let in_view: Vec<_> = in_view.collect();
+        for (i, a) in in_view.iter().enumerate() {
+            for b in &in_view[i + 1..] {
                 let (above, below) = if a.words.y < b.words.y {
                     (a, b)
                 } else {

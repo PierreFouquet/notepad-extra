@@ -43,26 +43,34 @@ Two checks run every week. Each has a workflow for that which does not run on PR
 - No label is cut off, and rows and edges line up. This is checked in many states of the window, such as
   an open menu or a question, in four widths, and with a short and a very long file name.
 
-What these tests find today is listed in them with its issue. When you fix it, the test fails and names
-what to take off the list. If you add a state, such as another question, add it to `states()` there.
+What these tests find today is listed in them with its issue. When you fix it, the test fails and says
+what to change in it.
+
+If you add a state, such as another question, add it to `states()` there. If that shows something that was
+wrong before your change, open an issue and add the label to `CUT_OFF`. A text that may take several rows
+has to end in `.` or `?`, or have `a long name` in it.
 
 They do not notice everything:
 
 - Dropdowns are not measured, and neither is the space between two parts. In a window of 800 px the status
   bar is too narrow, so `1 lines` touches the pill behind it and `Reopen as…` is cut off (#244). No test
   says so.
-- A padding that is missing, or a gap that is on the list but wrong in this place, is not noticed.
+- The test sees which values a file uses, and not where. So it does not notice a padding that is missing,
+  or a gap that is on the list but is the wrong one there.
 - Where a menu floats in the window is not measured.
+- The very long file name has spaces in it. One without spaces is cut off in many places today (#690), and no
+  test says so.
 
 A test cannot say whether something looks good. For that, this writes a picture of each state, in both
-themes and the four widths, into a folder. It takes one to two minutes:
+themes and the four widths, into a folder. It takes one to two minutes on a computer with 16 threads, and
+longer with fewer:
 
 ```sh
 WRITE_PICTURES=/tmp/pictures cargo test -p notepad-iced look::a_picture
 ```
 
-Give the full path of an empty folder. If there are pictures in it, the test compares with them and fails
-if one differs. A path that does not begin with `/` would start in `crates/iced`.
+Give the full path of an empty folder. A picture that is there already is not overwritten, and the test
+fails if the new one would look different. A path that does not begin with `/` would start in `crates/iced`.
 
 ## Property tests
 

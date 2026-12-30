@@ -366,8 +366,8 @@ fn states() -> Vec<(String, Shell)> {
         };
         overwriting.ask(Question::Overwrite(question), false);
         let large = file_read(&path, read_as(many_lines()));
-        let ten = (0..10).map(|i| file_read(format!("/tmp/{i} {name}.txt"), read_as("text")));
-        let ten = ten.chain([Message::ToggleTabsMenu]).collect();
+        let twelve = (0..12).map(|i| file_read(format!("/tmp/{i} {name}.txt"), read_as("text")));
+        let twelve = twelve.chain([Message::ToggleTabsMenu]).collect();
         for (state, shell) in [
             ("open file", open(vec![]).0),
             (
@@ -382,7 +382,7 @@ fn states() -> Vec<(String, Shell)> {
             ("closing", closing),
             ("overwriting", overwriting),
             ("large file", after(vec![large])),
-            ("ten files", after(ten)),
+            ("twelve files", after(twelve)),
         ] {
             states.push((format!("{state}{length}"), shell));
         }
@@ -520,8 +520,7 @@ const CUT_OFF: &[(&str, &[&str], &[f32])] = &[
     ),
     ("closing, long name", &["Save", "Don’t Save"], &NARROW),
     ("closing, long name", &["Cancel"], &WIDTHS),
-    ("ten files, long name", &["▾ 9 more"], &NARROW),
-    ("ten files, long name", &["×"], &[1024.0, 600.0]),
+    ("twelve files, long name", &["▾ 11 more", "×"], &NARROW),
     ("open file, long name", &["×"], &[800.0]),
     ("changed file, long name", &["×"], &[800.0]),
     ("changed and edited file, long name", &["×"], &[800.0]),
@@ -675,8 +674,8 @@ fn what_is_below_each_other_begins_at_the_same_edge() {
     let expected = BTreeSet::from([
         ("About", "About"),
         ("right-click menu", MENU),
-        ("ten files", MENU),
-        ("ten files", CLOSE_IN_MENU),
+        ("twelve files", MENU),
+        ("twelve files", CLOSE_IN_MENU),
     ]);
     let missing: Vec<_> = expected.difference(&columns).collect();
     assert!(missing.is_empty(), "these were not measured: {missing:?}");

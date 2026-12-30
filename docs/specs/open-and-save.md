@@ -30,6 +30,15 @@ How files are opened and saved. The app changes nothing in them that the user di
 - An `Untitled` tab has no file, so `Save` shows the system's file picker first.
 - `Save As`, or Ctrl+Shift+S, always shows the file picker. Afterwards the tab belongs to the new
   file: its name, and the language that goes with its name and folder.
+- The file picker of `Save As` starts in the folder of the file, with the name of the file filled in. The
+  folder is left out if it is gone, if it may not be opened, or if its drive does not answer within a
+  second. A folder or a name that is not valid UTF-8 is left out too. For an `Untitled` tab the system
+  chooses the folder and the name.
+- If `Save` would ask before it overwrites the file, `Save As` leaves the name out. Whoever is asked, and
+  chooses `Save As…`, wants to keep that file, so Enter must not pick it (ADR-0293). A file that is missing
+  cannot be overwritten, so its name is filled in. But after `Keep mine` the app does not take note that the
+  file is gone (ADR-0250), and the name stays out. If the app has not heard of a change, as can happen on a
+  network drive, the name is filled in, and only the system asks before it replaces the file.
 - A language that was chosen by hand stays (ADR-0065).
 - Closing the file picker without a choice changes nothing, and the tab stays unsaved.
 - Folders in the chosen path that do not exist are created.
@@ -154,6 +163,10 @@ How files are opened and saved. The app changes nothing in them that the user di
 ### Known problems
 
 - #664: on Linux with Wayland, dropping files on the window does nothing.
+- #680: on Linux without a desktop portal, a file that is picked in a folder whose name is not valid UTF-8 is
+  not saved, or it is saved as `(null)` in another folder.
+- #681: on Linux without a desktop portal, `Save As` starts in the wrong place if the name of the file begins
+  like an address, such as `Re: notes.txt`.
 - #357: in an `LF` file, a lone carriage return that ends up right before a line break is saved as a
   Windows line ending, for example when it is pasted at the end of a line.
 - #370: a line ending of the classic Mac OS that is cut or copied and pasted again becomes a `\n`.
@@ -182,7 +195,6 @@ How files are opened and saved. The app changes nothing in them that the user di
 - #396: if as many files are being read from a slow drive as the computer has processors, the
   keyboard shortcuts do nothing until one of them is read.
 - #452: nothing says that a tab or the app waits for a save before it closes.
-- #295: `Save As` offers neither the name of the file nor its folder.
 - #337: letters that are typed before the file picker has appeared go into the text.
 
 ## Out of scope
@@ -207,6 +219,15 @@ How files are opened and saved. The app changes nothing in them that the user di
   `opening::tests::a_failed_read_shows_an_error_without_touching_docs`.
 - Saving: `app::saving::tests::save_without_path_asks_for_one_then_writes`,
   `app::saving::tests::save_as_asks_for_a_path_for_the_named_tab_even_when_titled`,
+  `saving::tests::the_save_dialog_starts_at_the_file_of_the_tab_it_is_for`,
+  `saving::tests::the_save_dialog_does_not_name_a_file_that_the_user_may_want_to_keep`,
+  `app::saving::tests::the_target_of_a_save_is_the_file_it_writes_and_says_if_the_user_may_want_to_keep_it`,
+  `app::saving::tests::a_file_that_is_missing_is_not_there_to_be_kept`,
+  `saving::tests::the_save_dialog_names_a_file_that_is_gone_but_not_its_folder_if_that_is_gone_too`,
+  `saving::tests::the_save_dialog_does_not_start_in_a_folder_that_may_not_be_opened`,
+  `saving::tests::a_name_that_is_not_unicode_stays_out_of_the_save_dialog` and
+  `saving::tests::a_folder_that_is_not_unicode_stays_out_of_the_save_dialog` (all three not on Windows),
+  `saving::tests::a_drive_that_does_not_answer_does_not_hold_up_the_save_dialog`,
   `app::saving::tests::file_saved_clears_dirty_and_updates_language`,
   `app::language_and_encoding::tests::manual_override_survives_edits_and_save_as`,
   `app::saving::tests::a_save_of_an_unchanged_file_writes_without_asking`,
@@ -430,3 +451,5 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #616 | Opening a file is handled in a file of its own in the core, `crates/core/src/app/opening.rs`, with its tests: the file picker, a file that was read or read again, `Reopen as…` and the tab with the licences (ADR-0280). The app does the same as before. The tests move with the code. Two are new: a file takes the place of a blank tab only if that is alone, and a file that is read again during its save leaves its tab unsaved, also in the background | accepted |
 | #616 | `Save`, `Save As`, what the shell reports about a write and the question about overwriting are handled in a file of their own in the core, `crates/core/src/app/saving.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code, and one is added: the helper that reports a write as done refuses if nothing asked for a write. Without it the coverage check, which holds for each file, fails for `app/test_support.rs` | accepted |
 | #616 | How files get into the app in the window (the open dialog, the files named at the start and dropped files with the overlay), and how a file is read and taken into a tab, are in a file of their own, `crates/iced/src/opening.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code. One is new, because no test noticed if a file was read while the window waits | accepted |
+| #295 | `Save As` starts in the folder of the file, with its name filled in. If the folder is gone, only the name is filled in, and if the name is not valid UTF-8, it stays empty. For an `Untitled` tab nothing changes | accepted |
+| #295 | `Save As` also leaves the folder out if it may not be opened, if its name is not valid UTF-8, or if its drive does not answer within a second. If `Save` would ask before it overwrites the file, only the folder is filled in and the name stays empty (ADR-0293) | accepted |

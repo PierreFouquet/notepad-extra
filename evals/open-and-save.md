@@ -30,7 +30,8 @@ shows the folder. `two.txt` and the text on the clipboard have Windows line endi
 2. While the file is held over the window, the app says that it can be dropped. Then it opens in a
    new tab.
 3. The dot after the name goes away. No question is asked.
-4. The system's file dialog asks for the name. Afterwards the tab is named `three.txt`.
+4. The system's file dialog starts in the folder of `two.txt`, with that name filled in. Afterwards the
+   tab is named `three.txt`.
 5. The file dialog asks for a place, because the document has none. The tab then has the new name.
 6. No tab opens. A message says that it could not be read, and it can be closed.
 7. `one.txt` is as it was. `two.txt` and `three.txt` have the new line and the pasted text, and

@@ -229,6 +229,7 @@ impl Readouts {
         LoneBrackets {
             offsets: doc.lone_brackets(),
             line_starts: self.line_starts.as_deref().unwrap_or(doc.line_starts()),
+            spare_list_numbers: doc.spares_list_numbers(),
         }
     }
 }

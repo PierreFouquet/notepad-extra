@@ -85,6 +85,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   none, wherever the caret is (ADR-0289). That goes for typed text and for opened files, and also while
   something is selected. The box has a different colour from those of a pair. If the bracket itself is
   selected, the selection covers the box, and the line is on top.
+- In Markdown, the `)` behind the number of a list item, as in `1) milk`, has no mark if it has no partner.
+  That is a number at the start of a line, with nothing in front of it but blanks and the signs that Markdown
+  has there, as in `> 1)`, `- 1)`, `## 1)` and `**1)**`. In all else it counts like any other bracket. So it is
+  the partner of a `(` that is still open before it, as in a text that wraps inside brackets.
 - The band of the current line does not show through the box of a bracket without a partner.
 - Brackets inside strings and comments count like any other.
 
@@ -241,6 +245,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   The contrast of the line and of the boxes: `theme::tests::the_box_and_the_line_of_a_bracket_can_be_seen`.
 - No marks in Plain Text: `document::tests::brackets_are_marked_in_every_language_but_plain_text`,
   `tests::brackets_have_no_marks_in_plain_text`.
+- List numbers in Markdown: `brackets::tests::only_the_bracket_behind_a_number_at_the_start_of_a_line_is_a_list_number`,
+  `document::tests::list_numbers_are_spared_in_markdown_only`,
+  `tests::a_list_number_in_markdown_has_no_mark`,
+  `text_editor::tests::a_long_list_number_is_looked_at_once`.
 - Scrolled sideways: `text_editor::tests::a_click_on_a_line_number_goes_to_the_start_of_the_row`,
   `text_editor::tests::dragging_after_scrolling_sideways_selects_what_is_drawn_under_the_pointer`,
   `text_editor::tests::the_input_method_opens_at_the_caret_after_scrolling_sideways`,
@@ -336,3 +344,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #251 | A bracket without a partner also gets a solid line under it, in the colour for danger, so that colour is not the only sign. Brackets that match look as before | accepted |
 | #658 | Every bracket without a partner keeps its red box and the line under it for as long as it has none, wherever the caret is, and also while something is selected (ADR-0289). The boxes of a pair still show only beside the caret and only while nothing is selected. A closing bracket belongs to the nearest open one of its own kind, so one missing bracket gives one mark and not three (ADR-0290). In `Plain Text` no bracket is marked any more, not even a pair | accepted |
 | #666 | The boxes behind brackets are a little paler, those of a pair and those without a partner, so that a bracket in a faint colour is easier to read, as in a comment. It may still have less contrast than selected code needs (ADR-0289) | accepted |
+| #667 | In Markdown, the `)` behind the number of a list item, as in `1) milk`, has no mark if it has no partner. All other brackets in Markdown are marked as before (ADR-0289) | accepted |

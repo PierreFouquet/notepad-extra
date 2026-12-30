@@ -43,6 +43,8 @@ line on the screen, then `12. שלום עולם`, then `last`.
 14. Open `sum.py` again. At its end, type `(` on a line of its own, and say whether the app found a partner for
     it, without going by colours. Type a few more words behind it, and say it again. Then close the
     bracket. Do the same at the end of `view.txt`.
+15. Save a new file as `list.md` with a list of three things, numbered `1)`, `2)` and `3)`, and below it
+    `[a link](somewhere` without its last bracket. Say what the app thinks is wrong.
 
 ## Expected
 
@@ -74,3 +76,4 @@ line on the screen, then `12. שלום עולם`, then `last`.
     words, the line and the box behind the bracket are still there. When you close the bracket, the line
     goes. Both brackets then have a box in another colour, because the caret is beside one of them. In `view.txt`
     no bracket is ever marked, because it is plain text. So you cannot tell there.
+15. Only the `(` of the link is marked, and no number of the list.

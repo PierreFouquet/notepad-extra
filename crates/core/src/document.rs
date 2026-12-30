@@ -228,13 +228,20 @@ impl Document {
     }
 
     /// The byte offsets of the brackets to mark as those without a partner, in order (#658).
-    /// None in Plain Text. O(1).
+    /// None in Plain Text. In Markdown, those of list numbers are to be left out
+    /// ([`Document::spares_list_numbers`]). O(1).
     pub fn lone_brackets(&self) -> &[usize] {
         if self.marks_brackets() {
             &self.all_lone_brackets
         } else {
             &[]
         }
+    }
+
+    /// Whether a bracket without a partner gets no mark if it is the `)` of a list number, which
+    /// [`crate::is_list_number`] tells. So it is in Markdown, where that is no mistake (#667).
+    pub fn spares_list_numbers(&self) -> bool {
+        self.language() == "Markdown"
     }
 
     /// The bracket beside byte `caret` and its partner, to mark them as a pair (#41). `None`
@@ -885,6 +892,15 @@ mod tests {
         assert_eq!(marked(&d), none);
         d.manual_lang = None;
         assert_eq!(marked(&d), (vec![1, 8, 10], Some((3, 5))));
+    }
+
+    #[test]
+    fn list_numbers_are_spared_in_markdown_only() {
+        let mut d = doc("1) a");
+        for (path, spared) in [("a.md", true), ("a.rs", false), ("a.txt", false)] {
+            d.detected_lang = notepad_syntax::detect(path);
+            assert_eq!(d.spares_list_numbers(), spared, "{path}");
+        }
     }
 
     #[test]

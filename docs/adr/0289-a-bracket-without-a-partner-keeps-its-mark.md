@@ -2,7 +2,7 @@
 
 Status: accepted
 Date: 2026-12-30
-Issue: #658, #666
+Issue: #658, #666, #667
 Governs: crates/core/src/brackets.rs, crates/core/src/document.rs, crates/iced/src/buffers.rs, crates/iced/src/text_editor.rs
 
 ## Context
@@ -35,6 +35,14 @@ Not taken:
   or a shopping list would have red marks for good.
 - Plain Text without the red marks, but with the boxes of a pair beside the caret, as before. The
   maintainer wants neither there.
+- Markdown without marks, like Plain Text. A link such as `[text](address)` without its `)` is broken there,
+  and the mark shows it.
+- Not to count the `)` of a list number in Markdown as a bracket at all. Then `1)` could not take the partner
+  of a `(` that somebody forgot to close. But a text that wraps inside brackets has such lines too, as in
+  `(PR` and `175)` below it, and its `(` would be marked although nothing is wrong. We counted in about 10,900
+  Markdown files on a Linux computer. Leaving out only the mark helps in 7 of them and harms in none. Not
+  counting the bracket helps in the same 7, and depending on what counts as a list number, 5 to 14 others
+  would have more marks than before.
 - Only the line stays, and the box goes with the caret. There is less to look at. But then a pair has a
   box and a bracket without a partner has a line, as if the two had nothing to do with each other.
 - Only the box, without a line. Without colours it looks just like the box of a pair, and colour must
@@ -45,12 +53,17 @@ Not taken:
 
 ## Decision
 
-Every bracket without a partner has the red box and the line for as long as it has none. It does not
+Every bracket without a partner has the red box and the line for as long as it has none. The only
+exceptions are Plain Text and list numbers in Markdown, both below. It does not
 matter where the caret is, whether the bracket was typed or came with the file, or whether something is
 selected.
 
 In `Plain Text` no bracket is marked, not even a pair beside the caret. It does not matter whether the
 app found that language or the user picked it. Every other language has the marks, Markdown too.
+
+In Markdown, the `)` behind the number of a list item, as in `1) milk`, has no mark if it has no partner (#667).
+It still counts as a bracket. So the list stays the same in every language, and drawing leaves out those on
+screen that are list numbers.
 
 The box is behind the text and behind the selection. So a bracket that is selected itself has the
 background of the selection, and the line on top of it. With the box over the selection, some code would

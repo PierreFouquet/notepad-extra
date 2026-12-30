@@ -107,6 +107,20 @@ fn balanced_at<'a>(
     })
 }
 
+/// Whether the byte at `column` of `line` is the `)` behind the number of a list item, as in
+/// `1) milk`. In front of the number there are only blanks and the signs that Markdown has
+/// there, as in `> 1)`, `- 1)`, `## 1)` and `**1)**`.
+pub fn is_list_number(line: &str, column: usize) -> bool {
+    line.split_at_checked(column).is_some_and(|(before, rest)| {
+        let signs = before.trim_end_matches(|c: char| c.is_ascii_digit());
+        rest.starts_with(')')
+            && signs.len() < before.len()
+            && signs
+                .trim_start_matches([' ', '\t', '>', '-', '+', '*', '_', '#'])
+                .is_empty()
+    })
+}
+
 /// Whether there is a bracket in `text`.
 pub(crate) fn any_in(text: &str) -> bool {
     text.bytes().any(|byte| bracket(byte).is_some())
@@ -296,6 +310,29 @@ mod tests {
         ] {
             check(text);
         }
+    }
+
+    #[test]
+    fn only_the_bracket_behind_a_number_at_the_start_of_a_line_is_a_list_number() {
+        for line in [
+            "1) a", "12)", "  3) a", "\t> 4) a", "- 5) a", "## 6) a", "**7)** a", "_8) a_",
+        ] {
+            let at = line.find(')').unwrap();
+            let found: Vec<usize> = (0..=line.len() + 1)
+                .filter(|&column| is_list_number(line, column))
+                .collect();
+            assert_eq!(found, [at], "in {line:?}");
+        }
+        for line in [
+            "a) b", ") b", "- ) b", "1 ) b", "a 1) b", "é 1) b", "1.) b", "1] b", "(1) b",
+        ] {
+            for column in 0..=line.len() {
+                assert!(!is_list_number(line, column), "{column} in {line:?}");
+            }
+        }
+        // Of two in one line, only the first starts an item.
+        assert!(is_list_number("1) 2) a", 1));
+        assert!(!is_list_number("1) 2) a", 4));
     }
 
     #[test]

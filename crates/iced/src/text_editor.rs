@@ -188,7 +188,8 @@ pub trait ScrollOffset {
     fn selected_line_breaks(&self, width: f32) -> impl Iterator<Item = Rectangle>;
     // NOTEPAD-EXTRA(#658)
     /// The place of each of `brackets` that is on screen and between the left and the right edge
-    /// in `across`. The y is counted from the top of the view.
+    /// in `across`, but not of list numbers that are to be spared. The y is counted from the top
+    /// of the view.
     ///
     /// It goes through the glyphs of a row only if its line has such a bracket, and once for
     /// all of them.
@@ -412,7 +413,15 @@ impl ScrollOffset for iced_graphics::text::Editor {
         across: ops::Range<f32>,
     ) -> impl Iterator<Item = Rectangle> {
         self.buffer().layout_runs().flat_map(move |run| {
-            let (line_start, offsets) = brackets.in_line(run.line_i);
+            let (line_start, mut offsets) = brackets.in_line(run.line_i);
+            // NOTEPAD-EXTRA(#667)
+            // There is no bracket before a list number, so it can only be the first of them.
+            if brackets.spare_list_numbers
+                && let [first, rest @ ..] = offsets
+                && notepad_core::is_list_number(run.text, first - line_start)
+            {
+                offsets = rest;
+            }
             let glyphs = if offsets.is_empty() { &[] } else { run.glyphs };
             // The x first: a line without wrapping can have far more glyphs than fit.
             let is_visible = move |glyph: &&LayoutGlyph| {
@@ -545,6 +554,9 @@ pub struct LoneBrackets<'a> {
     pub offsets: &'a [usize],
     /// The byte offset in the text where each line of the editor starts.
     pub line_starts: &'a [usize],
+    // NOTEPAD-EXTRA(#667)
+    /// Whether the `)` of a list number, as in `1) milk`, gets no mark.
+    pub spare_list_numbers: bool,
 }
 
 impl<'a> LoneBrackets<'a> {
@@ -3213,11 +3225,11 @@ mod tests {
         // double-click on a word (#307), a click on a line number (#318), a double-click on an
         // empty line (#322), selected line breaks (#374), where the caret is (#381), cutting off
         // the text (#411), room for wide digits (#427), the brackets without a partner (#658),
-        // how strong the boxes behind brackets are (#666), the licence text (#77) and these
+        // how strong the boxes behind brackets are (#666), list numbers in Markdown (#667), the licence text (#77) and these
         // tests (#78).
         for expected in [
             25u32, 33, 34, 41, 77, 78, 79, 126, 137, 153, 220, 228, 229, 239, 251, 283, 284, 285,
-            307, 318, 322, 374, 381, 411, 427, 658, 666,
+            307, 318, 322, 374, 381, 411, 427, 658, 666, 667,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -3318,6 +3330,7 @@ mod tests {
                             .lone_brackets(LoneBrackets {
                                 offsets: lone,
                                 line_starts: &[0],
+                                ..LoneBrackets::default()
                             })
                             .into();
                     let mut renderer = iced::Renderer::new(iced::Font::MONOSPACE, 16.0.into());
@@ -3405,16 +3418,17 @@ mod tests {
                     "{label}: {line:?} is not along the bottom of {box_bounds:?}"
                 );
 
-                // Without room for the last 3 px of the row, the box ends there, and the line
-                // must not land on what is below the text. There is as much space below the
-                // text as above it.
-                let height = 2.0 * box_bounds.y + box_bounds.height - 3.0;
+                // Without room for the line and 1 px more, the box ends there, and the line must
+                // not land on what is below the text. There is as much space below the text as
+                // above it.
+                let missing = 3.0;
+                let height = 2.0 * box_bounds.y + box_bounds.height - missing;
                 let (boxes, lines) = quads(None, &[0], height);
                 let [(cut_off, _)] = boxes[..] else {
                     panic!("{label}: {boxes:?}");
                 };
                 assert!(
-                    (box_bounds.height - cut_off.height - 3.0).abs() < 0.01,
+                    (box_bounds.height - cut_off.height - missing).abs() < 0.01,
                     "{label}: {cut_off:?} of {box_bounds:?}"
                 );
                 assert_eq!(lines, [], "{label}");
@@ -3445,6 +3459,7 @@ mod tests {
                 let brackets = LoneBrackets {
                     offsets: &lone,
                     line_starts: &starts,
+                    ..LoneBrackets::default()
                 };
                 let places: Vec<_> = lone.iter().map(|&at| content.position_of(at).0).collect();
                 let editor = &content.0.borrow().editor;
@@ -3482,6 +3497,7 @@ mod tests {
         let brackets = LoneBrackets {
             offsets: &[3],
             line_starts: &[0],
+            ..LoneBrackets::default()
         };
         let marked = |across| editor.lone_brackets(brackets, across).count();
         assert_eq!(marked(middle..400.0), 1, "cut by the left edge");
@@ -3499,6 +3515,7 @@ mod tests {
         let brackets = LoneBrackets {
             offsets: &[1, 4, 5, 9],
             line_starts: &[0, 4, 6],
+            ..LoneBrackets::default()
         };
         assert_eq!(brackets.in_line(0), (0, &[1][..]));
         assert_eq!(brackets.in_line(1), (4, &[4, 5][..]));
@@ -3620,6 +3637,7 @@ mod tests {
         let brackets = LoneBrackets {
             offsets: &offsets,
             line_starts: &[0],
+            ..LoneBrackets::default()
         };
         let editor = &content.0.borrow().editor;
         let started = std::time::Instant::now();
@@ -3631,6 +3649,29 @@ mod tests {
         assert!((10..400).contains(&visible), "{visible} are on screen");
     }
 
+    /// Whether a line starts with a list number is asked once for each row (#667). Asked for each
+    /// letter, it takes about 16 seconds here.
+    #[test]
+    fn a_long_list_number_is_looked_at_once() {
+        let count = 20_000;
+        let content = lay_out_at(
+            400.0,
+            Wrapping::None,
+            &format!("{}) a (", "1".repeat(count)),
+        );
+        let brackets = LoneBrackets {
+            offsets: &[count, count + 4],
+            line_starts: &[0],
+            spare_list_numbers: true,
+        };
+        let editor = &content.0.borrow().editor;
+        let started = std::time::Instant::now();
+        let found = editor.lone_brackets(brackets, f32::MIN..f32::MAX);
+        assert_eq!(found.count(), 1);
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_secs(1), "it took {elapsed:?}");
+    }
+
     /// The glyphs of a line without such a bracket are not looked at. Each time, that would be
     /// 50,000 here, and minutes for all the calls.
     #[test]
@@ -3640,6 +3681,7 @@ mod tests {
         let brackets = LoneBrackets {
             offsets: &[count + 1],
             line_starts: &[0, count + 1],
+            ..LoneBrackets::default()
         };
         let editor = &content.0.borrow().editor;
         let started = std::time::Instant::now();
@@ -3665,6 +3707,7 @@ mod tests {
         let brackets = LoneBrackets {
             offsets: &offsets,
             line_starts: &offsets,
+            ..LoneBrackets::default()
         };
         let started = std::time::Instant::now();
         for line in (0..count).step_by(100) {
@@ -4234,6 +4277,7 @@ mod tests {
                     .lone_brackets(LoneBrackets {
                         offsets: &self.lone_brackets,
                         line_starts: &line_starts,
+                        ..LoneBrackets::default()
                     })
                     .line_numbers(self.line_numbers)
                     .wrapping(self.wrapping)

@@ -3122,7 +3122,7 @@ mod tests {
         open_file(&mut shell, "/tmp/one.rs", "fn a() {\n    foo(\n}\n");
         let one = marked_brackets(&shell);
         assert_eq!(one.len(), 1, "only the bracket behind `foo`: {one:?}");
-        open_file(&mut shell, "/tmp/two.md", "1) a\n2) b\n(c)\n");
+        open_file(&mut shell, "/tmp/two.md", "a) a\nb) b\n(c)\n");
         let two = marked_brackets(&shell);
         assert_eq!(two.len(), 2);
         assert_eq!(two[0].0, two[1].0, "one below the other: {two:?}");
@@ -3151,7 +3151,7 @@ mod tests {
     fn brackets_have_no_marks_in_plain_text() {
         let (mut shell, _) = Shell::new();
         // The caret is right behind the pair.
-        let _ = shell.update(Message::Edit(paste("1) (a)")));
+        let _ = shell.update(Message::Edit(paste("a) (a)")));
         let marks = |shell: &Shell| (marked_brackets(shell).len(), shell.active_bracket());
         assert_eq!(marks(&shell), (0, None));
         let _ = shell.update(Message::SetLanguage("Markdown".to_string()));
@@ -3164,6 +3164,36 @@ mod tests {
         assert_eq!(marks(&shell), (0, None));
         open_file(&mut shell, "/tmp/list.txt", "1) a\n2) b :(\n");
         assert_eq!(marks(&shell), (0, None));
+    }
+
+    /// In Markdown, the bracket behind a list number has no mark (#667). An edit without a
+    /// bracket can make one a list number or stop it from being one. If it closes a bracket of
+    /// the line before, the two are a pair as everywhere.
+    #[test]
+    fn a_list_number_in_markdown_has_no_mark() {
+        let (mut shell, _) = Shell::new();
+        let marks = |shell: &Shell| marked_brackets(shell).len();
+        open_file(&mut shell, "/tmp/list.md", "1) a\n> 2) b (\nc)\n[d](e\n");
+        // The last `(`. The one behind the `b` belongs to the `c)`.
+        assert_eq!(marks(&shell), 1);
+        let _ = shell.update(Message::SetLanguage("Rust".to_string()));
+        assert_eq!(marks(&shell), 3);
+        let _ = shell.update(Message::SetLanguage("Markdown".to_string()));
+        assert_eq!(marks(&shell), 1);
+        // The caret is at the start of the text.
+        let _ = shell.update(Message::Edit(paste("a")));
+        assert_eq!(marks(&shell), 2, "a1)");
+        let _ = shell.update(Message::Edit(paste("\n")));
+        assert_eq!(marks(&shell), 1, "a, and 1) in the next line");
+        // A mistake in the same line has its mark.
+        open_file(&mut shell, "/tmp/one.md", "1) milk (\n");
+        assert_eq!(marks(&shell), 1);
+
+        let _ = shell.update(Message::Core(core::Message::NewTab));
+        let _ = shell.update(Message::SetLanguage("Markdown".to_string()));
+        let _ = shell.update(Message::Edit(paste_exactly("1) a\r2) b\r(PR\r5)")));
+        assert_eq!(marks(&shell), 0);
+        assert!(shell.active_bracket().is_some());
     }
 
     /// In text with a `\r`, the editor has more lines than the core (ADR-0027). The mark is at

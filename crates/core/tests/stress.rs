@@ -904,7 +904,7 @@ fn a_bracket_is_looked_up_among_many_without_a_partner() {
 #[test]
 fn the_brackets_without_a_partner_cost_nothing_per_message() {
     // The shell asks after every message, and draws them in every frame. The document
-    // remembers them (#658, ADR-0289). Going through this text takes about 7 ms in a
+    // remembers them (#658, ADR-0289). Going through this text takes about 1 ms in a
     // release build, so 100,000 times would take minutes, and so would looking for the
     // partner of the '(' at the top, which has none.
     let mut s = as_rust(two_hundred_thousand_lines());
@@ -929,8 +929,8 @@ fn the_brackets_without_a_partner_cost_nothing_per_message() {
 fn an_edit_without_a_bracket_does_not_search_for_brackets() {
     // Only an edit with a bracket in it makes the list of those without a partner again
     // (ADR-0289). Undo and redo of a line break at the very end take a few microseconds,
-    // because nothing behind it has to move. Searching the text takes about 7 ms in a
-    // release build, so 14 s for all of them, and far more in a debug build.
+    // because nothing behind it has to move. Searching the text each time would take over
+    // two minutes for all of them in a debug build.
     let mut s = as_rust(two_hundred_thousand_lines());
     let text = format!("{}(", s.active_doc().content());
     let lone = [text.len() - 1];

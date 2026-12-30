@@ -1,7 +1,7 @@
 # Planning and decision docs
 
 Status: accepted
-Issue: #157, #206, #265, #303, #626, #660
+Issue: #157, #206, #265, #303, #626, #660, #672
 
 Notepad Extra gets the planning scaffolding that
 [Folio](https://github.com/tinpotnick/folio/tree/main/docs) uses: decisions, specs, reviewer

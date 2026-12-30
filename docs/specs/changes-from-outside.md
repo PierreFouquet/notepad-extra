@@ -115,6 +115,9 @@ decision to the user.
 - While another tab is still saving to the file, the question says `Another tab is saving “name”. Overwrite
   it?`, because nothing has changed on the disk yet. Once that save has ended, it says that the file changed.
   That goes for a save that failed too, because it can leave the file cut off.
+- If the tab already knows that the file has changed, or that parts of it could not be read, the question says
+  that and not that another tab is saving. The other save can fail, and then `Overwrite` writes over what is in
+  the file now.
 - Right before it writes, the app looks at the time and the size of the file once more (ADR-0271). If
   another program has changed, moved or deleted it, and the user was not asked about that yet, nothing is
   written, and the app asks the same question. So it does not matter whether the change was announced. A
@@ -197,6 +200,8 @@ decision to the user.
   deleted it also says that it changed. It also stays when the file gets its old content back. If
   parts of the file could not be read, the app asks about overwriting it even after `Keep in
   editor`.
+- #684: if two tabs save to the same new file and neither save works, the question can say that the file
+  changed, although nothing was written.
 - #319: an Arabic or Hebrew file name turns the whole question around.
 - #314: if two open files have the same name, the question about overwriting does not say which one
   it is about.
@@ -332,7 +337,8 @@ decision to the user.
   `outside_changes::tests::save_as_in_the_bar_is_for_the_file_that_the_bar_names`,
   `app::outside_changes::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - Half a second before an answer: most of the tests are in the spec for [unsaved changes](unsaved-changes.md).
-  `pause::tests::a_question_that_said_something_else_in_between_has_a_new_pause`.
+  `pause::tests::a_question_that_said_something_else_in_between_has_a_new_pause`,
+  `pause::tests::a_question_that_says_the_same_as_before_has_no_new_pause`.
 - The encoding after `Reload`: `app::outside_changes::tests::a_reload_recognises_the_encoding_again_if_the_bytes_show_a_different_one`,
   `app::outside_changes::tests::a_reload_does_not_use_an_encoding_that_was_not_saved`,
   `app::outside_changes::tests::a_reload_keeps_the_encoding_if_the_bytes_show_no_other`,
@@ -396,6 +402,7 @@ decision to the user.
 - The question: `questions::tests::one_question_names_both_reasons_not_to_overwrite_a_file`,
   `questions::tests::the_bar_speaks_of_the_file_that_overwrite_writes`,
   `questions::tests::the_overwrite_bar_says_when_another_tab_is_just_saving_the_file`,
+  `questions::tests::another_save_does_not_hide_what_overwrite_would_lose`,
   `app::saving::tests::another_tab_saves_a_file_until_its_save_has_ended`.
 - Reading a file is no change: `watch::tests::reading_a_file_is_not_a_change`.
 - No test: the wording of most announcements.

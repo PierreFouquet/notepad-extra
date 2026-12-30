@@ -391,18 +391,24 @@ impl Shell {
         let doc = self.core.docs.iter().find(|doc| doc.id == id);
         let doc = doc.filter(|doc| doc.path.as_ref() == Some(&pending.path));
         let name = format!("\u{201c}{}\u{201d}", core::text::basename(&pending.path));
-        let another_saves = self.core.another_tab_saves(id, &pending.path);
-        let prompt = match doc {
-            // Nothing has changed on the disk yet (#627).
-            _ if another_saves => format!("Another tab is saving {name}. Overwrite it?"),
-            Some(doc) if doc.lossy() && !doc.disk_status.save_asks() => {
+        let changed = doc.is_some_and(|doc| doc.disk_status.save_asks());
+        let lossy = doc.is_some_and(|doc| doc.lossy());
+        let prompt = match (changed, lossy) {
+            (false, true) => {
                 format!("Parts of {name} could not be read. Overwrite it and lose them?")
             }
-            Some(doc) if doc.lossy() => {
+            (true, true) => {
                 format!("{name} changed on disk, and parts of it could not be read. Overwrite it?")
+            }
+            // Only if that is the one reason: the other save can fail, and then "Overwrite"
+            // writes over what is in the file now (#627).
+            (false, false) if self.core.another_tab_saves(id, &pending.path) => {
+                format!("Another tab is saving {name}. Overwrite it?")
             }
             _ => format!("{name} changed on disk. Overwrite it?"),
         };
+        // The path is the file that "Overwrite" writes.
+        let asked = (id, &pending.path, prompt.clone());
         let path = pending.path.clone();
         let answer = move |choice| Message::OverwriteChoiceMade {
             id,
@@ -428,10 +434,7 @@ impl Shell {
         )
         .padding(10)
         .style(theme::card(t));
-        // What the words depend on. The path is the file that "Overwrite" writes.
-        let says = doc.map(|doc| (doc.lossy(), doc.disk_status.save_asks()));
-        let says = (&pending.path, another_saves, says);
-        pause((id, says), bar)
+        pause(asked, bar)
     }
 }
 
@@ -2049,6 +2052,48 @@ mod tests {
             &shell,
             "\u{201c}new.txt\u{201d} changed on disk. Overwrite it?"
         ));
+    }
+
+    #[test]
+    fn another_save_does_not_hide_what_overwrite_would_lose() {
+        // If the other save fails, "Overwrite" writes over what is in the file now.
+        let lossy = open_unreadable;
+        let changed = open_edited_and_changed;
+        let both = |shell: &mut Shell, path: &str| {
+            let id = open_unreadable(shell, path);
+            checked(shell, id, Some(changed_meta()));
+            id
+        };
+        type Open<'a> = &'a dyn Fn(&mut Shell, &str) -> TabId;
+        let ways: [(Open, &str); 3] = [
+            (
+                &lossy,
+                "Parts of \u{201c}old.txt\u{201d} could not be read. Overwrite it and lose them?",
+            ),
+            (
+                &changed,
+                "\u{201c}old.txt\u{201d} changed on disk. Overwrite it?",
+            ),
+            (
+                &both,
+                "\u{201c}old.txt\u{201d} changed on disk, and parts of it could not be read. \
+                 Overwrite it?",
+            ),
+        ];
+        for (open, says) in ways {
+            let (mut shell, _) = Shell::new();
+            let id = open(&mut shell, "/tmp/old.txt");
+            let _ = shell.update(Message::Core(core::Message::NewTab));
+            let _ = shell.update(Message::Edit(paste("other")));
+            let other = shell.core.active_doc().id;
+            let path = Some(PathBuf::from("/tmp/old.txt"));
+            let _ = shell.update(Message::SavePicked { id: other, path });
+            assert!(shell.core.another_tab_saves(id, Path::new("/tmp/old.txt")));
+            let _ = shell.update(Message::TabSelected(0));
+            let _ = shell.update(Message::Core(core::Message::SaveRequested));
+            assert_eq!(overwrite_question(&shell), Some(id), "{says}");
+            assert!(shows(&shell, says), "{says}");
+        }
     }
 
     #[test]

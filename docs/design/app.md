@@ -60,8 +60,9 @@ own. Everything is checked in both themes.
 - Highlighted code has the colours of its own theme, with a few faint ones made stronger (ADR-0284).
   While it is selected it still needs 3 to 1.
 - Colour is never the only sign. Whatever it says is also said by a word, a filled shape or a
-  position. So a bracket without a partner has a solid line in `danger` under it. The line stays when
-  the caret goes away, and it can be seen on a selection too (ADR-0289).
+  position. So a bracket without a partner has a faint box in `danger` behind it, like the box in
+  `accent` behind each bracket of a pair, and also a solid line in `danger` under it. Both stay when the
+  caret goes away, and the line can be seen on a selection too (ADR-0289).
 
 ## Text sizes and spacing
 

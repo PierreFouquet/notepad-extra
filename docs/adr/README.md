@@ -282,5 +282,5 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0286](0286-what-happens-to-languages-without-a-licence.md) | Of nine languages without a licence, one goes, two are replaced and six stay | accepted |
 | [0287](0287-the-choice-of-reviewers-is-shown-with-reasons.md) | Which personas review a change is shown with reasons before the first round | accepted |
 | [0288](0288-some-ssh-files-are-told-by-their-folder.md) | Some SSH files are told by the folder they are in | accepted |
-| [0289](0289-a-bracket-without-a-partner-keeps-its-line.md) | Every bracket without a partner has its line, wherever the caret is | accepted |
+| [0289](0289-a-bracket-without-a-partner-keeps-its-line.md) | Every bracket without a partner keeps its mark, wherever the caret is | accepted |
 | [0290](0290-a-closing-bracket-takes-the-nearest-of-its-kind.md) | A closing bracket belongs to the nearest open one of its own kind | accepted |

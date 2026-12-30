@@ -69,5 +69,5 @@ line on the screen, then `12. שלום עולם`, then `last`.
     on the tabs.
 12. A narrow block shows that the empty line is selected.
 13. A menu opens beside the pointer, and all of its entries can be read.
-14. The bracket has a line under it, which a bracket with a partner does not have. The line is still there
-    after the words, and goes when the bracket is closed.
+14. The bracket has a line under it, which a bracket with a partner does not have. The line and the box
+    behind the bracket are still there after the words, and go when the bracket is closed.

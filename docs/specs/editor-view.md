@@ -72,14 +72,15 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 ### Brackets
 
 - When the caret touches `(`, `)`, `[`, `]`, `{` or `}`, there is a faint box behind that bracket and one
-  behind its partner. If there is a bracket on each side of the caret, the one before it counts.
+  behind its partner. If there is a bracket on each side of the caret, the one before it counts. These two
+  boxes are not there while something is selected.
 - A closing bracket belongs to the nearest open one of its own kind before it, over any distance and over
   nested brackets (ADR-0290). So in `{ foo( }` only the `(` has no partner.
-- Every bracket without a partner has a solid line under it for as long as it has none, wherever the caret
-  is (ADR-0289). That goes for typed text and for opened files, and also while something is selected. With
-  the caret beside it, its box has another colour than that of a pair.
+- Every bracket without a partner has a faint box behind it and a solid line under it for as long as it has
+  none, wherever the caret is (ADR-0289). That goes for typed text and for opened files, and also while
+  something is selected. The box has another colour than those of a pair. If the bracket itself is
+  selected, the selection covers the box, and the line is on top.
 - Brackets inside strings and comments count like any other, and so do those in plain text.
-- There is no box while something is selected.
 
 ### Selection and caret
 
@@ -322,4 +323,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #499 | After Home and Ctrl+End, Down leaves the caret at the end of the text. It no longer jumps to the start of the last line. In lines with Hebrew or Arabic words, Up and Down no longer go one letter too far | accepted |
 | #260 | One part of the issue: the editor buffers, one for each tab, are in a file of their own, `crates/iced/src/buffers.rs`, together with how a position in the editor is turned into a place in the text and back. `main.rs` no longer does that. The app does the same as before. The other parts of the issue come later | accepted |
 | #251 | A bracket without a partner also gets a solid line under it, in the colour for danger, so that colour is not the only sign. Brackets that match look as before | accepted |
-| #658 | Every bracket without a partner has the line under it for as long as it has none, wherever the caret is, and also while something is selected (ADR-0289). The box behind a bracket still shows only beside the caret and only while nothing is selected. A closing bracket belongs to the nearest open one of its own kind, so one missing bracket gives one line and not three (ADR-0290) | accepted |
+| #658 | Every bracket without a partner keeps its red box and the line under it for as long as it has none, wherever the caret is, and also while something is selected (ADR-0289). The boxes of a pair still show only beside the caret and only while nothing is selected. A closing bracket belongs to the nearest open one of its own kind, so one missing bracket gives one mark and not three (ADR-0290) | accepted |

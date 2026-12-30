@@ -2235,6 +2235,12 @@ where
 
         let style = theme.style(&self.class, self.last_status.unwrap_or(Status::Active));
 
+        // NOTEPAD-EXTRA(#658)
+        // The editor has a layer of its own. In the one of the find bar, iced would draw every
+        // mark of a bracket again with each blink of the caret there
+        // (`docs/native-rendering.md`, trap 5).
+        renderer.start_layer(bounds);
+
         renderer.fill_quad(
             renderer::Quad {
                 bounds,
@@ -2577,6 +2583,8 @@ where
             // NOTEPAD-EXTRA(#41)
             renderer.end_layer();
         }
+        // NOTEPAD-EXTRA(#658)
+        renderer.end_layer();
     }
 
     fn mouse_interaction(

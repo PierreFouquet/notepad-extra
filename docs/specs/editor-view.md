@@ -71,13 +71,28 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 
 ### Brackets
 
-- When the caret touches `(`, `)`, `[`, `]`, `{` or `}`, that bracket and its partner are both
-  marked. If there is one on each side of the caret, the one before it counts.
-- Partners are found over any distance and over nested brackets.
-- A bracket with no partner, or closed by the wrong kind as in `(]`, is marked on its own, in another
-  colour and with a solid line under it.
+- In `Plain Text` no bracket is marked, and so not in a new tab either until it has another language
+  (ADR-0289). All that follows is for the other languages.
+- When the caret touches a bracket that has a partner, there is a faint box behind each of the two, but not
+  while something is selected. Brackets are `(`, `)`, `[`, `]`, `{` and `}`. If there is one on each side
+  of the caret, only the one before it counts, even if it has no partner. So in `(|()` the pair has no
+  boxes.
+- A closing bracket belongs to the nearest bracket of its own kind before it that is still open, however
+  far away that is and however many pairs are in between (ADR-0290). Brackets that were opened between the
+  two and are still open then have no partner. So in `{ foo( }` only the `(` has none, and in `([)]` the
+  round ones belong together and neither of the square ones has a partner.
+- Every bracket without a partner has a faint box behind it and a solid line under it for as long as it has
+  none, wherever the caret is (ADR-0289). That goes for typed text and for opened files, and also while
+  something is selected. The box has a different colour from those of a pair. If the bracket itself is
+  selected, the selection covers the box, and the line is on top.
+- The line is 2 px thick at the size the text starts with, and also when the text is smaller. From 18 pt on
+  it is thicker, up to 14 px at 96 pt, so that it is as easy to see as the text.
+- In Markdown, the `)` behind the number of a list item, as in `1) milk`, has no mark if it has no partner.
+  That is a number at the start of a line, with nothing in front of it but blanks and the signs that Markdown
+  has there, as in `> 1)`, `- 1)`, `## 1)` and `**1)**`. In all else it counts like any other bracket. So it is
+  the partner of a `(` that is still open before it, as in a text that wraps inside brackets.
+- The band of the current line does not show through the box of a bracket without a partner.
 - Brackets inside strings and comments count like any other.
-- No bracket is marked while something is selected.
 
 ### Selection and caret
 
@@ -130,7 +145,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #139: without wrapping, changing the window's size is slow in a very long document, about half a
   second for each step at 200,000 lines.
 - #310: in a line that runs from right to left, the blue of a selection is drawn at the left edge and
-  not at the text.
+  not at the text. So it does not cover the box of a selected bracket without a partner there.
 - #453: without wrapping, the start of Hebrew and Arabic lines goes out of view when scrolling down
   brings a wider line into view. When making the window higher does that, the text can also jump back to
   the caret.
@@ -143,8 +158,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   missing there in the same way.
 - #383: with wrapping on, the end of a Hebrew or Arabic word that is wider than the window is out of
   sight at the left edge, and the view cannot go there.
-- #420: with every blink of the caret, the scrollbar and the status bar are drawn again too. On a large
-  screen that is a lot of work for an app that nobody is using.
+- #665: with wrapping on and the caret more than about two window widths into a very long word, the text
+  is not drawn.
+- #420: with every blink of the caret in the text, the scrollbars are drawn again too, and with every blink
+  in the find bar, its buttons and the status bar. That is work for nothing in an app that nobody is using.
 - #461: with wrapping, the handle of the scrollbar can jump and get longer after a change to many
   lines, until you have scrolled past them.
 - #531: while the app is busy, a turn of the mouse wheel right after a key or a click is lost.
@@ -159,7 +176,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   it.
 - Moving by a page with a click beside the handle of a scrollbar. That is a click in the text.
 - Showing spaces, tabs and line ends, indentation guides, folding, and an overview of the document.
-- Turning off the current line or the bracket marks.
+- A setting that turns off the current line or the bracket marks.
 
 ## Acceptance
 
@@ -212,13 +229,29 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `brackets::tests::caret_after_a_closer_matches_its_opener`,
   `brackets::tests::caret_between_two_brackets_prefers_the_one_before_it`,
   `brackets::tests::nested_brackets_match_the_right_partner`,
-  `brackets::tests::unbalanced_openers_and_closers_report_no_partner`,
-  `brackets::tests::wrong_kind_closer_is_treated_as_unmatched`,
+  `brackets::tests::a_bracket_that_nothing_closes_or_opens_has_no_partner`,
+  `brackets::tests::a_closing_bracket_of_another_kind_is_no_partner`,
+  `brackets::tests::a_closing_bracket_takes_the_nearest_open_one_of_its_kind`,
+  `brackets::tests::random_brackets_match_the_reference`,
   `tests::active_bracket_highlights_the_pair_next_to_the_caret`,
-  `tests::active_bracket_marks_an_unbalanced_bracket_with_no_partner`,
+  `tests::active_bracket_is_none_beside_a_bracket_without_a_partner`,
   `tests::active_bracket_is_none_when_the_caret_touches_no_bracket`,
   `tests::active_bracket_is_none_while_something_is_selected`,
   `text_editor::tests::only_a_bracket_without_a_partner_has_a_line_under_it`.
+- Brackets that keep their mark: `tests::a_bracket_without_a_partner_keeps_its_mark_while_you_type_on`,
+  `tests::each_tab_shows_the_brackets_of_its_file_that_have_no_partner`,
+  `tests::the_mark_of_a_bracket_in_text_with_a_cr_is_on_the_editors_line`,
+  `document::tests::the_brackets_without_a_partner_follow_loads_edits_undo_and_redo`,
+  `text_editor::tests::each_bracket_on_the_list_that_is_on_screen_is_marked`,
+  `text_editor::tests::the_line_under_a_bracket_can_be_seen_on_a_selection_and_after_scrolling_sideways`.
+  The contrast of the line and of the boxes: `theme::tests::the_box_and_the_line_of_a_bracket_can_be_seen`.
+- No marks in Plain Text: `document::tests::brackets_are_marked_in_every_language_but_plain_text`,
+  `tests::brackets_have_no_marks_in_plain_text`.
+- How thick the line is: `text_editor::tests::only_a_bracket_without_a_partner_has_a_line_under_it`.
+- List numbers in Markdown: `brackets::tests::only_the_bracket_behind_a_number_at_the_start_of_a_line_is_a_list_number`,
+  `document::tests::list_numbers_are_spared_in_markdown_only`,
+  `tests::a_list_number_in_markdown_has_no_mark`,
+  `text_editor::tests::a_long_list_number_is_looked_at_once`.
 - Scrolled sideways: `text_editor::tests::a_click_on_a_line_number_goes_to_the_start_of_the_row`,
   `text_editor::tests::dragging_after_scrolling_sideways_selects_what_is_drawn_under_the_pointer`,
   `text_editor::tests::the_input_method_opens_at_the_caret_after_scrolling_sideways`,
@@ -312,3 +345,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #499 | After Home and Ctrl+End, Down leaves the caret at the end of the text. It no longer jumps to the start of the last line. In lines with Hebrew or Arabic words, Up and Down no longer go one letter too far | accepted |
 | #260 | One part of the issue: the editor buffers, one for each tab, are in a file of their own, `crates/iced/src/buffers.rs`, together with how a position in the editor is turned into a place in the text and back. `main.rs` no longer does that. The app does the same as before. The other parts of the issue come later | accepted |
 | #251 | A bracket without a partner also gets a solid line under it, in the colour for danger, so that colour is not the only sign. Brackets that match look as before | accepted |
+| #658 | Every bracket without a partner keeps its red box and the line under it for as long as it has none, wherever the caret is, and also while something is selected (ADR-0289). The boxes of a pair still show only beside the caret and only while nothing is selected. A closing bracket belongs to the nearest open one of its own kind, so one missing bracket gives one mark and not three (ADR-0290). In `Plain Text` no bracket is marked any more, not even a pair | accepted |
+| #666 | The boxes behind brackets are a little paler, those of a pair and those without a partner, so that a bracket in a faint colour is easier to read, as in a comment. It may still have less contrast than selected code needs (ADR-0289) | accepted |
+| #667 | In Markdown, the `)` behind the number of a list item, as in `1) milk`, has no mark if it has no partner. All other brackets in Markdown are marked as before (ADR-0289) | accepted |
+| #668 | The line under a bracket without a partner gets thicker with the text: a seventh of its size, in whole pixels and at least 2 px. At the size the text starts with it is 2 px, as before | accepted |

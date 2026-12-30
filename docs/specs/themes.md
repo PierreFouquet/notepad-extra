@@ -52,7 +52,7 @@ The app has a light and a dark look, and one button to change between them.
   `theme::tests::a_selection_can_be_seen_and_code_on_it_can_be_read`.
 - Styles in one place: `theme::tests::every_style_is_written_in_this_file`,
   `theme::tests::a_style_that_is_written_elsewhere_is_noticed`. The first leaves out
-  `text_editor.rs`, which is iced's file. The band on the caret's line, the boxes around brackets, the
+  `text_editor.rs`, which is iced's file. The band on the caret's line, the boxes behind brackets, the
   line beside the line numbers and the scroll bars get their shades there, from the colours of the theme.
 - The corners of the `×` and of the message for dropped files:
   `theme::tests::the_cross_of_a_tab_has_the_corners_of_controls_and_the_drop_message_those_of_cards`.

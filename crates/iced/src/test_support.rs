@@ -232,6 +232,14 @@ pub(crate) fn alone(name: &str) -> bool {
     false
 }
 
+/// A shell with one empty tab, whose language is Rust. A new tab is Plain Text, where brackets
+/// have no marks (ADR-0289).
+pub(crate) fn shell_with_a_rust_tab() -> Shell {
+    let (mut shell, _) = Shell::new();
+    let _ = shell.update(Message::SetLanguage("Rust".to_string()));
+    shell
+}
+
 pub(crate) fn paste(s: &str) -> text_editor::Action {
     text_editor::Action::Edit(text_editor::Edit::Paste(Arc::new(s.to_string())))
 }

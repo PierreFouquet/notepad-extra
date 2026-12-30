@@ -5,8 +5,9 @@ Spec: docs/specs/editor-view.md
 ## Start
 
 Make a text file `view.txt` with one very long paragraph, longer than a line on the screen, and
-below it at least 100 short lines. One of the short lines is `total = (1 + (2 * 3))`. Open it in the
-app.
+below it at least 100 short lines. Open it in the app.
+
+For steps 4 and 14, make a file `sum.py` with the line `total = (1 + (2 * 3))`.
 
 For step 10, make another file `starts.txt`. Its lines are `first`, then a tab and a word longer than a
 line on the screen, then `12. שלום עולם`, then `last`.
@@ -16,12 +17,12 @@ line on the screen, then `12. שלום עולם`, then `last`.
 1. Read the long paragraph to its end without changing the text.
 2. Go to the last line of the file, and say which number it has.
 3. Hide the line numbers, and bring them back.
-4. In the line `total = (1 + (2 * 3))`, find out which bracket closes the first one, without
-   counting.
+4. Open `sum.py`. Find out which bracket closes the first one, without counting. Then go back to
+   `view.txt`.
 5. Select one word with the mouse, copy it, and paste it at the end of the same line, using only the
    mouse.
 6. Change the wrapping and hide the line numbers. Close the app without saving, start it again and
-   open the file again.
+   open `view.txt` again.
 7. Turn wrapping off. Move the view to the right until you see the end of the long paragraph. Then turn
    the mouse wheel until only short lines are left, and select one word of a short line by dragging. Show
    the line numbers again, go back to the end of the long paragraph, and click on its line number.
@@ -39,8 +40,12 @@ line on the screen, then `12. שלום עולם`, then `last`.
 12. Put an empty line between two of the short lines. Select that empty line and nothing else, using only
     the keyboard.
 13. Click with the right button of the mouse in the bottom right corner of the text.
-14. At the end of the file, type `(` on a line of its own, and say whether the app found a partner for
-    it, without going by colours.
+14. Open `sum.py` again. At its end, type `(` on a line of its own, and say whether the app found a partner for
+    it, without going by colours. Type a few more words behind it, and say it again. Then close the
+    bracket. Do the same at the end of `view.txt`.
+15. Save a new file as `list.md` with a list of three things, numbered `1)`, `2)` and `3)`, and below it
+    `[a link](somewhere` without its last bracket. Say what the app thinks is wrong. Then make the text as
+    large as in step 11 and say it again.
 
 ## Expected
 
@@ -50,7 +55,7 @@ line on the screen, then `12. שלום עולם`, then `last`.
    the number of lines in the status bar.
 3. The numbers go away, the text moves to the left, and both come back.
 4. With the caret beside the first bracket, that bracket and the last one are both marked. While
-   something is selected, no bracket is marked.
+   something is selected, neither of them is.
 5. The word is there a second time, right behind the end of the line, and the document is marked as
    unsaved.
 6. Wrapping and line numbers are as you left them.
@@ -68,4 +73,9 @@ line on the screen, then `12. שלום עולם`, then `last`.
     on the tabs.
 12. A narrow block shows that the empty line is selected.
 13. A menu opens beside the pointer, and all of its entries can be read.
-14. The bracket has a line under it, which a bracket with a partner does not have.
+14. In `sum.py` the bracket has a line under it, which a bracket with a partner does not have. After the
+    words, the line and the box behind the bracket are still there. When you close the bracket, the line
+    goes. Both brackets then have a box in another colour, because the caret is beside one of them. In `view.txt`
+    no bracket is ever marked, because it is plain text. So you cannot tell there.
+15. Only the `(` of the link is marked, and no number of the list. In the large text, the line under the
+    bracket is thicker and just as easy to see.

@@ -57,7 +57,7 @@ name, and the user can choose another one.
 - It stays through editing, saving, Save As, reloading, and switching tabs. It is gone when the tab
   is closed.
 - `Auto-detect` drops the choice, and the app tells the language itself again.
-- `Plain Text` turns the colours off for that tab.
+- `Plain Text` turns the colours off for that tab, and the marks of [brackets](editor-view.md#brackets).
 - Choosing a language changes neither the text nor the unsaved mark.
 - Opening a file into the one untouched `Untitled` tab replaces that tab, and a language chosen
   there goes with it (ADR-0132).

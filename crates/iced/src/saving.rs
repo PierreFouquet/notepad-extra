@@ -9,13 +9,12 @@
 use super::{Effect, pick_open};
 use super::{Message, Question, Shell, core, look_at_file, on_own_thread};
 use iced::Task;
-use iced::futures::future::{Either, select};
 use notepad_core::io::NotSaved;
 use notepad_core::{DiskMeta, TabId};
 use rfd::AsyncFileDialog;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::pin::pin;
+use std::sync::mpsc;
 use std::time::Duration;
 
 impl Shell {
@@ -168,7 +167,8 @@ const FOLDER_LIMIT: Duration = Duration::from_secs(1);
 
 /// The save dialog for a tab with this `file`. It starts in the folder of the file, with the
 /// name filled in (#295). The folder is left out if `can_open` says no or takes longer than
-/// [`FOLDER_LIMIT`]. A name that is not valid UTF-8 is left out too, because rfd takes no other.
+/// [`FOLDER_LIMIT`]. What is not valid UTF-8 is left out too: rfd takes no such name, and
+/// without a portal it loses the file that is picked in such a folder.
 async fn dialog_for(
     file: Option<PathBuf>,
     can_open: impl FnOnce(&Path) -> bool + Send + 'static,
@@ -180,14 +180,19 @@ async fn dialog_for(
     if let Some(name) = file.file_name().and_then(OsStr::to_str) {
         dialog = dialog.set_file_name(name);
     }
-    let folder = on_own_thread(move || {
-        let folder = file.parent().filter(|folder| can_open(folder));
-        folder.map(Path::to_path_buf)
+    let look = move || {
+        let folder = file.parent().filter(|folder| folder.to_str().is_some())?;
+        can_open(folder).then(|| folder.to_path_buf())
+    };
+    let folder = on_own_thread(|| {
+        let (answer, folder) = mpsc::channel();
+        let look = move || answer.send(look());
+        std::thread::Builder::new().spawn(look).ok()?;
+        folder.recv_timeout(FOLDER_LIMIT).ok()?
     });
-    let limit = on_own_thread(|| std::thread::sleep(FOLDER_LIMIT));
-    match select(pin!(folder), pin!(limit)).await {
-        Either::Left((Some(Some(folder)), _)) => dialog.set_directory(folder),
-        _ => dialog,
+    match folder.await.flatten() {
+        Some(folder) => dialog.set_directory(folder),
+        None => dialog,
     }
 }
 
@@ -314,7 +319,7 @@ mod tests {
     fn a_name_that_is_not_unicode_stays_out_of_the_save_dialog() {
         use std::os::unix::ffi::OsStrExt;
         let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join(std::ffi::OsStr::from_bytes(b"\xff.txt"));
+        let path = dir.path().join(OsStr::from_bytes(b"\xff.txt"));
         let (mut shell, _) = Shell::new();
         let _ = shell.update(file_read(path, read_as("text")));
         let id = shell.core.active_doc().id;
@@ -322,6 +327,16 @@ mod tests {
             shown(shell.save_dialog(id)),
             starts_in(Some(dir.path()), None)
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_is_not_unicode_stays_out_of_the_save_dialog() {
+        // Without a portal, what is picked there would be lost, or saved as `(null)`.
+        use std::os::unix::ffi::OsStrExt;
+        let folder = Path::new(OsStr::from_bytes(b"/lat\xefn"));
+        let dialog = dialog_for(Some(folder.join("a.txt")), |_| true);
+        assert_eq!(shown(dialog), starts_in(None, Some("a.txt")));
     }
 
     #[test]

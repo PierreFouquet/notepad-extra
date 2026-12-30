@@ -32,8 +32,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   file: its name, and the language that goes with its name and folder.
 - The file picker of `Save As` starts in the folder of the file, with the name of the file filled in. If
   the folder is gone or may not be opened, or its drive does not answer within a second, only the name is
-  filled in. A name that is not valid UTF-8 is left out. For an `Untitled` tab the system chooses the
-  folder, and the name is empty.
+  filled in. A folder or a name that is not valid UTF-8 is left out. For an `Untitled` tab the system
+  chooses the folder, and the name is empty.
 - A language that was chosen by hand stays (ADR-0065).
 - Closing the file picker without a choice changes nothing, and the tab stays unsaved.
 - Folders in the chosen path that do not exist are created.
@@ -213,7 +213,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   `saving::tests::the_save_dialog_starts_at_the_file_of_the_tab_it_is_for`,
   `saving::tests::the_save_dialog_has_only_the_name_if_the_folder_is_gone`,
   `saving::tests::the_save_dialog_has_only_the_name_if_the_folder_may_not_be_opened` and
-  `saving::tests::a_name_that_is_not_unicode_stays_out_of_the_save_dialog` (both not on Windows),
+  `saving::tests::a_name_that_is_not_unicode_stays_out_of_the_save_dialog`,
+  `saving::tests::a_folder_that_is_not_unicode_stays_out_of_the_save_dialog` (all three not on Windows),
   `saving::tests::a_drive_that_does_not_answer_does_not_hold_up_the_save_dialog`,
   `app::saving::tests::file_saved_clears_dirty_and_updates_language`,
   `app::language_and_encoding::tests::manual_override_survives_edits_and_save_as`,

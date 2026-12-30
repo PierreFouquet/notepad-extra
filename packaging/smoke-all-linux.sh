@@ -9,6 +9,7 @@
 # To run a single test, use smoke-linux.sh or smoke-desktop.sh.
 #
 # Needs bash 5.1, what those two need, and podman with sudo for Silverblue, Kinoite and Bazzite.
+# The tests run in the background, where sudo cannot ask for a password: run `sudo -v` first.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -19,10 +20,12 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 one_test() {
   local kind="$1" engine="$2" image="$3" format failed=0
   shift 3
+  # At the time limit, end only after the script that runs now has removed its container.
+  trap 'exit 143' TERM
   case "$kind" in
     system)
-      [ "$engine" = docker ] || engine="sudo $engine"
-      # shellcheck disable=SC2086 # two words
+      [ "$engine" = docker ] || engine="sudo -n $engine"
+      # shellcheck disable=SC2086 # several words
       bash "$HERE/try-again.sh" 15 1200 $engine pull --quiet "$image" || return 1
       # Every format is tried, so one run tells which of them work here.
       for format; do
@@ -44,11 +47,24 @@ declare -A RUNNING=()   # process id -> index in TESTS
 declare -A STARTED=()   # index -> when, in seconds
 declare -A RESULT=()    # index -> a row of the table
 
-cleanup() {
+# Runs when the script ends, also if it is stopped before all tests are done.
+report() {
+  local pid index failed=0 table
   # `timeout` hands the signal on to the test, which then removes its container.
   [ "${#RUNNING[@]}" -eq 0 ] || kill "${!RUNNING[@]}" 2>/dev/null || true
   wait
+  for pid in "${!RUNNING[@]}"; do finish "${RUNNING[$pid]}" stopped; done
   rm -rf "${WORK:?}"
+  # In the order of the list.
+  table="| Test | Result | Minutes |
+| --- | --- | --- |"
+  for index in "${!TESTS[@]}"; do
+    table+=$'\n'"${RESULT[$index]:-| $(name "$index") | **did not run** | |}"
+    [[ "${RESULT[$index]:-}" == *"| ok |"* ]] || failed=$((failed + 1))
+  done
+  echo "$table" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  echo "$failed of ${#TESTS[@]} tests failed"
+  [ "$failed" -eq 0 ] || exit 1
 }
 
 # How a test is called in the log and in the table.
@@ -89,17 +105,18 @@ finish() {
   case "$2" in
     0) ;;
     124 | 137) result="**stopped at its limit of $(limit "${TESTS[$1]}") minutes**" ;;
+    stopped) result="**stopped with the whole run**" ;;
     *) result="**failed**" ;;
   esac
   RESULT[$1]="| $name | $result | $took |"
-  if [ "$2" -eq 0 ]; then
+  if [ "$2" = 0 ]; then
     echo "::group::ok: $name ($took)"
     cat "$WORK/$1.log"
     echo "::endgroup::"
   else
     echo "::error::$name: ${result//\*/}"
     cat "$WORK/$1.log"
-    echo "--- the end of the log of $name"
+    echo "--- the end of the log of $name; the machine:$(uptime)"
   fi
 }
 
@@ -112,7 +129,7 @@ drop_image() {
   for index in "${!TESTS[@]}"; do
     [ -n "${RESULT[$index]:-}" ] || [[ "${TESTS[$index]}" != *" $image "* ]] || return 0
   done
-  [ "$engine" = docker ] || engine="sudo $engine"
+  [ "$engine" = docker ] || engine="sudo -n $engine"
   $engine rmi "$image" >/dev/null || echo "the image $image was not deleted"
 }
 
@@ -135,37 +152,31 @@ start_what_fits() {
 }
 
 all_tests() {
-  local list pid status index failed=0 table
+  local list pid status index
   list="$(bash "$HERE/smoke-matrix.sh" linux "$1")"
   mapfile -t TESTS <<<"$list"
   WORK="$(mktemp -d)"
-  trap cleanup EXIT
+  trap report EXIT
+  trap 'exit 143' TERM INT
   start_what_fits
   while [ "${#RUNNING[@]}" -gt 0 ]; do
     status=0
-    wait -n -p pid "${!RUNNING[@]}" || status=$?
+    wait -n -p pid "${!RUNNING[@]}" 2>/dev/null || status=$?
+    # Bash forgets a process that a signal ended while this script was busy, such as the KILL
+    # after a time limit. Once only such processes are left, `wait` fails and names none.
+    [ -n "${pid:-}" ] || read -r pid _ <<<"${!RUNNING[*]}"
     index="${RUNNING[$pid]}"
     unset "RUNNING[$pid]"
     finish "$index" "$status"
     drop_image "$index"
     start_what_fits
   done
-  # In the order of the list. A test without a result would be a mistake in this script.
-  table="| Test | Result | Minutes |
-| --- | --- | --- |"
-  for index in "${!TESTS[@]}"; do
-    table+=$'\n'"${RESULT[$index]:-| ${TESTS[$index]} | **did not run** | |}"
-    [[ "${RESULT[$index]:-}" == *"| ok |"* ]] || failed=$((failed + 1))
-  done
-  echo "$table" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
-  echo "$failed of ${#TESTS[@]} tests failed"
-  [ "$failed" -eq 0 ]
 }
 
 # A copy of this script runs with others in place of the ones that it calls. They write down
 # what happens, and the image's name says how its test ends.
 self_test() {
-  local work status expected
+  local work status
   work="$(mktemp -d)"
   # shellcheck disable=SC2064 # the folder of now
   trap "rm -rf '${work:?}'" EXIT
@@ -180,17 +191,32 @@ EOF2
 echo "$*" >>"$(dirname "$0")/pulls"
 [[ "$*" != *unreachable* ]] || { echo "no answer"; exit 1; }
 EOF2
-  # The first tests of a long list wait until three have started, so all three run then.
+  # The first tests of a long list wait until three have started, so all three run then. The
+  # first large one runs until another test has taken a free place.
   cat >"$work/smoke-linux.sh" <<'EOF2'
 cd "$(dirname "$0")"
 echo "start ${CONTAINER_ENGINE:-docker}: ${0##*/} $*" >>events
-for _ in $(seq 300); do
-  [ "$(grep -c ^start events)" -lt 3 ] && [ "$(wc -l <list)" -gt 3 ] || break
-  sleep 0.1
-done
+ready() {
+  case "$*" in
+    *large/one*) grep -q "smoke-desktop\|large/two" events ;;
+    *killed*) grep -q "^drop.*slow" events ;;
+    *) [ "$(grep -c ^start events)" -ge 3 ] || [ "$(wc -l <list)" -le 3 ] ;;
+  esac
+}
+for _ in $(seq 300); do ! ready "$*" || break; sleep 0.1; done
 sleep 0.2
 echo "log of $*"
-[[ "$*" != *hangs* ]] || sleep 60
+if [[ "$*" == *hangs* || "$*" == *waits* ]]; then
+  trap 'sleep 0.5; echo "removed the container of $*" >>events' EXIT
+  echo "waiting: $*" >>events
+  # Stop the whole run, once all three are in their `sleep 60`.
+  if [[ "$*" == *waits:3* ]]; then
+    { until [ "$(grep -c ^waiting events)" = 3 ]; do sleep 0.1; done
+      sleep 1; pkill -TERM -f "$PWD/all.sh x86_64"; } &
+  fi
+  sleep 60
+fi
+[[ "$*" != *killed* ]] || pkill -KILL -f "^$REAL_TIMEOUT .*$PWD/all.sh.*killed"
 echo "end ${CONTAINER_ENGINE:-docker}: ${0##*/} $*" >>events
 [[ "$*" != *broken* ]]
 EOF2
@@ -199,10 +225,13 @@ EOF2
   cat >"$work/bin/timeout" <<'EOF2'
 #!/usr/bin/env bash
 echo "$3 ${*:7}" >>"$(dirname "$0")/../limits"
-exec "$REAL_TIMEOUT" -k 1 "$([[ "$*" == *hangs* ]] && echo 2 || echo 60)" "${@:4}"
+exec "$REAL_TIMEOUT" -k 20 "$([[ "$*" == *hangs* ]] && echo 2 || echo 60)" "${@:4}"
 EOF2
-  # shellcheck disable=SC2016 # for the script that it writes
-  printf '#!/usr/bin/env bash\necho "drop ${0##*/} $*" >>"%s/events"\n' "$work" >"$work/bin/docker"
+  cat >"$work/bin/docker" <<'EOF2'
+#!/usr/bin/env bash
+echo "drop ${0##*/} $*" >>"$(dirname "$0")/../events"
+[[ "$*" != *slow* ]] || sleep 1.5
+EOF2
   cp "$work/bin/docker" "$work/bin/sudo"
   chmod +x "$work"/bin/*
 
@@ -213,6 +242,10 @@ EOF2
     status=0
     env -u GITHUB_ACTIONS REAL_TIMEOUT="$(command -v timeout)" PATH="$work/bin:$PATH" \
       GITHUB_STEP_SUMMARY="$work/summary" "$@" bash "$work/all.sh" x86_64 >"$work/log" 2>&1 || status=$?
+  }
+  # check_table: compare the table on the page of the run, without the times, with standard input.
+  check_table() {
+    diff - <(sed 's/[0-9]*:[0-9][0-9] |$/M |/' "$work/summary") || fail "the table differs (<: expected)"
   }
 
   run GITHUB_ACTIONS=true <<'EOF2'
@@ -227,7 +260,8 @@ desktop docker broken:1 sway wayland
 EOF2
   [ "$status" = 1 ] || fail "the script ends with $status although tests failed"
   # Every test has its result, and none that failed kept another from running.
-  expected='| Test | Result | Minutes |
+  check_table <<'EOF2'
+| Test | Result | Minutes |
 | --- | --- | --- |
 | large/one: appimage | ok | M |
 | large/two:1: appimage | ok | M |
@@ -236,9 +270,8 @@ EOF2
 | unreachable:1: rpm | **failed** | M |
 | good:1: cinnamon on x11 | ok | M |
 | hangs:1: kde on wayland | **stopped at its limit of 30 minutes** | M |
-| broken:1: sway on wayland | **failed** | M |'
-  diff <(echo "$expected") <(sed 's/[0-9]*:[0-9][0-9] |$/M |/' "$work/summary") ||
-    fail "the table differs (<: expected)"
+| broken:1: sway on wayland | **failed** | M |
+EOF2
   grep -q '^4 of 8 tests failed$' "$work/log" || fail "the log does not count the tests that failed"
   # What each test is given: both formats, also after the first failed, and the right engine.
   diff - <(sed -n 's/^start //p' "$work/events" | sort) <<'EOF2' || fail "other tests ran (<: expected)"
@@ -249,15 +282,15 @@ docker: smoke-linux.sh appimage broken:1
 docker: smoke-linux.sh appimage good:1
 docker: smoke-linux.sh deb broken:1
 docker: smoke-linux.sh deb good:1
-sudo podman: smoke-linux.sh appimage large/one
-sudo podman: smoke-linux.sh appimage large/two:1
+sudo -n podman: smoke-linux.sh appimage large/one
+sudo -n podman: smoke-linux.sh appimage large/two:1
 EOF2
   diff - <(sort -u "$work/pulls") <<'EOF2' || fail "the images are downloaded in another way (<: expected)"
 15 1200 docker pull --quiet broken:1
 15 1200 docker pull --quiet good:1
 15 1200 docker pull --quiet unreachable:1
-15 1200 sudo podman pull --quiet large/one
-15 1200 sudo podman pull --quiet large/two:1
+15 1200 sudo -n podman pull --quiet large/one
+15 1200 sudo -n podman pull --quiet large/two:1
 15 300 docker pull --quiet broken:1
 15 300 docker pull --quiet good:1
 15 300 docker pull --quiet hangs:1
@@ -273,15 +306,57 @@ EOF2
     /^start.*hangs/ { n-- }
     END { exit !(most == 3 && !two) }' "$work/events" ||
     fail "not three tests at once, or two large ones: $(cat "$work/events")"
-  # Each image goes once, after the last test with it.
-  awk '/^drop/ { if (gone[$NF]++) wrong = 1; drops++; next }
+  # Each image goes once, after the last test with it and after the container of one that hangs.
+  awk '/^removed.*hangs/ { removed = 1 }
+    /^drop.*hangs/ && !removed { wrong = 1 }
+    /^drop/ { if (gone[$NF]++) wrong = 1; drops++; next }
     { for (i = 1; i <= NF; i++) if ($i in gone) wrong = 1 }
     END { exit wrong || drops != 6 }' "$work/events" ||
     fail "an image was deleted too early, twice or not at all: $(cat "$work/events")"
-  grep -q '^drop sudo podman rmi large/one$' "$work/events" || fail "podman keeps its images"
+  grep -q '^drop sudo -n podman rmi large/one$' "$work/events" || fail "podman keeps its images"
   # A test that failed says so outside of the folded logs, and its log is there.
   grep -q '^::error::broken:1: deb, appimage: failed$' "$work/log" || fail "a failed test is not reported"
   grep -q '^no answer$' "$work/log" || fail "the log of a failed test is missing"
+  grep -q '^--- the end of the log of broken:1: sway on wayland; .*load average' "$work/log" ||
+    fail "a failed test does not say how busy the machine is"
+
+  # A signal ends a test while the script deletes an image.
+  run GITHUB_ACTIONS=true <<'EOF2'
+system docker slow:1 deb
+system docker killed:1 deb
+system docker good:1 deb
+EOF2
+  [ "$status" = 1 ] || fail "the script ends with $status although a test was killed"
+  check_table <<'EOF2'
+| Test | Result | Minutes |
+| --- | --- | --- |
+| slow:1: deb | ok | M |
+| killed:1: deb | **failed** | M |
+| good:1: deb | ok | M |
+EOF2
+
+  # The whole run is stopped while three tests run and one has not started.
+  run <<'EOF2'
+system docker good:1 deb
+system docker waits:1 deb
+system docker waits:2 deb
+system docker waits:3 deb
+system docker good:1 rpm
+EOF2
+  [ "$status" = 1 ] || fail "the script ends with $status although it was stopped"
+  check_table <<'EOF2'
+| Test | Result | Minutes |
+| --- | --- | --- |
+| good:1: deb | ok | M |
+| waits:1: deb | **stopped with the whole run** | M |
+| waits:2: deb | **stopped with the whole run** | M |
+| waits:3: deb | **stopped with the whole run** | M |
+| good:1: rpm | **did not run** | |
+EOF2
+  grep -q '^log of deb waits:2$' "$work/log" || fail "the log of a test that was stopped is missing"
+  [ "$(grep -c '^removed' "$work/events")" = 3 ] ||
+    fail "a test that was stopped left its container: $(cat "$work/events")"
+  [ "$SECONDS" -lt 50 ] || fail "the tests ran on after the script was stopped"
 
   run <<<"system docker good:1 deb"
   [ "$status" = 0 ] || fail "the script ends with $status although every test passed"

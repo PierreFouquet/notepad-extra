@@ -136,8 +136,9 @@ jobs:
           path: target
       - name: install the display servers for opening the app
         run: sudo bash packaging/apt-install.sh xvfb weston x11-utils x11-apps
+      # Stopped before the job's own limit, so that it can still show its table.
       - name: install and open on every system, and in the desktops
-        run: bash packaging/smoke-all-linux.sh ${{ matrix.arch }}
+        run: timeout 170m bash packaging/smoke-all-linux.sh ${{ matrix.arch }}
 
   # ---- Windows -------------------------------------------------------------
   windows-build:
@@ -194,7 +195,6 @@ jobs:
           path: target/arm64
       # Not simply from the latest release, which has no .msi for its first minutes.
       - name: fetch the newest .msi that was released
-        id: released
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -211,7 +211,7 @@ jobs:
         run: ./packaging/smoke-windows.ps1 -Arch arm64 -Packages target\arm64 -Released target\last-release.msi
       - name: test the x86_64 packages
         id: x86_64
-        if: ${{ !cancelled() && steps.released.outcome == 'success' }}
+        if: ${{ !cancelled() }}
         timeout-minutes: 45
         shell: pwsh
         run: ./packaging/smoke-windows.ps1 -Arch x86_64 -Packages target\x86_64 -Released target\last-release.msi

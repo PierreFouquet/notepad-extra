@@ -104,7 +104,10 @@ GitHub in the [spec for releases](releases.md).
 - Open from the menu of a desktop: `packaging/smoke-desktop.sh`.
 - Every supported release has its tests: `packaging/smoke-matrix.sh --self-test`.
 - Every test on Linux runs and has a result, three at the same time, with its own time limit, its image
-  and its engine: `packaging/smoke-all-linux.sh --self-test`.
+  and its engine: `packaging/smoke-all-linux.sh --self-test`. This holds too if a test is killed or the
+  whole run is stopped.
+- `packaging.yml` starts these tests for both chips, and the ones on Windows and macOS:
+  `declared_os_floors_match_the_support_floors_file`.
 - No test: on Windows, a test that fails leaves nothing behind that changes the next one, and the Mac
   tests run after a mistake in the metainfo.
 - Downloads of an image, and the installs: `packaging/try-again.sh --self-test`.

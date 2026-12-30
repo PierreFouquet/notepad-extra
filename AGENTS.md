@@ -448,8 +448,8 @@ which installs the pinned packaging tool it needs, then
 `packaging/smoke-linux.sh deb debian:13`, `… rpm fedora:45`,
 `… appimage archlinux`, or `packaging/smoke-desktop.sh debian:13 cinnamon x11`;
 `packaging/smoke-matrix.sh linux x86_64` lists what CI runs, and
-`packaging/smoke-all-linux.sh x86_64` runs all of it. The msi and dmg ones need CI or
-that OS).
+`packaging/smoke-all-linux.sh x86_64` runs all of it: run `sudo -v` first, and the images
+stay on your disk. The msi and dmg ones need CI or that OS).
 Run the commands from the repository root on the **newest stable Rust**: CI
 installs `dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A
 clippy or coverage pass on an older toolchain is not evidence (ADR-0206). Never add

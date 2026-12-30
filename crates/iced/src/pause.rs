@@ -229,7 +229,7 @@ mod tests {
     use super::PAUSE;
     use crate::keyboard::tests::{App, changed_on_disk, click_at, moved, opened, tap};
     use crate::large_file::tests::long_line;
-    use crate::test_support::{keep, overwrite_click, read_as};
+    use crate::test_support::{keep, overwrite_click, overwrite_question, read_as};
     use crate::{CloseChoice, Message, OverwriteChoice, QuitChoice};
     use iced::{Event, Point, Vector, window};
     use iced_test::simulator::click;
@@ -742,6 +742,24 @@ mod tests {
             Message::Core(core::Message::SaveRequested),
         ]);
         app.draws();
+        assert!(!app.answers("Overwrite"));
+
+        // The same tab, and a file with the same name in another folder.
+        let mut app = with_question(|app| app.saves_behind_another_tab("here/a.txt"));
+        app.saves_behind_another_tab("there/a.txt");
+        assert!(!app.answers("Overwrite"));
+
+        // The same file, and the other tab that saves to it.
+        let mut app = with_question(|app| app.saves_behind_another_tab("a.txt"));
+        let [first, second] = [0, 1].map(|index| app.shell.core.docs[index].id);
+        app.carry_out(vec![ended(&app, 0, "a.txt", true)]);
+        app.carry_out(vec![
+            overwrite(&app, first),
+            Message::TabSelected(1),
+            Message::Core(core::Message::SaveRequested),
+        ]);
+        app.draws();
+        assert_eq!(overwrite_question(&app.shell), Some(second));
         assert!(!app.answers("Overwrite"));
 
         // The first of two large files is answered, and another one comes at the same moment.

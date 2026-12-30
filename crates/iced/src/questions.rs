@@ -890,8 +890,8 @@ mod tests {
         assert_eq!(
             load_prompt(pending, false, 0),
             "\u{201c}mac.txt\u{201d} has 50000 lines (0.6 MiB) and uses classic Mac OS (CR) \
-             line endings, which are edited as one very long line. Opening it may take a \
-             while and, for the largest files, use several GB of memory."
+             line endings, so typing in it can be slow. Opening it may take a while and, for \
+             the largest files, use several GB of memory."
         );
     }
 
@@ -912,9 +912,9 @@ mod tests {
             .expect("the app asks before it opens the file");
         assert_eq!(
             load_prompt(pending, false, 0),
-            "\u{201c}mac.txt\u{201d} uses classic Mac OS (CR) line endings, which are edited \
-             as one very long line. Opening it may take a while and, for the largest files, \
-             use several GB of memory."
+            "\u{201c}mac.txt\u{201d} uses classic Mac OS (CR) line endings, so typing in it can \
+             be slow. Opening it may take a while and, for the largest files, use several GB \
+             of memory."
         );
         let _ = shell.view(); // the bar can be built, here with the CR text
     }
@@ -1010,9 +1010,9 @@ mod tests {
             .expect("the app asks before it opens the file");
         assert_eq!(
             load_prompt(pending, false, 0),
-            "\u{201c}mac.txt\u{201d} is 8.0 MiB and uses classic Mac OS (CR) line endings, \
-             which are edited as one very long line. Opening it may take a while and, for \
-             the largest files, use several GB of memory."
+            "\u{201c}mac.txt\u{201d} is 8.0 MiB and uses classic Mac OS (CR) line endings, so \
+             typing in it can be slow. Opening it may take a while and, for the largest \
+             files, use several GB of memory."
         );
     }
 

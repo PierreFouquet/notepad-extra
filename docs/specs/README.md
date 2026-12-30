@@ -30,7 +30,7 @@ written. If the behaviour changes, the change also edits the contract. A new are
 | [Status bar](status-bar.md) | accepted | #157, #37, #50, #55, #97, #126 |
 | [Supported systems](supported-systems.md) | accepted | #157, #99, #135, #174, #177, #179, #180, #190 |
 | [Tabs](tabs.md) | accepted | #157, #31, #42, #70, #92, #94, #97 |
-| [Tests](tests.md) | accepted | #157, #25, #27, #70, #80, #98, #126, #142, #203 |
+| [Tests](tests.md) | accepted | #157, #25, #27, #70, #80, #98, #126, #142, #203, #673 |
 | [Text operations](text-operations.md) | accepted | #157, #54, #137, #153, #165 |
 | [Themes](themes.md) | accepted | #157, #36, #70, #260, #255 |
 | [Toolbar and menus](toolbar-and-menus.md) | accepted | #157, #39, #54, #70, #169, #259 |

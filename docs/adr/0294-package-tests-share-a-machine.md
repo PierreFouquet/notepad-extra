@@ -33,8 +33,9 @@ This replaces one part of ADR-0183: on Linux and Windows, a test is no longer a 
 - **Linux:** all tests for one chip run in one job, the desktops too, and three of them at the same time.
   Silverblue, Kinoite and Bazzite are large, so no two of these run at once. On GitHub's machine, an
   image is deleted when no other test needs it.
-- **Windows:** all tests for one chip run in one job, one after the other, because each installs the app on
-  the machine itself. Each starts without anything that the one before left, even if that one failed.
+- **Windows:** all tests on one version of Windows run in one job, one after the other, because each
+  installs the app on the machine itself. Each starts without anything that the one before left, even if
+  that one failed.
 - **macOS:** each test stays a job, because it needs a machine with its version of macOS.
 - **Builds:** they stay jobs of their own, on the machines they have today.
 - **The metainfo and the menu entry** are checked in the job that lists the releases. The packages are
@@ -55,8 +56,8 @@ it failed because of a server outside.
 
 - 16 jobs instead of 54. A new Linux release adds a test but no job, and a new macOS still adds a job.
 - "Re-run failed jobs" repeats every test on that machine, not only the one that failed.
-- The result for Linux comes later. We expect 15 to 20 minutes for x86_64 and under 10 for Arm, but nobody
-  has measured it yet. If Debian's server is dead, it can take two and a half hours.
+- The result for Linux comes later. In the first four runs, the job took 14 to 20 minutes for x86_64 and 7
+  to 8 for Arm. If Debian's server is dead, it can take two and a half hours.
 - Three tests slow each other down, and the app has 8 seconds to show its window. If tests fail only
   because the machine is busy, two run at the same time instead. That needs no new decision. A failed test
   prints the load of the machine.

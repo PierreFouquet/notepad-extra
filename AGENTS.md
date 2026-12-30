@@ -447,9 +447,9 @@ The Linux ones also run locally: build with `packaging/build-linux.sh <format>`,
 which installs the pinned packaging tool it needs, then
 `packaging/smoke-linux.sh deb debian:13`, `… rpm fedora:45`,
 `… appimage archlinux`, or `packaging/smoke-desktop.sh debian:13 cinnamon x11`;
-`packaging/smoke-matrix.sh linux x86_64` lists what CI runs, and
-`packaging/smoke-all-linux.sh x86_64` runs all of it: run `sudo -v` first, and the images
-stay on your disk. The msi and dmg ones need CI or that OS).
+`packaging/smoke-matrix.sh linux x86_64` lists the Linux tests that CI runs on x86_64
+(`linux aarch64` for Arm), and `packaging/smoke-all-linux.sh x86_64` runs all of those: run
+`sudo -v` first, and the images stay on your disk. The msi and dmg ones need CI or that OS).
 Run the commands from the repository root on the **newest stable Rust**: CI
 installs `dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A
 clippy or coverage pass on an older toolchain is not evidence (ADR-0206). Never add
@@ -457,7 +457,7 @@ a `schedule` trigger to a workflow that gates PRs; scheduled work gets its own
 workflow file (ADR-0109).
 On macOS, install a newer bash, GNU sed and coreutils first
 (`brew install bash gnu-sed coreutils`, and put the `gnubin` folders that brew names into
-`PATH`): some of the scripts need bash 4.4, and macOS has 3.2. A clone made on Windows before #308 keeps CRLF line endings, and some checks fail
+`PATH`): some of the scripts need bash 5.1, and macOS has 3.2. A clone made on Windows before #308 keeps CRLF line endings, and some checks fail
 there. Commit your changes, then run `git rm -rq --cached . && git reset --hard` once.
 
 ```bash

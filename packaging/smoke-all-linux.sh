@@ -10,6 +10,7 @@
 #
 # Needs bash 5.1, what those two need, and podman with sudo for Silverblue, Kinoite and Bazzite.
 # The tests run in the background, where sudo cannot ask for a password: run `sudo -v` first.
+# If a download of theirs takes longer than sudo remembers it, often 5 or 15 minutes, those three fail.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -203,13 +204,14 @@ echo "start ${CONTAINER_ENGINE:-docker}: ${0##*/} $*" >>events
 ready() {
   case "$*" in
     *large/one*) grep -q "smoke-desktop\|large/two" events ;;
-    *killed*) grep -q "^drop.*slow" events ;;
+    *killed:1*) grep -q "^drop.*slow" events ;;
+    *killed:2*) grep -q "^deleted" events ;;
     *) [ "$(grep -c ^start events)" -ge 3 ] || [ "$(wc -l <list)" -le 3 ] ;;
   esac
 }
 for _ in $(seq 300); do ! ready "$*" || break; sleep 0.1; done
 sleep 0.2
-echo "log of $*"
+echo "log of $*" >&2
 if [[ "$*" == *hangs* || "$*" == *waits* ]]; then
   trap 'sleep 0.5; echo "removed the container of $*" >>events' EXIT
   echo "waiting: $*" >>events
@@ -223,7 +225,7 @@ if [[ "$*" == *hangs* || "$*" == *waits* ]]; then
   fi
   sleep 60
 fi
-[[ "$*" != *killed* ]] || pkill -KILL -f "^$REAL_TIMEOUT .*$PWD/all.sh.*killed"
+[[ "$*" != *killed* ]] || pkill -KILL -f "^$REAL_TIMEOUT .*$PWD/all.sh.* $2 "
 echo "end ${CONTAINER_ENGINE:-docker}: ${0##*/} $*" >>events
 [[ "$*" != *broken* ]]
 EOF2
@@ -237,7 +239,7 @@ EOF2
   cat >"$work/bin/docker" <<'EOF2'
 #!/usr/bin/env bash
 echo "drop ${0##*/} $*" >>"$(dirname "$0")/../events"
-[[ "$*" != *slow* ]] || sleep 1.5
+[[ "$*" != *slow* ]] || { sleep 1.5; echo deleted >>"$(dirname "$0")/../events"; }
 EOF2
   cp "$work/bin/docker" "$work/bin/sudo"
   chmod +x "$work"/bin/*
@@ -247,7 +249,7 @@ EOF2
     cat >"$work/list"
     rm -f "${work:?}"/{events,limits,pulls,summary}
     status=0
-    env -u GITHUB_ACTIONS REAL_TIMEOUT="$(command -v timeout)" PATH="$work/bin:$PATH" \
+    env -u GITHUB_ACTIONS -u CONTAINER_ENGINE REAL_TIMEOUT="$(command -v timeout)" PATH="$work/bin:$PATH" \
       GITHUB_STEP_SUMMARY="$work/summary" "$@" bash "$work/all.sh" x86_64 >"$work/log" 2>&1 || status=$?
   }
   # check_table: compare the table on the page of the run, without the times, with standard input.
@@ -324,6 +326,8 @@ EOF2
   # A test that failed says so outside of the folded logs, and its log is there.
   grep -q '^::error::broken:1: deb, appimage: failed$' "$work/log" || fail "a failed test is not reported"
   grep -q '^no answer$' "$work/log" || fail "the log of a failed test is missing"
+  [[ "$(sed -n '/^::error::broken:1: deb/,/^--- the end/p' "$work/log")" == *"log of deb broken:1"* ]] ||
+    fail "what a test says on stderr is not in its log"
   grep -q '^--- the end of the log of broken:1: sway on wayland; .*load average' "$work/log" ||
     fail "a failed test does not say how busy the machine is"
 

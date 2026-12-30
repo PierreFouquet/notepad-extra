@@ -138,8 +138,8 @@ jobs:
       # On this machine, because versions of Bash differ in what the script relies on.
       - name: test the script that runs the tests
         run: bash packaging/smoke-all-linux.sh --self-test
-      # Stopped before the job's own limit, so that it can still show its table. With
-      # --foreground only the script gets the signal, and it stops its tests itself.
+      # The last ten minutes of the job are for the steps above and for the table at the end.
+      # With --foreground only the script gets the signal, and it stops its tests itself.
       - name: install and open on every system, and in the desktops
         run: timeout --foreground 170m bash packaging/smoke-all-linux.sh ${{ matrix.arch }}
 
@@ -198,6 +198,7 @@ jobs:
           path: target/arm64
       # Not simply from the latest release, which has no .msi for its first minutes.
       - name: fetch the newest .msi that was released
+        id: released
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -214,7 +215,7 @@ jobs:
         run: ./packaging/smoke-windows.ps1 -Arch arm64 -Packages target\arm64 -Released target\last-release.msi
       - name: test the x86_64 packages
         id: x86_64
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.released.outcome == 'success' }} # also if the arm64 test failed
         timeout-minutes: 45
         shell: pwsh
         run: ./packaging/smoke-windows.ps1 -Arch x86_64 -Packages target\x86_64 -Released target\last-release.msi

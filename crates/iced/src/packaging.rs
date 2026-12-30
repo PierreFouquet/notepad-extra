@@ -486,6 +486,8 @@ fn packaging_yml_starts_every_package_test() {
         r#"- { system: "Windows 11 on Arm", runner: windows-11-arm, arm: true }"#,
         r"run: ./packaging/smoke-windows.ps1 -Arch arm64 -Packages target\arm64 -Released target\last-release.msi",
         r"run: ./packaging/smoke-windows.ps1 -Arch x86_64 -Packages target\x86_64 -Released target\last-release.msi",
+        r#"[ "${{ matrix.arm }}" = false ] || [ "${{ steps.arm64.outcome }}" = success ]"#,
+        r#"[ "${{ steps.x86_64.outcome }}" = success ]"#,
         r#"macos="$(bash packaging/smoke-matrix.sh macos)""#,
         r#"printf 'macos=%s\n' "$macos" | tee -a "$GITHUB_OUTPUT""#,
         "macos: ${{ steps.matrix.outputs.macos }}",

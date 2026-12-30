@@ -80,10 +80,11 @@ GitHub in the [spec for releases](releases.md).
 - The installed app is also opened from its menu entry in the popular desktops (ADR-0184).
 - On Windows the `.msi` is installed over the last release and over another build of the same
   version, and uninstalled.
-- All tests on Linux for one chip run on one machine, three at the same time, and so do all tests on
-  Windows for one chip, one after the other. A test that fails or runs into its time limit does not
-  stop the others. The job then fails at the end, and the page of the run has a table with the result
-  of each test (ADR-0294).
+- All tests on Linux for one chip run on one machine, three at the same time. On Windows, all tests on
+  one version run on one machine, one after the other: Windows 11 on Arm tests the packages for Arm and
+  then those for x86_64. A test that fails or runs into its time limit does not stop the others. The
+  job then fails at the end, and the page of the run has a table with the result of each test
+  (ADR-0294).
 - A mistake in the metainfo or the menu entry fails the run, but the packages are still tested.
 - A failed AppImage does not hide the result of the `.deb` and `.rpm` (ADR-0090).
 - The download of a system's image and the install are each tried up to three times, because their

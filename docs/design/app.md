@@ -87,8 +87,6 @@ own. Everything is checked in both themes.
 
 ### Padding
 
-Proposed in #673, and not part of the list until the maintainer accepts it.
-
 Padding is the space between the edge of a part and what is inside it. These are the values of today:
 
 | Part | Above and below | Left and right |

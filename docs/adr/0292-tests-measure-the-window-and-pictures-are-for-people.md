@@ -1,6 +1,6 @@
 # ADR-0292: Tests measure the window, and pictures of it are only for people
 
-Status: proposed
+Status: accepted
 Date: 2026-12-30
 Issue: #673
 Governs: docs/testing.md, docs/design/app.md

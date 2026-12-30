@@ -22,7 +22,7 @@ Governs: crates/iced/src/saving.rs, crates/core/src/app/saving.rs
 
 The look at the folder has one second. If it takes longer, or if the folder is gone, may not be opened or
 has a name that is not valid UTF-8, the dialog opens without the folder. If `Save` would ask before it
-overwrites the file, the name stays empty.
+overwrites the file, the name stays empty, unless the file is missing.
 
 ## Consequences
 

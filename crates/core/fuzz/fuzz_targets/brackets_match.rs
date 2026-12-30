@@ -1,15 +1,15 @@
 #![no_main]
-//! Fuzz bracket matching (#41). Whatever the text and the caret offset,
-//! [`brackets::match_at`] must never panic, and what it returns must be right:
+//! Fuzz bracket matching (#41). Whatever the text and the caret offset, a document must
+//! never panic when it is asked about its brackets, and what it says must be right:
 //!
 //! * `here` and `partner` are inside the text, on UTF-8 character boundaries;
 //! * both are brackets, and together they form a pair;
 //! * matching back from the partner gives `here` again;
-//! * a bracket has no partner exactly if it is in the list of those without one.
+//! * a bracket is in a pair or on the list of those without a partner, and never both (#658).
 
 use arbitrary::{Arbitrary, Unstructured};
 use libfuzzer_sys::fuzz_target;
-use notepad_core::{BracketMatch, brackets};
+use notepad_core::{BracketMatch, Message, State, update};
 
 #[derive(Debug)]
 struct Input {
@@ -47,32 +47,34 @@ fn pairs(open: char, close: char) -> bool {
 fuzz_target!(|input: Input| {
     let Input { text, caret } = input;
 
-    let lone = brackets::without_partner(&text);
+    // In Plain Text, brackets are not marked (ADR-0289).
+    let mut state = State::default();
+    update(&mut state, Message::SetLanguage(Some("Rust".into())));
+    update(&mut state, Message::Edited(text));
+    let doc = state.active_doc();
+    let text = doc.content();
+
+    let lone = doc.lone_brackets();
     assert!(lone.is_sorted_by(|a, b| a < b), "{lone:?} is not in order");
-    for &at in &lone {
-        bracket_at(&text, at);
+    for &at in lone {
+        bracket_at(text, at);
+        assert_eq!(doc.bracket_pair(at + 1), None);
     }
 
-    let Some(m) = brackets::match_at(&text, &lone, caret) else {
+    let Some(BracketMatch { here, partner }) = doc.bracket_pair(caret) else {
         return;
     };
-
-    let here = bracket_at(&text, m.here);
-    assert_eq!(m.partner.is_none(), lone.contains(&m.here));
-    if let Some(p) = m.partner {
-        let partner = bracket_at(&text, p);
-        // One opens and the other is its own closing bracket, in either order.
-        assert!(
-            pairs(here, partner) || pairs(partner, here),
-            "{here:?} and {partner:?} are not a matching pair"
-        );
-        // Matching back from just past the partner returns to `here`.
-        assert_eq!(
-            brackets::match_at(&text, &lone, p + 1),
-            Some(BracketMatch {
-                here: p,
-                partner: Some(m.here),
-            }),
-        );
-    }
+    assert!(!lone.contains(&here) && !lone.contains(&partner));
+    let (one, other) = (bracket_at(text, here), bracket_at(text, partner));
+    // One opens and the other is its own closing bracket, in either order.
+    assert!(
+        pairs(one, other) || pairs(other, one),
+        "{one:?} and {other:?} are not a matching pair"
+    );
+    // Matching back from just past the partner returns to `here`.
+    let back = BracketMatch {
+        here: partner,
+        partner: here,
+    };
+    assert_eq!(doc.bracket_pair(partner + 1), Some(back));
 });

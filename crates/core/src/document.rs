@@ -10,14 +10,15 @@
 //!   number of lines, and turns a line and column into a byte offset and back
 //!   without reading the text ([`Document::line_start`], [`Document::offset_at`],
 //!   [`Document::line_col_of`]).
-//! * which brackets have no partner ([`Document::lone_brackets`], ADR-0289).
+//! * which brackets have no partner ([`Document::lone_brackets`],
+//!   [`Document::bracket_pair`], ADR-0289).
 //! * whether the text is the same as the saved one ([`Document::dirty`]). A second
 //!   copy of the text is kept only while the two differ (ADR-0020).
 //!
 //! The text changes only through the methods of `Document`.
 
 use crate::app::{DiskMeta, DiskStatus, Expected, Look, TabId};
-use crate::brackets;
+use crate::brackets::{self, BracketMatch};
 use crate::encoding::FileEncoding;
 use crate::find;
 use crate::history::{Edit, History};
@@ -76,8 +77,8 @@ pub struct Document {
     /// entries as lines, counted as in [`find::line_count`]. Every edit updates
     /// them (#126).
     line_starts: Vec<usize>,
-    /// The byte offsets of the brackets in `content` that have no partner, in order
-    /// (ADR-0289).
+    /// The byte offsets of the brackets in `content` that have no partner, in order. It is
+    /// right in every language, also in Plain Text, where nobody asks for it (ADR-0289).
     lone_brackets: Vec<usize>,
     /// The text as it was last loaded or saved, kept only while `content` differs
     /// from it, and its encoding. This decides whether the tab shows the "•".
@@ -220,10 +221,29 @@ impl Document {
         &self.line_starts
     }
 
-    /// The byte offsets of all brackets that have no partner, in order (#658, ADR-0289).
-    /// O(1).
+    /// Whether the editor marks brackets here: in every language but Plain Text, where a
+    /// `1)` or a `:(` is no mistake (ADR-0289).
+    fn marks_brackets(&self) -> bool {
+        self.language() != notepad_syntax::PLAIN_TEXT
+    }
+
+    /// The byte offsets of the brackets to mark as those without a partner, in order (#658).
+    /// None in Plain Text. O(1).
     pub fn lone_brackets(&self) -> &[usize] {
-        &self.lone_brackets
+        if self.marks_brackets() {
+            &self.lone_brackets
+        } else {
+            &[]
+        }
+    }
+
+    /// The bracket beside byte `caret` and its partner, to mark them as a pair (#41). `None`
+    /// if there is no bracket, or one without a partner, and in Plain Text. If there is one on
+    /// each side, only the one before the caret counts (ADR-0128). Any `caret` is allowed.
+    /// O(distance between the two).
+    pub fn bracket_pair(&self, caret: usize) -> Option<BracketMatch> {
+        self.marks_brackets()
+            .then(|| brackets::match_at(&self.content, &self.lone_brackets, caret))?
     }
 
     /// The byte offset of a 0-based `line` and byte `column`, as the editor's
@@ -799,6 +819,7 @@ mod tests {
     #[test]
     fn the_brackets_without_a_partner_follow_loads_edits_undo_and_redo() {
         let mut d = doc("a) { b");
+        d.manual_lang = Some("Rust");
         assert_eq!(d.lone_brackets(), [1, 3]);
         // No bracket in the edit: before both, between them, right behind one, and over
         // several characters. Those behind it move.
@@ -832,6 +853,34 @@ mod tests {
         );
         assert_eq!(d.lone_brackets(), [0]);
         assert!(Document::blank(1).lone_brackets().is_empty());
+    }
+
+    /// In Plain Text no bracket is marked, and in any other language all are, also if the
+    /// language changes and the text does not.
+    #[test]
+    fn brackets_are_marked_in_every_language_but_plain_text() {
+        let mut d = doc("1) (a) :(");
+        let marked = |d: &Document| {
+            let pair = d.bracket_pair(4).map(|m| (m.here, m.partner));
+            (d.lone_brackets().to_vec(), pair)
+        };
+        let all = (vec![1, 8], Some((3, 5)));
+        let none = (vec![], None);
+        assert_eq!(d.language(), notepad_syntax::PLAIN_TEXT);
+        assert_eq!(marked(&d), none);
+        d.manual_lang = Some("Markdown");
+        assert_eq!(marked(&d), all);
+        // A file that the app takes for Rust, and Plain Text chosen for it by hand.
+        d.manual_lang = None;
+        d.detected_lang = "Rust";
+        assert_eq!(marked(&d), all);
+        d.manual_lang = Some(notepad_syntax::PLAIN_TEXT);
+        assert_eq!(marked(&d), none);
+        // The list is kept all the same, so it is there as soon as the language changes.
+        assert!(d.commit("1) (a) :( {".into()));
+        assert_eq!(marked(&d), none);
+        d.manual_lang = None;
+        assert_eq!(marked(&d), (vec![1, 8, 10], Some((3, 5))));
     }
 
     #[test]

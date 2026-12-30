@@ -13,7 +13,7 @@
 #![forbid(unsafe_code)]
 
 pub mod app;
-pub mod brackets;
+mod brackets;
 pub mod document;
 pub mod encoding;
 pub mod find;

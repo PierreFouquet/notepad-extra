@@ -9,11 +9,13 @@ Governs: crates/core/src/brackets.rs
 
 The partner of a bracket was found by counting how deep it is nested, without looking at the kind
 (ADR-0127). In `{ foo( }` the `}` then belongs to the `(`. That is the wrong kind, so both count as
-brackets without a partner, and nothing is left for the `{`. One missing `)` makes three wrong brackets.
+brackets without a partner, and nothing is left for the `{`. One missing `)` leaves three brackets
+without a partner.
 
-As long as only the bracket beside the caret was marked, nobody saw more than one of them. With a line
-under every bracket without a partner (ADR-0289), three red lines would appear each time someone types
-`foo(` inside a block. In finished code too, the old rule finds about twice as many as this one.
+As long as only the bracket beside the caret was marked, nobody saw more than one of them. Now that every
+bracket without a partner keeps its mark (ADR-0289), three of them would turn red each time someone types
+`foo(` inside a block. In finished code too, the old rule leaves about twice as many brackets without a
+partner as the new one.
 
 ## Decision
 
@@ -31,7 +33,11 @@ This takes the place of ADR-0127.
 - In `{ foo( }` the two braces belong together, and only the `(` has no partner.
 - `(]` stays as it was: neither has a partner. In `([)]` the round brackets now belong together, and the
   square ones have no partner. Before, none of the four had one.
-- It works the same in every language and in plain text.
+- It works the same in every language. In Plain Text nobody sees it, because brackets have no marks there
+  (ADR-0289).
+- One closing bracket too many can leave several others without a partner, and not be marked itself.
+  In `{ [ {} } ] }` the extra `}` in the middle closes the first `{`, and the `[`, the `]` and the last
+  `}` are marked. The maintainer finds that good enough: something turns red.
 - A single bracket in a string or a comment can still take the partner of another one.
 - The partner of a bracket now depends on what stands before it. So it cannot be found from that bracket
   alone, and the search uses the list that the document keeps (ADR-0289).

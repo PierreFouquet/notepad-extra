@@ -7,8 +7,7 @@
 
 use notepad_core::find::{self, goto_line_offset};
 use notepad_core::{
-    Decode, Edit, Effect, FileEncoding, Matcher, Message, SearchOptions, State, brackets, status,
-    update,
+    Decode, Edit, Effect, FileEncoding, Matcher, Message, SearchOptions, State, status, update,
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -837,24 +836,36 @@ fn the_guess_for_a_large_file_looks_only_at_its_first_part() {
 
 // ---- Bracket matching (#41) ----
 
+/// Give the active tab the language Rust. In Plain Text, brackets are not marked (ADR-0289).
+fn as_rust(mut s: State) -> State {
+    update(&mut s, Message::SetLanguage(Some("Rust".into())));
+    s
+}
+
+/// A tab with `text`, whose language is Rust.
+fn rust_tab(text: String) -> State {
+    let mut s = as_rust(State::default());
+    update(&mut s, Message::Edited(text));
+    s
+}
+
+/// The bracket pair beside `caret` in the active tab.
+fn pair(s: &State, caret: usize) -> Option<(usize, usize)> {
+    let pair = s.active_doc().bracket_pair(caret);
+    pair.map(|m| (m.here, m.partner))
+}
+
 #[test]
 fn deeply_nested_brackets_match_without_stack_overflow() {
     // 100k pairs inside each other. The search goes through them in a loop. If it
     // called itself for each one, the stack would overflow here.
     let n = 100_000;
-    let text = format!("{}{}", "(".repeat(n), ")".repeat(n));
-    let lone = brackets::without_partner(&text);
-    assert!(lone.is_empty());
-
-    // The outermost '(' (caret at 0) belongs to the very last ')'.
-    let m = brackets::match_at(&text, &lone, 0).expect("outer opener matches");
-    assert_eq!(m.here, 0);
-    assert_eq!(m.partner, Some(text.len() - 1));
-
-    // The innermost pair is in the middle: '(' at n-1 and ')' at n.
-    let inner = brackets::match_at(&text, &lone, n).expect("innermost opener matches");
-    assert_eq!(inner.here, n - 1);
-    assert_eq!(inner.partner, Some(n));
+    let s = rust_tab(format!("{}{}", "(".repeat(n), ")".repeat(n)));
+    assert!(s.active_doc().lone_brackets().is_empty());
+    // The outermost '(' belongs to the very last ')'.
+    assert_eq!(pair(&s, 0), Some((0, 2 * n - 1)));
+    // The innermost pair is in the middle.
+    assert_eq!(pair(&s, n), Some((n - 1, n)));
 }
 
 #[test]
@@ -865,8 +876,9 @@ fn a_storm_of_brackets_without_a_partner_is_searched_once() {
     let n = 200_000;
     let text = format!("{}{}", "([".repeat(n / 2), "}".repeat(n));
     let started = Instant::now();
-    let lone = brackets::without_partner(&text);
+    let s = rust_tab(text);
     let elapsed = started.elapsed();
+    let lone = s.active_doc().lone_brackets();
     assert!(lone.iter().copied().eq(0..2 * n), "none has a partner");
     assert!(elapsed < Duration::from_secs(5), "it took {elapsed:?}");
 }
@@ -877,15 +889,15 @@ fn the_brackets_without_a_partner_cost_nothing_per_message() {
     // remembers them (#658, ADR-0289). Going through this text takes about 7 ms in a
     // release build, so 100,000 times would take minutes, and so would looking for the
     // partner of the '(' at the top, which has none.
-    let mut s = two_hundred_thousand_lines();
+    let mut s = as_rust(two_hundred_thousand_lines());
     let text = format!("({}", s.active_doc().content());
     update(&mut s, Message::Edited(text));
     let doc = s.active_doc();
     let started = Instant::now();
     for call in 0..100_000 {
         let doc = std::hint::black_box(doc);
-        let found = brackets::match_at(doc.content(), doc.lone_brackets(), 1);
-        assert_eq!(found.map(|m| (m.here, m.partner)), Some((0, None)));
+        assert_eq!(doc.lone_brackets(), [0]);
+        assert_eq!(doc.bracket_pair(1), None);
         // Looked at after each call, because all of them could take hours.
         let elapsed = started.elapsed();
         assert!(
@@ -901,7 +913,7 @@ fn an_edit_without_a_bracket_does_not_search_for_brackets() {
     // (ADR-0289). Undo and redo of a line break at the very end take a few microseconds,
     // because nothing behind it has to move. Searching the text takes about 7 ms in a
     // release build, so 14 s for all of them, and far more in a debug build.
-    let mut s = two_hundred_thousand_lines();
+    let mut s = as_rust(two_hundred_thousand_lines());
     let text = format!("{}(", s.active_doc().content());
     let lone = [text.len() - 1];
     update(&mut s, Message::Edited(text.clone()));
@@ -926,16 +938,14 @@ fn a_bracket_beside_its_partner_is_found_without_reading_the_whole_line() {
     // bracket may cost time (AGENTS.md §4). Here that is one character, in a line of a
     // million. Reading the whole line for each of the 10,000 places took two minutes.
     let text = "()".repeat(500_000);
-    let lone = brackets::without_partner(&text);
+    let places = (0..text.len()).step_by(97);
+    let s = rust_tab(text);
     let started = Instant::now();
-    for caret in (0..text.len()).step_by(97) {
+    for caret in places {
         // The bracket before the caret counts, or the first one at the very start.
         let here = caret.saturating_sub(1);
-        let partner = Some(here ^ 1); // "()" are at 0 and 1, at 2 and 3, …
-        assert_eq!(
-            brackets::match_at(&text, &lone, caret),
-            Some(brackets::BracketMatch { here, partner })
-        );
+        let partner = here ^ 1; // "()" are at 0 and 1, at 2 and 3, …
+        assert_eq!(pair(&s, caret), Some((here, partner)));
     }
     let elapsed = started.elapsed();
     assert!(elapsed < Duration::from_secs(2), "it took {elapsed:?}");

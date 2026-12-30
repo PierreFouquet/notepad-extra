@@ -77,7 +77,7 @@ done
 | `edit_diff` | The difference between any two texts can be applied and undone, and never cuts a character in half (#30, #126) |
 | `find_search` | Any search, options, text and replacement (#33) |
 | `prefs_parse` | Any bytes as a preferences file (#38) |
-| `brackets_match` | Any text and position. A pair that is found is a real pair (#41), and the brackets listed as those without a partner have none (#658) |
+| `brackets_match` | Any text and position. A pair that is found is a real pair (#41), and a bracket has no partner exactly when it is on the list of those without one (#658) |
 | `encoding_decode` | Any bytes, in any encoding (#50, #59, #103) |
 
 The fuzz targets are a workspace of their own (ADR-0106), so `cargo test` never builds them, and they

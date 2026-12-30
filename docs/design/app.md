@@ -58,11 +58,12 @@ own. Everything is checked in both themes.
 - Text has a contrast of at least 4.5 to 1 against what is behind it, in both themes and in every
   state, including button text and selected text. Text of 22 px and up needs 3 to 1.
 - Highlighted code has the colours of its own theme, with a few faint ones made stronger (ADR-0284).
-  While it is selected it still needs 3 to 1.
+  While it is selected it still needs 3 to 1. On the box behind a bracket it can have less (#666).
 - Colour is never the only sign. Whatever it says is also said by a word, a filled shape or a
-  position. So a bracket without a partner has a faint box in `danger` behind it, like the box in
-  `accent` behind each bracket of a pair, and also a solid line in `danger` under it. Both stay when the
-  caret goes away, and the line can be seen on a selection too (ADR-0289).
+  position. Each bracket of a pair has a faint box in `accent` behind it, and a bracket without a partner
+  has one in `danger`. Only their colours differ, so the second also has a solid line in `danger` under
+  it. It keeps both wherever the caret is, and the line can be seen on a selection too. In Plain Text no
+  bracket is marked (ADR-0289).
 
 ## Text sizes and spacing
 

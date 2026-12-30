@@ -145,11 +145,11 @@ impl Buffers {
     /// What the status bar and the bracket highlight show for `doc`. [`Readouts`] says
     /// why this is kept and not asked for in every frame.
     ///
-    /// This costs O(caret's line + selection), and O(distance) to the other bracket if
-    /// there is one beside the caret that has a partner (ADR-0162). The places are found
+    /// This costs O(caret's line + selection). If the caret is beside a bracket with a
+    /// partner, the way to the partner comes on top (ADR-0162). The places are found
     /// through the line index in O(log n) (#126), but if the text holds a `\r`, through the
-    /// editor's lines (#153). Then only the editor knows its lines, so their numbers and
-    /// where they start come from there (ADR-0223).
+    /// editor's lines (#153). Then only the editor knows its lines, so their numbers come
+    /// from there (ADR-0223), and so does where they start (ADR-0027).
     pub(crate) fn readouts(&self, doc: &core::Document) -> Readouts {
         let editor = self.get(doc.id);
         let (caret, selection) = caret_and_selection(doc, editor);
@@ -169,16 +169,14 @@ impl Buffers {
             core::status(doc, caret, selection)
         };
         let bracket = match selection {
-            None => core::brackets::match_at(doc.content(), doc.lone_brackets(), caret),
+            None => doc.bracket_pair(caret),
             Some(_) => None,
         };
         Readouts {
             status,
-            bracket: bracket.and_then(|m| {
-                Some(BracketHighlight {
-                    here: to_pos(m.here),
-                    partner: to_pos(m.partner?),
-                })
+            bracket: bracket.map(|m| BracketHighlight {
+                here: to_pos(m.here),
+                partner: to_pos(m.partner),
             }),
             line_starts: (doc.has_cr() && !doc.lone_brackets().is_empty())
                 .then(|| editor.line_starts()),
@@ -197,11 +195,11 @@ impl Buffers {
     }
 }
 
-/// What [`crate::Shell::view`] shows that depends on the caret. It is worked out **once after
-/// a message**, and `view` only reads it (#126, ADR-0162).
+/// What [`crate::Shell::view`] shows that takes a look at the text or at the caret. It is
+/// worked out **once after a message**, and `view` only reads it (#126, ADR-0162).
 ///
 /// `view` runs after every batch of messages, even when only the pointer moved over the
-/// editor. So it must not work this out itself: [`core::brackets::match_at`] walks from
+/// editor. So it must not work this out itself: [`core::Document::bracket_pair`] walks from
 /// the caret to the matching bracket, which can be at the other end of the document.
 /// (The caret blinks every 500 ms. That redraws the widgets that are there, with their
 /// `draw` and `layout`, and does not run `view`.)
@@ -215,16 +213,17 @@ impl Buffers {
 pub(crate) struct Readouts {
     /// What the status bar shows for the active document (#37/#55).
     pub(crate) status: core::StatusBar,
-    /// The bracket pair next to the caret (#41), in the widget's coordinates. `None` if the
-    /// caret touches no bracket or one without a partner, or if something is selected (#363).
+    /// The bracket pair next to the caret (#41), in the widget's coordinates. `None` if
+    /// [`core::Document::bracket_pair`] gives none, or if something is selected (#363).
     pub(crate) bracket: Option<BracketHighlight>,
-    /// Where the editor's lines start in the text, if the text holds a `\r` and a bracket
-    /// without a partner. Otherwise nobody asks for it, or the document knows it.
+    /// Where the editor's lines start in the text, if there are brackets without a partner to
+    /// mark and the text holds a `\r`. Otherwise `None`: without a `\r`, the document has the
+    /// same lines.
     line_starts: Option<Vec<usize>>,
 }
 
 impl Readouts {
-    /// The brackets of `doc` that have no partner, for the editor to mark (#658, ADR-0289).
+    /// The brackets of `doc` that the editor marks as those without a partner (#658, ADR-0289).
     /// `doc` is the document that these readouts were made for.
     pub(crate) fn lone_brackets<'a>(&'a self, doc: &'a core::Document) -> LoneBrackets<'a> {
         LoneBrackets {

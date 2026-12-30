@@ -42,5 +42,10 @@ The rest of it stands. There is still one listener and one table.
 - For A, C and X that is not true yet: with Ctrl and Alt pressed by hand, they still select everything,
   copy and cut on Windows. The editor and iced's fields look for these keys themselves and ask only for
   Ctrl (#375).
-- What an input method has put together is not a key press, so it is not affected.
+- What an input method has put together is not a key press, so it is not affected. On Linux with X11 that
+  goes for some keys too, such as the Arabic one for `لا`, so they type with Ctrl as well (#678).
+- The widget is also the one place where a key that types two letters can be put right for the text and for
+  the fields of the find bar at once, because iced's fields cannot be changed (#368). It hands such a key on
+  as a word from an input method, of which both take every letter. So whoever changes what happens to such a
+  word changes these keys too.
 - What Windows and a Mac do is read from the code of winit and iced and has not been tried.

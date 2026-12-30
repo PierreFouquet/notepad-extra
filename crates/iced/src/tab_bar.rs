@@ -76,7 +76,8 @@ impl Shell {
     /// the tab and of its two buttons, the `×` and the gaps. They have to be generous.
     /// If they are too small, a tab is cut off before the overflow button appears.
     /// [`Shell::view`] calls this once per frame and gives the result to
-    /// [`Shell::tab_strip`] and [`Shell::tabs_overflow_menu`], so that both agree.
+    /// [`Shell::tab_strip`] and [`Shell::tabs_overflow_menu`], so that both agree. While
+    /// the menu is open, [`Shell::update`] calls it as well, to close it once all tabs fit.
     pub(super) fn tab_split(&self) -> TabSplit<'_> {
         let names: Vec<Cow<'_, str>> = self
             .core
@@ -392,6 +393,41 @@ mod ui_tests {
             matches!(messages[..], [Message::Core(core::Message::NewTab)]),
             "{messages:?}"
         );
+    }
+
+    /// Otherwise it would lie on the text and take the next click, although nobody has
+    /// opened it (#356).
+    #[test]
+    fn a_list_that_is_no_longer_needed_does_not_come_back_by_itself() {
+        type MakeRoom = fn(&mut Shell);
+        let ways: [(&str, MakeRoom); 2] = [
+            ("closing the only tab in the list", |shell| {
+                let hidden = shell.tab_split().overflow[0];
+                let _ = shell.update(close_tab(shell, hidden));
+            }),
+            ("a save, which takes the \u{2022} off a name", |shell| {
+                written(shell, shell.core.active_doc().id);
+            }),
+        ];
+        for (what, make_room) in ways {
+            let mut shell = shell_with_ten_files();
+            // As wide as the ten names, so that one `•` is too much.
+            let _ = shell.update(Message::WindowResized(1600.0));
+            assert!(shell.tab_split().overflow.is_empty(), "all of them fit");
+            let _ = shell.update(Message::Edit(paste("x")));
+            assert_eq!(shell.tab_split().overflow.len(), 1, "one does not");
+
+            let _ = shell.update(Message::ToggleTabsMenu);
+            assert!(shell.tabs_menu_open);
+            make_room(&mut shell);
+            assert!(shell.tab_split().overflow.is_empty(), "{what}");
+            assert!(!shell.tabs_menu_open, "{what}");
+
+            while shell.tab_split().overflow.is_empty() {
+                let _ = shell.update(Message::Core(core::Message::NewTab));
+            }
+            assert!(!shell.tabs_menu_open, "{what}");
+        }
     }
 
     #[test]

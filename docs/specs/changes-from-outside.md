@@ -112,6 +112,9 @@ decision to the user.
 - `Save`, while a change is announced or after `Keep mine`, asks first:
   `“name” changed on disk. Overwrite it?` with `Save As…`, `Overwrite` and `Cancel`. `Save` in the
   question about closing a tab and `Save all` when quitting ask the same.
+- While another tab is still saving to the file, the question says `Another tab is saving “name”. Overwrite
+  it?`, because nothing has changed on the disk yet. Once that save has ended, it says that the file changed.
+  That goes for a save that failed too, because it can leave the file cut off.
 - Right before it writes, the app looks at the time and the size of the file once more (ADR-0271). If
   another program has changed, moved or deleted it, and the user was not asked about that yet, nothing is
   written, and the app asks the same question. So it does not matter whether the change was announced. A
@@ -391,7 +394,9 @@ decision to the user.
   `questions::tests::a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question`.
 - Saving over a change when closing or quitting: see [unsaved changes](unsaved-changes.md).
 - The question: `questions::tests::one_question_names_both_reasons_not_to_overwrite_a_file`,
-  `questions::tests::the_bar_speaks_of_the_file_that_overwrite_writes`.
+  `questions::tests::the_bar_speaks_of_the_file_that_overwrite_writes`,
+  `questions::tests::the_overwrite_bar_says_when_another_tab_is_just_saving_the_file`,
+  `app::saving::tests::another_tab_saves_a_file_until_its_save_has_ended`.
 - Reading a file is no change: `watch::tests::reading_a_file_is_not_a_change`.
 - No test: the wording of most announcements.
 - No test: the look at all open files comes after the new watch has started, and not before. Otherwise a

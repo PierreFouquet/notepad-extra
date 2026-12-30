@@ -60,8 +60,9 @@ pub(super) struct PendingLoad {
 }
 
 /// A document whose save waits for an answer. The file has changed on disk since we
-/// loaded or saved it (#51, ADR-0271), or some of its bytes could not be read (#214,
-/// ADR-0224), so the core sent [`Effect::ConfirmOverwrite`] instead of writing.
+/// loaded or saved it (#51, ADR-0271), some of its bytes could not be read (#214, ADR-0224),
+/// or another tab is just saving to it (ADR-0221), so the core sent
+/// [`Effect::ConfirmOverwrite`] instead of writing.
 #[derive(Debug, Clone)]
 pub(super) struct PendingOverwrite {
     pub(super) id: TabId,
@@ -390,7 +391,10 @@ impl Shell {
         let doc = self.core.docs.iter().find(|doc| doc.id == id);
         let doc = doc.filter(|doc| doc.path.as_ref() == Some(&pending.path));
         let name = format!("\u{201c}{}\u{201d}", core::text::basename(&pending.path));
+        let another_saves = self.core.another_tab_saves(id, &pending.path);
         let prompt = match doc {
+            // Nothing has changed on the disk yet (#627).
+            _ if another_saves => format!("Another tab is saving {name}. Overwrite it?"),
             Some(doc) if doc.lossy() && !doc.disk_status.save_asks() => {
                 format!("Parts of {name} could not be read. Overwrite it and lose them?")
             }
@@ -426,7 +430,7 @@ impl Shell {
         .style(theme::card(t));
         // What the words depend on. The path is the file that "Overwrite" writes.
         let says = doc.map(|doc| (doc.lossy(), doc.disk_status.save_asks()));
-        let says = (&pending.path, says);
+        let says = (&pending.path, another_saves, says);
         pause((id, says), bar)
     }
 }
@@ -1989,7 +1993,7 @@ mod tests {
     #[test]
     fn the_bar_speaks_of_the_file_that_overwrite_writes() {
         // The tab's own file has bytes that could not be read, and the question is about
-        // the one that it is on its way to (#538). Nobody has opened that one (#627).
+        // the one that it is on its way to (#538).
         let (mut shell, _) = Shell::new();
         let id = open_unreadable(&mut shell, "/tmp/old.txt");
         let pick = |shell: &mut Shell, id, path: &str| {
@@ -2003,6 +2007,44 @@ mod tests {
         pick(&mut shell, other, "/tmp/new.txt");
         let _ = shell.update(Message::TabSelected(0));
         let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        assert!(shows(
+            &shell,
+            "Another tab is saving \u{201c}new.txt\u{201d}. Overwrite it?"
+        ));
+        // The first save fails, so the tab keeps its own file. The second one is written.
+        let failed = Err(NotSaved::Failed("disk full".into()));
+        let _ = shell.update(file_saved(id, "/tmp/new.txt", "", failed));
+        let _ = shell.update(Message::DismissError);
+        let done = file_saved(other, "/tmp/new.txt", "second", Ok(changed_meta()));
+        let _ = shell.update(done);
+        assert_eq!(path_of(&shell, id), Path::new("/tmp/old.txt"));
+        assert!(shows(
+            &shell,
+            "\u{201c}new.txt\u{201d} changed on disk. Overwrite it?"
+        ));
+    }
+
+    #[test]
+    fn the_overwrite_bar_says_when_another_tab_is_just_saving_the_file() {
+        // The steps of #627. Nobody has opened the file, and nothing is in it yet.
+        let (mut shell, _) = Shell::new();
+        let first = shell.core.active_doc().id;
+        let _ = shell.update(Message::Edit(paste("first")));
+        let _ = shell.update(Message::Core(core::Message::NewTab));
+        let second = shell.core.active_doc().id;
+        let _ = shell.update(Message::Edit(paste("second")));
+        for id in [first, second] {
+            let path = Some(PathBuf::from("/tmp/new.txt"));
+            let _ = shell.update(Message::SavePicked { id, path });
+        }
+        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        let is_saving = "Another tab is saving \u{201c}new.txt\u{201d}. Overwrite it?";
+        assert!(shows(&shell, is_saving));
+        let done = |id, text: &str| file_saved(id, "/tmp/new.txt", text, Ok(changed_meta()));
+        let _ = shell.update(done(first, "first"));
+        assert!(shows(&shell, is_saving), "its own save is not the last one");
+        let _ = shell.update(done(second, "second"));
         assert!(shows(
             &shell,
             "\u{201c}new.txt\u{201d} changed on disk. Overwrite it?"

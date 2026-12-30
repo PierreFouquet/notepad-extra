@@ -16,6 +16,8 @@ The bracket before the caret is used. The one after it is used only if there is 
 
 ## Consequences
 
-- Right after typing a bracket, that bracket and its partner are marked, whatever follows it.
+- Right after typing a bracket that has a partner, the two have the boxes of a pair, whatever follows.
 - With the caret directly before a bracket that follows another one, only the first one and its
-  partner are marked.
+  partner have these boxes. If the first one has no partner, no pair has them.
+- This is only about the boxes of a pair. A bracket without a partner is marked wherever the caret is, and
+  in Plain Text no bracket is marked (ADR-0289).

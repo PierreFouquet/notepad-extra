@@ -828,7 +828,7 @@ impl Shell {
 
     /// The `iced::Theme` of the whole app (#36, #70). It holds the same colours as
     /// [`tokens`](Self::tokens), for what the shell does *not* style itself, such as
-    /// the boxes around brackets in the editor. iced asks for it on every frame, so a
+    /// the boxes behind brackets in the editor. iced asks for it on every frame, so a
     /// change of theme shows at once. The colours of the highlighted code are chosen in
     /// [`Shell::view`], by the same `ThemeMode`.
     ///
@@ -1290,11 +1290,12 @@ impl Shell {
             } else {
                 Wrapping::None
             })
-            // Line numbers follow the setting (#41). The current line and matching
-            // brackets are always highlighted.
+            // Line numbers follow the setting (#41). There is none for the current line and the
+            // brackets.
             .line_numbers(self.core.preferences().show_line_numbers)
             .active_line(true)
             .bracket_match(self.active_bracket())
+            .lone_brackets(self.readouts.lone_brackets(self.core.active_doc()))
             // Syntax highlighting (#32, ADR-0062), in the language of the active tab.
             // "Plain Text" has a syntax too, one without colours. So text without
             // highlighting goes the same way, and the type of the widget does not
@@ -2237,7 +2238,7 @@ mod tests {
     fn bracket_highlights_in_text_with_a_cr_land_on_the_editors_lines() {
         // Regression (#153): the brackets were placed by the core's line index, on line
         // 0 and past the end of "one".
-        let (mut shell, _) = Shell::new();
+        let mut shell = shell_with_a_rust_tab();
         let _ = shell.update(Message::Edit(paste("one\r(a)")));
         shell.active_editor_mut().move_to(Cursor {
             position: Position { line: 1, column: 0 },
@@ -2253,7 +2254,7 @@ mod tests {
             shell.active_bracket(),
             Some(BracketHighlight {
                 here: Position { line: 1, column: 0 },
-                partner: Some(Position { line: 1, column: 2 }),
+                partner: Position { line: 1, column: 2 },
             })
         );
     }
@@ -2372,7 +2373,8 @@ mod tests {
         //! sequence of typing, moving the caret, undo, redo, replacing and text
         //! operations, the editor buffer holds exactly the document's text.
         //! The selection that the shell works out is the text that the editor copies (#220).
-        //! The status bar and Go to line count the lines that the editor shows (#155).
+        //! The status bar and Go to line count the lines that the editor shows (#155), and
+        //! the brackets without a partner are in the lines of the editor (#658).
         use super::*;
         use crate::buffers::tests::check_places;
         use proptest::prelude::*;
@@ -2421,7 +2423,7 @@ mod tests {
             // ending that the editor knows (`\n`, `\r`, `\r\n`, `\n\r`). With Enter and
             // pastes next to them, the buffer gets lines that it would not have if it
             // were built from its text (#153).
-            let text = "[ab \n\r\t]{0,6}|[aé ש\n\r]{0,4}";
+            let text = "[ab() \n\r\t]{0,6}|[aé ש\\[\n\r]{0,4}";
             let query = "[ab]{1,2}|\n|\r|\r\n";
             prop_oneof![
                 text.prop_map(Op::Type),
@@ -2450,6 +2452,19 @@ mod tests {
                 .prop_map(Op::Transform),
                 any::<bool>().prop_map(Op::TabKey),
             ]
+        }
+
+        /// The editor finds the brackets without a partner by its own lines (#658).
+        fn check_lone_brackets(shell: &Shell, after: &str) -> Result<(), TestCaseError> {
+            let lone = shell.readouts.lone_brackets(shell.core.active_doc());
+            let editor = shell.active_editor();
+            for &offset in lone.offsets {
+                let line = lone.line_starts.partition_point(|start| *start <= offset) - 1;
+                let column = offset - lone.line_starts[line];
+                let place = (Position { line, column }, 0);
+                prop_assert_eq!(editor.position_of(offset), place, "after {}", after);
+            }
+            Ok(())
         }
 
         fn run(shell: &mut Shell, op: Op) {
@@ -2502,7 +2517,7 @@ mod tests {
                 start in "[ab \n\r]{0,20}",
                 ops in prop::collection::vec(op(), 1..24),
             ) {
-                let (mut shell, _) = Shell::new();
+                let mut shell = shell_with_a_rust_tab();
                 run(&mut shell, Op::Type(start));
                 for op in ops {
                     let shown = format!("{op:?}");
@@ -2513,6 +2528,7 @@ mod tests {
                     let text = editor.text();
                     prop_assert_eq!(&text, doc.content(), "after {}", shown);
                     check_places(doc, editor, &shown)?;
+                    check_lone_brackets(&shell, &shown)?;
                     let caret = editor.cursor().position;
                     let line = editor.line(caret.line).expect("the caret's line");
                     let column = line.text[..caret.column].chars().count();
@@ -2549,7 +2565,7 @@ mod tests {
 
         fn tab_op() -> impl Strategy<Value = TabOp> {
             prop_oneof![
-                (0usize..4, "[ab \n\r]{0,8}", any::<bool>())
+                (0usize..4, "[ab() \n\r]{0,8}", any::<bool>())
                     .prop_map(|(tab, text, disk)| TabOp::Reload { tab, text, disk }),
                 (0usize..4).prop_map(TabOp::Select),
                 (0usize..4).prop_map(TabOp::Close),
@@ -2573,7 +2589,8 @@ mod tests {
                 // A file may be read again while its tab is in the background (#143).
                 let (mut shell, _) = Shell::new();
                 for name in ["a", "b", "c"] {
-                    open_file(&mut shell, &format!("/tmp/{name}.txt"), "one\ntwo");
+                    // In Plain Text, no bracket would be marked (ADR-0289).
+                    open_file(&mut shell, &format!("/tmp/{name}.rs"), "one(\ntwo");
                 }
                 for op in ops {
                     let shown = format!("{op:?}");
@@ -2609,6 +2626,7 @@ mod tests {
                     };
                     // One buffer for each document and no other.
                     prop_assert!(!shell.buffers.sync(&shell.core.docs), "after {}", shown);
+                    check_lone_brackets(&shell, &shown)?;
                     for doc in &shell.core.docs {
                         let buffer = shell.buffers.get(doc.id);
                         prop_assert_eq!(buffer.text(), doc.content(), "after {}", shown);
@@ -2872,7 +2890,7 @@ mod tests {
             theme::LIGHT.accent,
             "light primary is LIGHT.accent"
         );
-        // The boxes around matching brackets, and around one without a partner.
+        // The boxes behind matching brackets, and behind one without a partner.
         let boxes = [light.success, light.danger];
         assert_eq!(boxes, [theme::LIGHT.accent, theme::LIGHT.danger]);
         let _ = shell.view(); // the light view can be built
@@ -2942,27 +2960,27 @@ mod tests {
 
     #[test]
     fn active_bracket_highlights_the_pair_next_to_the_caret() {
-        let (mut shell, _) = Shell::new();
+        let mut shell = shell_with_a_rust_tab();
         let _ = shell.update(Message::Edit(paste("(x)")));
         // After the paste the caret is right behind the ')', so the ')' (column 2)
         // belongs to the '(' (column 0).
         let b = shell.active_bracket().expect("a bracket next to the caret");
         assert_eq!(b.here, Position { line: 0, column: 2 });
-        assert_eq!(b.partner, Some(Position { line: 0, column: 0 }));
+        assert_eq!(b.partner, Position { line: 0, column: 0 });
     }
 
     #[test]
     fn active_bracket_is_none_when_the_caret_touches_no_bracket() {
-        let (mut shell, _) = Shell::new();
+        let mut shell = shell_with_a_rust_tab();
         let _ = shell.update(Message::Edit(paste("abc")));
         assert!(shell.active_bracket().is_none());
     }
 
-    /// While something is selected, no bracket is marked, because the mark would look like
-    /// part of the selection (#363).
+    /// While something is selected, the pair has no boxes, because they would look like part of
+    /// the selection (#363).
     #[test]
     fn active_bracket_is_none_while_something_is_selected() {
-        let (mut shell, _) = Shell::new();
+        let mut shell = shell_with_a_rust_tab();
         let _ = shell.update(Message::Edit(paste("(x)")));
         let _ = shell.update(Message::Edit(text_editor::Action::Select(
             text_editor::Motion::Left,
@@ -2974,17 +2992,225 @@ mod tests {
         assert!(shell.active_bracket().is_some(), "nothing is selected");
     }
 
+    /// With the caret beside it, a bracket without a partner is marked once, like all the
+    /// others, and not once more as part of a pair.
     #[test]
-    fn active_bracket_marks_an_unbalanced_bracket_with_no_partner() {
-        let (mut shell, _) = Shell::new();
+    fn active_bracket_is_none_beside_a_bracket_without_a_partner() {
+        let mut shell = shell_with_a_rust_tab();
         let _ = shell.update(Message::Edit(paste("(")));
-        // The caret is behind a lone '('. The bracket is highlighted but has no
-        // partner.
-        let b = shell
-            .active_bracket()
-            .expect("the lone bracket is highlighted");
-        assert_eq!(b.here, Position { line: 0, column: 0 });
-        assert_eq!(b.partner, None);
+        assert!(shell.active_bracket().is_none());
+        assert_eq!(marked_brackets(&shell).len(), 1);
+    }
+
+    /// Draws the whole window and gives the left edge and the bottom of each bracket that is
+    /// marked as one without a partner, from top to bottom. Checks that each has a faint box and
+    /// a line along the bottom of it.
+    fn marked_brackets(shell: &Shell) -> Vec<(f32, f32)> {
+        use iced_test::runtime::{UserInterface, user_interface::Cache};
+        let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, 16.0.into());
+        let window = iced::Size::new(900.0, 600.0);
+        let mut ui = UserInterface::build(shell.view(), window, Cache::default(), &mut renderer);
+        let theme = shell.theme();
+        let style = iced::advanced::renderer::Style::default();
+        ui.draw(
+            &mut renderer,
+            &theme,
+            &style,
+            iced::mouse::Cursor::Unavailable,
+        );
+        let danger = theme.palette().danger;
+        let box_colour = iced::Color {
+            a: text_editor::BRACKET_BOX,
+            ..danger
+        };
+        let [boxes, lines] = [box_colour, danger].map(|colour| {
+            let quads = renderer.layers().iter().flat_map(|layer| &layer.quads);
+            let coloured = quads.filter(|(_, fill)| *fill == iced::Background::Color(colour));
+            let bounds = coloured.map(|(quad, _)| quad.bounds);
+            // A button can have the colour too, but only the line under a bracket is 2 px high.
+            let bounds = bounds.filter(|b| colour == box_colour || b.height == 2.0);
+            let mut places: Vec<_> = bounds.map(|b| (b.x, (b.y + b.height).round())).collect();
+            places.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
+            places
+        });
+        assert_eq!(boxes, lines, "each box has its line");
+        boxes
+    }
+
+    /// The bug of #658: the marks of `(` went as soon as you typed on.
+    #[test]
+    fn a_bracket_without_a_partner_keeps_its_mark_while_you_type_on() {
+        let mut shell = shell_with_a_rust_tab();
+        assert_eq!(marked_brackets(&shell), []);
+        let _ = shell.update(Message::Edit(paste("(")));
+        let at_the_caret = marked_brackets(&shell);
+        assert_eq!(at_the_caret.len(), 1);
+        for ch in " some text".chars() {
+            let typed = text_editor::Action::Edit(text_editor::Edit::Insert(ch));
+            let _ = shell.update(Message::Edit(typed));
+            assert_eq!(marked_brackets(&shell), at_the_caret, "after {ch:?}");
+        }
+
+        // Also while something is selected, although a pair has no boxes then (#363).
+        let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
+        assert_eq!(marked_brackets(&shell), at_the_caret);
+
+        // The mark goes when the bracket gets its partner, and comes back when that is deleted.
+        let end = text_editor::Motion::DocumentEnd;
+        let _ = shell.update(Message::Edit(text_editor::Action::Move(end)));
+        let _ = shell.update(Message::Edit(paste(")")));
+        assert_eq!(marked_brackets(&shell), []);
+        let backspace = text_editor::Action::Edit(text_editor::Edit::Backspace);
+        let _ = shell.update(Message::Edit(backspace));
+        assert_eq!(marked_brackets(&shell), at_the_caret);
+    }
+
+    /// The find bar is drawn before the editor, and the caret of its field is a rectangle that is
+    /// missing half of the time. That must not move the rectangles of the editor in iced's list,
+    /// or iced draws all marks again with each blink. With one in each line on screen that takes
+    /// about as long as until the next blink.
+    #[test]
+    fn a_blink_in_the_find_field_leaves_the_marks_of_brackets_alone() {
+        use iced::advanced::{clipboard, renderer::Style, widget::operation};
+        use iced_test::runtime::{UserInterface, user_interface::Cache};
+        use std::time::{Duration, Instant};
+        let mut shell = shell_with_a_rust_tab();
+        let _ = shell.update(Message::Edit(paste(&"( ( (\n".repeat(10))));
+        let _ = shell.update(Message::Core(core::Message::FindOpened));
+        let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, 16.0.into());
+        let window = iced::Size::new(900.0, 600.0);
+        let mut ui = UserInterface::build(shell.view(), window, Cache::default(), &mut renderer);
+        let field = find_bar::FindField::Find.id();
+        let mut focus = operation::focusable::focus::<()>(field);
+        ui.operate(&renderer, &mut operation::black_box(&mut focus));
+
+        let theme = shell.theme();
+        let start = Instant::now();
+        // The rectangles of each layer, with the caret and without it, or the other way round.
+        let [one, other] = [0, 500].map(|wait| {
+            let time = start + Duration::from_millis(wait);
+            let frame = iced::Event::Window(iced::window::Event::RedrawRequested(time));
+            let nowhere = iced::mouse::Cursor::Unavailable;
+            let _ = ui.update(
+                &[frame],
+                nowhere,
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut Vec::new(),
+            );
+            ui.draw(&mut renderer, &theme, &Style::default(), nowhere);
+            let layers = renderer.layers().iter();
+            layers.map(|layer| layer.quads.clone()).collect::<Vec<_>>()
+        });
+        let count = |frame: &[Vec<_>]| frame.iter().map(Vec::len).sum::<usize>();
+        assert_eq!(count(&one).abs_diff(count(&other)), 1, "only the caret");
+        assert_eq!(one.len(), other.len());
+        let danger = iced::Background::Color(theme.palette().danger);
+        let mut marks = 0;
+        for (one, other) in one.iter().zip(&other) {
+            let lines = one.iter().filter(|(_, fill)| *fill == danger).count();
+            assert!(lines == 0 || one == other, "the marks have moved");
+            marks += lines;
+        }
+        assert_eq!(marks, 30);
+    }
+
+    /// The brackets of a file are marked right after it is opened, and each tab shows its own.
+    /// One missing bracket gives one mark, and not three (ADR-0290).
+    #[test]
+    fn each_tab_shows_the_brackets_of_its_file_that_have_no_partner() {
+        let (mut shell, _) = Shell::new();
+        open_file(&mut shell, "/tmp/one.rs", "fn a() {\n    foo(\n}\n");
+        let one = marked_brackets(&shell);
+        assert_eq!(one.len(), 1, "only the bracket behind `foo`: {one:?}");
+        open_file(&mut shell, "/tmp/two.md", "a) a\nb) b\n(c)\n");
+        let two = marked_brackets(&shell);
+        assert_eq!(two.len(), 2);
+        assert_eq!(two[0].0, two[1].0, "one below the other: {two:?}");
+        assert!(two[0].1 < two[1].1);
+        let _ = shell.update(Message::TabSelected(0));
+        assert_eq!(marked_brackets(&shell), one);
+    }
+
+    /// A bracket further down in a file is marked while the caret is still at the top, out of
+    /// sight.
+    #[test]
+    fn a_bracket_is_marked_while_the_caret_is_out_of_sight() {
+        let (mut shell, _) = Shell::new();
+        let text = format!("{}(\n{}", "x\n".repeat(30), "x\n".repeat(60));
+        open_file(&mut shell, "/tmp/one.rs", &text);
+        // The text is laid out when it is drawn.
+        let _ = marked_brackets(&shell);
+        let _ = shell.update(Message::Edit(text_editor::Action::Scroll { lines: 25 }));
+        assert_eq!(shell.active_editor().cursor().position.line, 0);
+        assert_eq!(marked_brackets(&shell).len(), 1);
+    }
+
+    /// In Plain Text, neither a bracket without a partner nor a pair is marked (ADR-0289). As
+    /// soon as another language is picked, both are.
+    #[test]
+    fn brackets_have_no_marks_in_plain_text() {
+        let (mut shell, _) = Shell::new();
+        // The caret is right behind the pair.
+        let _ = shell.update(Message::Edit(paste("a) (a)")));
+        let marks = |shell: &Shell| (marked_brackets(shell).len(), shell.active_bracket());
+        assert_eq!(marks(&shell), (0, None));
+        let _ = shell.update(Message::SetLanguage("Markdown".to_string()));
+        let pair = BracketHighlight {
+            here: Position { line: 0, column: 5 },
+            partner: Position { line: 0, column: 3 },
+        };
+        assert_eq!(marks(&shell), (1, Some(pair)));
+        let _ = shell.update(Message::SetLanguage("Plain Text".to_string()));
+        assert_eq!(marks(&shell), (0, None));
+        open_file(&mut shell, "/tmp/list.txt", "1) a\n2) b :(\n");
+        assert_eq!(marks(&shell), (0, None));
+    }
+
+    /// In Markdown, the bracket behind a list number has no mark (#667). An edit without a
+    /// bracket can make one a list number or stop it from being one. If it closes a bracket of
+    /// the line before, the two are a pair as everywhere.
+    #[test]
+    fn a_list_number_in_markdown_has_no_mark() {
+        let (mut shell, _) = Shell::new();
+        let marks = |shell: &Shell| marked_brackets(shell).len();
+        open_file(&mut shell, "/tmp/list.md", "1) a\n> 2) b (\nc)\n[d](e\n");
+        // The last `(`. The one behind the `b` belongs to the `c)`.
+        assert_eq!(marks(&shell), 1);
+        let _ = shell.update(Message::SetLanguage("Rust".to_string()));
+        assert_eq!(marks(&shell), 3);
+        let _ = shell.update(Message::SetLanguage("Markdown".to_string()));
+        assert_eq!(marks(&shell), 1);
+        // The caret is at the start of the text.
+        let _ = shell.update(Message::Edit(paste("a")));
+        assert_eq!(marks(&shell), 2, "a1)");
+        let _ = shell.update(Message::Edit(paste("\n")));
+        assert_eq!(marks(&shell), 1, "a, and 1) in the next line");
+        // A mistake in the same line has its mark.
+        open_file(&mut shell, "/tmp/one.md", "1) milk (\n");
+        assert_eq!(marks(&shell), 1);
+
+        let _ = shell.update(Message::Core(core::Message::NewTab));
+        let _ = shell.update(Message::SetLanguage("Markdown".to_string()));
+        let _ = shell.update(Message::Edit(paste_exactly("1) a\r2) b\r(PR\r5)")));
+        assert_eq!(marks(&shell), 0);
+        assert!(shell.active_bracket().is_some());
+    }
+
+    /// In text with a `\r`, the editor has more lines than the core (ADR-0027). The mark is at
+    /// the bracket all the same.
+    #[test]
+    fn the_mark_of_a_bracket_in_text_with_a_cr_is_on_the_editors_line() {
+        let drawn = |text: &str| {
+            let mut shell = shell_with_a_rust_tab();
+            let _ = shell.update(Message::Edit(paste_exactly(text)));
+            assert_eq!(shell.core.active_doc().content(), text);
+            marked_brackets(&shell)
+        };
+        let expected = drawn("one\ntwo (\n) (");
+        assert_eq!(expected.len(), 1);
+        assert_eq!(drawn("one\rtwo (\r) ("), expected);
+        assert_eq!(drawn("one\n\rtwo (\n) ("), expected);
     }
 
     // ---- Readouts, worked out once per update (#126) ----
@@ -2998,7 +3224,7 @@ mod tests {
 
     #[test]
     fn pointer_tracking_and_resizes_do_not_recompute_the_readouts() {
-        let (mut shell, _) = Shell::new();
+        let mut shell = shell_with_a_rust_tab();
         let _ = shell.update(Message::Edit(paste("ab(x)\nmore")));
         // The caret is at the end of line 2, with no bracket next to it.
         assert_eq!((shell.status().line, shell.status().column), (2, 5));
@@ -3061,12 +3287,12 @@ mod tests {
             .active_bracket()
             .expect("the pair next to the parked caret");
         assert_eq!(b.here, Position { line: 0, column: 4 });
-        assert_eq!(b.partner, Some(Position { line: 0, column: 2 }));
+        assert_eq!(b.partner, Position { line: 0, column: 2 });
     }
 
     #[test]
     fn readouts_follow_caret_moves_edits_and_undo() {
-        let (mut shell, _) = Shell::new();
+        let mut shell = shell_with_a_rust_tab();
         let _ = shell.update(Message::Edit(paste("one\ntwo")));
         let after_paste = shell.status().clone();
         assert_eq!((after_paste.line, after_paste.column), (2, 4));
@@ -3088,16 +3314,16 @@ mod tests {
         );
 
         // An edit changes the totals, the caret and the bracket.
-        let _ = shell.update(Message::Edit(paste("(")));
+        let _ = shell.update(Message::Edit(paste("()")));
         assert_eq!(
             shell.status().chars,
-            after_paste.chars + 1,
+            after_paste.chars + 2,
             "an edit refreshes the character total"
         );
-        assert_eq!((shell.status().line, shell.status().column), (1, 2));
-        let b = shell.active_bracket().expect("the bracket just typed");
-        assert_eq!(b.here, Position { line: 0, column: 0 });
-        assert_eq!(b.partner, None, "an unbalanced opener has no partner");
+        assert_eq!((shell.status().line, shell.status().column), (1, 3));
+        let b = shell.active_bracket().expect("the pair just pasted");
+        assert_eq!(b.here, Position { line: 0, column: 1 });
+        assert_eq!(b.partner, Position { line: 0, column: 0 });
 
         // Undo changes the text, and the shell makes the same edit in the buffer. The
         // total is as before, and there is no bracket any more.

@@ -13,7 +13,7 @@
 #![forbid(unsafe_code)]
 
 pub mod app;
-pub mod brackets;
+mod brackets;
 pub mod document;
 pub mod encoding;
 pub mod find;
@@ -29,7 +29,7 @@ pub use app::{
     DiskMeta, DiskStatus, Effect, Expected, FileToRead, FindOption, FindState, Look, Message,
     State, TabId, update,
 };
-pub use brackets::BracketMatch;
+pub use brackets::{BracketMatch, is_list_number};
 pub use document::Document;
 pub use encoding::{Decode, FileEncoding};
 pub use find::{Match, Matcher, Replacement, SearchError, SearchOptions};

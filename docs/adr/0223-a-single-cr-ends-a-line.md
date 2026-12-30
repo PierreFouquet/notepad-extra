@@ -47,6 +47,7 @@ notice them:
   `\r\n`, an `LF` file also counts as `CRLF` from then on, and the next save changes every line ending.
   This can happen without an operation too, but far less often (#357).
 - A search with a regular expression ends lines at `\r` too (ADR-0134).
-- One place still ends lines at `\n` only: the question before a large file is opened, which calls a
-  file with only `\r` one very long line (#391).
+- One place still ends lines at `\n` only: the question before a large file is opened. With every key
+  the words of such a line are counted again (ADR-0048), so the question says that typing can be slow
+  (#391).
 - A single text shared by the core and the editor would make this simpler (#161).

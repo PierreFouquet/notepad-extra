@@ -24,6 +24,13 @@ impl State {
         self.saving_to(id).is_some()
     }
 
+    /// Whether the last save on its way to `path` is not one of document `id`. Then `path` gets
+    /// the text of another tab (ADR-0221).
+    pub fn another_tab_saves(&self, id: TabId, path: &Path) -> bool {
+        let newest = self.saves.iter().rfind(|save| save.path == path);
+        newest.is_some_and(|newest| newest.id != Some(id))
+    }
+
     /// Where the newest save of document `id` goes, if it has not ended.
     pub(super) fn saving_to(&self, id: TabId) -> Option<&PathBuf> {
         let newest = self.saves.iter().rfind(|save| save.id == Some(id))?;
@@ -1548,6 +1555,34 @@ mod tests {
             update(&mut s, ended);
             update(&mut s, write_done(&fx));
             assert_eq!(s.active_doc().path, Some(PathBuf::from("/t/b.txt")));
+        }
+    }
+
+    #[test]
+    fn another_tab_saves_a_file_until_its_save_has_ended() {
+        for fails in [false, true] {
+            let mut s = State::default();
+            let [first, second] = two_tabs_with_one_file(&mut s);
+            let saves = |s: &State, name| {
+                [first, second].map(|id| s.another_tab_saves(id, Path::new(name)))
+            };
+            assert_eq!(saves(&s, "/t/a.txt"), [false, false]);
+            update(&mut s, Message::TabSelected(1));
+            let fx = update(&mut s, Message::SaveRequested);
+            assert_eq!(saves(&s, "/t/a.txt"), [true, false]);
+            assert_eq!(saves(&s, "/t/b.txt"), [false, false], "another file");
+            // The last save to the file counts, also while it waits for the first one.
+            overwrite(&mut s, first, None);
+            assert_eq!(saves(&s, "/t/a.txt"), [false, true]);
+            let fx = update(&mut s, write_done(&fx));
+            assert_eq!(saves(&s, "/t/a.txt"), [false, true]);
+            let ended = if fails {
+                write_failed(&fx)
+            } else {
+                write_done(&fx)
+            };
+            update(&mut s, ended);
+            assert_eq!(saves(&s, "/t/a.txt"), [false, false]);
         }
     }
 

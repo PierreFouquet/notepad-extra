@@ -1,6 +1,6 @@
 # ADR-0293: `Save As` suggests a place only if that is quick and safe
 
-Status: proposed
+Status: accepted
 Date: 2026-12-30
 Issue: #295
 Governs: crates/iced/src/saving.rs

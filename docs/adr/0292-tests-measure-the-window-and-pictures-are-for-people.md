@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-12-30
 Issue: #673
-Governs: docs/testing.md, docs/design/app.md
+Governs: crates/iced/src/look.rs, docs/testing.md, docs/design/app.md
 
 ## Context
 
@@ -39,6 +39,7 @@ eyes of a reviewer. No test compares them, as ADR-0108 says, and they are not co
 - A fix of an old breach has to take it off the list in the test.
 - A text that may break into rows, such as a question, an error or a very long file name, only has to stay
   inside the window. That a name takes nine rows in the list of further tabs is something a person sees.
-- Dropdowns are not measured, because the Simulator does not say where they are.
+- Dropdowns are not measured, because the Simulator does not say where they are. Neither is the space
+  between two parts. `docs/testing.md` has an example that no test notices.
 - The pictures come from the Simulator. The frame of the window and the fonts of the computer are not in
   them.

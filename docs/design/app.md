@@ -95,6 +95,7 @@ Padding is the space between the edge of a part and what is inside it. These are
 | The button `▾ N more` | 6 px | 10 px |
 | Zoom buttons, inside an outline of 1 px | 4 px | 9 px |
 | Text fields | 5 px | 5 px |
+| The editor | 5 px | 5 px |
 | Pills | 1 px | 9 px |
 | Toolbar | 6 px | 8 px |
 | Controls bar | 4 px | 8 px |
@@ -105,7 +106,8 @@ Padding is the space between the edge of a part and what is inside it. These are
 | About | 16 px | 16 px |
 | The message over the whole window | 16 px | 28 px |
 
-The find bar stands 8 px from the sides of the window, and the list of further tabs 4 px below the tabs.
+The find bar stands 8 px from the sides of the window, and the list of further tabs 4 px below the tabs
+and 8 px from the right side.
 
 ## Elements
 

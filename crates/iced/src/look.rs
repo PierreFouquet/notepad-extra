@@ -14,7 +14,8 @@ use iced::widget::{button, text_input};
 use iced::{Padding, Rectangle, Size};
 use iced_test::selector::Candidate;
 use iced_test::simulator::{Simulator, Snapshot};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fmt::Debug;
 use std::sync::LazyLock;
 
 // ---- The numbers in the code and on the design list ----
@@ -26,7 +27,7 @@ const ICED: &str = "iced";
 
 /// Which files set the text size or the padding of the parts on the design list. A part is found by
 /// the start of its name, because one name has a number in it.
-const SET_IN: [(&str, &[&str]); 16] = [
+const SET_IN: [(&str, &[&str]); 17] = [
     ("Buttons, labels, tabs, status bar", &[ICED]),
     ("Dropdowns and their menus", &["chrome.rs"]),
     ("Pills", &["status_bar.rs"]),
@@ -36,6 +37,7 @@ const SET_IN: [(&str, &[&str]); 16] = [
     ("The button `▾ N more`", &["tab_bar.rs"]),
     ("Zoom buttons, inside an outline", &["toolbar.rs"]),
     ("Text fields", &[ICED]),
+    ("The editor", &["text_editor.rs"]),
     ("Toolbar", &["toolbar.rs"]),
     ("Controls bar", &["controls_bar.rs"]),
     ("Status bar", &["status_bar.rs"]),
@@ -52,7 +54,7 @@ const SET_IN: [(&str, &[&str]); 16] = [
 /// `wrap_items` gets its gap from its caller.
 const NO_NUMBER: [&str; 2] = ["f32::from(self.core.preferences().font_size)", "spacing"];
 
-/// A text size, a gap or a padding, with the file that sets it.
+/// A text size or a padding, with the file that sets it, or a gap, which can be in any file.
 type Value = (String, String);
 
 /// The words between `before` and the next `after`.
@@ -129,43 +131,63 @@ fn number(code: &str, argument: &str) -> Option<String> {
     Some(written.parse::<f32>().ok()?.to_string())
 }
 
-/// The values in `sources`, and those that iced has where our code sets none.
-fn in_the_code(sources: &[(String, String)]) -> BTreeSet<Value> {
+/// The values in `sources`, and those that iced has where our code sets none, each with a file that
+/// has it. What a file does not set is not noticed, and neither is a place given as a `Vector`.
+fn in_the_code(sources: &[(String, String)]) -> BTreeMap<Value, String> {
     let from_iced =
         |padding: Padding| padding_value(ICED, &padding.top.to_string(), &padding.left.to_string());
     let size = iced::Settings::default().default_text_size.0;
-    let mut values = BTreeSet::from([
-        (ICED.into(), format!("text {size}")),
+    let mut values = BTreeMap::from([
+        ((ICED.into(), format!("text {size}")), ICED.into()),
         // Dropdowns have it too.
-        from_iced(button::DEFAULT_PADDING),
-        from_iced(text_input::DEFAULT_PADDING),
+        (from_iced(button::DEFAULT_PADDING), ICED.into()),
+        (from_iced(text_input::DEFAULT_PADDING), ICED.into()),
     ]);
     for (file, source) in sources {
-        // The editor widget is iced's file (ADR-0068), and here the calls are only named.
-        if file == "text_editor.rs" || file == "look.rs" {
+        // Here the calls are only named.
+        if file == "look.rs" {
             continue;
         }
         let code = code_of(source);
         let read = |argument: &str| {
-            number(&code, argument).unwrap_or_else(|| panic!("{file}: what is {argument:?}?"))
+            number(&code, argument).unwrap_or_else(|| {
+                panic!(
+                    "{file}: {argument:?} is neither a number nor an `f32` constant of this file"
+                )
+            })
         };
-        for call in [".size(", ".text_size(", ".spacing("] {
+        let mut add = |value| {
+            values.entry(value).or_insert_with(|| file.clone());
+        };
+        // This is iced's file (ADR-0068), which only passes on what our code gives it.
+        if file == "text_editor.rs" {
+            let padding = read(between(&code, "padding: Padding::new(", ")"));
+            add(padding_value(file, &padding, &padding));
+            continue;
+        }
+        for call in [
+            ".size(",
+            ".text_size(",
+            ".spacing(",
+            ".vertical_spacing(",
+            ".horizontal_spacing(",
+        ] {
             for argument in arguments(&code, call) {
                 // `size()` without a number asks for a size.
                 if argument.is_empty() || NO_NUMBER.contains(&argument) {
                     continue;
                 }
                 let value = read(argument);
-                if call != ".spacing(" {
-                    values.insert((file.clone(), format!("text {value}")));
+                if call.ends_with("size(") {
+                    add((file.clone(), format!("text {value}")));
                 } else if value != "0" {
-                    values.insert((String::new(), format!("gap {value}")));
+                    add((String::new(), format!("gap {value}")));
                 }
             }
         }
         for argument in arguments(&code, ".padding(") {
             let pair = argument.trim_matches(['[', ']']).split_once(',');
-            values.insert(if let Some((above, left)) = pair {
+            add(if let Some((above, left)) = pair {
                 padding_value(file, &read(above.trim()), &read(left.trim()))
             } else if argument.starts_with("iced::padding::top(") {
                 padding_value(file, &read(between(argument, "top(", ")")), "0")
@@ -180,68 +202,95 @@ fn in_the_code(sources: &[(String, String)]) -> BTreeSet<Value> {
 #[test]
 fn the_sizes_and_gaps_in_the_code_are_the_ones_on_the_design_list() {
     let (listed, in_the_code) = (listed(LIST), in_the_code(&sources()));
-    let only = |a: &BTreeSet<Value>, b| a.difference(b).cloned().collect::<Vec<_>>();
-    assert_eq!(
-        only(&in_the_code, &listed),
-        [],
-        "not in docs/design/app.md. Change the code, or the list if the maintainer has accepted it"
+    let new = in_the_code
+        .iter()
+        .filter(|(value, _)| !listed.contains(value));
+    let new: Vec<_> = new.map(|((_, value), file)| (file, value)).collect();
+    assert!(
+        new.is_empty(),
+        "docs/design/app.md does not have these for their file: {new:#?}\n\
+         Use a value that it has. If iced has the same one anyway, leave it out. A new value has to be \
+         accepted by the maintainer. Then add it to the list, and a new part to SET_IN too."
     );
-    assert_eq!(
-        only(&listed, &in_the_code),
-        [],
-        "in docs/design/app.md, but not in the code"
+    let gone = listed
+        .iter()
+        .filter(|value| !in_the_code.contains_key(value));
+    let gone: Vec<_> = gone.collect();
+    assert!(
+        gone.is_empty(),
+        "these are in docs/design/app.md, but not in the code: {gone:#?}"
     );
 }
 
 #[test]
-fn a_size_or_gap_that_only_one_of_the_two_has_is_noticed() {
-    let list = |from: &str, to: &str| {
-        assert!(
-            LIST.contains(from),
-            "{from:?} has changed, so change it here too"
-        );
-        listed(&LIST.replacen(from, to, 1))
+fn the_numbers_are_read_from_a_list_and_from_code() {
+    let list = "
+| Pills | 99 px |
+## Text sizes and spacing
+| Pills | 11 px |
+| The editor | The user's choice, 6 to 96 pt |
+- Gaps are 2, 4 or 16 px: 2 between controls.
+| Status bar | 4 px | 12 px |
+| Questions, find bar | 10 px | 10 px |
+| Zoom buttons, inside an outline of 3 px | 4 px | 9 px |
+The find bar stands 8 px from the sides, and the list of further tabs 5 px below the tabs.
+## Elements
+| Pills | 98 px |";
+    let values = |values: &[(&str, &str)]| -> BTreeSet<Value> {
+        let owned = |(file, value): &(&str, &str)| (file.to_string(), value.to_string());
+        values.iter().map(owned).collect()
     };
-    let on_the_list = listed(LIST);
-    for (from, to) in [
-        ("| Pills | 11 px |", "| Pills | 12 px |"),
-        ("| Pills | 1 px | 9 px |", "| Pills | 1 px | 8 px |"),
-        ("| 14 px |", "| 15 px |"),
-        ("| 16 px | 28 px |", "| 16 px | 16 px |"),
-        ("Gaps are 2, 4, 6, 8 or 16 px", "Gaps are 2, 4, 6 or 16 px"),
-        ("an outline of 1 px", "an outline of 2 px"),
-        ("bar stands 8 px", "bar stands 10 px"),
-        ("tabs 4 px below", "tabs 6 px below"),
-    ] {
-        assert_ne!(list(from, to), on_the_list, "{to}");
-    }
+    let expected = values(&[
+        ("status_bar.rs", "text 11"),
+        ("", "gap 2"),
+        ("", "gap 4"),
+        ("", "gap 16"),
+        ("status_bar.rs", "padding 4 and 12"),
+        ("questions.rs", "padding 10 and 10"),
+        ("outside_changes.rs", "padding 10 and 10"),
+        ("find_bar.rs", "padding 10 and 10"),
+        ("toolbar.rs", "padding 4 and 9"),
+        ("toolbar.rs", "padding 3 and 3"),
+        ("find_bar.rs", "padding 0 and 8"),
+        ("tab_bar.rs", "padding 5 and 0"),
+    ]);
+    assert_eq!(listed(list), expected);
 
-    let sources = sources();
-    let in_our_code = in_the_code(&sources);
-    for (file, from, to) in [
-        ("status_bar.rs", ".padding([4, 12])", ".padding([4, 8])"),
-        // The other questions still have the old one.
-        ("questions.rs", ".padding(10)", ".padding(16)"),
-        (
-            "context_menu.rs",
-            ".padding(4)",
-            ".padding(iced::padding::top(4))",
-        ),
-        ("about.rs", ".size(20)", ".size(22)"),
-        ("chrome.rs", ".text_size(14)", ".text_size(13)"),
-        ("toolbar.rs", "SPACING: f32 = 6.0", "SPACING: f32 = 7.0"),
-        ("tab_bar.rs", ".spacing(2)", ".spacing(3)"),
-    ] {
-        let mut changed = sources.clone();
-        let source = changed.iter_mut().find(|(name, _)| name == file);
-        let (_, source) = source.expect(file);
-        assert!(
-            source.contains(from),
-            "{file}: {from:?} has changed, so change it here too"
-        );
-        *source = source.replacen(from, to, 1);
-        assert_ne!(in_the_code(&changed), in_our_code, "{file}: {to}");
-    }
+    let one = "
+const GAP: f32 = 6.0;
+// A comment with .size(99) in it.
+row![a.size(11), b.text_size(14)].spacing(GAP).padding([4, 12]);
+c.spacing(0).padding(8).size();
+mod tests {
+d.size(98)";
+    let other = "
+row![].wrap().vertical_spacing(5).horizontal_spacing(7);
+e.spacing(6.0).padding(iced::padding::top(GAP_ABOVE));
+const GAP_ABOVE: f32 = 3.0;";
+    let editor = "Self { padding: Padding::new(5.0) }";
+    let sources = [
+        ("one.rs", one),
+        ("other.rs", other),
+        ("text_editor.rs", editor),
+    ];
+    let read = in_the_code(&sources.map(|(file, source)| (file.into(), source.into())));
+    let expected = values(&[
+        ("iced", "text 16"),
+        ("iced", "padding 5 and 10"),
+        ("iced", "padding 5 and 5"),
+        ("one.rs", "text 11"),
+        ("one.rs", "text 14"),
+        ("", "gap 6"),
+        ("one.rs", "padding 4 and 12"),
+        ("one.rs", "padding 8 and 8"),
+        ("", "gap 5"),
+        ("", "gap 7"),
+        ("other.rs", "padding 3 and 0"),
+        ("text_editor.rs", "padding 5 and 5"),
+    ]);
+    assert_eq!(read.keys().cloned().collect::<BTreeSet<_>>(), expected);
+    let gap_in = |gap: &str| &*read[&(String::new(), gap.to_owned())];
+    assert_eq!([gap_in("gap 6"), gap_in("gap 7")], ["one.rs", "other.rs"]);
 }
 
 // ---- The window in its states ----
@@ -262,7 +311,8 @@ fn states() -> Vec<(String, Shell)> {
     let in_the_text = Message::EditorCursorMoved(Point::new(100.0, 50.0));
     let typed = || Message::Edit(paste("some text"));
     let quit = Message::Core(core::Message::QuitRequested);
-    let search = Message::FindQueryChanged("e".into());
+    let search = |text: &str| Message::FindQueryChanged(text.into());
+    let pattern = Message::Core(core::Message::FindOptionToggled(core::FindOption::Regex));
     let mut failed = after(vec![]);
     failed.error = Some("Could not save \u{201c}notes.txt\u{201d}. The disk is full.".into());
     let mut states = vec![
@@ -277,7 +327,15 @@ fn states() -> Vec<(String, Shell)> {
         ("quitting".into(), after(vec![typed(), quit])),
         (
             "find bar".into(),
-            after(vec![typed(), Message::ToggleFind, search]),
+            after(vec![typed(), Message::ToggleFind, search("e")]),
+        ),
+        (
+            "find bar, no match".into(),
+            after(vec![typed(), Message::ToggleFind, search("z")]),
+        ),
+        (
+            "find bar, wrong pattern".into(),
+            after(vec![Message::ToggleFind, pattern, search("(")]),
         ),
     ];
     for (length, name) in [("", "notes"), (", long name", &"a long name ".repeat(12))] {
@@ -333,13 +391,20 @@ struct Thing {
     words: Rectangle,
     /// Whether a part of it is in the window and not scrolled out of a list.
     on_screen: bool,
+    /// Whether it begins in the part of a menu that can be seen. Only menus can scroll, apart from
+    /// the text.
+    in_menu: bool,
 }
 
 /// What a selector finds in `ui`, in the order in which it is drawn. Dropdowns are not there,
 /// because iced does not tell where they are.
 fn things(ui: &mut Simulator<'_, Message>) -> Vec<Thing> {
     let mut things = Vec::new();
+    let mut menu = None;
     let _ = ui.find(|found: Candidate<'_>| {
+        if let Candidate::Scrollable { bounds, .. } = &found {
+            menu = Some(*bounds);
+        }
         let says = match &found {
             Candidate::Text { content, .. } if !content.is_empty() => (*content).to_owned(),
             Candidate::TextInput { .. } => String::new(),
@@ -349,6 +414,7 @@ fn things(ui: &mut Simulator<'_, Message>) -> Vec<Thing> {
             says,
             words: found.bounds(),
             on_screen: found.visible_bounds().is_some(),
+            in_menu: menu.is_some_and(|menu| menu.contains(found.bounds().position())),
         });
         None
     });
@@ -364,8 +430,12 @@ struct Look {
     state: String,
     width: f32,
     things: Vec<Thing>,
-    /// The names in the list of further tabs.
-    further: Vec<String>,
+}
+
+impl Look {
+    fn place(&self) -> String {
+        format!("{}, {} px", self.state, self.width)
+    }
 }
 
 /// Each state in each width. The tests share them, because it takes long to lay out a window: the
@@ -376,19 +446,28 @@ static LOOKS: LazyLock<Vec<Look>> = LazyLock::new(|| {
         for width in WIDTHS {
             // The message about a new width would close an open menu.
             shell.window_width = width;
-            let further = shell.tab_split().overflow.into_iter();
-            let further = further.map(|i| shell.core.docs[i].title().into_owned());
-            let further = further.collect();
             looks.push(Look {
                 state: state.clone(),
                 width,
                 things: things(&mut simulator(shell.view(), width)),
-                further,
             });
         }
     }
     looks
 });
+
+/// Each of `found` once, with the first place that has it and how many more do.
+fn once<T: Ord + Debug>(found: impl IntoIterator<Item = (T, String)>) -> Vec<String> {
+    let mut places = BTreeMap::<T, Vec<String>>::new();
+    for (what, place) in found {
+        places.entry(what).or_default().push(place);
+    }
+    let line = |(what, places): (&T, &Vec<String>)| match &places[..] {
+        [place] => format!("{what:?} in: {place}"),
+        places => format!("{what:?} in: {}, and {} more", places[0], places.len() - 1),
+    };
+    places.iter().map(line).collect()
+}
 
 // ---- Labels that are cut off ----
 
@@ -396,6 +475,16 @@ static LOOKS: LazyLock<Vec<Look>> = LazyLock::new(|| {
 /// #244.
 const CUT_OFF: &[(&str, &[&str], &[f32])] = &[
     ("find bar", &["Go", "×"], &[600.0]),
+    ("find bar, no match", &["No matches", "Go", "×"], &[600.0]),
+    (
+        "find bar, wrong pattern",
+        &[
+            "⚠ regex parse error:\n    (?:()\n    ^\nerror: unclosed group",
+            "Go",
+            "×",
+        ],
+        &[600.0],
+    ),
     ("closing", &["Cancel"], &[600.0]),
     ("changed and edited file", &["Save As…"], &[800.0]),
     (
@@ -433,24 +522,14 @@ const CUT_OFF: &[(&str, &[&str], &[f32])] = &[
     ("overwriting, long name", &["×"], &[800.0]),
 ];
 
-/// How the labels begin that are not as large as the others, with their size.
-const OTHER_SIZE: [(&str, f32); 3] = [
-    ("Plain Text", 11.0),
-    ("Notepad Extra ", 20.0),
-    ("Drop files to open", 22.0),
-];
-
-/// The width and the height that `label` has on its own.
-fn needs(label: &str) -> Size {
+/// The sizes that `label` has on its own, one for each text size on the design list.
+fn needs(label: &str) -> Vec<Size> {
     let chrome = Chrome::new(fonts::resolve(fonts::BUNDLED_FAMILY), theme::LIGHT);
-    let mut text = chrome.text(label.to_owned());
-    if let Some((_, size)) = OTHER_SIZE
-        .iter()
-        .find(|(start, _)| label.starts_with(start))
-    {
-        text = text.size(*size);
-    }
-    things(&mut simulator(text, 20_000.0))[0].words.size()
+    let sizes = listed(LIST).into_iter();
+    let sizes = sizes.filter_map(|(_, value)| value.strip_prefix("text ")?.parse::<f32>().ok());
+    let texts = sizes.map(|size| chrome.text(label.to_owned()).size(size).into());
+    let texts = things(&mut simulator(iced::widget::column(texts), 20_000.0));
+    texts.iter().map(|text| text.words.size()).collect()
 }
 
 /// Whether `label` may break into several rows, as a sentence and a very long name may. Then it only
@@ -461,18 +540,26 @@ fn may_break(label: &str) -> bool {
 
 #[test]
 fn every_label_has_the_room_it_needs() {
-    let mut cut_off = BTreeSet::new();
+    let mut cut_off = Vec::new();
+    let mut known_sizes = HashMap::new();
     for look in LOOKS.iter() {
         for thing in look.things.iter().filter(|thing| !thing.says.is_empty()) {
-            let (has, needs) = (thing.words.size(), needs(&thing.says));
+            let has = thing.words.size();
             let inside = look.width - thing.words.x;
             let fits = if may_break(&thing.says) {
                 has.width < inside + 0.5
             } else {
-                has.width.min(inside) > needs.width - 0.5 && has.height < needs.height + 0.5
+                let sizes = known_sizes
+                    .entry(&*thing.says)
+                    .or_insert_with_key(|says| needs(says));
+                // The height tells which text size it has, and that it is one whole row.
+                sizes.iter().any(|needs| {
+                    has.width.min(inside) > needs.width - 0.5
+                        && (has.height - needs.height).abs() < 0.5
+                })
             };
             if !fits {
-                cut_off.insert(format!("{}, {} px: {}", look.state, look.width, thing.says));
+                cut_off.push((&*thing.says, look.place()));
             }
         }
     }
@@ -480,14 +567,19 @@ fn every_label_has_the_room_it_needs() {
         let at = move |label| {
             widths
                 .iter()
-                .map(move |w| format!("{state}, {w} px: {label}"))
+                .map(move |w| (label, format!("{state}, {w} px")))
         };
-        labels.iter().flat_map(at)
+        labels.iter().copied().flat_map(at)
     });
-    let known = known.collect::<BTreeSet<_>>();
-    let new: Vec<_> = cut_off.difference(&known).collect();
-    let gone: Vec<_> = known.difference(&cut_off).collect();
-    assert!(new.is_empty(), "these labels are cut off now: {new:#?}");
+    let mut known: BTreeSet<_> = known.collect();
+    let new = cut_off.iter().filter(|label| !known.contains(label));
+    let new = once(new.cloned());
+    assert!(
+        new.is_empty(),
+        "these labels do not have the room they need: {new:#?}"
+    );
+    known.retain(|label| !cut_off.contains(label));
+    let gone = once(known);
     assert!(
         gone.is_empty(),
         "these are not cut off any more, so take them off CUT_OFF: {gone:#?}"
@@ -498,7 +590,8 @@ fn every_label_has_the_room_it_needs() {
 
 #[test]
 fn what_is_in_one_row_has_the_same_middle() {
-    let mut off = BTreeSet::new();
+    let mut off = Vec::new();
+    let mut further_tabs_are_off = false;
     for look in LOOKS.iter() {
         let on_screen = look.things.iter().filter(|thing| thing.on_screen);
         let on_screen: Vec<_> = on_screen.collect();
@@ -510,17 +603,25 @@ fn what_is_in_one_row_has_the_same_middle() {
                     (b, a)
                 };
                 let in_one_row = below.words.y < above.words.y + above.words.height;
-                if in_one_row && (a.words.center_y() - b.words.center_y()).abs() > 0.5 {
-                    off.insert((&*look.state, &*a.says, &*b.says));
+                let apart = (a.words.center_y() - b.words.center_y()).abs();
+                if !in_one_row || apart < 0.5 {
+                    continue;
+                }
+                if !b.says.starts_with('▾') {
+                    off.push(((&*a.says, &*b.says), look.place()));
+                } else if apart > 1.5 {
+                    // A tab has a line of 2 px on top, so its name is always 1 px lower.
+                    further_tabs_are_off = true;
                 }
             }
         }
     }
-    let (known, new): (Vec<_>, Vec<_>) = off.into_iter().partition(|(_, _, b)| b.starts_with('▾'));
-    assert_eq!(new, [], "these pairs are not in line");
+    let off = once(off);
+    assert!(off.is_empty(), "these pairs are not in line: {off:#?}");
     assert!(
-        !known.is_empty(),
-        "the button of the further tabs is in line now, so take it out of this test (#252)"
+        further_tabs_are_off,
+        "the button of the further tabs is in line now. Report it here from now on, like the others, if \
+         it is more than 1.5 px off (#252)"
     );
 }
 
@@ -529,43 +630,46 @@ fn what_is_below_each_other_begins_at_the_same_edge() {
     let mut columns = BTreeSet::new();
     for look in LOOKS.iter() {
         // `edge` is where a thing begins, if it is in the column.
-        let mut lined_up = |column: &'static str, edge: &dyn Fn(usize, &Thing) -> Option<f32>| {
-            let things = look.things.iter().enumerate();
-            let edges = things.filter_map(|(i, thing)| Some((&*thing.says, edge(i, thing)?)));
+        let mut lined_up = |column: &'static str, edge: &dyn Fn(&Thing) -> Option<f32>| {
+            let things = look.things.iter();
+            let edges = things.filter_map(|thing| Some((&*thing.says, edge(thing)?)));
             let edges: Vec<_> = edges.collect();
             let same = edges
                 .iter()
                 .all(|(_, edge)| (edge - edges[0].1).abs() < 0.5);
             assert!(
                 same,
-                "{}, {} px, {column}: {edges:#?}",
-                look.state, look.width
+                "{}: these do not begin at the same edge in {column}: {edges:#?}",
+                look.place()
             );
             if edges.len() > 1 {
-                columns.insert(column);
+                columns.insert((&*look.state, column));
             }
         };
-        let is_further = |thing: &Thing| look.further.contains(&thing.says);
-        let entries = ["Cut", "Copy", "Paste", "Select All"];
-        lined_up("right-click menu", &|_, thing| {
-            entries.contains(&&*thing.says).then_some(thing.words.x)
+        let begins = |thing: &Thing| thing.words.x;
+        lined_up("the menu", &|thing| {
+            (thing.in_menu && thing.says != "×").then(|| begins(thing))
         });
-        lined_up("names of further tabs", &|_, thing| {
-            is_further(thing).then_some(thing.words.x)
+        lined_up("the × of the menu", &|thing| {
+            (thing.in_menu && thing.says == "×").then(|| begins(thing))
         });
-        lined_up("× of further tabs", &|i, thing| {
-            (i > 0 && is_further(&look.things[i - 1])).then_some(thing.words.x)
-        });
-        lined_up("About", &|_, thing| match &*thing.says {
+        lined_up("About", &|thing| match &*thing.says {
             // The first button begins before its words.
-            "Homepage" => Some(thing.words.x - button::DEFAULT_PADDING.left),
+            "Homepage" => Some(begins(thing) - button::DEFAULT_PADDING.left),
             says if says.starts_with("Notepad Extra ") || says.starts_with("GPL") => {
-                Some(thing.words.x)
+                Some(begins(thing))
             }
             _ => None,
         });
     }
-    assert_eq!(columns.len(), 4, "{columns:?}");
+    let expected = BTreeSet::from([
+        ("About", "About"),
+        ("right-click menu", "the menu"),
+        ("ten files", "the menu"),
+        ("ten files", "the × of the menu"),
+    ]);
+    let missing: Vec<_> = expected.difference(&columns).collect();
+    assert!(missing.is_empty(), "these were not measured: {missing:?}");
 }
 
 // ---- Pictures ----
@@ -579,8 +683,8 @@ fn picture(shell: &mut Shell, width: f32, dark: bool) -> Snapshot {
     ui.snapshot(&shell.theme()).expect("a picture")
 }
 
-/// Writes a picture of each state into the folder `WRITE_PICTURES` names, in both themes and in a
-/// wide and a narrow window. Without it, it only checks that a picture shows the window.
+/// Writes a picture of each state into the folder `WRITE_PICTURES` names, in both themes and in each
+/// of [`WIDTHS`]. Without it, it only checks that a picture shows the window.
 #[test]
 fn pictures_show_the_state_and_the_theme() {
     let mut states = states();
@@ -604,7 +708,7 @@ fn pictures_show_the_state_and_the_theme() {
     };
     let write = |(state, shell): &mut (String, Shell)| {
         for (dark, theme) in [(false, "light"), (true, "dark")] {
-            for width in [1024.0, 600.0] {
+            for width in WIDTHS {
                 let name = state.replace(", ", "-").replace(' ', "-");
                 let file = PathBuf::from(&folder).join(format!("{name}-{theme}-{width}.png"));
                 let written = picture(shell, width, dark).matches_image(&file);
@@ -618,7 +722,7 @@ fn pictures_show_the_state_and_the_theme() {
     };
     // Drawing takes longer than laying out, so it is worth doing side by side.
     std::thread::scope(|scope| {
-        for part in states.chunks_mut(4) {
+        for part in states.chunks_mut(2) {
             scope.spawn(|| part.iter_mut().for_each(write));
         }
     });

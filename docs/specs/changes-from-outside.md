@@ -200,8 +200,8 @@ decision to the user.
   deleted it also says that it changed. It also stays when the file gets its old content back. If
   parts of the file could not be read, the app asks about overwriting it even after `Keep in
   editor`.
-- #684: if two tabs save to the same new file and neither save works, the question can say that the file
-  changed, although nothing was written.
+- #684: if the save of another tab to the file fails, the question can say that the file changed, although
+  nothing was written.
 - #319: an Arabic or Hebrew file name turns the whole question around.
 - #314: if two open files have the same name, the question about overwriting does not say which one
   it is about.

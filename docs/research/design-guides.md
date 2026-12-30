@@ -22,14 +22,16 @@ read the guides.
 | A main action looks like one before you point at it | Microsoft: only secondary commands may wait for the pointer to show that they can be clicked |
 | Rows and edges line up, with short labels and with long ones | no-slop-ui and una/unslop-ui |
 | Things that belong together stand closer to each other than to the rest | una/unslop-ui: a small gap inside a pair, a medium one between items, a large one between groups |
-| Parts keep their size when they are empty, switched off or show an error | no-slop-ui |
-| At 1024 × 768 nothing is cut off, and the text has most of the height | Microsoft: lay out windows for 1024 × 768, and never cut off a label. KDE: give the content as much room as possible |
+| Buttons, fields and bars keep their size when they are empty, switched off or show an error | no-slop-ui |
+| In a window of 1024 × 768 nothing is cut off, and the text has most of the height | Microsoft: lay out windows for 1024 × 768, and never cut off a label. KDE: give the content as much room as possible |
 | The pictures from before and after show the same thing | no-slop-ui |
 
 Some of their rules were on our list already: a shortcut is never the only way, a symbol has an
 explanation, a button says what it does, and what floats has an outline.
 
 ## What we left out
+
+The table names the main groups and not every rule. What is neither here nor above, we left out too.
 
 | Guide | Left out | Why |
 | --- | --- | --- |
@@ -54,6 +56,3 @@ None of the tools we found reads Rust, so none can check our window:
   of web pages and phone apps. The Rust in its repository is the tool itself.
 
 So reviewers look at the window themselves. #673 is about tests that do a part of it.
-
-Some of these guides can also be installed for a coding agent. We did not do that, because they bring
-their own defaults for colours, corners and spacing, which would compete with our list (ADR-0291).

@@ -496,7 +496,6 @@ const CUT_OFF: &[(&str, &[&str], &[f32])] = &[
         ],
         &[600.0],
     ),
-    ("closing", &["Cancel"], &[600.0]),
     ("changed and edited file", &["Save As…"], &[800.0]),
     (
         "changed and edited file",

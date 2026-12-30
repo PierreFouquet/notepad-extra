@@ -2253,7 +2253,7 @@ mod tests {
             shell.active_bracket(),
             Some(BracketHighlight {
                 here: Position { line: 1, column: 0 },
-                partner: Some(Position { line: 1, column: 2 }),
+                partner: Position { line: 1, column: 2 },
             })
         );
     }
@@ -2957,7 +2957,7 @@ mod tests {
         // belongs to the '(' (column 0).
         let b = shell.active_bracket().expect("a bracket next to the caret");
         assert_eq!(b.here, Position { line: 0, column: 2 });
-        assert_eq!(b.partner, Some(Position { line: 0, column: 0 }));
+        assert_eq!(b.partner, Position { line: 0, column: 0 });
     }
 
     #[test]
@@ -2967,8 +2967,8 @@ mod tests {
         assert!(shell.active_bracket().is_none());
     }
 
-    /// While something is selected, no bracket is marked, because the mark would look like
-    /// part of the selection (#363).
+    /// While something is selected, the pair has no boxes, because they would look like part of
+    /// the selection (#363).
     #[test]
     fn active_bracket_is_none_while_something_is_selected() {
         let (mut shell, _) = Shell::new();
@@ -2983,22 +2983,20 @@ mod tests {
         assert!(shell.active_bracket().is_some(), "nothing is selected");
     }
 
+    /// With the caret beside it, a bracket without a partner is marked once, like all the
+    /// others, and not once more as part of a pair.
     #[test]
-    fn active_bracket_marks_an_unbalanced_bracket_with_no_partner() {
+    fn active_bracket_is_none_beside_a_bracket_without_a_partner() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("(")));
-        // The caret is behind a lone '('. The bracket is highlighted but has no
-        // partner.
-        let b = shell
-            .active_bracket()
-            .expect("the lone bracket is highlighted");
-        assert_eq!(b.here, Position { line: 0, column: 0 });
-        assert_eq!(b.partner, None);
+        assert!(shell.active_bracket().is_none());
+        assert_eq!(marked_brackets(&shell).len(), 1);
     }
 
-    /// The lines under brackets without a partner, as the whole window draws them: the x and
-    /// the y of each, from top to bottom.
-    fn lines_under_brackets(shell: &Shell) -> Vec<(f32, f32)> {
+    /// The brackets that are marked as those without a partner when the whole window is drawn:
+    /// the left edge and the bottom of each, from top to bottom. Each has a faint box and a line
+    /// along the bottom of it.
+    fn marked_brackets(shell: &Shell) -> Vec<(f32, f32)> {
         use iced_test::runtime::{UserInterface, user_interface::Cache};
         let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, 16.0.into());
         let window = iced::Size::new(900.0, 600.0);
@@ -3011,60 +3009,63 @@ mod tests {
             &style,
             iced::mouse::Cursor::Unavailable,
         );
-        let danger = iced::Background::Color(theme.palette().danger);
-        let quads = renderer.layers().iter().flat_map(|layer| &layer.quads);
-        let lines = quads.filter(|(quad, fill)| *fill == danger && quad.bounds.height == 2.0);
-        let mut places: Vec<_> = lines
-            .map(|(quad, _)| (quad.bounds.x, quad.bounds.y))
-            .collect();
-        places.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
-        places
+        let danger = theme.palette().danger;
+        let box_colour = iced::Color { a: 0.30, ..danger };
+        let [boxes, lines] = [box_colour, danger].map(|colour| {
+            let quads = renderer.layers().iter().flat_map(|layer| &layer.quads);
+            let coloured = quads.filter(|(_, fill)| *fill == iced::Background::Color(colour));
+            let bounds = coloured.map(|(quad, _)| quad.bounds);
+            let mut places: Vec<_> = bounds.map(|b| (b.x, (b.y + b.height).round())).collect();
+            places.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
+            places
+        });
+        assert_eq!(boxes, lines, "each box has its line");
+        boxes
     }
 
-    /// The bug of #658: the line under `(` went as soon as you typed on.
+    /// The bug of #658: the marks of `(` went as soon as you typed on.
     #[test]
-    fn a_bracket_without_a_partner_keeps_its_line_while_you_type_on() {
+    fn a_bracket_without_a_partner_keeps_its_mark_while_you_type_on() {
         let (mut shell, _) = Shell::new();
-        assert_eq!(lines_under_brackets(&shell), []);
+        assert_eq!(marked_brackets(&shell), []);
         let _ = shell.update(Message::Edit(paste("(")));
-        let at_the_caret = lines_under_brackets(&shell);
+        let at_the_caret = marked_brackets(&shell);
         assert_eq!(at_the_caret.len(), 1);
         for ch in " some text".chars() {
             let typed = text_editor::Action::Edit(text_editor::Edit::Insert(ch));
             let _ = shell.update(Message::Edit(typed));
-            assert_eq!(lines_under_brackets(&shell), at_the_caret, "after {ch:?}");
+            assert_eq!(marked_brackets(&shell), at_the_caret, "after {ch:?}");
         }
-        assert!(shell.active_bracket().is_none(), "no box is left");
 
-        // Also while something is selected, although the box is not there then (#363).
+        // Also while something is selected, although a pair has no boxes then (#363).
         let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
-        assert_eq!(lines_under_brackets(&shell), at_the_caret);
+        assert_eq!(marked_brackets(&shell), at_the_caret);
 
-        // It goes when the bracket gets its partner, and comes back when that is deleted.
+        // The mark goes when the bracket gets its partner, and comes back when that is deleted.
         let end = text_editor::Motion::DocumentEnd;
         let _ = shell.update(Message::Edit(text_editor::Action::Move(end)));
         let _ = shell.update(Message::Edit(paste(")")));
-        assert_eq!(lines_under_brackets(&shell), []);
+        assert_eq!(marked_brackets(&shell), []);
         let backspace = text_editor::Action::Edit(text_editor::Edit::Backspace);
         let _ = shell.update(Message::Edit(backspace));
-        assert_eq!(lines_under_brackets(&shell), at_the_caret);
+        assert_eq!(marked_brackets(&shell), at_the_caret);
     }
 
-    /// The brackets of a file have their lines right after it is opened, and each tab shows
-    /// its own. One missing bracket gives one line, and not three (ADR-0290).
+    /// The brackets of a file are marked right after it is opened, and each tab shows its own.
+    /// One missing bracket gives one mark, and not three (ADR-0290).
     #[test]
     fn each_tab_shows_the_brackets_of_its_file_that_have_no_partner() {
         let (mut shell, _) = Shell::new();
         open_file(&mut shell, "/tmp/one.rs", "fn a() {\n    foo(\n}\n");
-        let one = lines_under_brackets(&shell);
+        let one = marked_brackets(&shell);
         assert_eq!(one.len(), 1, "only the bracket behind `foo`: {one:?}");
         open_file(&mut shell, "/tmp/two.txt", "1) a\n2) b\n(c)\n");
-        let two = lines_under_brackets(&shell);
+        let two = marked_brackets(&shell);
         assert_eq!(two.len(), 2);
         assert_eq!(two[0].0, two[1].0, "one below the other: {two:?}");
         assert!(two[0].1 < two[1].1);
         let _ = shell.update(Message::TabSelected(0));
-        assert_eq!(lines_under_brackets(&shell), one);
+        assert_eq!(marked_brackets(&shell), one);
     }
 
     /// In text with a `\r`, the editor has more lines than the core (ADR-0027). The line is
@@ -3075,7 +3076,7 @@ mod tests {
             let (mut shell, _) = Shell::new();
             let _ = shell.update(Message::Edit(paste_exactly(text)));
             assert_eq!(shell.core.active_doc().content(), text);
-            lines_under_brackets(&shell)
+            marked_brackets(&shell)
         };
         let expected = drawn("one\ntwo (\n) (");
         assert_eq!(expected.len(), 1);
@@ -3157,7 +3158,7 @@ mod tests {
             .active_bracket()
             .expect("the pair next to the parked caret");
         assert_eq!(b.here, Position { line: 0, column: 4 });
-        assert_eq!(b.partner, Some(Position { line: 0, column: 2 }));
+        assert_eq!(b.partner, Position { line: 0, column: 2 });
     }
 
     #[test]
@@ -3184,16 +3185,16 @@ mod tests {
         );
 
         // An edit changes the totals, the caret and the bracket.
-        let _ = shell.update(Message::Edit(paste("(")));
+        let _ = shell.update(Message::Edit(paste("()")));
         assert_eq!(
             shell.status().chars,
-            after_paste.chars + 1,
+            after_paste.chars + 2,
             "an edit refreshes the character total"
         );
-        assert_eq!((shell.status().line, shell.status().column), (1, 2));
-        let b = shell.active_bracket().expect("the bracket just typed");
-        assert_eq!(b.here, Position { line: 0, column: 0 });
-        assert_eq!(b.partner, None, "an unbalanced opener has no partner");
+        assert_eq!((shell.status().line, shell.status().column), (1, 3));
+        let b = shell.active_bracket().expect("the pair just pasted");
+        assert_eq!(b.here, Position { line: 0, column: 1 });
+        assert_eq!(b.partner, Position { line: 0, column: 0 });
 
         // Undo changes the text, and the shell makes the same edit in the buffer. The
         // total is as before, and there is no bracket any more.

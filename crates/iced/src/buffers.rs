@@ -174,9 +174,11 @@ impl Buffers {
         };
         Readouts {
             status,
-            bracket: bracket.map(|m| BracketHighlight {
-                here: to_pos(m.here),
-                partner: m.partner.map(to_pos),
+            bracket: bracket.and_then(|m| {
+                Some(BracketHighlight {
+                    here: to_pos(m.here),
+                    partner: to_pos(m.partner?),
+                })
             }),
             line_starts: (doc.has_cr() && !doc.lone_brackets().is_empty())
                 .then(|| editor.line_starts()),
@@ -213,8 +215,8 @@ impl Buffers {
 pub(crate) struct Readouts {
     /// What the status bar shows for the active document (#37/#55).
     pub(crate) status: core::StatusBar,
-    /// The bracket pair next to the caret (#41), in the widget's coordinates, or
-    /// `None` when the caret touches no bracket or something is selected (#363).
+    /// The bracket pair next to the caret (#41), in the widget's coordinates. `None` if the
+    /// caret touches no bracket or one without a partner, or if something is selected (#363).
     pub(crate) bracket: Option<BracketHighlight>,
     /// Where the editor's lines start in the text, if the text holds a `\r` and a bracket
     /// without a partner. Otherwise nobody asks for it, or the document knows it.
@@ -222,8 +224,8 @@ pub(crate) struct Readouts {
 }
 
 impl Readouts {
-    /// The brackets of `doc` that have no partner, for the editor to draw a line under
-    /// (#658, ADR-0289). `doc` is the document that these readouts were made for.
+    /// The brackets of `doc` that have no partner, for the editor to mark (#658, ADR-0289).
+    /// `doc` is the document that these readouts were made for.
     pub(crate) fn lone_brackets<'a>(&'a self, doc: &'a core::Document) -> LoneBrackets<'a> {
         LoneBrackets {
             offsets: doc.lone_brackets(),

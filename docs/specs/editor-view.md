@@ -220,15 +220,15 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `brackets::tests::a_closing_bracket_takes_the_nearest_open_one_of_its_kind`,
   `brackets::tests::random_brackets_match_the_reference`,
   `tests::active_bracket_highlights_the_pair_next_to_the_caret`,
-  `tests::active_bracket_marks_an_unbalanced_bracket_with_no_partner`,
+  `tests::active_bracket_is_none_beside_a_bracket_without_a_partner`,
   `tests::active_bracket_is_none_when_the_caret_touches_no_bracket`,
   `tests::active_bracket_is_none_while_something_is_selected`,
   `text_editor::tests::only_a_bracket_without_a_partner_has_a_line_under_it`.
-- Brackets that keep their line: `tests::a_bracket_without_a_partner_keeps_its_line_while_you_type_on`,
+- Brackets that keep their mark: `tests::a_bracket_without_a_partner_keeps_its_mark_while_you_type_on`,
   `tests::each_tab_shows_the_brackets_of_its_file_that_have_no_partner`,
   `tests::a_line_under_a_bracket_in_text_with_a_cr_is_on_the_editors_line`,
   `document::tests::the_brackets_without_a_partner_follow_loads_edits_undo_and_redo`,
-  `text_editor::tests::a_line_is_drawn_for_each_bracket_on_the_list_that_is_on_screen`,
+  `text_editor::tests::each_bracket_on_the_list_that_is_on_screen_is_marked`,
   `text_editor::tests::the_line_under_a_bracket_can_be_seen_on_a_selection_and_after_scrolling_sideways`.
 - Scrolled sideways: `text_editor::tests::a_click_on_a_line_number_goes_to_the_start_of_the_row`,
   `text_editor::tests::dragging_after_scrolling_sideways_selects_what_is_drawn_under_the_pointer`,

@@ -526,20 +526,19 @@ fn caret_x(glyphs: &[LayoutGlyph], rtl: bool, column: usize, line_end: usize) ->
 }
 
 // NOTEPAD-EXTRA(#41)
-/// The brackets to highlight (#41). Like iced's `Cursor`, a position is a line and a byte
-/// column in it. The shell gets it from the core's byte offsets
+/// The pair of brackets beside the caret (#41). Like iced's `Cursor`, a position is a line
+/// and a byte column in it. The shell gets it from the core's byte offsets
 /// ([`crate::buffers`], #153).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BracketHighlight {
     /// The bracket next to the caret.
     pub here: Position,
-    /// The bracket that belongs to it. `None` if there is none, which gives `here`
-    /// another colour.
-    pub partner: Option<Position>,
+    /// The bracket that belongs to it.
+    pub partner: Position,
 }
 
 // NOTEPAD-EXTRA(#658)
-/// The brackets without a partner, which get a line under them.
+/// The brackets without a partner, which get a box behind them and a line under them.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LoneBrackets<'a> {
     /// Their byte offsets in the text, in order.
@@ -792,7 +791,7 @@ where
     }
 
     // NOTEPAD-EXTRA(#658)
-    /// Sets the brackets that get a line under them, wherever the caret is.
+    /// Sets the brackets that are marked as those without a partner, wherever the caret is.
     pub fn lone_brackets(mut self, brackets: LoneBrackets<'a>) -> Self {
         self.lone_brackets = brackets;
         self
@@ -2288,10 +2287,18 @@ where
             }
         }
 
+        // NOTEPAD-EXTRA(#658)
+        // The brackets without a partner that are on screen.
+        let left = text_bounds.x - text_origin.x;
+        let across = left..left + text_bounds.width;
+        let lone = internal.editor.lone_brackets(self.lone_brackets, across);
+        let lone: Vec<Rectangle> = lone.collect();
+
         // NOTEPAD-EXTRA(#41)
-        // --- Matching brackets, behind the text ---
-        // A faint box behind the bracket next to the caret, and one behind its partner.
-        // A bracket that is not on screen gets none.
+        // --- Boxes around brackets, behind the text ---
+        // A faint box behind the bracket next to the caret, one behind its partner, and one
+        // behind each bracket without a partner. The selection covers them, or selected code
+        // would be too hard to read (ADR-0289). A bracket that is not on screen gets none.
         //
         // The theme's colour for success, or the one for danger if the bracket has
         // no partner. A theme without a palette gets the text colour or a red.
@@ -2299,31 +2306,23 @@ where
             Some(p) => (faint(p.success, 0.30), p.danger),
             None => (faint(style.value, 0.25), Color::from_rgb(0.9, 0.3, 0.3)),
         };
-        if let Some(bracket) = self.bracket {
-            let color = if bracket.partner.is_some() {
-                matched
-            } else {
-                faint(danger, 0.30)
-            };
-            for pos in std::iter::once(bracket.here).chain(bracket.partner) {
-                if let Some((gx, top, w)) = internal.editor.glyph_bounds(pos.line, pos.column) {
-                    let box_bounds = Rectangle {
-                        x: text_origin.x + gx,
-                        y: text_bounds.y + top,
-                        width: w,
-                        height: line_h,
-                    };
-                    if let Some(clipped) = text_bounds.intersection(&box_bounds) {
-                        renderer.fill_quad(
-                            renderer::Quad {
-                                bounds: clipped,
-                                border: Border::default().rounded(2.0),
-                                ..renderer::Quad::default()
-                            },
-                            color,
-                        );
-                    }
-                }
+        let pair = self.bracket.iter().flat_map(|b| [b.here, b.partner]);
+        let pair = pair.filter_map(|at| {
+            let (x, y, width) = internal.editor.glyph_bounds(at.line, at.column)?;
+            let bounds = Rectangle::new(Point::new(x, y), Size::new(width, line_h));
+            Some((bounds, matched))
+        });
+        let boxes = pair.chain(lone.iter().map(|&bounds| (bounds, faint(danger, 0.30))));
+        for (bounds, color) in boxes {
+            if let Some(clipped) = text_bounds.intersection(&(bounds + translation)) {
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: clipped,
+                        border: Border::default().rounded(2.0),
+                        ..renderer::Quad::default()
+                    },
+                    color,
+                );
             }
         }
 
@@ -2423,13 +2422,11 @@ where
 
         // NOTEPAD-EXTRA(#251)
         // NOTEPAD-EXTRA(#658)
-        // --- Brackets without a partner ---
+        // --- Lines under the brackets without a partner ---
         // A line along the bottom of the row, inside the box, so that the colour of the box is
-        // not the only sign. It stays when the caret goes away. The selection has a solid
-        // colour, so the line must be drawn after it.
-        let left = text_bounds.x - text_origin.x;
-        let across = left..left + text_bounds.width;
-        for bracket in internal.editor.lone_brackets(self.lone_brackets, across) {
+        // not the only sign. The selection has a solid colour, so the line must be drawn after
+        // it.
+        for bracket in lone {
             let line = Rectangle {
                 y: bracket.y + bracket.height - 2.0,
                 height: 2.0,
@@ -3280,8 +3277,8 @@ mod tests {
     }
 
     /// A bracket without a partner has a solid line under it, inside its box, so that its
-    /// colour is not the only sign (#251). Away from the caret it has the line and no box
-    /// (#658). The two of a pair have their boxes and no line.
+    /// colour is not the only sign (#251). It has both without the caret beside it (#658). The
+    /// two of a pair have their boxes and no line.
     #[test]
     fn only_a_bracket_without_a_partner_has_a_line_under_it() {
         use crate::theme::Tokens;
@@ -3342,17 +3339,16 @@ mod tests {
                 };
                 let label = format!("{mode:?} at {size} px");
 
-                let beside_the_caret = |partner| {
-                    let here = at(0);
-                    Some(BracketHighlight { here, partner })
+                let pair = BracketHighlight {
+                    here: at(0),
+                    partner: at(1),
                 };
-
-                let (boxes, lines) = quads(beside_the_caret(Some(at(1))), &[], 300.0);
+                let (boxes, lines) = quads(Some(pair), &[], 300.0);
                 let colours: Vec<_> = boxes.iter().map(|(_, color)| *color).collect();
                 assert_eq!(colours, [faint(tokens.accent, 0.30); 2], "{label}");
                 assert_eq!(lines, [], "{label}");
 
-                let (boxes, lines) = quads(beside_the_caret(None), &[0], 300.0);
+                let (boxes, lines) = quads(None, &[0], 300.0);
                 let [(box_bounds, color)] = boxes[..] else {
                     panic!("{label}: {boxes:?}");
                 };
@@ -3366,23 +3362,30 @@ mod tests {
                     (line.y + line.height - box_bounds.y - box_bounds.height).abs() < 0.01,
                     "{label}: {line:?} is not along the bottom of {box_bounds:?}"
                 );
-                assert_eq!(quads(None, &[0], 300.0), (vec![], vec![line]), "{label}");
 
-                // Without room for the last 3 px of the row, the line must not land on what is
-                // below the text. There is as much space below the text as above it.
+                // Without room for the last 3 px of the row, the box ends there, and the line
+                // must not land on what is below the text. There is as much space below the
+                // text as above it.
                 let height = 2.0 * box_bounds.y + box_bounds.height - 3.0;
-                let (_, lines) = quads(None, &[0], height);
+                let (boxes, lines) = quads(None, &[0], height);
+                let [(cut_off, _)] = boxes[..] else {
+                    panic!("{label}: {boxes:?}");
+                };
+                assert!(
+                    (box_bounds.height - cut_off.height - 3.0).abs() < 0.01,
+                    "{label}: {cut_off:?} of {box_bounds:?}"
+                );
                 assert_eq!(lines, [], "{label}");
             }
         }
     }
 
-    // --- Lines under brackets without a partner (#658) ---
+    // --- Brackets without a partner (#658) ---
 
     /// Each bracket on the list is found where its character is, whatever direction the line
     /// has, wherever it wraps, and however far the text is scrolled. Nothing else is.
     #[test]
-    fn a_line_is_drawn_for_each_bracket_on_the_list_that_is_on_screen() {
+    fn each_bracket_on_the_list_that_is_on_screen_is_marked() {
         let text = format!(
             "a) b\n\n{HEB} ) {HEB} [\n{}\n)\n()\n{}(",
             "word ( ".repeat(20),
@@ -3441,8 +3444,9 @@ mod tests {
         assert_eq!(brackets.in_line(3), (0, none));
     }
 
-    /// The selection has a solid colour, and the line is on top of it. A bracket that comes into
-    /// view when the text is scrolled sideways has its line at its place too.
+    /// The selection has a solid colour. It covers the box, and the line is on top of it. A
+    /// bracket that comes into view when the text is scrolled sideways has its line at its place
+    /// too.
     #[test]
     fn the_line_under_a_bracket_can_be_seen_on_a_selection_and_after_scrolling_sideways() {
         use iced_core::renderer::Headless;

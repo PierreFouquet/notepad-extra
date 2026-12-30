@@ -212,8 +212,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   `app::saving::tests::save_as_asks_for_a_path_for_the_named_tab_even_when_titled`,
   `saving::tests::the_save_dialog_starts_at_the_file_of_the_tab_it_is_for`,
   `saving::tests::the_save_dialog_has_only_the_name_if_the_folder_is_gone`,
-  `saving::tests::the_save_dialog_has_only_the_name_if_the_folder_may_not_be_opened` and
-  `saving::tests::a_name_that_is_not_unicode_stays_out_of_the_save_dialog`,
+  `saving::tests::the_save_dialog_has_only_the_name_if_the_folder_may_not_be_opened`,
+  `saving::tests::a_name_that_is_not_unicode_stays_out_of_the_save_dialog` and
   `saving::tests::a_folder_that_is_not_unicode_stays_out_of_the_save_dialog` (all three not on Windows),
   `saving::tests::a_drive_that_does_not_answer_does_not_hold_up_the_save_dialog`,
   `app::saving::tests::file_saved_clears_dirty_and_updates_language`,
@@ -440,3 +440,4 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #616 | `Save`, `Save As`, what the shell reports about a write and the question about overwriting are handled in a file of their own in the core, `crates/core/src/app/saving.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code, and one is added: the helper that reports a write as done refuses if nothing asked for a write. Without it the coverage check, which holds for each file, fails for `app/test_support.rs` | accepted |
 | #616 | How files get into the app in the window (the open dialog, the files named at the start and dropped files with the overlay), and how a file is read and taken into a tab, are in a file of their own, `crates/iced/src/opening.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code. One is new, because no test noticed if a file was read while the window waits | accepted |
 | #295 | `Save As` starts in the folder of the file, with its name filled in. If the folder is gone, only the name is filled in, and if the name is not valid UTF-8, it stays empty. For an `Untitled` tab nothing changes | accepted |
+| #295 | `Save As` also leaves the folder out if it may not be opened, if its name is not valid UTF-8, or if its drive does not answer within a second. If `Save` would ask before it overwrites the file, only the folder is filled in and the name stays empty (ADR-0293) | proposed |

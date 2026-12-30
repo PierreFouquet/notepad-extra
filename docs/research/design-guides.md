@@ -22,7 +22,7 @@ read the guides.
 | A main action looks like one before you point at it | Microsoft: only secondary commands may wait for the pointer to show that they can be clicked |
 | Rows and edges line up, with short labels and with long ones | no-slop-ui and una/unslop-ui |
 | Things that belong together stand closer to each other than to the rest | una/unslop-ui: a small gap inside a pair, a medium one between items, a large one between groups |
-| Buttons, fields and bars keep their size when they are empty, switched off or show an error | no-slop-ui |
+| Parts such as buttons, dropdowns, fields and bars keep their size when they are empty, switched off or show an error | no-slop-ui |
 | In a window of 1024 × 768 nothing is cut off, and the text has most of the height | Microsoft: lay out windows for 1024 × 768, and never cut off a label. KDE: give the content as much room as possible |
 | The pictures from before and after show the same thing | no-slop-ui |
 

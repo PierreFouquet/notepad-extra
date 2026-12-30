@@ -10,8 +10,7 @@ Governs: docs/design/app.md, docs/reviewers/interface-designer.md
 Microsoft, KDE and others publish good lists of what makes an interface easy to use. Before 1.0 we want
 to look at our own with their help. But each guide also describes a look of its own. Microsoft's explains
 ribbons and wizards, KDE's its own components and spacing. Some of it even breaks our rules. KDE lets
-less important actions be reachable only through a hamburger menu, and with us nothing may be reachable
-only through a hidden one.
+less important actions be reachable only through a shortcut, and with us nothing may be.
 
 A reviewer who holds the app against such a guide word for word would report all of that.
 

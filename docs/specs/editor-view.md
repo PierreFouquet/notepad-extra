@@ -349,3 +349,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #666 | The boxes behind brackets are a little paler, those of a pair and those without a partner, so that a bracket in a faint colour is easier to read, as in a comment. It may still have less contrast than selected code needs (ADR-0289) | accepted |
 | #667 | In Markdown, the `)` behind the number of a list item, as in `1) milk`, has no mark if it has no partner. All other brackets in Markdown are marked as before (ADR-0289) | accepted |
 | #668 | The line under a bracket without a partner gets thicker with the text: a seventh of its size, in whole pixels and at least 2 px. At the size the text starts with it is 2 px, as before | accepted |
+| #368 | A key that types two letters at once, such as `لا` on an Arabic keyboard, types both, in the text and in the fields of the find bar | accepted |

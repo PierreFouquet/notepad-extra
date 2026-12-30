@@ -99,7 +99,8 @@ render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
    - A package check (`packaging.yml`) that still fails after its three tries for the
      image or an install, only because a server outside failed. Its log has to show that:
      a download that broke off or was stopped at its time limit, a 5xx answer, a mirror
-     that lacks files its own index names.
+     that lacks files its own index names. A job with several tests has to show it for
+     every test that failed in it (ADR-0294). The table on the page of the run names them.
    - A job on a Mac that froze. All three have to hold: the job's time limit stopped it,
      the step it was in takes a small part of that time in other runs, and GitHub has no
      log of the job (its log answers 404). With a log, it is a hang or a slow test of ours.
@@ -446,8 +447,9 @@ The Linux ones also run locally: build with `packaging/build-linux.sh <format>`,
 which installs the pinned packaging tool it needs, then
 `packaging/smoke-linux.sh deb debian:13`, `… rpm fedora:45`,
 `… appimage archlinux`, or `packaging/smoke-desktop.sh debian:13 cinnamon x11`;
-`packaging/smoke-matrix.sh` lists what CI runs. The msi and dmg ones need CI or
-that OS).
+`packaging/smoke-matrix.sh linux x86_64` lists the Linux tests that CI runs on x86_64
+(`linux aarch64` for Arm), and `packaging/smoke-all-linux.sh x86_64` runs all of those: run
+`sudo -v` first, and the images stay on your disk. The msi and dmg ones need CI or that OS).
 Run the commands from the repository root on the **newest stable Rust**: CI
 installs `dtolnay/rust-toolchain@stable`, so `rustup update stable` first. A
 clippy or coverage pass on an older toolchain is not evidence (ADR-0206). Never add
@@ -455,7 +457,7 @@ a `schedule` trigger to a workflow that gates PRs; scheduled work gets its own
 workflow file (ADR-0109).
 On macOS, install a newer bash, GNU sed and coreutils first
 (`brew install bash gnu-sed coreutils`, and put the `gnubin` folders that brew names into
-`PATH`): some of the scripts need bash 4.4, and macOS has 3.2. A clone made on Windows before #308 keeps CRLF line endings, and some checks fail
+`PATH`): some of the scripts need bash 5.1, and macOS has 3.2. A clone made on Windows before #308 keeps CRLF line endings, and some checks fail
 there. Commit your changes, then run `git rm -rq --cached . && git reset --hard` once.
 
 ```bash
@@ -482,7 +484,8 @@ bash scripts/vendored-crates.sh audit         # cargo audit with vendored crates
 bash scripts/editor-marks.sh                  # each difference of the editor widget from iced's file has its marker (ADR-0068)
 bash scripts/editor-marks.sh --self-test      # that script's own test, offline
 bash scripts/os-floors.sh --self-test         # the floor check's own tests, offline (needs jq)
-bash packaging/smoke-matrix.sh --self-test    # every supported system leads to its CI jobs (needs jq)
+bash packaging/smoke-matrix.sh --self-test    # every supported system leads to its tests in CI (needs jq)
+bash packaging/smoke-all-linux.sh --self-test # every package test on Linux runs and has a result, whatever the others do
 bash packaging/try-again.sh --self-test       # images and installs have three tries, each with a time limit
 bash packaging/appimage/fetch.sh --self-test  # no AppImage source with a wrong sum or a file missing from its list (ADR-0279)
 bash scripts/restart-unstarted-jobs.sh --self-test   # which runs restart-unstarted.yml may restart (needs jq)

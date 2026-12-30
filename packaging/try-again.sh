@@ -109,26 +109,30 @@ EOF
 
   # Every image and every install goes through this script, with its limits. Without it a
   # check still works, but with a single try: `docker run` downloads the image itself. The
-  # job limits and the life of the container leave room for the tries, and apt in a container
-  # first finishes what a stopped try left.
+  # limits of the jobs and of the tests and the life of the container leave room for the
+  # tries, and apt in a container first finishes what a stopped try left.
   local steps
-  steps="$(grep -hoE 'timeout-minutes: .*ADR-0281|"\$IMAGE" sleep [0-9]+\)|^APT_READY=.*|\$APT_READY.* && apt-get install|bash packaging/(smoke-(linux|desktop)|apt-install)|"\$again" [0-9]+ [0-9]+ .*|try-again\.sh"? [0-9]+ [0-9]+ .*(pull|sh -c)' \
+  steps="$(grep -hoE 'timeout-minutes: .*ADR-.*|(system|desktop)\*\) echo [0-9]+|"\$IMAGE" sleep [0-9]+\)|^APT_READY=.*|\$APT_READY.* && apt-get install|bash "?(packaging|\$HERE)/(smoke-(all-linux|linux|desktop)|apt-install)|"\$again" [0-9]+ [0-9]+ .*|try-again\.sh"? [0-9]+ [0-9]+ .*(pull|sh -c)' \
     .github/workflows/native-ci.yml .github/workflows/packaging.yml packaging/apt-install.sh \
-    packaging/smoke-common.sh packaging/smoke-linux.sh packaging/smoke-desktop.sh)"
+    packaging/smoke-all-linux.sh packaging/smoke-common.sh packaging/smoke-linux.sh packaging/smoke-desktop.sh)"
   diff - <(echo "$steps") <<'EOF' ||
 timeout-minutes: ${{ startsWith(matrix.os, 'ubuntu') && 70 || 45 }} # apt's tries: ADR-0281
 bash packaging/apt-install
 bash packaging/smoke-linux
 timeout-minutes: 70 # apt's tries: ADR-0281
 bash packaging/apt-install
-timeout-minutes: 75 # the tries of an install: ADR-0281
+timeout-minutes: 180 # all tests of a distribution wait when its server is dead: ADR-0294
 bash packaging/apt-install
-try-again.sh 15 1200 ${CONTAINER_ENGINE:-docker} pull
-bash packaging/smoke-linux
-try-again.sh 15 300 docker pull
-bash packaging/smoke-desktop
+bash packaging/smoke-all-linux
+bash packaging/smoke-all-linux
 bash packaging/apt-install
 "$again" 15 1200 sh -c 'apt-get update && apt-get install -y --no-install-recommends --download-only "$@"' _ "$@"
+try-again.sh" 15 1200 $engine pull
+bash "$HERE/smoke-linux
+try-again.sh" 15 300 docker pull
+bash "$HERE/smoke-desktop
+system*) echo 75
+desktop*) echo 30
 APT_READY='export DEBIAN_FRONTEND=noninteractive; dpkg --configure -a; apt-get update && apt-get install -y --no-install-recommends --fix-broken'
 $APT_READY"' && apt-get install
 "$IMAGE" sleep 5400)

@@ -5,12 +5,13 @@ name: "packaging"
 #
 # A process that stays alive is not enough: every check waits for the editor's own window
 # (#183, ADR-0093). Each package is built once, and then tested on machines that lack
-# what the build machine has:
+# what the build machine has. Tests that can run on the same machine share one, and a test
+# that fails does not stop the others (ADR-0294):
 #
 #   * Linux: a clean container of each supported release. The display servers run
 #     outside of it, so only the package's declared dependencies can supply a library
 #     (#186). X11 and Wayland are both tried, and the AppImage is mounted through
-#     FUSE. See packaging/smoke-linux.sh.
+#     FUSE. See packaging/smoke-linux.sh, and smoke-all-linux.sh, which runs all of them.
 #   * Linux desktops: the menu entry of the installed package, started in a running
 #     GNOME, KDE Plasma, Cinnamon, … session (ADR-0184). See packaging/smoke-desktop.sh.
 #   * Windows: the Visual C++ runtime that comes with the runner's Visual Studio is
@@ -20,8 +21,8 @@ name: "packaging"
 #     packaging/smoke-macos.sh.
 #
 # The releases come from packaging/support-floors.toml. packaging/smoke-matrix.sh turns
-# its lists into the matrices below, so a release that is added or dropped there is added
-# to or dropped from the tests (ADR-0183). os-floors.yml reports when a list no longer
+# its lists into the tests, so a release that is added or dropped there is added to or
+# dropped from them (ADR-0183). os-floors.yml reports when a list no longer
 # matches what the vendors support. The Linux scripts also run on a developer's machine.
 #
 # release.yml (#45) builds with the same scripts in packaging/ (ADR-0182).
@@ -44,37 +45,30 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  metadata:
-    name: "check the metainfo and the desktop file"
+  # The packages are tested even if the metainfo or the desktop file has a mistake: only the
+  # list for macOS is needed from this job, and it comes first.
+  prepare:
+    name: "list the supported releases, check the metainfo and the desktop file"
     runs-on: ubuntu-latest
     timeout-minutes: 70 # apt's tries: ADR-0281
+    outputs:
+      macos: ${{ steps.matrix.outputs.macos }}
     steps:
       - uses: actions/checkout@v7
+      - name: read the releases from packaging/support-floors.toml
+        id: matrix
+        run: |
+          bash packaging/smoke-matrix.sh --self-test
+          bash packaging/try-again.sh --self-test
+          bash packaging/appimage/fetch.sh --self-test
+          macos="$(bash packaging/smoke-matrix.sh macos)"
+          printf 'macos=%s\n' "$macos" | tee -a "$GITHUB_OUTPUT"
       - name: install validators
         run: sudo bash packaging/apt-install.sh appstream desktop-file-utils
       - name: validate AppStream metainfo
         run: appstreamcli validate --no-net packaging/linux/io.github.PierreFouquet.NotepadExtra.metainfo.xml
       - name: validate desktop entry
         run: desktop-file-validate packaging/linux/io.github.PierreFouquet.NotepadExtra.desktop
-
-  releases:
-    name: "list the supported releases"
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    outputs:
-      systems: ${{ steps.matrix.outputs.systems }}
-      desktops: ${{ steps.matrix.outputs.desktops }}
-      macos: ${{ steps.matrix.outputs.macos }}
-    steps:
-      - uses: actions/checkout@v7
-      - name: read them from packaging/support-floors.toml
-        id: matrix
-        run: |
-          bash packaging/smoke-matrix.sh --self-test
-          bash packaging/try-again.sh --self-test
-          bash packaging/appimage/fetch.sh --self-test
-          matrix="$(bash packaging/smoke-matrix.sh)"
-          printf '%s\n' "$matrix" | tee -a "$GITHUB_OUTPUT"
 
   # ---- Linux ---------------------------------------------------------------
   linux-build:
@@ -123,18 +117,16 @@ jobs:
           if-no-files-found: error
 
   linux-smoke:
-    name: "${{ matrix.image }} (${{ matrix.arch }}): install and open"
-    needs: [releases, linux-build]
+    name: "Linux (${{ matrix.arch }}): install and open on every system"
+    needs: linux-build
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJson(needs.releases.outputs.systems) }}
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04 }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 75 # the tries of an install: ADR-0281
-    env:
-      IMAGE: ${{ matrix.image }}
-      FORMATS: ${{ matrix.formats }}
-      CONTAINER_ENGINE: ${{ matrix.engine }}
+    timeout-minutes: 180 # all tests of a distribution wait when its server is dead: ADR-0294
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -143,36 +135,13 @@ jobs:
           path: target
       - name: install the display servers for opening the app
         run: sudo bash packaging/apt-install.sh xvfb weston x11-utils x11-apps
-      - name: pull the system's image
-        run: bash packaging/try-again.sh 15 1200 ${CONTAINER_ENGINE:-docker} pull --quiet "$IMAGE"
-      # Every format is tried, so one run tells which of them work here.
-      - name: install and open on X11 and Wayland
-        run: |
-          failed=0
-          for format in $FORMATS; do
-            bash packaging/smoke-linux.sh "$format" "$IMAGE" || failed=1
-          done
-          exit "$failed"
-
-  linux-desktop:
-    name: "${{ matrix.desktop }} on ${{ matrix.display }} (${{ matrix.image }})"
-    needs: [releases, linux-build]
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJson(needs.releases.outputs.desktops) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: linux-x86_64
-          path: target
-      - name: pull the system's image
-        run: bash packaging/try-again.sh 15 300 docker pull --quiet "${{ matrix.image }}"
-      - name: open the app from its menu entry
-        run: bash packaging/smoke-desktop.sh "${{ matrix.image }}" "${{ matrix.desktop }}" "${{ matrix.display }}"
+      # On this machine, because versions of Bash differ in what the script relies on.
+      - name: test the script that runs the tests
+        run: bash packaging/smoke-all-linux.sh --self-test
+      # The last ten minutes of the job are for the steps above and for the table at the end.
+      # With --foreground only the script gets the signal, and it stops its tests itself.
+      - name: install and open on every system, and in the desktops
+        run: timeout --foreground 170m bash packaging/smoke-all-linux.sh ${{ matrix.arch }}
 
   # ---- Windows -------------------------------------------------------------
   windows-build:
@@ -206,25 +175,30 @@ jobs:
   # Windows Server 2025 is Windows 11 24H2's x86_64 sibling, the same build. Why no list
   # of releases: ADR-0183.
   windows-smoke:
-    name: "${{ matrix.system }}, ${{ matrix.arch }} packages: install and open"
+    name: "${{ matrix.system }}: install and open"
     needs: windows-build
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { system: "Windows Server 2025", runner: windows-2025, arch: x86_64 }
-          - { system: "Windows 11 on Arm", runner: windows-11-arm, arch: x86_64 }
-          - { system: "Windows 11 on Arm", runner: windows-11-arm, arch: arm64 }
+          - { system: "Windows Server 2025", runner: windows-2025, arm: false }
+          - { system: "Windows 11 on Arm", runner: windows-11-arm, arm: true }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: windows-${{ matrix.arch }}
-          path: target
+          name: windows-x86_64
+          path: target/x86_64
+      - if: matrix.arm
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-arm64
+          path: target/arm64
       # Not simply from the latest release, which has no .msi for its first minutes.
       - name: fetch the newest .msi that was released
+        id: released
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -232,9 +206,32 @@ jobs:
           url="$(gh api repos/PierreFouquet/notepad-extra/releases --jq 'first(.[] | select(.prerelease | not)
             .assets[] | select(.state == "uploaded" and (.name | endswith("x86_64.msi"))).browser_download_url)')"
           curl -fsSL --retry 3 -o target/last-release.msi "$url"
-      - name: install the .msi and open the app, then the portable .exe
+      # Each step installs the .msi and opens the app, and then the portable .exe.
+      - name: test the arm64 packages
+        id: arm64
+        if: matrix.arm
+        timeout-minutes: 45
         shell: pwsh
-        run: ./packaging/smoke-windows.ps1 -Arch ${{ matrix.arch }} -Released target\last-release.msi
+        run: ./packaging/smoke-windows.ps1 -Arch arm64 -Packages target\arm64 -Released target\last-release.msi
+      - name: test the x86_64 packages
+        id: x86_64
+        if: ${{ !cancelled() && steps.released.outcome == 'success' }} # also if the arm64 test failed
+        timeout-minutes: 45
+        shell: pwsh
+        run: ./packaging/smoke-windows.ps1 -Arch x86_64 -Packages target\x86_64 -Released target\last-release.msi
+      # Red too if a test was skipped, because that alone would leave the job green.
+      - name: show the results on the page of the run
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          {
+            echo "| Test | Result |"
+            echo "| --- | --- |"
+            [ "${{ matrix.arm }}" = false ] || echo "| ${{ matrix.system }}: arm64 packages | ${{ steps.arm64.outcome }} |"
+            echo "| ${{ matrix.system }}: x86_64 packages | ${{ steps.x86_64.outcome }} |"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "${{ matrix.arm }}" = false ] || [ "${{ steps.arm64.outcome }}" = success ]
+          [ "${{ steps.x86_64.outcome }}" = success ]
 
   # ---- macOS ---------------------------------------------------------------
   macos-build:
@@ -263,11 +260,12 @@ jobs:
 
   macos-smoke:
     name: "macOS ${{ matrix.version }} (${{ matrix.arch }}): install and open"
-    needs: [releases, macos-build]
+    needs: [prepare, macos-build]
+    if: ${{ !cancelled() && needs.macos-build.result == 'success' && needs.prepare.outputs.macos != '' }}
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJson(needs.releases.outputs.macos) }}
+        include: ${{ fromJson(needs.prepare.outputs.macos) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:

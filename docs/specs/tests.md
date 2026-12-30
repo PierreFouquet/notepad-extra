@@ -52,9 +52,9 @@ A change has every kind that applies to it (ADR-0103):
 
 - `scripts/os-floors.sh`, `scripts/restart-unstarted-jobs.sh`, `scripts/planning-docs.sh`,
   `scripts/license-audit.sh`, `scripts/packaging-deps.sh`, `scripts/no-c-code.sh`,
-  `packaging/smoke-matrix.sh`, `packaging/try-again.sh` and `packaging/appimage/fetch.sh` have a
-  `--self-test`. It runs offline and tries the script's decisions on
-  recorded or made-up input.
+  `packaging/smoke-matrix.sh`, `packaging/smoke-all-linux.sh`, `packaging/try-again.sh` and
+  `packaging/appimage/fetch.sh` have a `--self-test`. It runs offline and tries the script's
+  decisions on recorded or made-up input.
 
 ## Out of scope
 
@@ -102,8 +102,8 @@ A change has every kind that applies to it (ADR-0103):
 - Scripts: `scripts/os-floors.sh --self-test`, `scripts/restart-unstarted-jobs.sh --self-test`,
   `scripts/planning-docs.sh --self-test`, `scripts/license-audit.sh --self-test`,
   `scripts/packaging-deps.sh --self-test`, `scripts/no-c-code.sh --self-test`,
-  `packaging/smoke-matrix.sh --self-test`, `packaging/try-again.sh --self-test`,
-  `packaging/appimage/fetch.sh --self-test`.
+  `packaging/smoke-matrix.sh --self-test`, `packaging/smoke-all-linux.sh --self-test`,
+  `packaging/try-again.sh --self-test`, `packaging/appimage/fetch.sh --self-test`.
 
 ## Changes
 

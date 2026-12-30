@@ -287,3 +287,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0291](0291-a-design-guide-from-outside-does-not-decide.md) | A design guide from outside can raise a question, but our own list decides | accepted |
 | [0292](0292-tests-measure-the-window-and-pictures-are-for-people.md) | Tests measure the window, and pictures of it are only for people | accepted |
 | [0293](0293-save-as-suggests-a-place-only-if-that-is-safe.md) | `Save As` suggests a place only if that is quick and safe | accepted |
+| [0294](0294-package-tests-share-a-machine.md) | Package tests share a machine where they can | accepted |

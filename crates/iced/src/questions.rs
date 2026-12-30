@@ -394,11 +394,10 @@ impl Shell {
             Some(doc) if doc.lossy() && !doc.disk_status.save_asks() => {
                 format!("Parts of {name} could not be read. Overwrite it and lose them?")
             }
-            Some(doc) if doc.lossy() => format!(
-                "{name} changed on disk since you opened it, and parts of it could not be \
-                 read. Overwrite it?"
-            ),
-            _ => format!("{name} changed on disk since you opened it. Overwrite it?"),
+            Some(doc) if doc.lossy() => {
+                format!("{name} changed on disk, and parts of it could not be read. Overwrite it?")
+            }
+            _ => format!("{name} changed on disk. Overwrite it?"),
         };
         let path = pending.path.clone();
         let answer = move |choice| Message::OverwriteChoiceMade {
@@ -1875,8 +1874,8 @@ mod tests {
         let _ = shell.update(Message::Core(core::Message::SaveRequested));
         assert!(shows(
             &shell,
-            "\u{201c}old.txt\u{201d} changed on disk since you opened it, and parts of it could \
-             not be read. Overwrite it?"
+            "\u{201c}old.txt\u{201d} changed on disk, and parts of it could not be read. \
+             Overwrite it?"
         ));
         let task = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
         assert_eq!(task.units(), 1, "one answer is enough");
@@ -1887,7 +1886,7 @@ mod tests {
         let _ = shell.update(Message::Core(core::Message::SaveRequested));
         assert!(shows(
             &shell,
-            "\u{201c}old.txt\u{201d} changed on disk since you opened it. Overwrite it?"
+            "\u{201c}old.txt\u{201d} changed on disk. Overwrite it?"
         ));
     }
 
@@ -1990,7 +1989,7 @@ mod tests {
     #[test]
     fn the_bar_speaks_of_the_file_that_overwrite_writes() {
         // The tab's own file has bytes that could not be read, and the question is about
-        // the one that it is on its way to (#538).
+        // the one that it is on its way to (#538). Nobody has opened that one (#627).
         let (mut shell, _) = Shell::new();
         let id = open_unreadable(&mut shell, "/tmp/old.txt");
         let pick = |shell: &mut Shell, id, path: &str| {
@@ -2006,7 +2005,7 @@ mod tests {
         let _ = shell.update(Message::Core(core::Message::SaveRequested));
         assert!(shows(
             &shell,
-            "\u{201c}new.txt\u{201d} changed on disk since you opened it. Overwrite it?"
+            "\u{201c}new.txt\u{201d} changed on disk. Overwrite it?"
         ));
     }
 
@@ -3320,7 +3319,7 @@ mod ui_tests {
             }
         };
         let shows = |shell: &Shell, text: &str| simulator(shell.view()).find(text).is_ok();
-        let question = "\u{201c}a.txt\u{201d} changed on disk since you opened it. Overwrite it?";
+        let question = "\u{201c}a.txt\u{201d} changed on disk. Overwrite it?";
         assert!(shows(&shell, "a.txt"));
         // Not through `click`: the look at the file that follows would report it as gone.
         let mut ui = simulator(shell.view());

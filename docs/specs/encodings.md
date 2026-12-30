@@ -51,8 +51,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `Overwrite` and `Cancel` (ADR-0224). `Save` in the question about closing a tab and `Save all` when
   quitting ask the same.
 - If another program has changed the file as well, there is still one question, and it names both:
-  `“notes.txt” changed on disk since you opened it, and parts of it could not be read. Overwrite
-  it?`
+  `“notes.txt” changed on disk, and parts of it could not be read. Overwrite it?`
 - The bytes are in the file and not in the text. So the app asks even if nothing was edited, and also
   after every `�` was removed, after Undo and after `Keep mine`.
 - After the save, the file holds what the tab holds, and the next save does not ask.

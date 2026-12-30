@@ -110,8 +110,8 @@ decision to the user.
 ### Saving over a change
 
 - `Save`, while a change is announced or after `Keep mine`, asks first:
-  `“name” changed on disk since you opened it. Overwrite it?` with `Save As…`, `Overwrite` and
-  `Cancel`. `Save` in the question about closing a tab and `Save all` when quitting ask the same.
+  `“name” changed on disk. Overwrite it?` with `Save As…`, `Overwrite` and `Cancel`. `Save` in the
+  question about closing a tab and `Save all` when quitting ask the same.
 - Right before it writes, the app looks at the time and the size of the file once more (ADR-0271). If
   another program has changed, moved or deleted it, and the user was not asked about that yet, nothing is
   written, and the app asks the same question. So it does not matter whether the change was announced. A
@@ -194,8 +194,6 @@ decision to the user.
   deleted it also says that it changed. It also stays when the file gets its old content back. If
   parts of the file could not be read, the app asks about overwriting it even after `Keep in
   editor`.
-- #627: the question says `changed on disk since you opened it` also about a file that was never opened,
-  such as one that another tab is just saving to.
 - #319: an Arabic or Hebrew file name turns the whole question around.
 - #314: if two open files have the same name, the question about overwriting does not say which one
   it is about.
@@ -392,7 +390,8 @@ decision to the user.
   `questions::tests::a_finished_save_as_takes_back_the_question_about_the_old_file`,
   `questions::tests::a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question`.
 - Saving over a change when closing or quitting: see [unsaved changes](unsaved-changes.md).
-- The question: `questions::tests::one_question_names_both_reasons_not_to_overwrite_a_file`.
+- The question: `questions::tests::one_question_names_both_reasons_not_to_overwrite_a_file`,
+  `questions::tests::the_bar_speaks_of_the_file_that_overwrite_writes`.
 - Reading a file is no change: `watch::tests::reading_a_file_is_not_a_change`.
 - No test: the wording of most announcements.
 - No test: the look at all open files comes after the new watch has started, and not before. Otherwise a

@@ -19,8 +19,8 @@ which is why ADR-0108 compares none.
 
 Tests measure the window. They build it in different states, widths and with short and long names, and
 check that the label of each button has the room it needs and that edges line up. It has enough room if
-it is as wide as in a very wide window. Asking only whether it is inside the window is not enough: a
-button that is squeezed cuts off its own label.
+it is as wide as on its own. Asking only whether it is inside the window is not enough: a button that is
+squeezed cuts off its own label.
 
 Another test compares the text sizes, gaps and paddings in the code with the ones in
 `docs/design/app.md`.
@@ -37,7 +37,8 @@ eyes of a reviewer. No test compares them, as ADR-0108 says, and they are not co
 - A new state of the window has to be added to the list of states, or nobody measures it.
 - A test cannot say whether something looks good. Reviewers still open the app.
 - A fix of an old breach has to take it off the list in the test.
-- A text that may break into rows, such as a question or an error, is not measured like this. Names in the
-  list of further tabs are not either, because the list cuts long ones off on purpose.
+- A text that may break into rows, such as a question, an error or a very long file name, only has to stay
+  inside the window. That a name takes nine rows in the list of further tabs is something a person sees.
+- Dropdowns are not measured, because the Simulator does not say where they are.
 - The pictures come from the Simulator. The frame of the window and the fonts of the computer are not in
   them.

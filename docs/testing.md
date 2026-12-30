@@ -34,6 +34,26 @@ Two checks run every week. Each has a workflow for that which does not run on PR
   the script's two commands from `AGENTS.md` §6 yourself. Its `--self-test` works offline, with made-up
   dates and recorded answers from endoflife.date.
 
+## The look of the window
+
+`crates/iced/src/look.rs` measures the window (#673, ADR-0292):
+
+- The text sizes, gaps and paddings in the code are the ones in [`design/app.md`](design/app.md).
+- No label is cut off, and rows and edges line up. This is checked in many states of the window, such as
+  an open menu or a question, in three widths, and with a short and a very long file name.
+
+What is wrong today is listed in the test with its issue. When you fix it, the test fails and names what
+to take off the list. If you add a state, such as another question, add it to `states()` there.
+
+A test cannot say whether something looks good. For that, this writes a picture of each state in both
+themes and two widths into a folder, in about a minute:
+
+```sh
+WRITE_PICTURES=/tmp/pictures cargo test -p notepad-iced look::pictures
+```
+
+Take an empty folder, or the test compares with the pictures in it and stops at the first one that differs.
+
 ## Property tests
 
 `proptest` makes up random input and checks that something holds for all of it. For example:

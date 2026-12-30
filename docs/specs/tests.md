@@ -1,7 +1,7 @@
 # Tests
 
 Status: accepted
-Issue: #157, #25, #27, #70, #80, #98, #126, #142, #203
+Issue: #157, #25, #27, #70, #80, #98, #126, #142, #203, #673
 
 What the project tests, and what a passing run guarantees. How to write and run the tests is in
 [`docs/testing.md`](../testing.md), and what CI runs when is in [the spec for CI](ci.md).
@@ -57,8 +57,8 @@ A change has every kind that applies to it (ADR-0103):
 
 ## Out of scope
 
-- Comparing pictures of the interface (ADR-0108). Colours, spacing and cut-off labels are looked at
-  by a person, or in a first-contact check in `evals/`.
+- Comparing pictures of the interface (ADR-0108). Colours, and whether something looks good, are looked
+  at by a person, or in a first-contact check in `evals/`.
 - A coverage limit for the shell, the scripts and the packages.
 - Measuring speed. The tests notice when a slow way comes back, not when something gets a little
   slower.

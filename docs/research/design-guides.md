@@ -53,7 +53,7 @@ None of the tools we found reads Rust, so none can check our window:
 - [unslop-anything](https://github.com/erkamyaman/unslop-anything), MIT, aa2c6fc, reads only the code
   of web pages and phone apps. The Rust in its repository is the tool itself.
 
-Tests with iced's own simulator take their place (#673).
+So reviewers look at the window themselves. #673 has an idea for tests that could do a part of it.
 
 Some of these guides can also be installed for a coding agent. We did not do that, because they bring
 their own defaults for colours, corners and spacing, which would compete with our list (ADR-0291).

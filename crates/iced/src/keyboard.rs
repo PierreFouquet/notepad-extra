@@ -1617,8 +1617,9 @@ pub(crate) mod tests {
             let mut app = App::start();
             app.types("a");
             app.event(character(two));
+            app.holds(Modifiers::SHIFT, character(two));
             app.types("b");
-            assert_eq!(app.text(), format!("a{two}b"));
+            assert_eq!(app.text(), format!("a{two}{two}b"));
             app.shortcut("z");
             assert_eq!(app.text(), "", "it is all one step");
             app.types("cat");
@@ -1680,7 +1681,7 @@ pub(crate) mod tests {
         app.event(character("\u{b4}x\r"));
         assert_eq!(app.text(), "\u{b4}x");
         // On Windows, Enter comes with an accent that still waits for its letter. One letter and
-        // a control character are no word, so it stays Enter.
+        // a control character are no word, so it stays Enter. That the accent is lost is #682.
         app.event(simulator::press_key(Named::Enter, Some("\u{b4}\r".into())));
         assert_eq!(app.text(), "\u{b4}x\n");
     }

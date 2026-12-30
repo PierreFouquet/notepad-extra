@@ -8,7 +8,7 @@ Notepad++.
 
 - **Works offline.** The app never uses the network. The font and all language data are part of the
   program.
-- **Tabs**, with a dot for unsaved changes. The app asks before you close a tab or quit without saving.
+- **Tabs**, with a dot for unsaved edits. The app asks before you close a tab or quit without saving.
 - **Syntax highlighting for 200+ languages**, for example C, C++, C#, Java, JavaScript, TypeScript,
   Python, Go, Rust, Ruby, PHP, Swift, Kotlin, HTML, CSS, Markdown, SQL, YAML, TOML, shell and
   PowerShell. The app picks the language from the file name, and you can choose another one.

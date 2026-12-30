@@ -599,6 +599,20 @@ pub(crate) mod ui {
             .collect()
     }
 
+    /// These `answers` of a question in the order in which the window shows them, from left
+    /// to right. They have to be beside each other.
+    pub(crate) fn from_the_left<'a>(shell: &Shell, answers: &[&'a str]) -> Vec<&'a str> {
+        let mut ui = iced_test::simulator(shell.view());
+        let mut places: Vec<_> = answers
+            .iter()
+            .map(|answer| (ui.find(*answer).expect(answer).bounds(), *answer))
+            .collect();
+        let row = places[0].0.y;
+        assert!(places.iter().all(|(place, _)| place.y == row), "{places:?}");
+        places.sort_by(|(a, _), (b, _)| a.x.total_cmp(&b.x));
+        places.into_iter().map(|(_, answer)| answer).collect()
+    }
+
     /// A shell with an unsaved edit in the file at `path`, which holds `hello`.
     pub(crate) fn shell_with_an_unsaved_file(path: &Path) -> Shell {
         std::fs::write(path, "hello").expect("seed file");

@@ -53,8 +53,8 @@ belongs to its file, so switching away and back changes nothing.
 - Every tab has a `×`. It closes that tab, active or not. A busy app can get both clicks of a
   double-click on a `×` of the strip before it draws again. Only that tab closes then, and not the one
   that takes its place.
-- A tab without unsaved changes closes at once, or as soon as its file is written. One with unsaved
-  changes asks first; see [unsaved changes](unsaved-changes.md).
+- A tab without unsaved edits closes at once, or as soon as its file is written. One with unsaved
+  edits asks first; see [unsaved changes](unsaved-changes.md).
 - When the active tab closes, the tab on its right becomes active, or the last tab if there is none.
 - When another tab closes, the active tab stays the same.
 - When the last tab closes, an empty `Untitled` tab takes its place. The window stays open.
@@ -69,7 +69,7 @@ belongs to its file, so switching away and back changes nothing.
   is unsaved, and a `×`.
 - Choosing an entry switches to that tab and closes the menu. A click anywhere outside the menu closes
   it too, and does nothing else. So a click on another tab does not switch to it yet.
-- The `×` of an entry leaves the menu open, unless the app has to ask about unsaved changes.
+- The `×` of an entry leaves the menu open, unless the app has to ask about unsaved edits.
 - When all tabs fit again, the menu closes, for example after a few were closed in it, or after a save
   has taken the ` •` off a name. It opens again only with the button.
 - The menu scrolls when it has more entries than fit.

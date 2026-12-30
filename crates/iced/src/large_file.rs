@@ -13,7 +13,7 @@ const LARGE_FILE_LINE_BYTES: usize = 500_000;
 
 /// What is large about a file, in words that follow its name: the number of lines with
 /// the size, or only the size, or a very long line. If the line is long only because the
-/// line endings are lone `\r`s, that is said too, whichever limit the file is over (#148).
+/// line endings are lone `\r`s, those are named, whichever limit the file is over (#148).
 /// `None` if the file is below all the limits and opens at once.
 ///
 /// `content` is the decoded text, whose line endings need not be unified yet.
@@ -61,8 +61,7 @@ pub fn why_large(content: &str) -> Option<String> {
     }
     let long_on_screen = longest_shown >= LARGE_FILE_LINE_BYTES;
     // On screen this is many short lines. Only the core has one long one.
-    const CR: &str =
-        "uses classic Mac OS (CR) line endings, which are edited as one very long line";
+    const CR: &str = "uses classic Mac OS (CR) line endings, so typing in it can be slow";
     Some(match (scale, long_on_screen) {
         (Some(scale), true) => scale,
         (Some(scale), false) => format!("{scale} and {CR}"),
@@ -213,10 +212,7 @@ pub(crate) mod tests {
         // of the lone `\r`.
         assert_eq!(
             why_large(&format!("{half}\r{half}")),
-            Some(
-                "uses classic Mac OS (CR) line endings, which are edited as one very long line"
-                    .into()
-            )
+            Some("uses classic Mac OS (CR) line endings, so typing in it can be slow".into())
         );
         // A line that is long on screen as well stays "a very long line", even if there
         // are lone `\r`s elsewhere in the file.

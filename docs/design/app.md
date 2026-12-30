@@ -85,6 +85,30 @@ own. Everything is checked in both themes.
 - Bars, cards and menus have no soft shadow, because the software renderer smears it. A thin border
   sets them apart.
 
+### Padding
+
+Padding is the space between the edge of a part and what is inside it. These are the values of today:
+
+| Part | Above and below | Left and right |
+| --- | --- | --- |
+| Buttons, dropdowns, tabs | 5 px | 10 px |
+| The button `▾ N more` | 6 px | 10 px |
+| Zoom buttons, inside an outline of 1 px | 4 px | 9 px |
+| Text fields | 5 px | 5 px |
+| The editor | 5 px | 5 px |
+| Pills | 1 px | 9 px |
+| Toolbar | 6 px | 8 px |
+| Controls bar | 4 px | 8 px |
+| Status bar | 4 px | 12 px |
+| Questions, find bar | 10 px | 10 px |
+| The right-click menu | 4 px | 4 px |
+| The list of further tabs | 6 px | 6 px |
+| About | 16 px | 16 px |
+| The message over the whole window | 16 px | 28 px |
+
+The find bar stands 8 px from the sides of the window, and the list of further tabs 4 px below the tabs
+and 8 px from the right side.
+
 ## Elements
 
 Each is a function in `theme.rs`. Styles are written there and nowhere else.

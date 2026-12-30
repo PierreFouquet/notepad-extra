@@ -9,7 +9,8 @@ leaves alone is not up for a redesign.
 - Everything new is on the list in `docs/design/app.md`. If not, the spec proposes it with a picture
   and the maintainer accepted it.
 - Look at it in both themes, in a wide window and in one of 600 px, with the interface font set to a
-  wide one.
+  wide one. A test makes pictures of the window in many states
+  ([how](../testing.md#the-look-of-the-window)). They do not take the place of the running app.
 - Normal, pointed at, pressed, focused and switched on can be told apart.
 - Contrast, sizes, gaps and corners are the ones on the list.
 - Questions have the recommended answer first, the red one second and Cancel last.

@@ -3,12 +3,15 @@
 # machine has (issues #44, #183, ADR-0093).
 #
 # Usage: packaging/smoke-windows.ps1 -Arch x86_64|arm64 -Released <.msi of the last release>
+#          [-Packages <folder with wix\ and release\, by default target>]
 #
-# Run on Windows after packaging/build-windows.ps1. It renames the
-# Visual C++ runtime in System32, so run it on a throwaway machine only.
+# Run on Windows after packaging/build-windows.ps1. It renames the Visual C++ runtime in
+# System32 and removes an installed Notepad Extra with its settings, so run it on a
+# throwaway machine only.
 param(
   [Parameter(Mandatory)][ValidateSet("x86_64", "arm64")][string]$Arch,
-  [Parameter(Mandatory)][string]$Released
+  [Parameter(Mandatory)][string]$Released,
+  [string]$Packages = "target"
 )
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
@@ -122,14 +125,28 @@ function New-OtherBuild([string]$Msi) {
   $copy
 }
 
-Hide-VisualCRuntime
-
-$msi = @(Get-ChildItem target\wix\*.msi -ErrorAction SilentlyContinue)
-if ($msi.Count -ne 1) { throw "expected exactly one .msi under target\wix, found $($msi.Count)" }
+$msi = @(Get-ChildItem "$Packages\wix\*.msi" -ErrorAction SilentlyContinue)
+if ($msi.Count -ne 1) { throw "expected exactly one .msi under $Packages\wix, found $($msi.Count)" }
 $msi = $msi[0].FullName
+$portable = (Resolve-Path "$Packages\release\notepad-extra.exe").Path
 $folder = "C:\Program Files\Notepad Extra"
 $exe = "$folder\notepad-extra.exe"
 $shortcut = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Notepad Extra.lnk"
+
+# Take away what a test before this one left on the machine, for example because it failed
+# half-way (ADR-0294).
+function Remove-Leftovers {
+  $running = @(Get-Process notepad-extra -ErrorAction SilentlyContinue)
+  if ($running) { $running | Stop-Process -Force -PassThru | Wait-Process }
+  $entries = Get-InstalledEntry
+  foreach ($entry in $entries) { Invoke-Setup "/x" $entry.PSChildName }
+  foreach ($left in $folder, $shortcut, "$env:APPDATA\notepad-extra") {
+    if (Test-Path $left) { Remove-Item $left -Recurse -Force }
+  }
+}
+
+Remove-Leftovers
+Hide-VisualCRuntime
 
 # The released one is for x86_64 on an Arm PC too: v0.6.0 had no other for its users (#124).
 foreach ($old in (Resolve-Path $Released).Path, (New-OtherBuild $msi)) {
@@ -148,7 +165,7 @@ foreach ($old in (Resolve-Path $Released).Path, (New-OtherBuild $msi)) {
   if ((Get-FileHash "$folder\$licences").Hash -ne (Get-FileHash "packaging\$licences").Hash) {
     throw "the .msi installed other third-party licences"
   }
-  if ((Get-FileHash $exe).Hash -ne (Get-FileHash target\release\notepad-extra.exe).Hash) {
+  if ((Get-FileHash $exe).Hash -ne (Get-FileHash $portable).Hash) {
     throw "the installed exe is still the one of $name"
   }
   if ((New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath -ne $exe) {
@@ -162,4 +179,4 @@ foreach ($old in (Resolve-Path $Released).Path, (New-OtherBuild $msi)) {
   Write-Host "ok: the $Arch .msi replaced $name and uninstalled"
 }
 
-Test-Editor (Resolve-Path target\release\notepad-extra.exe).Path "the portable $Arch .exe"
+Test-Editor $portable "the portable $Arch .exe"

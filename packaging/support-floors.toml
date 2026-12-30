@@ -6,7 +6,7 @@
 # with this file. scripts/os-floors.sh checks these values once a week (#177, ADR-0083).
 #
 # The `*_releases` keys list every supported release of a platform, oldest first, so
-# the first one is the floor. packaging/smoke-matrix.sh turns them into the machines
+# the first one is the floor. packaging/smoke-matrix.sh turns them into the systems
 # packaging.yml starts the packages on (#190, ADR-0183): drop a release here when its
 # vendor does, add one when it ships, and the tests follow.
 #

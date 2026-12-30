@@ -594,10 +594,10 @@ fn declared_os_floors_match_the_support_floors_file() {
     let packaging = read(".github/workflows/packaging.yml");
     for line in [
         "bash packaging/smoke-matrix.sh --self-test",
-        r#"matrix="$(bash packaging/smoke-matrix.sh)""#,
-        "include: ${{ fromJson(needs.releases.outputs.systems) }}",
-        "include: ${{ fromJson(needs.releases.outputs.desktops) }}",
-        "include: ${{ fromJson(needs.releases.outputs.macos) }}",
+        "bash packaging/smoke-all-linux.sh --self-test",
+        "run: bash packaging/smoke-all-linux.sh ${{ matrix.arch }}",
+        r#"macos="$(bash packaging/smoke-matrix.sh macos)""#,
+        "include: ${{ fromJson(needs.prepare.outputs.macos) }}",
     ] {
         assert!(
             packaging

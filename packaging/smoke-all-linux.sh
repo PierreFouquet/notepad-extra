@@ -1,0 +1,299 @@
+#!/usr/bin/env bash
+# Every package test on Linux for one chip, three at a time on one machine (#688, ADR-0294).
+# A test that fails or hangs does not stop the others. At the end there is a table with the
+# result of each, also on the page of the run on GitHub, and the script ends with 1 if one of
+# them failed.
+#
+# Usage: packaging/smoke-all-linux.sh x86_64|aarch64   # the tests that smoke-matrix.sh lists
+#        packaging/smoke-all-linux.sh --self-test      # offline
+# To run a single test, use smoke-linux.sh or smoke-desktop.sh.
+#
+# Needs bash 5.1, what those two need, and podman with sudo for Silverblue, Kinoite and Bazzite.
+set -euo pipefail
+shopt -s inherit_errexit
+
+AT_ONCE=3
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# one_test <line of smoke-matrix.sh's list, as words>: download the image and test in it.
+one_test() {
+  local kind="$1" engine="$2" image="$3" format failed=0
+  shift 3
+  case "$kind" in
+    system)
+      [ "$engine" = docker ] || engine="sudo $engine"
+      # shellcheck disable=SC2086 # two words
+      bash "$HERE/try-again.sh" 15 1200 $engine pull --quiet "$image" || return 1
+      # Every format is tried, so one run tells which of them work here.
+      for format; do
+        CONTAINER_ENGINE="$engine" bash "$HERE/smoke-linux.sh" "$format" "$image" || failed=1
+      done
+      ;;
+    desktop)
+      bash "$HERE/try-again.sh" 15 300 docker pull --quiet "$image" || return 1
+      bash "$HERE/smoke-desktop.sh" "$image" "$@" || failed=1
+      ;;
+    *) echo "unknown kind of test: $kind" >&2; failed=1 ;;
+  esac
+  return "$failed"
+}
+
+WORK=""
+TESTS=()                # a line of the list each
+declare -A RUNNING=()   # process id -> index in TESTS
+declare -A STARTED=()   # index -> when, in seconds
+declare -A RESULT=()    # index -> a row of the table
+
+cleanup() {
+  # `timeout` hands the signal on to the test, which then removes its container.
+  [ "${#RUNNING[@]}" -eq 0 ] || kill "${!RUNNING[@]}" 2>/dev/null || true
+  wait
+  rm -rf "${WORK:?}"
+}
+
+# How a test is called in the log and in the table.
+name() {
+  local kind image rest
+  read -r kind _ image rest <<<"${TESTS[$1]}"
+  case "$kind" in
+    system) echo "$image: ${rest// /, }" ;;
+    desktop) echo "$image: ${rest/ / on }" ;;
+  esac
+}
+
+# Minutes that a test may take, with the tries for its image and its installs (ADR-0281).
+limit() {
+  case "$1" in
+    system*) echo 75 ;;
+    desktop*) echo 30 ;;
+  esac
+}
+
+start() {
+  local minutes test
+  minutes="$(limit "${TESTS[$1]}")"
+  read -ra test <<<"${TESTS[$1]}"
+  echo "started: $(name "$1")"
+  STARTED[$1]=$SECONDS
+  # TERM first, so that the test can remove its container.
+  timeout -k 60 "${minutes}m" bash "${BASH_SOURCE[0]}" --one "${test[@]}" >"$WORK/$1.log" 2>&1 &
+  RUNNING[$!]=$1
+}
+
+# finish <index> <exit status>: keep the result and show the log, folded if the test passed.
+finish() {
+  local name took result=ok
+  name="$(name "$1")"
+  took=$((SECONDS - STARTED[$1]))
+  took="$((took / 60)):$(printf %02d $((took % 60)))"
+  case "$2" in
+    0) ;;
+    124 | 137) result="**stopped at its limit of $(limit "${TESTS[$1]}") minutes**" ;;
+    *) result="**failed**" ;;
+  esac
+  RESULT[$1]="| $name | $result | $took |"
+  if [ "$2" -eq 0 ]; then
+    echo "::group::ok: $name ($took)"
+    cat "$WORK/$1.log"
+    echo "::endgroup::"
+  else
+    echo "::error::$name: ${result//\*/}"
+    cat "$WORK/$1.log"
+    echo "--- the end of the log of $name"
+  fi
+}
+
+# Delete the image of a test unless a waiting or running one needs it too: all of them
+# together do not fit on GitHub's machine. On your own, images stay where they are.
+drop_image() {
+  local engine image index
+  [ -n "${GITHUB_ACTIONS:-}" ] || return 0
+  read -r _ engine image _ <<<"${TESTS[$1]}"
+  for index in "${!TESTS[@]}"; do
+    [ -n "${RESULT[$index]:-}" ] || [[ "${TESTS[$index]}" != *" $image "* ]] || return 0
+  done
+  [ "$engine" = docker ] || engine="sudo $engine"
+  $engine rmi "$image" >/dev/null || echo "the image $image was not deleted"
+}
+
+# Whether a test has the image of a whole desktop system. No two of these run at once.
+large() { [[ "${TESTS[$1]}" == "system podman "* ]]; }
+
+# start_what_fits: fill the free places with the next tests, in the order of the list.
+start_what_fits() {
+  local index running large_runs=no
+  for running in "${RUNNING[@]}"; do ! large "$running" || large_runs=yes; done
+  for index in "${!TESTS[@]}"; do
+    [ "${#RUNNING[@]}" -lt "$AT_ONCE" ] || return 0
+    [ -z "${STARTED[$index]:-}" ] || continue
+    if large "$index"; then
+      [ "$large_runs" = no ] || continue
+      large_runs=yes
+    fi
+    start "$index"
+  done
+}
+
+all_tests() {
+  local list pid status index failed=0 table
+  list="$(bash "$HERE/smoke-matrix.sh" linux "$1")"
+  mapfile -t TESTS <<<"$list"
+  WORK="$(mktemp -d)"
+  trap cleanup EXIT
+  start_what_fits
+  while [ "${#RUNNING[@]}" -gt 0 ]; do
+    status=0
+    wait -n -p pid "${!RUNNING[@]}" || status=$?
+    index="${RUNNING[$pid]}"
+    unset "RUNNING[$pid]"
+    finish "$index" "$status"
+    drop_image "$index"
+    start_what_fits
+  done
+  # In the order of the list. A test without a result would be a mistake in this script.
+  table="| Test | Result | Minutes |
+| --- | --- | --- |"
+  for index in "${!TESTS[@]}"; do
+    table+=$'\n'"${RESULT[$index]:-| ${TESTS[$index]} | **did not run** | |}"
+    [[ "${RESULT[$index]:-}" == *"| ok |"* ]] || failed=$((failed + 1))
+  done
+  echo "$table" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  echo "$failed of ${#TESTS[@]} tests failed"
+  [ "$failed" -eq 0 ]
+}
+
+# A copy of this script runs with others in place of the ones that it calls. They write down
+# what happens, and the image's name says how its test ends.
+self_test() {
+  local work status expected
+  work="$(mktemp -d)"
+  # shellcheck disable=SC2064 # the folder of now
+  trap "rm -rf '${work:?}'" EXIT
+  mkdir "$work/bin"
+  cp "${BASH_SOURCE[0]}" "$work/all.sh"
+  fail() { echo "self-test: FAIL: $1" >&2; exit 1; }
+
+  cat >"$work/smoke-matrix.sh" <<'EOF2'
+[ "$*" = "linux x86_64" ] && cat "$(dirname "$0")/list"
+EOF2
+  cat >"$work/try-again.sh" <<'EOF2'
+echo "$*" >>"$(dirname "$0")/pulls"
+[[ "$*" != *unreachable* ]] || { echo "no answer"; exit 1; }
+EOF2
+  # The first tests of a long list wait until three have started, so all three run then.
+  cat >"$work/smoke-linux.sh" <<'EOF2'
+cd "$(dirname "$0")"
+echo "start ${CONTAINER_ENGINE:-docker}: ${0##*/} $*" >>events
+for _ in $(seq 300); do
+  [ "$(grep -c ^start events)" -lt 3 ] && [ "$(wc -l <list)" -gt 3 ] || break
+  sleep 0.1
+done
+sleep 0.2
+echo "log of $*"
+[[ "$*" != *hangs* ]] || sleep 60
+echo "end ${CONTAINER_ENGINE:-docker}: ${0##*/} $*" >>events
+[[ "$*" != *broken* ]]
+EOF2
+  cp "$work/smoke-linux.sh" "$work/smoke-desktop.sh"
+  # The time limits are written down, and a test that hangs is stopped after two seconds.
+  cat >"$work/bin/timeout" <<'EOF2'
+#!/usr/bin/env bash
+echo "$3 ${*:7}" >>"$(dirname "$0")/../limits"
+exec "$REAL_TIMEOUT" -k 1 "$([[ "$*" == *hangs* ]] && echo 2 || echo 60)" "${@:4}"
+EOF2
+  # shellcheck disable=SC2016 # for the script that it writes
+  printf '#!/usr/bin/env bash\necho "drop ${0##*/} $*" >>"%s/events"\n' "$work" >"$work/bin/docker"
+  cp "$work/bin/docker" "$work/bin/sudo"
+  chmod +x "$work"/bin/*
+
+  # run <variable=value...>: the copy, with the list on standard input.
+  run() {
+    cat >"$work/list"
+    rm -f "${work:?}"/{events,limits,pulls,summary}
+    status=0
+    env -u GITHUB_ACTIONS REAL_TIMEOUT="$(command -v timeout)" PATH="$work/bin:$PATH" \
+      GITHUB_STEP_SUMMARY="$work/summary" "$@" bash "$work/all.sh" x86_64 >"$work/log" 2>&1 || status=$?
+  }
+
+  run GITHUB_ACTIONS=true <<'EOF2'
+system podman large/one appimage
+system podman large/two:1 appimage
+system docker good:1 deb appimage
+system docker broken:1 deb appimage
+system docker unreachable:1 rpm
+desktop docker good:1 cinnamon x11
+desktop docker hangs:1 kde wayland
+desktop docker broken:1 sway wayland
+EOF2
+  [ "$status" = 1 ] || fail "the script ends with $status although tests failed"
+  # Every test has its result, and none that failed kept another from running.
+  expected='| Test | Result | Minutes |
+| --- | --- | --- |
+| large/one: appimage | ok | M |
+| large/two:1: appimage | ok | M |
+| good:1: deb, appimage | ok | M |
+| broken:1: deb, appimage | **failed** | M |
+| unreachable:1: rpm | **failed** | M |
+| good:1: cinnamon on x11 | ok | M |
+| hangs:1: kde on wayland | **stopped at its limit of 30 minutes** | M |
+| broken:1: sway on wayland | **failed** | M |'
+  diff <(echo "$expected") <(sed 's/[0-9]*:[0-9][0-9] |$/M |/' "$work/summary") ||
+    fail "the table differs (<: expected)"
+  grep -q '^4 of 8 tests failed$' "$work/log" || fail "the log does not count the tests that failed"
+  # What each test is given: both formats, also after the first failed, and the right engine.
+  diff - <(sed -n 's/^start //p' "$work/events" | sort) <<'EOF2' || fail "other tests ran (<: expected)"
+docker: smoke-desktop.sh broken:1 sway wayland
+docker: smoke-desktop.sh good:1 cinnamon x11
+docker: smoke-desktop.sh hangs:1 kde wayland
+docker: smoke-linux.sh appimage broken:1
+docker: smoke-linux.sh appimage good:1
+docker: smoke-linux.sh deb broken:1
+docker: smoke-linux.sh deb good:1
+sudo podman: smoke-linux.sh appimage large/one
+sudo podman: smoke-linux.sh appimage large/two:1
+EOF2
+  diff - <(sort -u "$work/pulls") <<'EOF2' || fail "the images are downloaded in another way (<: expected)"
+15 1200 docker pull --quiet broken:1
+15 1200 docker pull --quiet good:1
+15 1200 docker pull --quiet unreachable:1
+15 1200 sudo podman pull --quiet large/one
+15 1200 sudo podman pull --quiet large/two:1
+15 300 docker pull --quiet broken:1
+15 300 docker pull --quiet good:1
+15 300 docker pull --quiet hangs:1
+EOF2
+  diff - <(sed 's/^\([0-9]*m\) \([a-z]*\) .*/\1 \2/' "$work/limits" | sort | uniq -c | tr -s ' ') <<'EOF2' ||
+ 3 30m desktop
+ 5 75m system
+EOF2
+    fail "the time limits differ (<: expected)"
+  # Three at once and never more, and only one large image. A test that is stopped has no end.
+  awk '/^start/ { n++; if (n > most) most = n; if (/podman/ && ++large > 1) two = 1 }
+    /^end/ { n--; if (/podman/) large-- }
+    /^start.*hangs/ { n-- }
+    END { exit !(most == 3 && !two) }' "$work/events" ||
+    fail "not three tests at once, or two large ones: $(cat "$work/events")"
+  # Each image goes once, after the last test with it.
+  awk '/^drop/ { if (gone[$NF]++) wrong = 1; drops++; next }
+    { for (i = 1; i <= NF; i++) if ($i in gone) wrong = 1 }
+    END { exit wrong || drops != 6 }' "$work/events" ||
+    fail "an image was deleted too early, twice or not at all: $(cat "$work/events")"
+  grep -q '^drop sudo podman rmi large/one$' "$work/events" || fail "podman keeps its images"
+  # A test that failed says so outside of the folded logs, and its log is there.
+  grep -q '^::error::broken:1: deb, appimage: failed$' "$work/log" || fail "a failed test is not reported"
+  grep -q '^no answer$' "$work/log" || fail "the log of a failed test is missing"
+
+  run <<<"system docker good:1 deb"
+  [ "$status" = 0 ] || fail "the script ends with $status although every test passed"
+  ! grep '^drop' "$work/events" || fail "an image was deleted on a developer's machine"
+  run </dev/null
+  [ "$status" != 0 ] || fail "the script passes without a test"
+  echo "self-test: ok"
+}
+
+case "${1:-}" in
+  --one) one_test "${@:2}" ;;
+  --self-test) self_test ;;
+  x86_64 | aarch64) all_tests "$1" ;;
+  *) echo "usage: $0 x86_64|aarch64" >&2; exit 2 ;;
+esac

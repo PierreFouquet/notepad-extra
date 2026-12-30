@@ -242,7 +242,7 @@ impl Keyboard<'_> {
             // of a word from an input method (#368).
             Event::Keyboard(keyboard::Event::KeyPressed {
                 text: Some(typed), ..
-            }) if !shortcut && letters(typed).nth(1).is_some() => {
+            }) if letters(typed).nth(1).is_some() => {
                 word = Event::InputMethod(input_method::Event::Commit(letters(typed).collect()));
                 &word
             }
@@ -1675,6 +1675,8 @@ pub(crate) mod tests {
         app.clicks_at(IN_THE_TEXT);
         app.event(simulator::press_key(Named::Enter, Some("\u{b4}\r".into())));
         assert_eq!(app.text(), "a\n", "Enter does what it did");
+        app.event(character("\u{b4}x\r"));
+        assert_eq!(app.text(), "a\n\u{b4}x", "a control character is not typed");
     }
 
     /// #223

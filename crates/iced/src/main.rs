@@ -2453,6 +2453,19 @@ mod tests {
             ]
         }
 
+        /// The editor finds the brackets without a partner by its own lines (#658).
+        fn check_lone_brackets(shell: &Shell, after: &str) -> Result<(), TestCaseError> {
+            let lone = shell.readouts.lone_brackets(shell.core.active_doc());
+            let editor = shell.active_editor();
+            for &offset in lone.offsets {
+                let line = lone.line_starts.partition_point(|start| *start <= offset) - 1;
+                let column = offset - lone.line_starts[line];
+                let place = (Position { line, column }, 0);
+                prop_assert_eq!(editor.position_of(offset), place, "after {}", after);
+            }
+            Ok(())
+        }
+
         fn run(shell: &mut Shell, op: Op) {
             let messages = match op {
                 Op::Type(s) => vec![Message::Edit(paste_exactly(&s))],
@@ -2514,14 +2527,7 @@ mod tests {
                     let text = editor.text();
                     prop_assert_eq!(&text, doc.content(), "after {}", shown);
                     check_places(doc, editor, &shown)?;
-                    // The editor finds the brackets without a partner by its own lines (#658).
-                    let lone = shell.readouts.lone_brackets(doc);
-                    for &offset in lone.offsets {
-                        let line = lone.line_starts.partition_point(|start| *start <= offset) - 1;
-                        let column = offset - lone.line_starts[line];
-                        let place = (Position { line, column }, 0);
-                        prop_assert_eq!(editor.position_of(offset), place, "after {}", shown);
-                    }
+                    check_lone_brackets(&shell, &shown)?;
                     let caret = editor.cursor().position;
                     let line = editor.line(caret.line).expect("the caret's line");
                     let column = line.text[..caret.column].chars().count();
@@ -2558,7 +2564,7 @@ mod tests {
 
         fn tab_op() -> impl Strategy<Value = TabOp> {
             prop_oneof![
-                (0usize..4, "[ab \n\r]{0,8}", any::<bool>())
+                (0usize..4, "[ab() \n\r]{0,8}", any::<bool>())
                     .prop_map(|(tab, text, disk)| TabOp::Reload { tab, text, disk }),
                 (0usize..4).prop_map(TabOp::Select),
                 (0usize..4).prop_map(TabOp::Close),
@@ -2582,7 +2588,8 @@ mod tests {
                 // A file may be read again while its tab is in the background (#143).
                 let (mut shell, _) = Shell::new();
                 for name in ["a", "b", "c"] {
-                    open_file(&mut shell, &format!("/tmp/{name}.txt"), "one\ntwo");
+                    // In Plain Text, no bracket would be marked (ADR-0289).
+                    open_file(&mut shell, &format!("/tmp/{name}.rs"), "one(\ntwo");
                 }
                 for op in ops {
                     let shown = format!("{op:?}");
@@ -2618,6 +2625,7 @@ mod tests {
                     };
                     // One buffer for each document and no other.
                     prop_assert!(!shell.buffers.sync(&shell.core.docs), "after {}", shown);
+                    check_lone_brackets(&shell, &shown)?;
                     for doc in &shell.core.docs {
                         let buffer = shell.buffers.get(doc.id);
                         prop_assert_eq!(buffer.text(), doc.content(), "after {}", shown);
@@ -3015,6 +3023,9 @@ mod tests {
             let quads = renderer.layers().iter().flat_map(|layer| &layer.quads);
             let coloured = quads.filter(|(_, fill)| *fill == iced::Background::Color(colour));
             let bounds = coloured.map(|(quad, _)| quad.bounds);
+            // A button or a line of text can have the colour too, but only the line under a
+            // bracket is 2 px high.
+            let bounds = bounds.filter(|b| colour == box_colour || b.height == 2.0);
             let mut places: Vec<_> = bounds.map(|b| (b.x, (b.y + b.height).round())).collect();
             places.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
             places

@@ -3438,6 +3438,25 @@ mod tests {
         }
     }
 
+    /// A bracket that the edge of the view cuts in two is marked, and one right beside the edge
+    /// is not.
+    #[test]
+    fn a_bracket_that_is_partly_on_screen_is_marked() {
+        let content = lay_out_at(400.0, Wrapping::None, "ab ( cd");
+        let editor = &content.0.borrow().editor;
+        let (left, _, width) = editor.glyph_bounds(0, 3).expect("the bracket");
+        let (middle, right) = (left + width / 2.0, left + width);
+        let brackets = LoneBrackets {
+            offsets: &[3],
+            line_starts: &[0],
+        };
+        let marked = |across| editor.lone_brackets(brackets, across).count();
+        assert_eq!(marked(middle..400.0), 1, "cut by the left edge");
+        assert_eq!(marked(0.0..middle), 1, "cut by the right edge");
+        assert_eq!(marked(right..400.0), 0, "left of the view");
+        assert_eq!(marked(0.0..left), 0, "right of the view");
+    }
+
     /// With no list, and with line starts that end too early, nothing is found and nothing
     /// panics.
     #[test]
@@ -3491,6 +3510,39 @@ mod tests {
         }
     }
 
+    /// The box behind a bracket is where the line under it is, also in an editor that has the
+    /// focus and whose text is scrolled sideways.
+    #[test]
+    fn the_box_behind_a_bracket_moves_sideways_with_the_text() {
+        let text = format!("{}]", "word ".repeat(30));
+        let last = text.len() - 1;
+        let mut window = Window::new(&text);
+        window.lone_brackets = vec![last];
+        let in_the_text = Point::new(100.0, 15.0);
+        let sent = window.drag(in_the_text, in_the_text);
+        assert!(sent > 0, "the click missed the text and gave no focus");
+        window.next_frame(false);
+        // The view goes to the caret. Nothing is selected, because a selection covers the box.
+        window.content.move_to(Cursor {
+            position: Position {
+                line: 0,
+                column: last,
+            },
+            selection: None,
+        });
+        window.next_frame(true);
+        let danger = iced::Theme::Light.palette().danger;
+        let [boxes, lines] = [faint(danger, 0.30), danger].map(|colour| {
+            let quads = window.renderer.layers().iter();
+            let quads = quads.flat_map(|layer| &layer.quads);
+            let coloured = quads.filter(|(_, fill)| *fill == iced::Background::Color(colour));
+            let across = coloured.map(|(quad, _)| (quad.bounds.x, quad.bounds.width));
+            across.collect::<Vec<_>>()
+        });
+        assert_eq!(boxes.len(), 1, "{boxes:?}");
+        assert_eq!(boxes, lines);
+    }
+
     /// In a line that is all brackets, each frame goes through the glyphs once. Looking for
     /// each bracket from the start of the line takes minutes here.
     #[test]
@@ -3510,6 +3562,53 @@ mod tests {
         assert!(elapsed < Duration::from_secs(5), "it took {elapsed:?}");
         let visible = editor.lone_brackets(brackets, 0.0..400.0).count();
         assert!((10..400).contains(&visible), "{visible} are on screen");
+    }
+
+    /// The glyphs of a line without such a bracket are not looked at. Each time, that would be
+    /// 50,000 here, and minutes for all the calls.
+    #[test]
+    fn a_long_line_without_a_marked_bracket_costs_nothing() {
+        let count = 50_000;
+        let content = lay_out_at(400.0, Wrapping::None, &format!("{}\n(", "x".repeat(count)));
+        let brackets = LoneBrackets {
+            offsets: &[count + 1],
+            line_starts: &[0, count + 1],
+        };
+        let editor = &content.0.borrow().editor;
+        let started = std::time::Instant::now();
+        for call in 0..100_000 {
+            let found = editor.lone_brackets(brackets, f32::MIN..f32::MAX);
+            assert_eq!(found.count(), 1);
+            // Looked at after each call, because all of them could take minutes.
+            let elapsed = started.elapsed();
+            assert!(
+                elapsed < Duration::from_secs(5),
+                "{call} calls took {elapsed:?}"
+            );
+        }
+    }
+
+    /// Each row on screen looks its brackets up in the list. Going through the whole list
+    /// would take minutes here.
+    #[test]
+    fn the_brackets_of_a_line_are_looked_up_in_a_long_list() {
+        // A bracket in each line.
+        let count = 1_000_000;
+        let offsets: Vec<usize> = (0..count).collect();
+        let brackets = LoneBrackets {
+            offsets: &offsets,
+            line_starts: &offsets,
+        };
+        let started = std::time::Instant::now();
+        for line in (0..count).step_by(100) {
+            assert_eq!(brackets.in_line(line), (line, &[line][..]));
+            // Looked at after each line, because all of them could take minutes.
+            let elapsed = started.elapsed();
+            assert!(
+                elapsed < Duration::from_secs(5),
+                "line {line} after {elapsed:?}"
+            );
+        }
     }
 
     #[test]

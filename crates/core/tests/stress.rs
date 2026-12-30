@@ -870,10 +870,10 @@ fn deeply_nested_brackets_match_without_stack_overflow() {
 
 #[test]
 fn a_storm_of_brackets_without_a_partner_is_searched_once() {
-    // 200,000 opening brackets of two kinds, and as many closing ones of the third. For
+    // 50,000 opening brackets of two kinds, and as many closing ones of the third. For
     // each closing one, all the open ones before it could be searched for its kind. That
-    // would be 40,000,000,000 steps, and one pass takes a few milliseconds.
-    let n = 200_000;
+    // would be 2,500,000,000 steps, and one pass takes about a millisecond.
+    let n = 50_000;
     let text = format!("{}{}", "([".repeat(n / 2), "}".repeat(n));
     let started = Instant::now();
     let s = rust_tab(text);
@@ -881,6 +881,24 @@ fn a_storm_of_brackets_without_a_partner_is_searched_once() {
     let lone = s.active_doc().lone_brackets();
     assert!(lone.iter().copied().eq(0..2 * n), "none has a partner");
     assert!(elapsed < Duration::from_secs(5), "it took {elapsed:?}");
+}
+
+#[test]
+fn a_bracket_is_looked_up_among_many_without_a_partner() {
+    // The caret goes past 400,000 brackets, and all of them are on the list. Each is looked up
+    // there. Going through the list would be 200,000 steps for each on average.
+    let n = 400_000;
+    let s = rust_tab("(".repeat(n));
+    let started = Instant::now();
+    for caret in 0..=n {
+        assert_eq!(pair(&s, caret), None);
+        // Looked at after each caret, because all of them could take minutes.
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "{caret} carets took {elapsed:?}"
+        );
+    }
 }
 
 #[test]

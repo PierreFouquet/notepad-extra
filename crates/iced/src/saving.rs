@@ -12,7 +12,7 @@ use iced::Task;
 use notepad_core::io::NotSaved;
 use notepad_core::{DiskMeta, TabId};
 use rfd::AsyncFileDialog;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -27,12 +27,16 @@ impl Shell {
 
     /// The save dialog for document `id`, see [`dialog_for`].
     fn save_dialog(&self, id: TabId) -> impl Future<Output = AsyncFileDialog> + use<> {
-        let doc = self.core.docs.iter().find(|d| d.id == id);
+        let (folder, name) = match self.core.save_target(id) {
+            // The user wants to keep the file if `Save` would ask, so do not suggest it (ADR-0293).
+            Some((file, asks)) => (file.parent(), file.file_name().filter(|_| !asks)),
+            None => (None, None),
+        };
         // Without a portal, rfd starts zenity in this folder. If that is not possible, no
         // dialog appears at all. Hence the `.`: in a folder that the user may not open,
         // nothing can be looked at, not even that.
         let can_open = |folder: &Path| folder.join(".").is_dir();
-        dialog_for(doc.and_then(|doc| doc.path.clone()), can_open)
+        dialog_for(folder.map(Into::into), name.map(Into::into), can_open)
     }
 
     /// [`Message::SavePicked`] with a file that was picked.
@@ -165,34 +169,32 @@ async fn pick_save(dialog: impl Future<Output = AsyncFileDialog>) -> Option<Path
 /// dialog is the way to save the text elsewhere, so it has to come soon.
 const FOLDER_LIMIT: Duration = Duration::from_secs(1);
 
-/// The save dialog for a tab with this `file`. It starts in the folder of the file, with the
-/// name filled in (#295). The folder is left out if `can_open` says no or takes longer than
-/// [`FOLDER_LIMIT`]. What is not valid UTF-8 is left out too: rfd takes no such name, and
-/// without a portal it loses the file that is picked in such a folder.
+/// The save dialog, starting in this `folder` and with this `name` filled in (#295). The folder
+/// is left out if `can_open` says no or takes longer than [`FOLDER_LIMIT`]. What is not valid
+/// UTF-8 is left out too: rfd takes no such name, and without a portal it loses the file that is
+/// picked in such a folder (ADR-0293).
 async fn dialog_for(
-    file: Option<PathBuf>,
+    folder: Option<PathBuf>,
+    name: Option<OsString>,
     can_open: impl FnOnce(&Path) -> bool + Send + 'static,
 ) -> AsyncFileDialog {
     let mut dialog = AsyncFileDialog::new();
-    let Some(file) = file else {
-        return dialog;
-    };
-    if let Some(name) = file.file_name().and_then(OsStr::to_str) {
+    if let Some(name) = name.as_deref().and_then(OsStr::to_str) {
         dialog = dialog.set_file_name(name);
     }
-    let look = move || {
-        let folder = file.parent().filter(|folder| folder.to_str().is_some())?;
-        can_open(folder).then(|| folder.to_path_buf())
+    let Some(folder) = folder.filter(|folder| folder.to_str().is_some()) else {
+        return dialog;
     };
-    let folder = on_own_thread(|| {
-        let (answer, folder) = mpsc::channel();
-        let look = move || answer.send(look());
+    let looked_at = folder.clone();
+    let opens = on_own_thread(move || {
+        let (answer, opens) = mpsc::channel();
+        let look = move || answer.send(can_open(&looked_at));
         std::thread::Builder::new().spawn(look).ok()?;
-        folder.recv_timeout(FOLDER_LIMIT).ok()?
+        opens.recv_timeout(FOLDER_LIMIT).ok()
     });
-    match folder.await.flatten() {
-        Some(folder) => dialog.set_directory(folder),
-        None => dialog,
+    match opens.await.flatten() {
+        Some(true) => dialog.set_directory(folder),
+        _ => dialog,
     }
 }
 
@@ -273,6 +275,24 @@ mod tests {
     }
 
     #[test]
+    fn the_save_dialog_has_no_name_if_save_would_ask_before_it_overwrites_the_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = |name| dir.path().join(name).to_str().expect("UTF-8").to_owned();
+        let only_folder = starts_in(Some(dir.path()), None);
+        let (mut shell, _) = Shell::new();
+        let changed = open_edited_and_changed(&mut shell, &path("changed.txt"));
+        assert_eq!(shown(shell.save_dialog(changed)), only_folder);
+        let _ = shell.update(keep(&shell));
+        assert_eq!(shown(shell.save_dialog(changed)), only_folder, "Keep mine");
+        let unreadable = open_unreadable(&mut shell, &path("unreadable.txt"));
+        assert_eq!(shown(shell.save_dialog(unreadable)), only_folder);
+        // Once it is saved, there is nothing to ask any more.
+        saved(&mut shell, changed, &path("changed.txt"), changed_meta());
+        let with_name = starts_in(Some(dir.path()), Some("changed.txt"));
+        assert_eq!(shown(shell.save_dialog(changed)), with_name);
+    }
+
+    #[test]
     fn the_save_dialog_has_only_the_name_if_the_folder_is_gone() {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("gone").join("a.txt");
@@ -307,7 +327,7 @@ mod tests {
     fn a_drive_that_does_not_answer_does_not_hold_up_the_save_dialog() {
         // This drive answers after 20 seconds. Whoever waits for that gets the folder too.
         let (_answer, late) = std::sync::mpsc::channel::<()>();
-        let dialog = dialog_for(Some("/drive/a.txt".into()), move |_| {
+        let dialog = dialog_for(Some("/drive".into()), Some("a.txt".into()), move |_| {
             let _ = late.recv_timeout(Duration::from_secs(20));
             true
         });
@@ -334,8 +354,8 @@ mod tests {
     fn a_folder_that_is_not_unicode_stays_out_of_the_save_dialog() {
         // Without a portal, what is picked there would be lost, or saved as `(null)`.
         use std::os::unix::ffi::OsStrExt;
-        let folder = Path::new(OsStr::from_bytes(b"/lat\xefn"));
-        let dialog = dialog_for(Some(folder.join("a.txt")), |_| true);
+        let folder = OsStr::from_bytes(b"/lat\xefn").into();
+        let dialog = dialog_for(Some(folder), Some("a.txt".into()), |_| true);
         assert_eq!(shown(dialog), starts_in(None, Some("a.txt")));
     }
 

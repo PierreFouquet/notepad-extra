@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-12-30
 Issue: #295
-Governs: crates/iced/src/saving.rs
+Governs: crates/iced/src/saving.rs, crates/core/src/app/saving.rs
 
 ## Context
 

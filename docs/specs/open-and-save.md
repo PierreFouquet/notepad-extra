@@ -34,6 +34,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   the folder is gone or may not be opened, or its drive does not answer within a second, only the name is
   filled in. A folder or a name that is not valid UTF-8 is left out. For an `Untitled` tab the system
   chooses the folder, and the name is empty.
+- If `Save` would ask before it overwrites the file, `Save As` fills in only the folder. Whoever is asked,
+  and chooses `Save As…`, wants to keep that file, so Enter must not pick it (ADR-0293).
 - A language that was chosen by hand stays (ADR-0065).
 - Closing the file picker without a choice changes nothing, and the tab stays unsaved.
 - Folders in the chosen path that do not exist are created.
@@ -158,6 +160,10 @@ How files are opened and saved. The app changes nothing in them that the user di
 ### Known problems
 
 - #664: on Linux with Wayland, dropping files on the window does nothing.
+- #680: on Linux without a desktop portal, a file that is picked in a folder whose name is not valid UTF-8 is
+  not saved, or it is saved as `(null)` in another folder.
+- #681: on Linux without a desktop portal, `Save As` starts in the wrong place if the name of the file begins
+  like an address, such as `Re: notes.txt`.
 - #357: in an `LF` file, a lone carriage return that ends up right before a line break is saved as a
   Windows line ending, for example when it is pasted at the end of a line.
 - #370: a line ending of the classic Mac OS that is cut or copied and pasted again becomes a `\n`.
@@ -211,6 +217,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Saving: `app::saving::tests::save_without_path_asks_for_one_then_writes`,
   `app::saving::tests::save_as_asks_for_a_path_for_the_named_tab_even_when_titled`,
   `saving::tests::the_save_dialog_starts_at_the_file_of_the_tab_it_is_for`,
+  `saving::tests::the_save_dialog_has_no_name_if_save_would_ask_before_it_overwrites_the_file`,
+  `app::saving::tests::the_target_of_a_save_is_the_file_it_writes_and_says_if_it_asks_first`,
   `saving::tests::the_save_dialog_has_only_the_name_if_the_folder_is_gone`,
   `saving::tests::the_save_dialog_has_only_the_name_if_the_folder_may_not_be_opened`,
   `saving::tests::a_name_that_is_not_unicode_stays_out_of_the_save_dialog` and

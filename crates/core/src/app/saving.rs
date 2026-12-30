@@ -24,6 +24,13 @@ impl State {
         self.saving_to(id).is_some()
     }
 
+    /// The file that "Save" would write for document `id`, and whether it would ask first
+    /// (ADR-0293). While "Save As" is on its way, that is the new file.
+    pub fn save_target(&self, id: TabId) -> Option<(&Path, bool)> {
+        let doc = self.docs.iter().find(|doc| doc.id == id)?;
+        Some((file_of(self, doc)?, needs_an_answer(self, doc)))
+    }
+
     /// Where the newest save of document `id` goes, if it has not ended.
     pub(super) fn saving_to(&self, id: TabId) -> Option<&PathBuf> {
         let newest = self.saves.iter().rfind(|save| save.id == Some(id))?;
@@ -1549,6 +1556,34 @@ mod tests {
             update(&mut s, write_done(&fx));
             assert_eq!(s.active_doc().path, Some(PathBuf::from("/t/b.txt")));
         }
+    }
+
+    #[test]
+    fn the_target_of_a_save_is_the_file_it_writes_and_says_if_it_asks_first() {
+        let a_txt = Path::new("/t/a.txt");
+        let mut s = State::default();
+        let untitled = s.active_doc().id;
+        assert_eq!(s.save_target(untitled), None);
+        assert_eq!(s.save_target(99), None, "no such tab");
+        update(&mut s, Message::Edited("text".into()));
+        let id = edited_and_changed_on_disk(&mut s, "/t/a.txt");
+        assert_eq!(s.save_target(id), Some((a_txt, true)), "changed");
+        let fx = overwrite(&mut s, id, None);
+        assert_eq!(s.save_target(id), Some((a_txt, false)), "being written");
+        update(&mut s, write_done(&fx));
+        assert_eq!(s.save_target(id), Some((a_txt, false)));
+        // Another tab gets the same file.
+        save_as(&mut s, untitled, "/t/a.txt");
+        assert_eq!(s.save_target(untitled), Some((a_txt, false)));
+        assert_eq!(s.save_target(id), Some((a_txt, true)), "another tab saves");
+        // "Save As" is on its way to a new file.
+        save_as(&mut s, id, "/t/b.txt");
+        assert_eq!(s.save_target(id), Some((Path::new("/t/b.txt"), false)));
+
+        load_lossy(&mut s, "/t/lossy.txt");
+        let lossy = s.active_doc().id;
+        let expected = Some((Path::new("/t/lossy.txt"), true));
+        assert_eq!(s.save_target(lossy), expected);
     }
 
     #[test]

@@ -376,7 +376,7 @@ impl Shell {
     }
 
     /// The bar that asks before a save writes over a file (see [`PendingOverwrite`]) and
-    /// says why. Overwrite writes anyway, Save As writes to another file, and Cancel does
+    /// says why. Save As writes to another file, Overwrite writes anyway, and Cancel does
     /// not write.
     pub(super) fn overwrite_confirm_bar<'a>(
         &'a self,
@@ -410,11 +410,11 @@ impl Shell {
             row![
                 chrome.text(prompt),
                 chrome
-                    .button("Overwrite", theme::danger(t))
-                    .on_press(answer(OverwriteChoice::Overwrite)),
-                chrome
                     .button("Save As\u{2026}", theme::accent(t))
                     .on_press(answer(OverwriteChoice::SaveAs)),
+                chrome
+                    .button("Overwrite", theme::danger(t))
+                    .on_press(answer(OverwriteChoice::Overwrite)),
                 chrome
                     .button("Cancel", theme::ghost(t))
                     .on_press(answer(OverwriteChoice::Cancel)),
@@ -3653,6 +3653,17 @@ mod ui_tests {
         update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
         assert_eq!(std::fs::read_to_string(path).unwrap(), "theirs");
         shell
+    }
+
+    #[test]
+    fn save_as_is_the_first_answer_in_the_overwrite_bar() {
+        // It keeps both versions, so it is the recommended one (#243).
+        let dir = tempfile::tempdir().expect("tempdir");
+        let shell = shell_with_overwrite_question(&dir.path().join("note.txt"));
+        assert_eq!(
+            from_the_left(&shell, &["Overwrite", "Save As\u{2026}", "Cancel"]),
+            ["Save As\u{2026}", "Overwrite", "Cancel"]
+        );
     }
 
     #[test]

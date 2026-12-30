@@ -47,8 +47,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `Error: Parts of “notes.txt” could not be read and show as �. If the encoding is wrong, close this
   message and choose another one under “Reopen as…”.` This also holds for `Reload`.
 - A save would write the `�` into the file, and the bytes would be lost. So the first save asks:
-  `Parts of “notes.txt” could not be read. Overwrite it and lose them?` with `Overwrite`,
-  `Save As…` and `Cancel` (ADR-0224). `Save` in the question about closing a tab and `Save all` when
+  `Parts of “notes.txt” could not be read. Overwrite it and lose them?` with `Save As…`,
+  `Overwrite` and `Cancel` (ADR-0224). `Save` in the question about closing a tab and `Save all` when
   quitting ask the same.
 - If another program has changed the file as well, there is still one question, and it names both:
   `“notes.txt” changed on disk since you opened it, and parts of it could not be read. Overwrite

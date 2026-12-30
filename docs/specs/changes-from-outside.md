@@ -52,7 +52,7 @@ decision to the user.
 - A changed file, with nothing unsaved in the tab: `“name” changed on disk.` with `Reload` and
   `Keep mine`.
 - A changed file, with unsaved edits in the tab:
-  `“name” changed on disk, and you have unsaved edits.` with `Reload`, `Keep mine` and `Save As…`.
+  `“name” changed on disk, and you have unsaved edits.` with `Keep mine`, `Reload` and `Save As…`.
 - A file that is deleted, renamed or no longer readable:
   `“name” was deleted or moved on disk. Your text is kept here.` with `Save As…` and
   `Keep in editor`.
@@ -110,7 +110,7 @@ decision to the user.
 ### Saving over a change
 
 - `Save`, while a change is announced or after `Keep mine`, asks first:
-  `“name” changed on disk since you opened it. Overwrite it?` with `Overwrite`, `Save As…` and
+  `“name” changed on disk since you opened it. Overwrite it?` with `Save As…`, `Overwrite` and
   `Cancel`. `Save` in the question about closing a tab and `Save all` when quitting ask the same.
 - Right before it writes, the app looks at the time and the size of the file once more (ADR-0271). If
   another program has changed, moved or deleted it, and the user was not asked about that yet, nothing is
@@ -324,6 +324,7 @@ decision to the user.
   `outside_changes::ui_tests::deleted_file_bar_keep_in_editor_button_dismisses_it`,
   `outside_changes::ui_tests::disk_changed_bar_reload_button_loads_the_file_again`,
   `outside_changes::ui_tests::disk_changed_bar_buttons_answer_for_the_file_that_the_bar_names`,
+  `outside_changes::ui_tests::the_recommended_answer_is_the_first_in_the_disk_changed_bar`,
   `outside_changes::tests::reload_is_for_the_file_that_the_bar_names`,
   `outside_changes::tests::keep_mine_is_for_the_file_that_the_bar_names`,
   `outside_changes::tests::keep_mine_is_for_what_the_bar_said`,
@@ -352,6 +353,7 @@ decision to the user.
   `questions::ui_tests::overwrite_bar_cancel_button_abandons_the_write`,
   `questions::ui_tests::overwrite_bar_overwrite_button_writes_the_file`,
   `questions::ui_tests::overwrite_bar_save_as_button_is_about_the_file_it_names`,
+  `questions::ui_tests::save_as_is_the_first_answer_in_the_overwrite_bar`,
   `questions::tests::save_as_in_the_overwrite_question_is_about_the_file_it_names`,
   `questions::tests::save_as_in_the_toolbar_takes_the_place_of_the_question_about_its_tab`,
   `questions::tests::saving_another_changed_file_does_not_cancel_the_first_question`,

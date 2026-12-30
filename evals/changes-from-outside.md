@@ -77,8 +77,8 @@ while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
 22. Stop the line from above. Open two other small text files in the app and add a word to each. Then
     change and save both in the other program. Quit the app and choose to save everything. When the app
     asks about the first file, double-click the button that overwrites it.
-23. Open another small text file in the app and add a word. Then change and save it in the other program,
-    and when the app says so, keep both versions.
+23. Cancel that question. Open another small text file in the app and add a word. Then change and save it
+    in the other program, and when the app says so, keep both versions.
 
 ## Expected
 
@@ -114,5 +114,5 @@ while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
     After the second one, there is no folder `top`.
 22. The first file has your text. The app is still open and asks about the second file, which still has
     the text of the other program.
-23. The file dialog starts in the folder of the file, and the name is empty. Afterwards the old file has
-    the text of the other program, and the new one has yours.
+23. The file dialog starts in the folder of the file, without its name. Afterwards the old file has the
+    text of the other program, and the new one has yours.

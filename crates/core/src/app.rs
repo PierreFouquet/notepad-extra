@@ -122,8 +122,14 @@ impl DiskStatus {
         match self {
             DiskStatus::InSync => false,
             DiskStatus::Modified(_) | DiskStatus::Kept(_) => true,
-            DiskStatus::Gone { answered, look } => !answered || *look != Err(ErrorKind::NotFound),
+            DiskStatus::Gone { answered, .. } => !answered || !self.is_missing(),
         }
+    }
+
+    /// Whether the app knows that there is no file, so nothing in it can be lost.
+    pub(crate) fn is_missing(&self) -> bool {
+        let missing = Err(ErrorKind::NotFound);
+        matches!(self, DiskStatus::Gone { look, .. } if *look == missing)
     }
 }
 

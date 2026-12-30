@@ -28,8 +28,8 @@ impl Shell {
     /// The save dialog for document `id`, see [`dialog_for`].
     fn save_dialog(&self, id: TabId) -> impl Future<Output = AsyncFileDialog> + use<> {
         let (folder, name) = match self.core.save_target(id) {
-            // The user wants to keep the file if `Save` would ask, so do not suggest it (ADR-0293).
-            Some((file, asks)) => (file.parent(), file.file_name().filter(|_| !asks)),
+            // Enter must not pick a file that the user may want to keep (ADR-0293).
+            Some((file, is_kept)) => (file.parent(), file.file_name().filter(|_| !is_kept)),
             None => (None, None),
         };
         // Without a portal, rfd starts zenity in this folder. If that is not possible, no
@@ -156,12 +156,15 @@ impl Shell {
     }
 }
 
-/// In a test it picks nothing, like [`pick_open`].
+/// In a test it picks nothing, like [`pick_open`], and only notes what the dialog would show.
 async fn pick_save(dialog: impl Future<Output = AsyncFileDialog>) -> Option<PathBuf> {
+    let dialog = dialog.await;
+    #[cfg(test)]
+    tests::SHOWN.set(format!("{dialog:?}"));
     if cfg!(test) {
         return None;
     }
-    let picked = dialog.await.save_file().await;
+    let picked = dialog.save_file().await;
     picked.map(|h| h.path().to_path_buf())
 }
 
@@ -232,7 +235,19 @@ mod tests {
     use super::*;
     use crate::test_support::*;
     use crate::{CloseChoice, OverwriteChoice, QuitChoice};
+    use std::cell::RefCell;
     use std::collections::{HashMap, HashSet};
+
+    thread_local! {
+        /// What rfd says about the last save dialog.
+        pub(super) static SHOWN: RefCell<String> = const { RefCell::new(String::new()) };
+    }
+
+    /// What it says about the dialog that `Save As` shows for document `id`.
+    fn save_as(shell: &mut Shell, id: TabId) -> String {
+        update_and_finish(shell, Message::SaveTabAs(id));
+        SHOWN.take()
+    }
 
     /// What rfd says about a dialog that has only this folder and this name.
     fn starts_in(folder: Option<&Path>, name: Option<&str>) -> String {
@@ -266,44 +281,52 @@ mod tests {
         });
         assert_eq!(shell.core.active_doc().id, second.0);
         for (id, expected) in [second, first] {
-            assert_eq!(shown(shell.save_dialog(id)), expected);
+            assert_eq!(save_as(&mut shell, id), expected);
         }
         // An `Untitled` tab has neither, also while a file is open beside it.
         let _ = shell.update(Message::Core(core::Message::NewTab));
         let untitled = shell.core.active_doc().id;
-        assert_eq!(shown(shell.save_dialog(untitled)), starts_in(None, None));
+        assert_eq!(save_as(&mut shell, untitled), starts_in(None, None));
     }
 
     #[test]
-    fn the_save_dialog_has_no_name_if_save_would_ask_before_it_overwrites_the_file() {
+    fn the_save_dialog_does_not_name_a_file_that_the_user_may_want_to_keep() {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = |name| dir.path().join(name).to_str().expect("UTF-8").to_owned();
         let only_folder = starts_in(Some(dir.path()), None);
         let (mut shell, _) = Shell::new();
         let changed = open_edited_and_changed(&mut shell, &path("changed.txt"));
-        assert_eq!(shown(shell.save_dialog(changed)), only_folder);
+        assert_eq!(save_as(&mut shell, changed), only_folder);
         let _ = shell.update(keep(&shell));
-        assert_eq!(shown(shell.save_dialog(changed)), only_folder, "Keep mine");
+        assert_eq!(save_as(&mut shell, changed), only_folder, "Keep mine");
         let unreadable = open_unreadable(&mut shell, &path("unreadable.txt"));
-        assert_eq!(shown(shell.save_dialog(unreadable)), only_folder);
+        assert_eq!(save_as(&mut shell, unreadable), only_folder);
         // Once it is saved, there is nothing to ask any more.
         saved(&mut shell, changed, &path("changed.txt"), changed_meta());
         let with_name = starts_in(Some(dir.path()), Some("changed.txt"));
-        assert_eq!(shown(shell.save_dialog(changed)), with_name);
+        assert_eq!(save_as(&mut shell, changed), with_name);
     }
 
     #[test]
-    fn the_save_dialog_has_only_the_name_if_the_folder_is_gone() {
+    fn the_save_dialog_names_a_file_that_is_gone_but_not_its_folder_if_that_is_gone_too() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("gone").join("a.txt");
+        let folder = dir.path().join("folder");
+        std::fs::create_dir(&folder).expect("a folder");
+        let path = folder.join("a.txt");
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, path.to_str().expect("a UTF-8 path"), "text");
-        assert_eq!(shown(shell.save_dialog(id)), starts_in(None, Some("a.txt")));
+        let with_folder = starts_in(Some(&folder), Some("a.txt"));
+        assert_eq!(save_as(&mut shell, id), with_folder);
+        update_and_finish(&mut shell, watched(&path));
+        assert!(shell.announces_disk_change(), "the file is gone");
+        assert_eq!(save_as(&mut shell, id), with_folder);
+        std::fs::remove_dir(&folder).expect("an empty folder");
+        assert_eq!(save_as(&mut shell, id), starts_in(None, Some("a.txt")));
     }
 
     #[cfg(unix)]
     #[test]
-    fn the_save_dialog_has_only_the_name_if_the_folder_may_not_be_opened() {
+    fn the_save_dialog_does_not_start_in_a_folder_that_may_not_be_opened() {
         // zenity starts in the folder, so without the right to do that there is no dialog.
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().expect("tempdir");
@@ -317,10 +340,14 @@ mod tests {
         };
         allow(0o600);
         let is_root = path.exists();
-        let dialog = shown(shell.save_dialog(id));
+        let before = save_as(&mut shell, id);
+        update_and_finish(&mut shell, watched(&path));
+        let after = save_as(&mut shell, id);
         allow(0o700); // or the folder could not be removed
         let folder = is_root.then_some(dir.path());
-        assert_eq!(dialog, starts_in(folder, Some("a.txt")));
+        assert_eq!(before, starts_in(folder, Some("a.txt")));
+        // The file can still be there, and `Save` would ask before it overwrites that.
+        assert_eq!(after, starts_in(folder, is_root.then_some("a.txt")));
     }
 
     #[test]
@@ -343,10 +370,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(file_read(path, read_as("text")));
         let id = shell.core.active_doc().id;
-        assert_eq!(
-            shown(shell.save_dialog(id)),
-            starts_in(Some(dir.path()), None)
-        );
+        assert_eq!(save_as(&mut shell, id), starts_in(Some(dir.path()), None));
     }
 
     #[cfg(unix)]

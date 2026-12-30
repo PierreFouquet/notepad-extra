@@ -30,12 +30,14 @@ How files are opened and saved. The app changes nothing in them that the user di
 - An `Untitled` tab has no file, so `Save` shows the system's file picker first.
 - `Save As`, or Ctrl+Shift+S, always shows the file picker. Afterwards the tab belongs to the new
   file: its name, and the language that goes with its name and folder.
-- The file picker of `Save As` starts in the folder of the file, with the name of the file filled in. If
-  the folder is gone or may not be opened, or its drive does not answer within a second, only the name is
-  filled in. A folder or a name that is not valid UTF-8 is left out. For an `Untitled` tab the system
-  chooses the folder, and the name is empty.
-- If `Save` would ask before it overwrites the file, `Save As` fills in only the folder. Whoever is asked,
-  and chooses `Save As…`, wants to keep that file, so Enter must not pick it (ADR-0293).
+- The file picker of `Save As` starts in the folder of the file, with the name of the file filled in. The
+  folder is left out if it is gone, if it may not be opened, or if its drive does not answer within a
+  second. A folder or a name that is not valid UTF-8 is left out too. For an `Untitled` tab the system
+  chooses the folder and the name.
+- If `Save` would ask before it overwrites the file, `Save As` leaves the name out. Whoever is asked, and
+  chooses `Save As…`, wants to keep that file, so Enter must not pick it (ADR-0293). A file that is missing
+  cannot be overwritten, so its name is filled in. If the app has not heard of a change, as can happen on a
+  network drive, the name is filled in too, and only the system asks before it replaces the file.
 - A language that was chosen by hand stays (ADR-0065).
 - Closing the file picker without a choice changes nothing, and the tab stays unsaved.
 - Folders in the chosen path that do not exist are created.
@@ -217,10 +219,11 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Saving: `app::saving::tests::save_without_path_asks_for_one_then_writes`,
   `app::saving::tests::save_as_asks_for_a_path_for_the_named_tab_even_when_titled`,
   `saving::tests::the_save_dialog_starts_at_the_file_of_the_tab_it_is_for`,
-  `saving::tests::the_save_dialog_has_no_name_if_save_would_ask_before_it_overwrites_the_file`,
-  `app::saving::tests::the_target_of_a_save_is_the_file_it_writes_and_says_if_it_asks_first`,
-  `saving::tests::the_save_dialog_has_only_the_name_if_the_folder_is_gone`,
-  `saving::tests::the_save_dialog_has_only_the_name_if_the_folder_may_not_be_opened`,
+  `saving::tests::the_save_dialog_does_not_name_a_file_that_the_user_may_want_to_keep`,
+  `app::saving::tests::the_target_of_a_save_is_the_file_it_writes_and_says_if_the_user_may_want_to_keep_it`,
+  `app::saving::tests::a_file_that_is_missing_is_not_there_to_be_kept`,
+  `saving::tests::the_save_dialog_names_a_file_that_is_gone_but_not_its_folder_if_that_is_gone_too`,
+  `saving::tests::the_save_dialog_does_not_start_in_a_folder_that_may_not_be_opened`,
   `saving::tests::a_name_that_is_not_unicode_stays_out_of_the_save_dialog` and
   `saving::tests::a_folder_that_is_not_unicode_stays_out_of_the_save_dialog` (all three not on Windows),
   `saving::tests::a_drive_that_does_not_answer_does_not_hold_up_the_save_dialog`,

@@ -239,7 +239,7 @@ impl Keyboard<'_> {
                 &silent
             }
             // The text and the fields take only the first letter of a key, but all letters
-            // of a word from an input method (#368).
+            // of a word from an input method (#368, ADR-0227).
             Event::Keyboard(keyboard::Event::KeyPressed {
                 text: Some(typed), ..
             }) if letters(typed).nth(1).is_some() => {
@@ -1606,9 +1606,9 @@ pub(crate) mod tests {
         assert_eq!(app.text(), typed);
     }
 
-    /// Keys that type two characters: one on an Arabic keyboard, and a letter with an accent of
-    /// its own.
-    const TWO_LETTERS: [&str; 2] = ["\u{644}\u{627}", "q\u{303}"];
+    /// Keys that type two or more characters: one on an Arabic keyboard, a letter with an accent
+    /// of its own, and one on a Breton keyboard.
+    const TWO_LETTERS: [&str; 3] = ["\u{644}\u{627}", "q\u{303}", "c\u{2019}h"];
 
     /// #368
     #[test]
@@ -1671,12 +1671,18 @@ pub(crate) mod tests {
         app.presses(Named::Escape);
         assert_eq!(app.shell.core.find.query, "");
         assert_eq!(app.text(), "a");
-        // On Windows, a key after an accent that waits for its letter types the accent too.
-        app.clicks_at(IN_THE_TEXT);
-        app.event(simulator::press_key(Named::Enter, Some("\u{b4}\r".into())));
-        assert_eq!(app.text(), "a\n", "Enter does what it did");
+    }
+
+    /// #368
+    #[test]
+    fn a_control_character_is_not_one_of_the_letters_of_a_key() {
+        let mut app = App::start();
         app.event(character("\u{b4}x\r"));
-        assert_eq!(app.text(), "a\n\u{b4}x", "a control character is not typed");
+        assert_eq!(app.text(), "\u{b4}x");
+        // On Windows, Enter comes with an accent that still waits for its letter. One letter and
+        // a control character are no word, so it stays Enter.
+        app.event(simulator::press_key(Named::Enter, Some("\u{b4}\r".into())));
+        assert_eq!(app.text(), "\u{b4}x\n");
     }
 
     /// #223

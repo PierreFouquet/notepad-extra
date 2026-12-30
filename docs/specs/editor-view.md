@@ -295,7 +295,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `keyboard::tests::what_comes_and_goes_around_the_text_does_not_reset_the_editor`.
 - A key that types two letters: `keyboard::tests::a_key_that_types_two_letters_types_both`,
   `keyboard::tests::a_key_that_types_two_letters_types_both_in_a_field_of_the_find_bar`,
-  `keyboard::tests::a_key_that_types_two_letters_types_nothing_where_a_letter_does_not`.
+  `keyboard::tests::a_key_that_types_two_letters_types_nothing_where_a_letter_does_not`,
+  `keyboard::tests::a_control_character_is_not_one_of_the_letters_of_a_key`.
 - Typing behind something that is open:
   `keyboard::tests::typing_does_not_reach_the_text_while_a_dropdown_is_open`,
   `keyboard::tests::typing_does_not_reach_the_text_while_a_menu_is_open`.

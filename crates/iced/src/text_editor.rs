@@ -3577,8 +3577,9 @@ mod tests {
         assert_eq!(lines(&first), lines(&second));
     }
 
-    /// In a line that is all brackets, each frame goes through the glyphs once. Looking for
-    /// each bracket from the start of the line takes minutes here.
+    /// In a line that is all brackets, each frame goes through the glyphs once, in about 20 ms
+    /// here in a debug build. Looking for each bracket from the start of the line takes about ten
+    /// seconds.
     #[test]
     fn many_brackets_in_one_line_are_found_in_one_go() {
         let count = 50_000;
@@ -3593,7 +3594,7 @@ mod tests {
         let all = editor.lone_brackets(brackets, f32::MIN..f32::MAX);
         assert_eq!(all.count(), count);
         let elapsed = started.elapsed();
-        assert!(elapsed < Duration::from_secs(5), "it took {elapsed:?}");
+        assert!(elapsed < Duration::from_secs(1), "it took {elapsed:?}");
         let visible = editor.lone_brackets(brackets, 0.0..400.0).count();
         assert!((10..400).contains(&visible), "{visible} are on screen");
     }

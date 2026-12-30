@@ -195,7 +195,7 @@ impl Buffers {
     }
 }
 
-/// What [`crate::Shell::view`] shows that takes a look at the text or at the caret. It is
+/// What [`crate::Shell::view`] shows that depends on the text or the caret. It is
 /// worked out **once after a message**, and `view` only reads it (#126, ADR-0162).
 ///
 /// `view` runs after every batch of messages, even when only the pointer moved over the
@@ -599,5 +599,20 @@ pub(crate) mod tests {
         );
         splice_buffer(&mut content, start, removed_end, inserted);
         assert_eq!(content.text(), "a\rb");
+    }
+
+    /// To list where the editor's lines start, all of them are gone through, and that after each
+    /// message. So it is done only for text with a `\r` and a bracket to mark (ADR-0027).
+    #[test]
+    fn the_editors_lines_are_listed_only_for_brackets_in_text_with_a_cr() {
+        for (text, listed) in [("a\n(", None), ("a\r()", None), ("a\r(", Some(vec![0, 2]))] {
+            let mut state = core::State::default();
+            let _ = core::update(&mut state, core::Message::SetLanguage(Some("Rust".into())));
+            let _ = core::update(&mut state, core::Message::Edited(text.into()));
+            let mut buffers = Buffers::default();
+            buffers.sync(&state.docs);
+            let readouts = buffers.readouts(state.active_doc());
+            assert_eq!(readouts.line_starts, listed, "{text:?}");
+        }
     }
 }

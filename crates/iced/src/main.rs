@@ -1286,8 +1286,8 @@ impl Shell {
             } else {
                 Wrapping::None
             })
-            // Line numbers follow the setting (#41). The current line and the brackets have
-            // none.
+            // Line numbers follow the setting (#41). There is none for the current line and the
+            // brackets.
             .line_numbers(self.core.preferences().show_line_numbers)
             .active_line(true)
             .bracket_match(self.active_bracket())
@@ -3023,8 +3023,7 @@ mod tests {
             let quads = renderer.layers().iter().flat_map(|layer| &layer.quads);
             let coloured = quads.filter(|(_, fill)| *fill == iced::Background::Color(colour));
             let bounds = coloured.map(|(quad, _)| quad.bounds);
-            // A button or a line of text can have the colour too, but only the line under a
-            // bracket is 2 px high.
+            // A button can have the colour too, but only the line under a bracket is 2 px high.
             let bounds = bounds.filter(|b| colour == box_colour || b.height == 2.0);
             let mut places: Vec<_> = bounds.map(|b| (b.x, (b.y + b.height).round())).collect();
             places.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
@@ -3077,6 +3076,20 @@ mod tests {
         assert!(two[0].1 < two[1].1);
         let _ = shell.update(Message::TabSelected(0));
         assert_eq!(marked_brackets(&shell), one);
+    }
+
+    /// A bracket further down in a file is marked while the caret is still at the top, out of
+    /// sight.
+    #[test]
+    fn a_bracket_is_marked_while_the_caret_is_out_of_sight() {
+        let (mut shell, _) = Shell::new();
+        let text = format!("{}(\n{}", "x\n".repeat(30), "x\n".repeat(60));
+        open_file(&mut shell, "/tmp/one.rs", &text);
+        // The text is laid out when it is drawn.
+        let _ = marked_brackets(&shell);
+        let _ = shell.update(Message::Edit(text_editor::Action::Scroll { lines: 25 }));
+        assert_eq!(shell.active_editor().cursor().position.line, 0);
+        assert_eq!(marked_brackets(&shell).len(), 1);
     }
 
     /// In Plain Text, neither a bracket without a partner nor a pair is marked (ADR-0289). As

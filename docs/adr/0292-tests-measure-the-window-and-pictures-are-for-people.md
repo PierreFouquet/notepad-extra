@@ -37,8 +37,9 @@ eyes of a reviewer. No test compares them, as ADR-0108 says, and they are not co
 - A new state of the window has to be added to the list of states, or nobody measures it.
 - A test cannot say whether something looks good. Reviewers still open the app.
 - A fix of an old breach has to take it off the list in the test.
-- A text that may break into rows, such as a question, an error or a very long file name, only has to stay
-  inside the window. That a name takes nine rows in the list of further tabs is something a person sees.
+- A text that may break into rows, such as a question, an error or a very long file name, has to stay
+  inside the window with all its rows. That a name takes nine rows in the list of further tabs is
+  something a person sees.
 - Dropdowns are not measured, because the Simulator does not say where they are. Neither is the space
   between two parts. `docs/testing.md` has an example that no test notices.
 - The pictures come from the Simulator. The frame of the window and the fonts of the computer are not in

@@ -41,7 +41,7 @@ Two checks run every week. Each has a workflow for that which does not run on PR
 
 - The text sizes, gaps and paddings in the code are the ones in [`design/app.md`](design/app.md).
 - No label is cut off, and rows and edges line up. This is checked in many states of the window, such as
-  an open menu or a question, in three widths, and with a short and a very long file name.
+  an open menu or a question, in four widths, and with a short and a very long file name.
 
 What these tests find today is listed in them with its issue. When you fix it, the test fails and names
 what to take off the list. If you add a state, such as another question, add it to `states()` there.
@@ -52,16 +52,17 @@ They do not notice everything:
   bar is too narrow, so `1 lines` touches the pill behind it and `Reopen as…` is cut off (#244). No test
   says so.
 - A padding that is missing, or a gap that is on the list but wrong in this place, is not noticed.
+- Where a menu floats in the window is not measured.
 
 A test cannot say whether something looks good. For that, this writes a picture of each state, in both
-themes and the three widths, into a folder. It takes about a minute:
+themes and the four widths, into a folder. It takes about a minute:
 
 ```sh
-WRITE_PICTURES=/tmp/pictures cargo test -p notepad-iced look::pictures
+WRITE_PICTURES=/tmp/pictures cargo test -p notepad-iced look::a_picture
 ```
 
-Give the full path of an empty folder. If there are pictures in it, the test compares with them and stops
-at the first one that differs. A path that does not begin with `/` would start in `crates/iced`.
+Give the full path of an empty folder. If there are pictures in it, the test compares with them and fails
+if one differs. A path that does not begin with `/` would start in `crates/iced`.
 
 ## Property tests
 

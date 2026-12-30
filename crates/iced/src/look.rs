@@ -4,7 +4,7 @@
 //!
 //! A new state of the window goes into [`states`], or nobody measures it.
 
-use super::test_support::ui::{after_the_pause, checked, send};
+use super::test_support::ui::{checked, send};
 use super::test_support::{
     changed_meta, close_tab, code_of, file_read, open_file, paste, read_as, sources,
 };
@@ -59,12 +59,15 @@ type Value = (String, String);
 
 /// The words between `before` and the next `after`.
 fn between<'a>(text: &'a str, before: &str, after: &str) -> &'a str {
-    let (_, rest) = text
-        .split_once(before)
-        .unwrap_or_else(|| panic!("no {before:?}"));
-    rest.split_once(after)
-        .unwrap_or_else(|| panic!("no {after:?}"))
-        .0
+    let rest = text.split_once(before).map(|(_, rest)| rest);
+    let words = rest.and_then(|rest| rest.split_once(after));
+    let Some((words, _)) = words else {
+        panic!(
+            "look.rs reads what is between {before:?} and {after:?}, and that is not there any more. If \
+             docs/design/app.md or the code has new words, change them in look.rs too"
+        )
+    };
+    words
 }
 
 fn padding_value(file: &str, above: &str, left: &str) -> Value {
@@ -189,8 +192,8 @@ fn in_the_code(sources: &[(String, String)]) -> BTreeMap<Value, String> {
             let pair = argument.trim_matches(['[', ']']).split_once(',');
             add(if let Some((above, left)) = pair {
                 padding_value(file, &read(above.trim()), &read(left.trim()))
-            } else if argument.starts_with("iced::padding::top(") {
-                padding_value(file, &read(between(argument, "top(", ")")), "0")
+            } else if let Some(above) = argument.strip_prefix("iced::padding::top(") {
+                padding_value(file, &read(above.trim_end_matches(')')), "0")
             } else {
                 padding_value(file, &read(argument), &read(argument))
             });
@@ -210,7 +213,9 @@ fn the_sizes_and_gaps_in_the_code_are_the_ones_on_the_design_list() {
         new.is_empty(),
         "docs/design/app.md does not have these for their file: {new:#?}\n\
          Use a value that it has. If iced has the same one anyway, leave it out. A new value has to be \
-         accepted by the maintainer. Then add it to the list, and a new part to SET_IN too."
+         accepted by the maintainer. Then add it to the list, and a new part to SET_IN too. `iced` stands \
+         for what iced sets where our code sets nothing. If nothing uses that any more, take it out of \
+         in_the_code()."
     );
     let gone = listed
         .iter()
@@ -296,7 +301,7 @@ const GAP_ABOVE: f32 = 3.0;";
 // ---- The window in its states ----
 
 /// The widths of the window that are measured.
-const WIDTHS: [f32; 3] = [1024.0, 800.0, 600.0];
+const WIDTHS: [f32; 4] = [1920.0, 1024.0, 800.0, 600.0];
 
 const HEIGHT: f32 = 768.0;
 
@@ -347,7 +352,7 @@ fn states() -> Vec<(String, Shell)> {
             (shell, id)
         };
         // The file has changed on disk or, without a fingerprint, it is gone.
-        let look = |(mut shell, _): (Shell, TabId), meta| {
+        let after_a_check = |(mut shell, _): (Shell, TabId), meta| {
             let _ = shell.update(checked(&shell, meta));
             shell
         };
@@ -365,12 +370,15 @@ fn states() -> Vec<(String, Shell)> {
         let ten = ten.chain([Message::ToggleTabsMenu]).collect();
         for (state, shell) in [
             ("open file", open(vec![]).0),
-            ("changed file", look(open(vec![]), Some(changed_meta()))),
+            (
+                "changed file",
+                after_a_check(open(vec![]), Some(changed_meta())),
+            ),
             (
                 "changed and edited file",
-                look(open(vec![typed()]), Some(changed_meta())),
+                after_a_check(open(vec![typed()]), Some(changed_meta())),
             ),
-            ("deleted file", look(open(vec![]), None)),
+            ("deleted file", after_a_check(open(vec![]), None)),
             ("closing", closing),
             ("overwriting", overwriting),
             ("large file", after(vec![large])),
@@ -426,13 +434,13 @@ fn simulator<'a>(shown: impl Into<Element<'a, Message>>, width: f32) -> Simulato
 }
 
 /// The things in the window in one state and width.
-struct Look {
+struct Measured {
     state: String,
     width: f32,
     things: Vec<Thing>,
 }
 
-impl Look {
+impl Measured {
     fn place(&self) -> String {
         format!("{}, {} px", self.state, self.width)
     }
@@ -440,20 +448,20 @@ impl Look {
 
 /// Each state in each width. The tests share them, because it takes long to lay out a window: the
 /// two dropdowns for fonts measure the name of every font on the computer.
-static LOOKS: LazyLock<Vec<Look>> = LazyLock::new(|| {
-    let mut looks = Vec::new();
+static WINDOWS: LazyLock<Vec<Measured>> = LazyLock::new(|| {
+    let mut windows = Vec::new();
     for (state, mut shell) in states() {
         for width in WIDTHS {
             // The message about a new width would close an open menu.
             shell.window_width = width;
-            looks.push(Look {
+            windows.push(Measured {
                 state: state.clone(),
                 width,
                 things: things(&mut simulator(shell.view(), width)),
             });
         }
     }
-    looks
+    windows
 });
 
 /// Each of `found` once, with the first place that has it and how many more do.
@@ -470,6 +478,9 @@ fn once<T: Ord + Debug>(found: impl IntoIterator<Item = (T, String)>) -> Vec<Str
 }
 
 // ---- Labels that are cut off ----
+
+/// All of [`WIDTHS`] but the widest.
+const NARROW: [f32; 3] = [1024.0, 800.0, 600.0];
 
 /// The labels that are cut off today, with the state and the widths of the window. All of them are
 /// #244.
@@ -496,7 +507,7 @@ const CUT_OFF: &[(&str, &[&str], &[f32])] = &[
     ("deleted file", &["Save As…", "Keep in editor"], &[600.0]),
     // With a very long name of the file, no answer has room, and at 800 px the tab has none for
     // its ×.
-    ("changed file, long name", &["Reload", "Keep mine"], &WIDTHS),
+    ("changed file, long name", &["Reload", "Keep mine"], &NARROW),
     (
         "changed and edited file, long name",
         &["Reload", "Keep mine", "Save As…"],
@@ -507,12 +518,9 @@ const CUT_OFF: &[(&str, &[&str], &[f32])] = &[
         &["Save As…", "Keep in editor"],
         &WIDTHS,
     ),
-    (
-        "closing, long name",
-        &["Save", "Don’t Save", "Cancel"],
-        &WIDTHS,
-    ),
-    ("ten files, long name", &["▾ 9 more"], &WIDTHS),
+    ("closing, long name", &["Save", "Don’t Save"], &NARROW),
+    ("closing, long name", &["Cancel"], &WIDTHS),
+    ("ten files, long name", &["▾ 9 more"], &NARROW),
     ("ten files, long name", &["×"], &[1024.0, 600.0]),
     ("open file, long name", &["×"], &[800.0]),
     ("changed file, long name", &["×"], &[800.0]),
@@ -522,18 +530,18 @@ const CUT_OFF: &[(&str, &[&str], &[f32])] = &[
     ("overwriting, long name", &["×"], &[800.0]),
 ];
 
-/// The sizes that `label` has on its own, one for each text size on the design list.
-fn needs(label: &str) -> Vec<Size> {
+/// The sizes that `label` has on its own in a window of `width`, one for each text size on the design
+/// list.
+fn needs(label: &str, width: f32) -> Vec<Size> {
     let chrome = Chrome::new(fonts::resolve(fonts::BUNDLED_FAMILY), theme::LIGHT);
     let sizes = listed(LIST).into_iter();
     let sizes = sizes.filter_map(|(_, value)| value.strip_prefix("text ")?.parse::<f32>().ok());
     let texts = sizes.map(|size| chrome.text(label.to_owned()).size(size).into());
-    let texts = things(&mut simulator(iced::widget::column(texts), 20_000.0));
+    let texts = things(&mut simulator(iced::widget::column(texts), width));
     texts.iter().map(|text| text.words.size()).collect()
 }
 
-/// Whether `label` may break into several rows, as a sentence and a very long name may. Then it only
-/// has to stay inside the window.
+/// Whether `label` may break into several rows, as a sentence and a very long name may.
 fn may_break(label: &str) -> bool {
     label.contains("a long name") || label.ends_with(['.', '?'])
 }
@@ -542,24 +550,24 @@ fn may_break(label: &str) -> bool {
 fn every_label_has_the_room_it_needs() {
     let mut cut_off = Vec::new();
     let mut known_sizes = HashMap::new();
-    for look in LOOKS.iter() {
-        for thing in look.things.iter().filter(|thing| !thing.says.is_empty()) {
+    for window in WINDOWS.iter() {
+        for thing in window.things.iter().filter(|thing| !thing.says.is_empty()) {
             let has = thing.words.size();
-            let inside = look.width - thing.words.x;
-            let fits = if may_break(&thing.says) {
-                has.width < inside + 0.5
+            let inside = window.width - thing.words.x;
+            let room = if may_break(&thing.says) {
+                has.width.ceil()
             } else {
-                let sizes = known_sizes
-                    .entry(&*thing.says)
-                    .or_insert_with_key(|says| needs(says));
-                // The height tells which text size it has, and that it is one whole row.
-                sizes.iter().any(|needs| {
-                    has.width.min(inside) > needs.width - 0.5
-                        && (has.height - needs.height).abs() < 0.5
-                })
+                20_000.0
             };
+            let sizes = known_sizes
+                .entry((&*thing.says, room as u32))
+                .or_insert_with(|| needs(&thing.says, room));
+            // The height tells which text size it has, and that no row is missing or too many.
+            let fits = sizes.iter().any(|needs| {
+                has.width.min(inside) > needs.width - 0.5 && (has.height - needs.height).abs() < 0.5
+            });
             if !fits {
-                cut_off.push((&*thing.says, look.place()));
+                cut_off.push((&*thing.says, window.place()));
             }
         }
     }
@@ -592,8 +600,8 @@ fn every_label_has_the_room_it_needs() {
 fn what_is_in_one_row_has_the_same_middle() {
     let mut off = Vec::new();
     let mut further_tabs_are_off = false;
-    for look in LOOKS.iter() {
-        let on_screen = look.things.iter().filter(|thing| thing.on_screen);
+    for window in WINDOWS.iter() {
+        let on_screen = window.things.iter().filter(|thing| thing.on_screen);
         let on_screen: Vec<_> = on_screen.collect();
         for (i, a) in on_screen.iter().enumerate() {
             for b in &on_screen[i + 1..] {
@@ -608,7 +616,7 @@ fn what_is_in_one_row_has_the_same_middle() {
                     continue;
                 }
                 if !b.says.starts_with('▾') {
-                    off.push(((&*a.says, &*b.says), look.place()));
+                    off.push(((&*a.says, &*b.says), window.place()));
                 } else if apart > 1.5 {
                     // A tab has a line of 2 px on top, so its name is always 1 px lower.
                     further_tabs_are_off = true;
@@ -627,11 +635,13 @@ fn what_is_in_one_row_has_the_same_middle() {
 
 #[test]
 fn what_is_below_each_other_begins_at_the_same_edge() {
+    const MENU: &str = "a menu, or what else can scroll";
+    const CLOSE_IN_MENU: &str = "the × of a menu";
     let mut columns = BTreeSet::new();
-    for look in LOOKS.iter() {
+    for window in WINDOWS.iter() {
         // `edge` is where a thing begins, if it is in the column.
         let mut lined_up = |column: &'static str, edge: &dyn Fn(&Thing) -> Option<f32>| {
-            let things = look.things.iter();
+            let things = window.things.iter();
             let edges = things.filter_map(|thing| Some((&*thing.says, edge(thing)?)));
             let edges: Vec<_> = edges.collect();
             let same = edges
@@ -640,17 +650,17 @@ fn what_is_below_each_other_begins_at_the_same_edge() {
             assert!(
                 same,
                 "{}: these do not begin at the same edge in {column}: {edges:#?}",
-                look.place()
+                window.place()
             );
             if edges.len() > 1 {
-                columns.insert((&*look.state, column));
+                columns.insert((&*window.state, column));
             }
         };
         let begins = |thing: &Thing| thing.words.x;
-        lined_up("the menu", &|thing| {
+        lined_up(MENU, &|thing| {
             (thing.in_menu && thing.says != "×").then(|| begins(thing))
         });
-        lined_up("the × of the menu", &|thing| {
+        lined_up(CLOSE_IN_MENU, &|thing| {
             (thing.in_menu && thing.says == "×").then(|| begins(thing))
         });
         lined_up("About", &|thing| match &*thing.says {
@@ -664,9 +674,9 @@ fn what_is_below_each_other_begins_at_the_same_edge() {
     }
     let expected = BTreeSet::from([
         ("About", "About"),
-        ("right-click menu", "the menu"),
-        ("ten files", "the menu"),
-        ("ten files", "the × of the menu"),
+        ("right-click menu", MENU),
+        ("ten files", MENU),
+        ("ten files", CLOSE_IN_MENU),
     ]);
     let missing: Vec<_> = expected.difference(&columns).collect();
     assert!(missing.is_empty(), "these were not measured: {missing:?}");
@@ -679,14 +689,14 @@ fn picture(shell: &mut Shell, width: f32, dark: bool) -> Snapshot {
         let _ = shell.update(Message::Core(core::Message::ToggleTheme));
     }
     shell.window_width = width;
-    let mut ui = after_the_pause(simulator(shell.view(), width));
-    ui.snapshot(&shell.theme()).expect("a picture")
+    let picture = simulator(shell.view(), width).snapshot(&shell.theme());
+    picture.expect("a picture")
 }
 
 /// Writes a picture of each state into the folder `WRITE_PICTURES` names, in both themes and in each
-/// of [`WIDTHS`]. Without it, it only checks that a picture shows the window.
+/// of [`WIDTHS`]. Without it, it only checks that another state and the other theme give another picture.
 #[test]
-fn pictures_show_the_state_and_the_theme() {
+fn a_picture_can_be_made_and_is_not_empty() {
     let mut states = states();
     let folder = tempfile::tempdir().expect("a folder");
     let file = folder.path().join("new-tab.png");
@@ -700,7 +710,10 @@ fn pictures_show_the_state_and_the_theme() {
         let (state, shell) = &mut states[state];
         let picture = picture(shell, 600.0, dark);
         let is_the_same = picture.matches_image(&file).expect("a file");
-        assert_eq!(is_the_same, same, "{state}, dark: {dark}");
+        assert_eq!(
+            is_the_same, same,
+            "whether the picture of {state}, dark: {dark}, is the one of a new tab, dark: false"
+        );
     }
 
     let Some(folder) = std::env::var_os("WRITE_PICTURES") else {
@@ -714,8 +727,7 @@ fn pictures_show_the_state_and_the_theme() {
                 let written = picture(shell, width, dark).matches_image(&file);
                 assert!(
                     written.expect("a file"),
-                    "{} is there already and shows something else. Use an empty folder",
-                    file.display()
+                    "a picture of {state} is there already and shows something else. Use an empty folder"
                 );
             }
         }

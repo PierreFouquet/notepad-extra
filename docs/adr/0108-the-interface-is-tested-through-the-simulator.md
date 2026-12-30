@@ -22,8 +22,8 @@ app does. No test compares pictures.
 
 - The tests run on Linux, macOS and Windows in CI, and fail when a widget is missing or wired to the
   wrong thing.
-- They do not notice a wrong colour. A person has to look at that. Cut-off labels and spacing are
-  measured since ADR-0292.
+- They do not notice a wrong colour. A person has to look at that. Cut-off labels, and
+  the sizes of gaps in the code, are checked since ADR-0292.
 - The Simulator takes the first widget that contains the text, so a test about one of several needs
   a more exact way to name it.
 - `iced_test` is used for tests only and is not in the shipped program. It brings no GPU renderer

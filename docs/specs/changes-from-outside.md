@@ -52,7 +52,7 @@ decision to the user.
 - A changed file, with nothing unsaved in the tab: `“name” changed on disk.` with `Reload` and
   `Keep mine`.
 - A changed file, with unsaved edits in the tab:
-  `“name” changed on disk, and you have unsaved edits.` with `Reload`, `Keep mine` and `Save As…`.
+  `“name” changed on disk, and you have unsaved edits.` with `Keep mine`, `Reload` and `Save As…`.
 - A file that is deleted, renamed or no longer readable:
   `“name” was deleted or moved on disk. Your text is kept here.` with `Save As…` and
   `Keep in editor`.
@@ -111,8 +111,14 @@ decision to the user.
 ### Saving over a change
 
 - `Save`, while a change is announced or after `Keep mine`, asks first:
-  `“name” changed on disk since you opened it. Overwrite it?` with `Overwrite`, `Save As…` and
-  `Cancel`. `Save` in the question about closing a tab and `Save all` when quitting ask the same.
+  `“name” changed on disk. Overwrite it?` with `Save As…`, `Overwrite` and `Cancel`. `Save` in the
+  question about closing a tab and `Save all` when quitting ask the same.
+- While another tab is still saving to the file, the question says `Another tab is saving “name”. Overwrite
+  it?`, because nothing has changed on the disk yet. Once that save has ended, it says that the file changed.
+  That goes for a save that failed too, because it can leave the file cut off.
+- If the tab already knows that the file has changed, or that parts of it could not be read, the question says
+  that and not that another tab is saving. The other save can fail, and then `Overwrite` writes over what is in
+  the file now.
 - Right before it writes, the app looks at the time and the size of the file once more (ADR-0271). If
   another program has changed, moved or deleted it, and the user was not asked about that yet, nothing is
   written, and the app asks the same question. So it does not matter whether the change was announced. A
@@ -195,8 +201,8 @@ decision to the user.
   deleted it also says that it changed. It also stays when the file gets its old content back. If
   parts of the file could not be read, the app asks about overwriting it even after `Keep in
   editor`.
-- #627: the question says `changed on disk since you opened it` also about a file that was never opened,
-  such as one that another tab is just saving to.
+- #684: if the save of another tab to the file fails, the question can say that the file changed, although
+  nothing was written.
 - #319: an Arabic or Hebrew file name turns the whole question around.
 - #314: if two open files have the same name, the question about overwriting does not say which one
   it is about.
@@ -325,13 +331,15 @@ decision to the user.
   `outside_changes::ui_tests::deleted_file_bar_keep_in_editor_button_dismisses_it`,
   `outside_changes::ui_tests::disk_changed_bar_reload_button_loads_the_file_again`,
   `outside_changes::ui_tests::disk_changed_bar_buttons_answer_for_the_file_that_the_bar_names`,
+  `outside_changes::ui_tests::the_recommended_answer_is_the_first_in_the_disk_changed_bar`,
   `outside_changes::tests::reload_is_for_the_file_that_the_bar_names`,
   `outside_changes::tests::keep_mine_is_for_the_file_that_the_bar_names`,
   `outside_changes::tests::keep_mine_is_for_what_the_bar_said`,
   `outside_changes::tests::save_as_in_the_bar_is_for_the_file_that_the_bar_names`,
   `app::outside_changes::tests::answers_to_a_disk_prompt_for_a_closed_tab_touch_nothing`.
 - Half a second before an answer: most of the tests are in the spec for [unsaved changes](unsaved-changes.md).
-  `pause::tests::a_question_that_said_something_else_in_between_has_a_new_pause`.
+  `pause::tests::a_question_that_said_something_else_in_between_has_a_new_pause`,
+  `pause::tests::a_question_that_says_the_same_as_before_has_no_new_pause`.
 - The encoding after `Reload`: `app::outside_changes::tests::a_reload_recognises_the_encoding_again_if_the_bytes_show_a_different_one`,
   `app::outside_changes::tests::a_reload_does_not_use_an_encoding_that_was_not_saved`,
   `app::outside_changes::tests::a_reload_keeps_the_encoding_if_the_bytes_show_no_other`,
@@ -353,6 +361,7 @@ decision to the user.
   `questions::ui_tests::overwrite_bar_cancel_button_abandons_the_write`,
   `questions::ui_tests::overwrite_bar_overwrite_button_writes_the_file`,
   `questions::ui_tests::overwrite_bar_save_as_button_is_about_the_file_it_names`,
+  `questions::ui_tests::save_as_is_the_first_answer_in_the_overwrite_bar`,
   `questions::tests::save_as_in_the_overwrite_question_is_about_the_file_it_names`,
   `questions::tests::save_as_in_the_toolbar_takes_the_place_of_the_question_about_its_tab`,
   `questions::tests::saving_another_changed_file_does_not_cancel_the_first_question`,
@@ -391,7 +400,11 @@ decision to the user.
   `questions::tests::a_finished_save_as_takes_back_the_question_about_the_old_file`,
   `questions::tests::a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question`.
 - Saving over a change when closing or quitting: see [unsaved changes](unsaved-changes.md).
-- The question: `questions::tests::one_question_names_both_reasons_not_to_overwrite_a_file`.
+- The question: `questions::tests::one_question_names_both_reasons_not_to_overwrite_a_file`,
+  `questions::tests::the_bar_speaks_of_the_file_that_overwrite_writes`,
+  `questions::tests::the_overwrite_bar_says_when_another_tab_is_just_saving_the_file`,
+  `questions::tests::another_save_does_not_hide_what_overwrite_would_lose`,
+  `app::saving::tests::another_tab_saves_a_file_until_its_save_has_ended`.
 - Reading a file is no change: `watch::tests::reading_a_file_is_not_a_change`.
 - No test: the wording of most announcements.
 - No test: the look at all open files comes after the new watch has started, and not before. Otherwise a
@@ -446,3 +459,6 @@ decision to the user.
 | #258 | The core itself says when it puts another text into a tab that is open, so the shell no longer has to know which message does that. The app does the same as before | accepted |
 | #616 | What the file watch reports, `Reload` and `Keep mine` are handled in a file of their own in the core, `crates/core/src/app/outside_changes.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code. One is new, because no test noticed if a report was not remembered, or if `Keep in editor` changed a tab whose file was there again | accepted |
 | #616 | What the window does with the reports of the file watch, and the bar about a file that changed or is gone, are in a file of their own, `crates/iced/src/outside_changes.rs`, with their tests (ADR-0280). How the files are watched stays in `crates/iced/src/watch.rs`. The app does the same as before. The tests move with the code. One is new, because no test noticed if the app did not listen to the watch | accepted |
+| #243 | The recommended answer comes first in two more questions, as the design list says. For a changed file with unsaved edits: `Keep mine`, `Reload`, `Save As…`. Before overwriting: `Save As…`, `Overwrite`, `Cancel` | accepted |
+| #627 | The question before overwriting no longer says `since you opened it`, because the user may never have opened that file. It says `“name” changed on disk. Overwrite it?`, or `“name” changed on disk, and parts of it could not be read. Overwrite it?` | accepted |
+| #627 | While another tab is still saving to the file, the question before overwriting says `Another tab is saving “name”. Overwrite it?`, because nothing has changed on the disk yet | accepted |

@@ -32,8 +32,8 @@ that nobody sits in front of a frozen window and wonders why.
   - `“name” has 60000 lines (0.3 MiB).`
   - `“name” is 9.5 MiB.`
   - `“name” has a very long line.`
-  - `“name” uses classic Mac OS (CR) line endings, which are edited as one very long line.` This one
-    is also added to the first two with `and` when both are true.
+  - `“name” uses classic Mac OS (CR) line endings, so typing in it can be slow.` This one is also
+    added to the first two with `and` when both are true.
 - The answers are `Open anyway` and `Cancel`. They are beside the text if there is room, and below it
   if not.
 - When an open file is read again, it says `Loading it again` instead of `Opening it`, and the first
@@ -101,9 +101,6 @@ that nobody sits in front of a frozen window and wonders why.
 - #139: without line wrapping, changing the size of the window is slow: about half a second for each
   step at 200,000 lines.
 - #162: the time and memory that opening needs are being looked into.
-- #391: the question says that a file with classic Mac OS line endings is `edited as one very long
-  line`. The status bar, `Go to line:` and the text operations count its lines like those of any other
-  file.
 
 ## Out of scope
 
@@ -188,3 +185,4 @@ that nobody sits in front of a frozen window and wonders why.
 | #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). So a double click on `Open anyway` or `Load anyway` no longer answers for the next file too | accepted |
 | #305 | The question about a large file that was just opened or loaded again comes before one about something else, which waits until it is answered (ADR-0275) | accepted |
 | #260 | One part of the issue: the limits for a large file, what counts as a line and how the reason is put into words are in a file of their own, `crates/iced/src/large_file.rs`, not in `main.rs`. When the app asks and what it says do not change. The other parts of the issue come later | accepted |
+| #391 | The question about a large file with classic Mac OS line endings says `so typing in it can be slow` instead of `which are edited as one very long line`, because the app shows and counts its lines like those of any other file | accepted |

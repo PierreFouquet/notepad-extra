@@ -20,7 +20,7 @@ Two small text files, open in the app.
 
 1. A dot is next to the name on the tab and in the title of the window.
 2. The dot is gone, because the text is the same as in the file.
-3. A question names the file and says that it has unsaved changes. After cancelling, the tab and the
+3. A question names the file and says that it has unsaved edits. After cancelling, the tab and the
    change are still there.
 4. Both tabs close, and each file has its change when it is opened again.
 5. Both tabs have the dot.

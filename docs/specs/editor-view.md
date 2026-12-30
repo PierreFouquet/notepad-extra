@@ -154,6 +154,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.
 - #312: the right-click menu and the list of tabs stay open while you type, and what you type is lost.
 - #351: on a touch screen, a tap into the text may not put the caret there.
+- #676: on Linux with Wayland, the Arabic key for `لا` types both letters once. While it is held down, it
+  goes on with a single character that looks the same, but is another one.
+- #677: after a word from an input method, or a key that types two letters, the caret can stay dark for up
+  to half a second.
 - #382: with wrapping on, the caret is out of sight behind a space at the end of a full row, and hardly
   visible behind a letter that ends right at the edge. The block of a selected line break is cut off or
   missing there in the same way.

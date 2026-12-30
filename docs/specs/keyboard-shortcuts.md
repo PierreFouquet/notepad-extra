@@ -135,6 +135,7 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   instead of selecting everything.
 - #367: Ctrl+Q does nothing where the Q key types a sign, as on a Greek keyboard. On a few keyboards, such
   as the Armenian one, only the number pad has the signs for zooming.
+- #678: on Linux with X11, Ctrl and the Arabic key for `لا` type the two letters.
 - #300: how many spaces Shift+Tab takes for one level cannot be changed.
 - #358: on Windows, copied text has no Windows line endings, so an older program may show it all on
   one line.

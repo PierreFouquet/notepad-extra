@@ -1,6 +1,6 @@
 # ADR-0291: A design guide from outside can raise a question, but our own list decides
 
-Status: proposed
+Status: accepted
 Date: 2026-12-30
 Issue: #672
 Governs: docs/design/app.md, docs/reviewers/interface-designer.md

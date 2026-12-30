@@ -2373,6 +2373,25 @@ where
         // As wide as a space in a font with fixed widths.
         let line_breaks = internal.editor.selected_line_breaks(text_size.0 * 0.6);
 
+        // NOTEPAD-EXTRA(#33)
+        // The selection must be drawn without focus too. A match of the search is a
+        // selection, and it would vanish while you type in the find field. The caret is
+        // drawn only with focus, and blinks.
+        if let Some(Selection::Range(ranges)) = &selection {
+            // NOTEPAD-EXTRA(#374)
+            let ranges = ranges.iter().copied().chain(line_breaks);
+            for range in ranges.filter_map(|range| text_bounds.intersection(&(range + translation)))
+            {
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: range,
+                        ..renderer::Quad::default()
+                    },
+                    style.selection,
+                );
+            }
+        }
+
         // NOTEPAD-EXTRA(#251)
         // NOTEPAD-EXTRA(#658)
         // --- Lines under the brackets without a partner ---
@@ -2380,82 +2399,47 @@ where
         // not the only sign. The selection has a solid colour, so the lines must be drawn after
         // it. They must be drawn before the caret, or iced would draw all of them again each
         // time it blinks (`docs/native-rendering.md`, trap 5).
-        let draw_lines = |renderer: &mut Renderer| {
-            for &bracket in &lone {
-                let line = Rectangle {
-                    y: bracket.y + bracket.height - 2.0,
-                    height: 2.0,
-                    ..bracket
-                };
-                if let Some(clipped) = text_bounds.intersection(&(line + translation)) {
-                    renderer.fill_quad(
-                        renderer::Quad {
-                            bounds: clipped,
-                            ..renderer::Quad::default()
-                        },
-                        danger,
-                    );
-                }
+        for &bracket in &lone {
+            let line = Rectangle {
+                y: bracket.y + bracket.height - 2.0,
+                height: 2.0,
+                ..bracket
+            };
+            if let Some(clipped) = text_bounds.intersection(&(line + translation)) {
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: clipped,
+                        ..renderer::Quad::default()
+                    },
+                    danger,
+                );
             }
-        };
+        }
 
         // NOTEPAD-EXTRA(#33)
-        // The selection must be drawn without focus too. A match of the search is a
-        // selection, and it would vanish while you type in the find field. The caret is
-        // drawn only with focus, and blinks.
-        match selection {
-            Some(Selection::Range(ranges)) => {
-                for range in ranges
-                    .into_iter()
-                    // NOTEPAD-EXTRA(#374)
-                    .chain(line_breaks)
-                    // NOTEPAD-EXTRA(#33)
-                    .filter_map(|range| text_bounds.intersection(&(range + translation)))
-                {
-                    renderer.fill_quad(
-                        renderer::Quad {
-                            bounds: range,
-                            ..renderer::Quad::default()
-                        },
-                        style.selection,
-                    );
-                }
-                // NOTEPAD-EXTRA(#658)
-                draw_lines(renderer);
-            }
-            Some(Selection::Caret(position)) => {
-                // NOTEPAD-EXTRA(#658)
-                draw_lines(renderer);
-                if let Some(focus) = state.focus.as_ref()
-                    && focus.is_cursor_visible()
-                {
-                    let cursor = Rectangle::new(
-                        position + translation,
-                        Size::new(
-                            1.0,
-                            self.line_height
-                                .to_absolute(
-                                    self.text_size.unwrap_or_else(|| renderer.default_size()),
-                                )
-                                .into(),
-                        ),
-                    );
+        if let Some(Selection::Caret(position)) = selection
+            && let Some(focus) = state.focus.as_ref()
+            && focus.is_cursor_visible()
+        {
+            let cursor = Rectangle::new(
+                position + translation,
+                Size::new(
+                    1.0,
+                    self.line_height
+                        .to_absolute(self.text_size.unwrap_or_else(|| renderer.default_size()))
+                        .into(),
+                ),
+            );
 
-                    if let Some(clipped_cursor) = text_bounds.intersection(&cursor) {
-                        renderer.fill_quad(
-                            renderer::Quad {
-                                bounds: clipped_cursor,
-                                ..renderer::Quad::default()
-                            },
-                            style.value,
-                        );
-                    }
-                }
-                // NOTEPAD-EXTRA(#33)
+            if let Some(clipped_cursor) = text_bounds.intersection(&cursor) {
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: clipped_cursor,
+                        ..renderer::Quad::default()
+                    },
+                    style.value,
+                );
             }
-            // NOTEPAD-EXTRA(#381)
-            // NOTEPAD-EXTRA(#658)
-            None => draw_lines(renderer),
         }
 
         // NOTEPAD-EXTRA(#34)
@@ -2590,6 +2574,7 @@ where
                     row,
                 );
             }
+            // NOTEPAD-EXTRA(#41)
             renderer.end_layer();
         }
     }
@@ -3136,7 +3121,7 @@ mod tests {
         // An issue and the first line of something changed for it. The nearest marker
         // above that line must have the number of the issue.
         let anchors: &[(u32, &str)] = &[
-            (33, "for range in ranges"),
+            (33, "if let Some(Selection::Range(ranges)) = &selection {"),
             (34, "pub trait ScrollOffset {"),
             (34, "impl ScrollOffset for iced_graphics::text::Editor {"),
             (34, "struct BarGeometry {"),

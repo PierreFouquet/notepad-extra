@@ -134,6 +134,11 @@ fn copies(event: &Event) -> bool {
     )
 }
 
+/// What a key types, without control characters such as the one that comes with Enter.
+fn letters(typed: &str) -> impl Iterator<Item = char> {
+    typed.chars().filter(|c| !c.is_control())
+}
+
 /// Finds out who has the keyboard, and sees to it that only one has it. The text does not
 /// hear of a tap on a field (#351) and would keep it. The fields come before the text.
 #[derive(Default)]
@@ -222,6 +227,7 @@ impl Keyboard<'_> {
         // take the 4 of the number pad for an arrow. A control character stays, because
         // the editor knows Delete by it.
         let mut silent;
+        let word;
         let event = match event {
             Event::Keyboard(keyboard::Event::KeyPressed {
                 text: Some(typed), ..
@@ -231,6 +237,14 @@ impl Keyboard<'_> {
                     *text = Some(Default::default());
                 }
                 &silent
+            }
+            // The text and the fields take only the first letter of a key, but all letters
+            // of a word from an input method (#368).
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                text: Some(typed), ..
+            }) if !shortcut && letters(typed).nth(1).is_some() => {
+                word = Event::InputMethod(input_method::Event::Commit(letters(typed).collect()));
+                &word
             }
             _ => event,
         };
@@ -1030,7 +1044,7 @@ pub(crate) mod tests {
         press
     }
 
-    const KEYS: usize = 25;
+    const KEYS: usize = 26;
 
     /// One of [`KEYS`] events from the keyboard, most of them presses.
     fn key(which: usize) -> Event {
@@ -1056,6 +1070,7 @@ pub(crate) mod tests {
             18 => ctrl("v"),
             19 | 20 => with(Modifiers::SHIFT, named(Named::ArrowLeft)),
             21 | 22 => character("b"),
+            23 => character(TWO_LETTERS[0]),
             _ => character("a"),
         }
     }
@@ -1589,6 +1604,77 @@ pub(crate) mod tests {
         // Option on a Mac types.
         let typed = if cfg!(target_os = "macos") { "af" } else { "a" };
         assert_eq!(app.text(), typed);
+    }
+
+    /// Keys that type two characters: one on an Arabic keyboard, and a letter with an accent of
+    /// its own.
+    const TWO_LETTERS: [&str; 2] = ["\u{644}\u{627}", "q\u{303}"];
+
+    /// #368
+    #[test]
+    fn a_key_that_types_two_letters_types_both() {
+        for two in TWO_LETTERS {
+            let mut app = App::start();
+            app.types("a");
+            app.event(character(two));
+            app.types("b");
+            assert_eq!(app.text(), format!("a{two}b"));
+            app.shortcut("z");
+            assert_eq!(app.text(), "", "it is all one step");
+            app.types("cat");
+            select(&mut app, 1..3);
+            app.event(character(two));
+            assert_eq!(app.text(), format!("c{two}"), "in place of a selection");
+            app.shortcut("z");
+            assert_eq!(app.text(), "cat");
+        }
+    }
+
+    /// #368
+    #[test]
+    fn a_key_that_types_two_letters_types_both_in_a_field_of_the_find_bar() {
+        for two in TWO_LETTERS {
+            for (shortcut, field) in FIELDS {
+                let mut app = App::start();
+                app.shortcut(shortcut);
+                app.types("a");
+                app.event(character(two));
+                app.types("b");
+                assert_eq!(app.shell.field_text(field), format!("a{two}b"));
+                app.shortcut("z");
+                assert_eq!(app.shell.field_text(field), "", "one step in {field:?}");
+                app.types("cat");
+                app.shortcut("a");
+                app.event(character(two));
+                assert_eq!(app.shell.field_text(field), two, "in place of a selection");
+                app.shortcut("z");
+                assert_eq!(app.shell.field_text(field), "cat");
+                assert_eq!(app.text(), "");
+            }
+        }
+    }
+
+    /// #368
+    #[test]
+    fn a_key_that_types_two_letters_types_nothing_where_a_letter_does_not() {
+        let two = || character(TWO_LETTERS[0]);
+        let mut app = App::start();
+        app.types("a");
+        app.holds(Modifiers::COMMAND, two());
+        app.send(Message::ContextMenuOpened);
+        app.event(two());
+        app.send(Message::MenusDismissed);
+        app.shortcut("f");
+        app.holds(Modifiers::COMMAND, two());
+        app.clicks("About");
+        app.event(two());
+        app.presses(Named::Escape);
+        assert_eq!(app.shell.core.find.query, "");
+        assert_eq!(app.text(), "a");
+        // On Windows, a key after an accent that waits for its letter types the accent too.
+        app.clicks_at(IN_THE_TEXT);
+        app.event(simulator::press_key(Named::Enter, Some("\u{b4}\r".into())));
+        assert_eq!(app.text(), "a\n", "Enter does what it did");
     }
 
     /// #223

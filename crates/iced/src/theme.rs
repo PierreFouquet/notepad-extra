@@ -761,11 +761,10 @@ mod tests {
 
     /// A selection stands out from the editor, and highlighted code has a contrast of at
     /// least 3 to 1 on it (`docs/design/app.md`). That a selection needs 1.2 is our own
-    /// limit, a little below what the two have today.
+    /// limit, a little below what the two have today. The box behind a bracket needs it too.
     ///
-    /// The line under a bracket without a partner has 3 to 1 too, on the editor and on a
-    /// selection (#658). On the bracket's own box, right above it, it does not reach that in the
-    /// dark theme. The limit there is what it has today.
+    /// The line under a bracket without a partner has 3 to 1 too: on the editor, on a selection
+    /// (#658) and on the bracket's own box, right above it (#666).
     ///
     /// The colours left out belong to scopes that no language has (ADR-0284). The one scope
     /// listed here has only blanks, those in a line such as `- - -` in Markdown.
@@ -782,25 +781,28 @@ mod tests {
         ] {
             let editor = editor(t)(&iced::Theme::Light, text_editor::Status::Active);
             let selection = over(editor.selection, t.app_bg);
-            assert!(
-                selection.relative_contrast(t.app_bg) > 1.2,
-                "{mode:?}: the selection is too hard to see"
-            );
-            // The box as `text_editor.rs` draws it.
-            let its_box = over(
-                Color {
-                    a: 0.30,
-                    ..t.danger
-                },
-                t.app_bg,
-            );
-            for (what, below, limit) in [
-                ("the editor", t.app_bg, 3.0),
-                ("a selection", selection, 3.0),
-                ("its box", its_box, 2.7),
+            // The boxes as `text_editor.rs` draws them.
+            let [its_box, box_of_a_pair] = [t.danger, t.accent].map(|colour| {
+                let a = text_editor::BRACKET_BOX;
+                over(Color { a, ..colour }, t.app_bg)
+            });
+            for (what, drawn) in [
+                ("the selection", selection),
+                ("the box behind a bracket without a partner", its_box),
+                ("the box behind a bracket of a pair", box_of_a_pair),
             ] {
                 assert!(
-                    t.danger.relative_contrast(below) >= limit,
+                    drawn.relative_contrast(t.app_bg) > 1.2,
+                    "{mode:?}: {what} is too hard to see"
+                );
+            }
+            for (what, below) in [
+                ("the editor", t.app_bg),
+                ("a selection", selection),
+                ("its box", its_box),
+            ] {
+                assert!(
+                    t.danger.relative_contrast(below) >= 3.0,
                     "{mode:?}: the line under a bracket is too hard to see on {what}"
                 );
             }

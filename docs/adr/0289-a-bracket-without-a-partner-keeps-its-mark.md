@@ -2,7 +2,7 @@
 
 Status: accepted
 Date: 2026-12-30
-Issue: #658
+Issue: #658, #666
 Governs: crates/core/src/brackets.rs, crates/core/src/document.rs, crates/iced/src/buffers.rs, crates/iced/src/text_editor.rs
 
 ## Context
@@ -54,7 +54,7 @@ app found that language or the user picked it. Every other language has the mark
 
 The box is behind the text and behind the selection. So a bracket that is selected itself has the
 background of the selection, and the line on top of it. With the box over the selection, some code would
-have a contrast of less than 2 to 1 there, and selected code needs 3 to 1.
+have a contrast of only 2.2 to 1 there, and selected code needs 3 to 1.
 
 In the line with the caret, the grey band behind the line does not show through this box, or code on it
 would be harder to read there.
@@ -62,6 +62,11 @@ would be harder to read there.
 The boxes of a pair stay as they are in the other languages: only beside the caret, and not while
 something is selected. The grey band shows through them. Without it they would be fainter, and a pair has
 no line that could make up for that.
+
+Both kinds of box are a little paler than before: they have a fifth of the strength of their colour, and
+not three tenths (#666). A bracket in a faint colour is easier to read on them. They still stand out from
+the editor by more than 1.2 to 1, as a selection has to. At 0.15 the red one would not in the dark theme.
+Code on a box may have less than the 3 to 1 that selected code needs.
 
 Each document keeps a list of its brackets without a partner. An edit with a bracket in it goes through
 the text once to make the list again. Any other edit only moves the places in it. Drawing looks up the
@@ -79,11 +84,13 @@ there as soon as another language is picked.
   there. If that bothers people, a setting or leaving out strings and comments would be the next step.
 - While you type `foo(a, b)`, a `(` is marked until you type the `)`. Inside another call, as in
   `print(foo(a, b)`, it is the one of `print`, because the last `)` belongs to the nearer `(`.
-- On the box, code in a faint colour is hard to read. A bracket in a comment has a contrast of only 2.1 to
-  2.4 to 1. In the dark theme, red and pink code has 2.4 to 2.7, such as the `)` in `case`. In the light
-  theme, the orange text of a list in Markdown has 2.4. The box of a pair has the same problem (#666), but
-  here it stays like that until the bracket has a partner.
-- Without colours, the box looks much like the selection in the light theme (1.3 to 1). So a marked
+- On the box, code in a faint colour is still harder to read than elsewhere. A bracket in a comment has a
+  contrast of 2.9 to 1 in the light theme and 2.4 in the dark one. On the box of a pair it has 2.6 and 1.9
+  in the caret's line. In the dark theme, red and pink code has 2.7 to 3.1 on the red box, such as the `)`
+  in `case`. The maintainer has seen pictures of both boxes and accepts that. If it bothers people, a
+  bracket on a box could get the normal text colour. That needs more work, because the widget gets the
+  colours of the code line by line.
+- Without colours, the box looks the same as the selection in the light theme (1.05 to 1). So a marked
   bracket right beside selected text can look selected too, which is why a pair has no boxes then (#363).
 - Typing, pasting or deleting a bracket costs one pass over the text: 3 to 12 ms at 12 MB and up to 0.1 ms
   at 100 KB. So does an undo, a redo, a replacement or a text operation that changes a bracket. The budgets

@@ -3018,7 +3018,10 @@ mod tests {
             iced::mouse::Cursor::Unavailable,
         );
         let danger = theme.palette().danger;
-        let box_colour = iced::Color { a: 0.30, ..danger };
+        let box_colour = iced::Color {
+            a: text_editor::BRACKET_BOX,
+            ..danger
+        };
         let [boxes, lines] = [box_colour, danger].map(|colour| {
             let quads = renderer.layers().iter().flat_map(|layer| &layer.quads);
             let coloured = quads.filter(|(_, fill)| *fill == iced::Background::Color(colour));

@@ -579,6 +579,11 @@ fn faint(color: Color, alpha: f32) -> Color {
     Color { a: alpha, ..color }
 }
 
+// NOTEPAD-EXTRA(#666)
+/// How strong the colour of the box behind a bracket is. A stronger one makes a bracket in a
+/// faint colour harder to read, and a weaker one is hard to see (ADR-0289).
+pub const BRACKET_BOX: f32 = 0.20;
+
 /// A multi-line text input.
 ///
 /// # Example
@@ -2310,7 +2315,7 @@ where
         // The theme's colour for success, or the one for danger if the bracket has
         // no partner. A theme without a palette gets the text colour or a red.
         let (matched, danger) = match theme.palette() {
-            Some(p) => (faint(p.success, 0.30), p.danger),
+            Some(p) => (faint(p.success, BRACKET_BOX), p.danger),
             None => (faint(style.value, 0.25), Color::from_rgb(0.9, 0.3, 0.3)),
         };
         let pair = self.bracket.iter().flat_map(|b| [b.here, b.partner]);
@@ -2325,7 +2330,7 @@ where
         let backgrounds = lone.iter().map(|&bounds| (bounds, style.background));
         let boxes = lone
             .iter()
-            .map(|&bounds| (bounds, faint(danger, 0.30).into()));
+            .map(|&bounds| (bounds, faint(danger, BRACKET_BOX).into()));
         for (bounds, fill) in backgrounds.chain(boxes).chain(pair) {
             if let Some(clipped) = text_bounds.intersection(&(bounds + translation)) {
                 renderer.fill_quad(
@@ -3204,10 +3209,11 @@ mod tests {
         // double-click on a word (#307), a click on a line number (#318), a double-click on an
         // empty line (#322), selected line breaks (#374), where the caret is (#381), cutting off
         // the text (#411), room for wide digits (#427), the brackets without a partner (#658),
-        // the licence text (#77) and these tests (#78).
+        // how strong the boxes behind brackets are (#666), the licence text (#77) and these
+        // tests (#78).
         for expected in [
             25u32, 33, 34, 41, 77, 78, 79, 126, 137, 153, 220, 228, 229, 239, 251, 283, 284, 285,
-            307, 318, 322, 374, 381, 411, 427, 658,
+            307, 318, 322, 374, 381, 411, 427, 658, 666,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -3337,8 +3343,8 @@ mod tests {
                         let iced::Background::Color(color) = *background else {
                             continue;
                         };
-                        let red = color == faint(tokens.danger, 0.30);
-                        if red || color == faint(tokens.accent, 0.30) {
+                        let red = color == faint(tokens.danger, BRACKET_BOX);
+                        if red || color == faint(tokens.accent, BRACKET_BOX) {
                             boxes.push((quad.bounds, color));
                             // The band of the caret's line shows only through the boxes of a
                             // pair (ADR-0289).
@@ -3360,7 +3366,7 @@ mod tests {
                 };
                 let (boxes, lines) = quads(Some(pair), &[], 300.0);
                 let colours: Vec<_> = boxes.iter().map(|(_, color)| *color).collect();
-                assert_eq!(colours, [faint(tokens.accent, 0.30); 2], "{label}");
+                assert_eq!(colours, [faint(tokens.accent, BRACKET_BOX); 2], "{label}");
                 assert_eq!(lines, [], "{label}");
 
                 let (boxes, lines) = quads(None, &[0, 1], 300.0);
@@ -3370,7 +3376,7 @@ mod tests {
                 let [(box_bounds, color)] = boxes[..] else {
                     panic!("{label}: {boxes:?}");
                 };
-                assert_eq!(color, faint(tokens.danger, 0.30), "{label}");
+                assert_eq!(color, faint(tokens.danger, BRACKET_BOX), "{label}");
                 let [line] = lines[..] else {
                     panic!("{label}: {lines:?}");
                 };
@@ -3541,7 +3547,7 @@ mod tests {
         });
         window.next_frame(true);
         let danger = iced::Theme::Light.palette().danger;
-        let [boxes, lines] = [faint(danger, 0.30), danger].map(|colour| {
+        let [boxes, lines] = [faint(danger, BRACKET_BOX), danger].map(|colour| {
             let quads = window.renderer.layers().iter();
             let quads = quads.flat_map(|layer| &layer.quads);
             let coloured = quads.filter(|(_, fill)| *fill == iced::Background::Color(colour));

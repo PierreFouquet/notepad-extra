@@ -149,6 +149,10 @@ mod packaging;
 #[cfg(test)]
 mod test_support;
 
+// Tests of how the window looks: sizes, labels that are cut off, edges, and pictures (#673).
+#[cfg(test)]
+mod look;
+
 /// The app's id on Linux: the Wayland app-id and the X11 `WM_CLASS` (ADR-0017). It has
 /// to be the name of `packaging/linux/io.github.PierreFouquet.NotepadExtra.desktop`
 /// without `.desktop`, and the same as the `StartupWMClass` in that file (#95). On

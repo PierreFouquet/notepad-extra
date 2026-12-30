@@ -1,7 +1,7 @@
 # Tests
 
 Status: accepted
-Issue: #157, #25, #27, #70, #80, #98, #126, #142, #203
+Issue: #157, #25, #27, #70, #80, #98, #126, #142, #203, #673
 
 What the project tests, and what a passing run guarantees. How to write and run the tests is in
 [`docs/testing.md`](../testing.md), and what CI runs when is in [the spec for CI](ci.md).
@@ -28,6 +28,7 @@ A change has every kind that applies to it (ADR-0103):
 | Fuzz | Nothing that parses or decodes crashes, whatever it is given (ADR-0106, ADR-0107) | `crates/core/fuzz/fuzz_targets` |
 | Shell | A message reaches the core, its effects are carried out, the editor holds the text | `mod tests` in the files of `crates/iced/src` |
 | Interface | The real buttons and fields exist and do what they say (ADR-0108) | `mod ui_tests` in the files of `crates/iced/src` |
+| Look | The sizes and gaps are the ones on the design list, no label is cut off, and rows and edges line up, apart from what the tests list with its issue (ADR-0292) | `crates/iced/src/look.rs` |
 | Window | The editor's window appears, on X11 and on Wayland (ADR-0093) | `packaging/smoke-linux.sh binary` |
 
 - These have a fuzz target: streams of messages to the core, edits, search and replace, preferences,
@@ -57,8 +58,8 @@ A change has every kind that applies to it (ADR-0103):
 
 ## Out of scope
 
-- Comparing pictures of the interface (ADR-0108). Colours, spacing and cut-off labels are looked at
-  by a person, or in a first-contact check in `evals/`.
+- Comparing pictures of the interface (ADR-0108). Colours, and whether something looks good, are looked
+  at by a person, or in a first-contact check in `evals/`.
 - A coverage limit for the shell, the scripts and the packages.
 - Measuring speed. The tests notice when a slow way comes back, not when something gets a little
   slower.
@@ -92,6 +93,11 @@ A change has every kind that applies to it (ADR-0103):
 - Against a fresh count, on random input: `incremental_splices_match_a_full_recount`,
   `cached_totals_match_a_recount_after_every_rewrite_path`.
 - Interface: `clicking_new_opens_a_second_tab`, `find_button_reveals_the_find_bar`.
+- Look: `the_sizes_and_gaps_in_the_code_are_the_ones_on_the_design_list`,
+  `every_label_has_the_room_it_needs`, `what_is_in_one_row_has_the_same_middle`,
+  `what_is_below_each_other_begins_at_the_same_edge`, `a_picture_can_be_made_and_is_not_empty`.
+- No test: dropdowns, the space between two parts, and where a menu floats.
+  [`docs/testing.md`](../testing.md#the-look-of-the-window) has an example.
 - Window: `packaging/smoke-linux.sh binary target/debug/notepad-extra`.
 - Scripts: `scripts/os-floors.sh --self-test`, `scripts/restart-unstarted-jobs.sh --self-test`,
   `scripts/planning-docs.sh --self-test`, `scripts/license-audit.sh --self-test`,
@@ -131,3 +137,6 @@ A change has every kind that applies to it (ADR-0103):
 | #600 | A second random test of the shell, next to the one about other programs, saves new tabs through a file picker that is answered late, also after its tab is closed, with saves that fail while the app asks about overwriting. No file picker opens in it. With the fix of #558 taken out, it fails | accepted |
 | #296 | The names of tests, the messages in their asserts and the output of `scripts/coverage.sh` are in clear words, so that a failed test or check can be understood without knowing the code. They check the same as before | accepted |
 | #616 | The helpers that the tests of several parts of the window use are in a file of their own, `crates/iced/src/test_support.rs` (ADR-0280). The tests check the same as before. One is new and stays in `main.rs`: the parts of the window come in the order that `docs/design/app.md` gives, which no test held | accepted |
+| #673 | A test compares the text sizes, gaps and paddings in `crates/iced/src` with the ones in `docs/design/app.md`, and fails if only one of the two has a value. For that, the list gets a table of the paddings, as they are today. The app looks the same as before | accepted |
+| #673 | A test builds the window in different states and widths, with short and with long names, and fails if the label of a button does not have the room it needs or if edges do not line up. What is cut off today is named in the test with its issue, and the test also fails when that is fixed and still named (ADR-0292) | accepted |
+| #673 | With `WRITE_PICTURES=<folder>`, a test writes a picture of each of these states in both themes, for reviewers. No test compares them (ADR-0108), and they are not committed. Without it, the test only checks that a picture can be made and is not empty (ADR-0292) | accepted |

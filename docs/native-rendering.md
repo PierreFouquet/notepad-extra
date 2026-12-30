@@ -25,8 +25,9 @@ iced does not offer from the cosmic-text buffer inside the editor:
 | `scroll_top`, `content_height` | one of the two | tests |
 | `line_height` | the height of a row | dragging the vertical scrollbar |
 | `visible_line_tops` | each line on screen and where it starts | line numbers (#41), finding the caret (#381) |
-| `glyph_bounds` | where a character is and how wide | the boxes around brackets (#41), following a selection (#229) |
+| `glyph_bounds` | where a character is and how wide | the boxes behind a pair of brackets (#41), following a selection (#229) |
 | `visible_width` | how much width the lines on screen need, or one row of them | the bottom scrollbar, how far the text can be scrolled sideways, and whether the caret's row fits (#229) |
+| `lone_brackets` | where the brackets without a partner are on screen, between a left and a right edge, but not list numbers in Markdown (#667) | the boxes behind them and the lines under them (#658) |
 | `selected_line_breaks` | the block at the end of each line whose line break is selected | drawing the selection (#374) |
 | `visible_runs_include_rtl` | whether right-to-left text is on screen | the editor's width without wrapping (ADR-0071) |
 | `caret_or_selection` | what is selected, or else where the caret is | drawing the two, the band on the caret's line, following the caret, the popup of an input method (#381) |
@@ -45,8 +46,10 @@ back.
 
 The core works out what to show, and the shell draws it (ADR-0004):
 
-- **Brackets:** `notepad_core::brackets::match_at` finds the pair, as byte offsets. The shell turns them
-  into lines and columns after each message (`Readouts`) and hands them to the widget.
+- **Brackets:** `Document::bracket_pair` finds the pair beside the caret, as byte offsets. The
+  shell turns them into lines and columns after each message (`Readouts`) and hands them to the widget.
+  The brackets without a partner can be many, so they stay byte offsets. The widget gets the document's
+  list and where each line starts, and looks up the lines on screen when it draws (ADR-0289).
 - **Line numbers and the caret's line:** these depend only on the layout, so the widget does them alone.
   The width of the strip comes from the core (`geometry::gutter_width`, ADR-0070).
 - **Moving the caret:** find, replace and go-to-line send `Effect::RevealRange` with byte offsets. Use
@@ -97,6 +100,10 @@ drawing that is correct only after you resize the window has this problem.
    So keep the thin line beside the numbers in their layer. In the layer of the caret, iced would draw the
    line again with every blink: it compares the rectangles of a layer by their place in a list, and the
    caret's is missing while the caret is hidden. Every number beside the line would then need a mask.
+   For the same reason, draw what can be there many times, such as the lines under brackets without a
+   partner, before the caret (#658). The caret in the find bar comes before the whole editor, so the
+   editor has a layer of its own. What the bars around the editor draw is therefore under it, even if it
+   is drawn later.
 
    The text of the editor is cut off at the clip rectangle that `fill_editor` gets, but only if the
    editor is larger than that rectangle. That is not so when both have the size of the text area, although

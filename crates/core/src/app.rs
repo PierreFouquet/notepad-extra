@@ -2075,12 +2075,14 @@ mod tests {
         /// What a document remembers about its text must be right after **every**
         /// kind of change (#126): typing, undo, redo, replacements, text operations,
         /// load, reload, saves that run meanwhile, another encoding, new and selected
-        /// tabs. The counts of characters, words and lines and the line index must be
-        /// what a full recount gives, and `status()` must report the same numbers.
+        /// tabs. The counts of characters, words and lines, the line index and the list
+        /// of brackets without a partner must be what a full recount gives, and
+        /// `status()` must report the same numbers.
         /// `dirty()` must agree with this test's own record of the saved text (#140).
-        /// The random texts are made of newlines, apostrophes, Chinese characters,
-        /// emoji, flags, joiners, combining marks and a lone CR, so that counting
-        /// the words line by line is tested at every awkward boundary of UAX #29.
+        /// The random texts are made of brackets, newlines, apostrophes, Chinese
+        /// characters, emoji, flags, joiners, combining marks and a lone CR, so that
+        /// counting the words line by line is tested at every awkward boundary of
+        /// UAX #29.
         #[test]
         fn cached_totals_match_a_recount_after_every_rewrite_path(
             steps in prop::collection::vec(arb_rewrite(), 0..40),

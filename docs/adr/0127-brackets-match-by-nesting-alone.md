@@ -1,6 +1,6 @@
 # ADR-0127: Brackets are matched by nesting alone, even in strings and comments
 
-Status: accepted
+Status: superseded by ADR-0290
 Date: 2026-07-07
 Issue: #41
 Governs: crates/core/src/brackets.rs

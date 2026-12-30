@@ -139,7 +139,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0124](0124-undo-keeps-500-steps.md) | Undo keeps the last 500 steps | accepted |
 | [0125](0125-texts-are-compared-in-blocks.md) | The old and the new text are compared in blocks, not byte by byte | accepted |
 | [0126](0126-columns-count-characters.md) | Columns and selections are counted in characters, not bytes | accepted |
-| [0127](0127-brackets-match-by-nesting-alone.md) | Brackets are matched by nesting alone, even in strings and comments | accepted |
+| [0127](0127-brackets-match-by-nesting-alone.md) | Brackets are matched by nesting alone, even in strings and comments | superseded by ADR-0290 |
 | [0128](0128-the-bracket-before-the-caret-comes-first.md) | The bracket before the caret is matched first | accepted |
 | [0129](0129-opening-find-leaves-the-caret.md) | Opening the find bar does not move the caret | accepted |
 | [0130](0130-save-asks-before-overwriting-a-changed-file.md) | Save asks before it overwrites a file that was changed outside the app | superseded by ADR-0271 |
@@ -282,3 +282,5 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0286](0286-what-happens-to-languages-without-a-licence.md) | Of nine languages without a licence, one goes, two are replaced and six stay | accepted |
 | [0287](0287-the-choice-of-reviewers-is-shown-with-reasons.md) | Which personas review a change is shown with reasons before the first round | accepted |
 | [0288](0288-some-ssh-files-are-told-by-their-folder.md) | Some SSH files are told by the folder they are in | accepted |
+| [0289](0289-a-bracket-without-a-partner-keeps-its-mark.md) | Every bracket without a partner keeps its mark, except in Plain Text | accepted |
+| [0290](0290-a-closing-bracket-takes-the-nearest-of-its-kind.md) | A closing bracket belongs to the nearest open one of its own kind | accepted |

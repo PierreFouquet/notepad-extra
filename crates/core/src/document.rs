@@ -1,6 +1,6 @@
 //! One open document (#126): its text, and the values the shell reads all the time.
 //!
-//! [`Document`] owns its text (ADR-0018) and keeps three things next to it, which
+//! [`Document`] owns its text (ADR-0018) and keeps four things next to it, which
 //! each edit updates (ADR-0122):
 //!
 //! * how many characters and words the text has ([`Document::char_count`],
@@ -10,12 +10,14 @@
 //!   number of lines, and turns a line and column into a byte offset and back
 //!   without reading the text ([`Document::line_start`], [`Document::offset_at`],
 //!   [`Document::line_col_of`]).
+//! * which brackets have no partner ([`Document::lone_brackets`], ADR-0289).
 //! * whether the text is the same as the saved one ([`Document::dirty`]). A second
 //!   copy of the text is kept only while the two differ (ADR-0020).
 //!
 //! The text changes only through the methods of `Document`.
 
 use crate::app::{DiskMeta, DiskStatus, Expected, Look, TabId};
+use crate::brackets;
 use crate::encoding::FileEncoding;
 use crate::find;
 use crate::history::{Edit, History};
@@ -74,6 +76,9 @@ pub struct Document {
     /// entries as lines, counted as in [`find::line_count`]. Every edit updates
     /// them (#126).
     line_starts: Vec<usize>,
+    /// The byte offsets of the brackets in `content` that have no partner, in order
+    /// (ADR-0289).
+    lone_brackets: Vec<usize>,
     /// The text as it was last loaded or saved, kept only while `content` differs
     /// from it, and its encoding. This decides whether the tab shows the "•".
     saved: Baseline,
@@ -149,6 +154,7 @@ impl Document {
             disk: None,
             totals: Totals::default(),
             line_starts: vec![0],
+            lone_brackets: Vec::new(),
             saved: Baseline {
                 text: None,
                 encoding: FileEncoding::default(),
@@ -207,6 +213,17 @@ impl Document {
     /// large gives the last line. O(1).
     pub fn line_start(&self, line: usize) -> usize {
         self.line_starts[line.min(self.line_starts.len() - 1)]
+    }
+
+    /// The byte offset where each line starts. O(1).
+    pub fn line_starts(&self) -> &[usize] {
+        &self.line_starts
+    }
+
+    /// The byte offsets of all brackets that have no partner, in order (#658, ADR-0289).
+    /// O(1).
+    pub fn lone_brackets(&self) -> &[usize] {
+        &self.lone_brackets
     }
 
     /// The byte offset of a 0-based `line` and byte `column`, as the editor's
@@ -395,6 +412,7 @@ impl Document {
         text.shrink_to_fit();
         self.totals = Totals::of(&text);
         self.line_starts = line_starts(&text);
+        self.lone_brackets = brackets::without_partner(&text);
         self.saved = Baseline {
             text: None, // the same as the content (#140)
             encoding,
@@ -487,15 +505,18 @@ impl Document {
     /// * characters and `\r`: add those in the new text, take off those in the old;
     /// * line starts: those in the removed text go, those in the new text come in,
     ///   and all later ones move by the difference in length;
+    /// * brackets without a partner: the later ones move too. Only if there is a bracket
+    ///   in the removed or the new text, the whole text is searched again (ADR-0289);
     /// * words: the touched lines are counted before and after. That is enough,
     ///   because no word contains a line break (UAX #29, rules WB3, WB3a and WB3b):
     ///   the words of a text are the words of its lines added up;
     /// * unsaved or not: worked out again, see [`Document::refresh_dirty`].
     ///
     /// The cost depends on the edit, the lines it touches and the number of lines
-    /// after it, not on the length of the text, with two exceptions: an undo or redo
-    /// that leaves the saved text copies the text once, and an edit that makes the text
-    /// as long as the saved one compares the two.
+    /// after it, not on the length of the text, with three exceptions: an undo or redo
+    /// that leaves the saved text copies the text once, an edit that makes the text
+    /// as long as the saved one compares the two, and an edit with a bracket in it
+    /// searches the text for those without a partner.
     fn splice(&mut self, edit: &Edit, rewrite: Rewrite) {
         let at = edit.at;
         let removed_end = at + edit.removed.len();
@@ -532,10 +553,19 @@ impl Document {
             edit.inserted.match_indices('\n').map(|(i, _)| at + i + 1),
         );
         let shifted_from = self.line_starts.len() - tail;
-        for start in &mut self.line_starts[shifted_from..] {
-            // All of these are behind the removed text, so subtracting first cannot
-            // go below zero.
-            *start = *start - edit.removed.len() + edit.inserted.len();
+        let shift = |places: &mut [usize]| {
+            for place in places {
+                // All of these are behind the removed text, so subtracting first cannot
+                // go below zero.
+                *place = *place - edit.removed.len() + edit.inserted.len();
+            }
+        };
+        shift(&mut self.line_starts[shifted_from..]);
+        if brackets::any_in(&edit.removed) || brackets::any_in(&edit.inserted) {
+            self.lone_brackets = brackets::without_partner(&self.content);
+        } else {
+            let behind = self.lone_brackets.partition_point(|&bracket| bracket < at);
+            shift(&mut self.lone_brackets[behind..]);
         }
         self.totals.chars = self.totals.chars - removed_chars + inserted_chars;
         self.totals.crs = self.totals.crs - removed_crs + inserted_crs;
@@ -574,6 +604,11 @@ impl Document {
             "the line index is wrong"
         );
         assert_eq!(self.line_count(), find::line_count(&self.content));
+        assert_eq!(
+            self.lone_brackets,
+            brackets::without_partner(&self.content),
+            "the list of brackets without a partner is wrong"
+        );
         assert_ne!(
             self.saved.text.as_deref(),
             Some(self.content.as_str()),
@@ -630,7 +665,8 @@ pub(crate) mod strategies {
     /// them (#126): letters and digits, the apostrophe, colon, comma and period
     /// that can stand inside a word, letters of several bytes, Chinese characters,
     /// an emoji, two letters that make a flag together, a joiner without width, a
-    /// separate accent, a lone `\r`, and `\n`.
+    /// separate accent, a lone `\r`, and `\n`. And brackets, for the list of those that
+    /// have no partner (#658).
     pub(crate) fn seam_char() -> impl Strategy<Value = char> {
         prop_oneof![
             Just('a'),
@@ -652,6 +688,10 @@ pub(crate) mod strategies {
             Just('\u{200D}'),
             Just('\u{0301}'),
             Just('\r'),
+            Just('('),
+            Just(')'),
+            Just('['),
+            Just(']'),
         ]
     }
 
@@ -715,6 +755,7 @@ mod tests {
         assert_eq!(d.line_start(0), 0);
         assert_eq!(d.line_start(1), 11);
         assert_eq!(d.line_start(2), "don't stop\n你好 a,b,c\n".len());
+        assert_eq!(d.line_starts(), [0, 11, d.content().len()]);
         assert_eq!(
             d.line_start(999),
             d.line_start(2),
@@ -752,6 +793,45 @@ mod tests {
         assert!(!d.dirty());
         assert!(d.undo().is_none(), "there is nothing left to undo");
         d.assert_derived_data_matches_recount();
+    }
+
+    /// The brackets without a partner are known after every kind of change (#658).
+    #[test]
+    fn the_brackets_without_a_partner_follow_loads_edits_undo_and_redo() {
+        let mut d = doc("a) { b");
+        assert_eq!(d.lone_brackets(), [1, 3]);
+        // No bracket in the edit: before both, between them, right behind one, and over
+        // several characters. Those behind it move.
+        for (text, lone) in [
+            ("é a) { b", [4, 6]),
+            ("é a) xy { b", [4, 9]),
+            ("é a)z xy { b", [4, 10]),
+            ("é a)y { b", [4, 7]),
+            ("é a)y { b\n", [4, 7]),
+        ] {
+            assert!(d.commit(text.into()));
+            assert_eq!(d.lone_brackets(), lone, "in {text:?}");
+            d.assert_derived_data_matches_recount();
+        }
+        // One bracket gives another one its partner, and takes it away again.
+        assert!(d.commit("é a)y { b}\n".into()));
+        assert_eq!(d.lone_brackets(), [4]);
+        assert!(d.undo().is_some());
+        assert_eq!(d.lone_brackets(), [4, 7]);
+        assert!(d.redo().is_some());
+        assert_eq!(d.lone_brackets(), [4]);
+        // Deleted, and a whole new text.
+        assert!(d.commit("é ay { b}\n".into()));
+        assert!(d.lone_brackets().is_empty());
+        d.load(
+            "(".into(),
+            EndOfLine::Lf,
+            FileEncoding::default(),
+            false,
+            None,
+        );
+        assert_eq!(d.lone_brackets(), [0]);
+        assert!(Document::blank(1).lone_brackets().is_empty());
     }
 
     #[test]

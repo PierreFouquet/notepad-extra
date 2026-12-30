@@ -32,5 +32,5 @@ out once for each `view`, not once for each part that needs them.
 - The stored values can become stale if something changes the caret or a document outside `update`.
   A new path like that has to refresh them. Tests check both that they follow each kind of change
   and that the excluded messages leave them alone.
-- An opening bracket without a partner still costs one pass over the rest of the document for each
-  message, 11 ms for 12 MB.
+- An opening bracket without a partner still cost one pass over the rest of the document for each
+  message, 11 ms for 12 MB. Since ADR-0289 the document knows these brackets, and nothing is searched.

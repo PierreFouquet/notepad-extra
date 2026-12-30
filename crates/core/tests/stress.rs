@@ -843,35 +843,81 @@ fn deeply_nested_brackets_match_without_stack_overflow() {
     // called itself for each one, the stack would overflow here.
     let n = 100_000;
     let text = format!("{}{}", "(".repeat(n), ")".repeat(n));
+    let lone = brackets::without_partner(&text);
+    assert!(lone.is_empty());
 
     // The outermost '(' (caret at 0) belongs to the very last ')'.
-    let m = brackets::match_at(&text, 0).expect("outer opener matches");
+    let m = brackets::match_at(&text, &lone, 0).expect("outer opener matches");
     assert_eq!(m.here, 0);
     assert_eq!(m.partner, Some(text.len() - 1));
 
     // The innermost pair is in the middle: '(' at n-1 and ')' at n.
-    let inner = brackets::match_at(&text, n).expect("innermost opener matches");
+    let inner = brackets::match_at(&text, &lone, n).expect("innermost opener matches");
     assert_eq!(inner.here, n - 1);
     assert_eq!(inner.partner, Some(n));
 }
 
 #[test]
-fn unbalanced_bracket_storm_scans_fully_without_panicking() {
-    // Only opening brackets, and no closing one. From the front, the search goes
-    // through the whole document and finds no partner. From the back, there is
-    // nothing after the bracket. Neither may panic or find a wrong partner.
-    let text = "(".repeat(200_000);
-    let from_front = brackets::match_at(&text, 0).expect("touches the first '('");
-    assert_eq!(
-        from_front,
-        brackets::BracketMatch {
-            here: 0,
-            partner: None
-        }
-    );
-    let from_back = brackets::match_at(&text, text.len()).expect("touches the last '('");
-    assert_eq!(from_back.here, text.len() - 1);
-    assert_eq!(from_back.partner, None);
+fn a_storm_of_brackets_without_a_partner_is_searched_once() {
+    // 200,000 opening brackets of two kinds, and as many closing ones of the third. For
+    // each closing one, all the open ones before it could be searched for its kind. That
+    // would be 40,000,000,000 steps, and one pass takes a few milliseconds.
+    let n = 200_000;
+    let text = format!("{}{}", "([".repeat(n / 2), "}".repeat(n));
+    let started = Instant::now();
+    let lone = brackets::without_partner(&text);
+    let elapsed = started.elapsed();
+    assert!(lone.iter().copied().eq(0..2 * n), "none has a partner");
+    assert!(elapsed < Duration::from_secs(5), "it took {elapsed:?}");
+}
+
+#[test]
+fn the_brackets_without_a_partner_cost_nothing_per_message() {
+    // The shell asks after every message, and draws them in every frame. The document
+    // remembers them (#658, ADR-0289). Going through this text takes about 7 ms in a
+    // release build, so 100,000 times would take minutes, and so would looking for the
+    // partner of the '(' at the top, which has none.
+    let mut s = two_hundred_thousand_lines();
+    let text = format!("({}", s.active_doc().content());
+    update(&mut s, Message::Edited(text));
+    let doc = s.active_doc();
+    let started = Instant::now();
+    for call in 0..100_000 {
+        let doc = std::hint::black_box(doc);
+        let found = brackets::match_at(doc.content(), doc.lone_brackets(), 1);
+        assert_eq!(found.map(|m| (m.here, m.partner)), Some((0, None)));
+        // Looked at after each call, because all of them could take hours.
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "{call} calls took {elapsed:?}"
+        );
+    }
+}
+
+#[test]
+fn an_edit_without_a_bracket_does_not_search_for_brackets() {
+    // Only an edit with a bracket in it makes the list of those without a partner again
+    // (ADR-0289). Undo and redo of a line break at the very end take a few microseconds,
+    // because nothing behind it has to move. Searching the text takes about 7 ms in a
+    // release build, so 14 s for all of them, and far more in a debug build.
+    let mut s = two_hundred_thousand_lines();
+    let text = format!("{}(", s.active_doc().content());
+    let lone = [text.len() - 1];
+    update(&mut s, Message::Edited(text.clone()));
+    update(&mut s, Message::Edited(format!("{text}\n")));
+    let started = Instant::now();
+    for step in 0..1_000 {
+        update(&mut s, Message::Undo);
+        update(&mut s, Message::Redo);
+        assert_eq!(s.active_doc().lone_brackets(), lone);
+        // Looked at after each step, because all of them could take many minutes.
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "{step} steps took {elapsed:?}"
+        );
+    }
 }
 
 #[test]
@@ -880,13 +926,14 @@ fn a_bracket_beside_its_partner_is_found_without_reading_the_whole_line() {
     // bracket may cost time (AGENTS.md §4). Here that is one character, in a line of a
     // million. Reading the whole line for each of the 10,000 places took two minutes.
     let text = "()".repeat(500_000);
+    let lone = brackets::without_partner(&text);
     let started = Instant::now();
     for caret in (0..text.len()).step_by(97) {
         // The bracket before the caret counts, or the first one at the very start.
         let here = caret.saturating_sub(1);
         let partner = Some(here ^ 1); // "()" are at 0 and 1, at 2 and 3, …
         assert_eq!(
-            brackets::match_at(&text, caret),
+            brackets::match_at(&text, &lone, caret),
             Some(brackets::BracketMatch { here, partner })
         );
     }

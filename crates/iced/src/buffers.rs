@@ -169,7 +169,7 @@ impl Buffers {
             core::status(doc, caret, selection)
         };
         let bracket = match selection {
-            None => core::brackets::match_at(doc.content(), caret),
+            None => core::brackets::match_at(doc.content(), doc.lone_brackets(), caret),
             Some(_) => None,
         };
         Readouts {

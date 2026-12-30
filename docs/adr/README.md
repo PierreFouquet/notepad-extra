@@ -139,7 +139,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0124](0124-undo-keeps-500-steps.md) | Undo keeps the last 500 steps | accepted |
 | [0125](0125-texts-are-compared-in-blocks.md) | The old and the new text are compared in blocks, not byte by byte | accepted |
 | [0126](0126-columns-count-characters.md) | Columns and selections are counted in characters, not bytes | accepted |
-| [0127](0127-brackets-match-by-nesting-alone.md) | Brackets are matched by nesting alone, even in strings and comments | accepted |
+| [0127](0127-brackets-match-by-nesting-alone.md) | Brackets are matched by nesting alone, even in strings and comments | superseded by ADR-0290 |
 | [0128](0128-the-bracket-before-the-caret-comes-first.md) | The bracket before the caret is matched first | accepted |
 | [0129](0129-opening-find-leaves-the-caret.md) | Opening the find bar does not move the caret | accepted |
 | [0130](0130-save-asks-before-overwriting-a-changed-file.md) | Save asks before it overwrites a file that was changed outside the app | superseded by ADR-0271 |

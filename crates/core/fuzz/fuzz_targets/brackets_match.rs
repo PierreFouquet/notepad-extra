@@ -4,7 +4,8 @@
 //!
 //! * `here` and `partner` are inside the text, on UTF-8 character boundaries;
 //! * both are brackets, and together they form a pair;
-//! * matching back from the partner gives `here` again.
+//! * matching back from the partner gives `here` again;
+//! * a bracket has no partner exactly if it is in the list of those without one.
 
 use arbitrary::{Arbitrary, Unstructured};
 use libfuzzer_sys::fuzz_target;
@@ -46,11 +47,18 @@ fn pairs(open: char, close: char) -> bool {
 fuzz_target!(|input: Input| {
     let Input { text, caret } = input;
 
-    let Some(m) = brackets::match_at(&text, caret) else {
+    let lone = brackets::without_partner(&text);
+    assert!(lone.is_sorted_by(|a, b| a < b), "{lone:?} is not in order");
+    for &at in &lone {
+        bracket_at(&text, at);
+    }
+
+    let Some(m) = brackets::match_at(&text, &lone, caret) else {
         return;
     };
 
     let here = bracket_at(&text, m.here);
+    assert_eq!(m.partner.is_none(), lone.contains(&m.here));
     if let Some(p) = m.partner {
         let partner = bracket_at(&text, p);
         // One opens and the other is its own closing bracket, in either order.
@@ -60,7 +68,7 @@ fuzz_target!(|input: Input| {
         );
         // Matching back from just past the partner returns to `here`.
         assert_eq!(
-            brackets::match_at(&text, p + 1),
+            brackets::match_at(&text, &lone, p + 1),
             Some(BracketMatch {
                 here: p,
                 partner: Some(m.here),

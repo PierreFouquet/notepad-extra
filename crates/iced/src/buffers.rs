@@ -9,7 +9,7 @@
 //! where the core says (#137, ADR-0252).
 
 use crate::core::{self, TabId};
-use crate::text_editor::{self, BracketHighlight, Cursor, Position};
+use crate::text_editor::{self, BracketHighlight, Cursor, LoneBrackets, Position};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -145,11 +145,11 @@ impl Buffers {
     /// What the status bar and the bracket highlight show for `doc`. [`Readouts`] says
     /// why this is kept and not asked for in every frame.
     ///
-    /// This costs O(caret's line + selection), and looking for the other bracket goes
-    /// on to the end or the start of the text if there is none (ADR-0162). The places
-    /// are found through the line index in O(log n) (#126), but if the text holds a
-    /// `\r`, through the editor's lines (#153). Then only the editor knows its lines,
-    /// so their numbers come from there (ADR-0223).
+    /// This costs O(caret's line + selection), and O(distance) to the other bracket if
+    /// there is one beside the caret that has a partner (ADR-0162). The places are found
+    /// through the line index in O(log n) (#126), but if the text holds a `\r`, through the
+    /// editor's lines (#153). Then only the editor knows its lines, so their numbers and
+    /// where they start come from there (ADR-0223).
     pub(crate) fn readouts(&self, doc: &core::Document) -> Readouts {
         let editor = self.get(doc.id);
         let (caret, selection) = caret_and_selection(doc, editor);
@@ -178,6 +178,8 @@ impl Buffers {
                 here: to_pos(m.here),
                 partner: m.partner.map(to_pos),
             }),
+            line_starts: (doc.has_cr() && !doc.lone_brackets().is_empty())
+                .then(|| editor.line_starts()),
         }
     }
 
@@ -198,8 +200,7 @@ impl Buffers {
 ///
 /// `view` runs after every batch of messages, even when only the pointer moved over the
 /// editor. So it must not work this out itself: [`core::brackets::match_at`] walks from
-/// the caret to the matching bracket. If there is none, it walks to the end of the
-/// document, or to its start for a closing bracket.
+/// the caret to the matching bracket, which can be at the other end of the document.
 /// (The caret blinks every 500 ms. That redraws the widgets that are there, with their
 /// `draw` and `layout`, and does not run `view`.)
 ///
@@ -215,6 +216,20 @@ pub(crate) struct Readouts {
     /// The bracket pair next to the caret (#41), in the widget's coordinates, or
     /// `None` when the caret touches no bracket or something is selected (#363).
     pub(crate) bracket: Option<BracketHighlight>,
+    /// Where the editor's lines start in the text, if the text holds a `\r` and a bracket
+    /// without a partner. Otherwise nobody asks for it, or the document knows it.
+    line_starts: Option<Vec<usize>>,
+}
+
+impl Readouts {
+    /// The brackets of `doc` that have no partner, for the editor to draw a line under
+    /// (#658, ADR-0289). `doc` is the document that these readouts were made for.
+    pub(crate) fn lone_brackets<'a>(&'a self, doc: &'a core::Document) -> LoneBrackets<'a> {
+        LoneBrackets {
+            offsets: doc.lone_brackets(),
+            line_starts: self.line_starts.as_deref().unwrap_or(doc.line_starts()),
+        }
+    }
 }
 
 /// The (line, byte column) just after `text`, if `text` begins at `start`. Only for

@@ -1291,6 +1291,7 @@ impl Shell {
             .line_numbers(self.core.preferences().show_line_numbers)
             .active_line(true)
             .bracket_match(self.active_bracket())
+            .lone_brackets(self.readouts.lone_brackets(self.core.active_doc()))
             // Syntax highlighting (#32, ADR-0062), in the language of the active tab.
             // "Plain Text" has a syntax too, one without colours. So text without
             // highlighting goes the same way, and the type of the widget does not
@@ -2371,7 +2372,8 @@ mod tests {
         //! sequence of typing, moving the caret, undo, redo, replacing and text
         //! operations, the editor buffer holds exactly the document's text.
         //! The selection that the shell works out is the text that the editor copies (#220).
-        //! The status bar and Go to line count the lines that the editor shows (#155).
+        //! The status bar and Go to line count the lines that the editor shows (#155), and
+        //! the brackets without a partner are in the lines of the editor (#658).
         use super::*;
         use crate::buffers::tests::check_places;
         use proptest::prelude::*;
@@ -2420,7 +2422,7 @@ mod tests {
             // ending that the editor knows (`\n`, `\r`, `\r\n`, `\n\r`). With Enter and
             // pastes next to them, the buffer gets lines that it would not have if it
             // were built from its text (#153).
-            let text = "[ab \n\r\t]{0,6}|[aé ש\n\r]{0,4}";
+            let text = "[ab() \n\r\t]{0,6}|[aé ש\\[\n\r]{0,4}";
             let query = "[ab]{1,2}|\n|\r|\r\n";
             prop_oneof![
                 text.prop_map(Op::Type),
@@ -2512,6 +2514,14 @@ mod tests {
                     let text = editor.text();
                     prop_assert_eq!(&text, doc.content(), "after {}", shown);
                     check_places(doc, editor, &shown)?;
+                    // The editor finds the brackets without a partner by its own lines (#658).
+                    let lone = shell.readouts.lone_brackets(doc);
+                    for &offset in lone.offsets {
+                        let line = lone.line_starts.partition_point(|start| *start <= offset) - 1;
+                        let column = offset - lone.line_starts[line];
+                        let place = (Position { line, column }, 0);
+                        prop_assert_eq!(editor.position_of(offset), place, "after {}", shown);
+                    }
                     let caret = editor.cursor().position;
                     let line = editor.line(caret.line).expect("the caret's line");
                     let column = line.text[..caret.column].chars().count();
@@ -2984,6 +2994,93 @@ mod tests {
             .expect("the lone bracket is highlighted");
         assert_eq!(b.here, Position { line: 0, column: 0 });
         assert_eq!(b.partner, None);
+    }
+
+    /// The lines under brackets without a partner, as the whole window draws them: the x and
+    /// the y of each, from top to bottom.
+    fn lines_under_brackets(shell: &Shell) -> Vec<(f32, f32)> {
+        use iced_test::runtime::{UserInterface, user_interface::Cache};
+        let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, 16.0.into());
+        let window = iced::Size::new(900.0, 600.0);
+        let mut ui = UserInterface::build(shell.view(), window, Cache::default(), &mut renderer);
+        let theme = shell.theme();
+        let style = iced::advanced::renderer::Style::default();
+        ui.draw(
+            &mut renderer,
+            &theme,
+            &style,
+            iced::mouse::Cursor::Unavailable,
+        );
+        let danger = iced::Background::Color(theme.palette().danger);
+        let quads = renderer.layers().iter().flat_map(|layer| &layer.quads);
+        let lines = quads.filter(|(quad, fill)| *fill == danger && quad.bounds.height == 2.0);
+        let mut places: Vec<_> = lines
+            .map(|(quad, _)| (quad.bounds.x, quad.bounds.y))
+            .collect();
+        places.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
+        places
+    }
+
+    /// The bug of #658: the line under `(` went as soon as you typed on.
+    #[test]
+    fn a_bracket_without_a_partner_keeps_its_line_while_you_type_on() {
+        let (mut shell, _) = Shell::new();
+        assert_eq!(lines_under_brackets(&shell), []);
+        let _ = shell.update(Message::Edit(paste("(")));
+        let at_the_caret = lines_under_brackets(&shell);
+        assert_eq!(at_the_caret.len(), 1);
+        for ch in " some text".chars() {
+            let typed = text_editor::Action::Edit(text_editor::Edit::Insert(ch));
+            let _ = shell.update(Message::Edit(typed));
+            assert_eq!(lines_under_brackets(&shell), at_the_caret, "after {ch:?}");
+        }
+        assert!(shell.active_bracket().is_none(), "no box is left");
+
+        // Also while something is selected, although the box is not there then (#363).
+        let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
+        assert_eq!(lines_under_brackets(&shell), at_the_caret);
+
+        // It goes when the bracket gets its partner, and comes back when that is deleted.
+        let end = text_editor::Motion::DocumentEnd;
+        let _ = shell.update(Message::Edit(text_editor::Action::Move(end)));
+        let _ = shell.update(Message::Edit(paste(")")));
+        assert_eq!(lines_under_brackets(&shell), []);
+        let backspace = text_editor::Action::Edit(text_editor::Edit::Backspace);
+        let _ = shell.update(Message::Edit(backspace));
+        assert_eq!(lines_under_brackets(&shell), at_the_caret);
+    }
+
+    /// The brackets of a file have their lines right after it is opened, and each tab shows
+    /// its own. One missing bracket gives one line, and not three (ADR-0290).
+    #[test]
+    fn each_tab_shows_the_brackets_of_its_file_that_have_no_partner() {
+        let (mut shell, _) = Shell::new();
+        open_file(&mut shell, "/tmp/one.rs", "fn a() {\n    foo(\n}\n");
+        let one = lines_under_brackets(&shell);
+        assert_eq!(one.len(), 1, "only the bracket behind `foo`: {one:?}");
+        open_file(&mut shell, "/tmp/two.txt", "1) a\n2) b\n(c)\n");
+        let two = lines_under_brackets(&shell);
+        assert_eq!(two.len(), 2);
+        assert_eq!(two[0].0, two[1].0, "one below the other: {two:?}");
+        assert!(two[0].1 < two[1].1);
+        let _ = shell.update(Message::TabSelected(0));
+        assert_eq!(lines_under_brackets(&shell), one);
+    }
+
+    /// In text with a `\r`, the editor has more lines than the core (ADR-0027). The line is
+    /// under the bracket all the same.
+    #[test]
+    fn a_line_under_a_bracket_in_text_with_a_cr_is_on_the_editors_line() {
+        let drawn = |text: &str| {
+            let (mut shell, _) = Shell::new();
+            let _ = shell.update(Message::Edit(paste_exactly(text)));
+            assert_eq!(shell.core.active_doc().content(), text);
+            lines_under_brackets(&shell)
+        };
+        let expected = drawn("one\ntwo (\n) (");
+        assert_eq!(expected.len(), 1);
+        assert_eq!(drawn("one\rtwo (\r) ("), expected);
+        assert_eq!(drawn("one\n\rtwo (\n) ("), expected);
     }
 
     // ---- Readouts, worked out once per update (#126) ----

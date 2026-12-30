@@ -761,7 +761,8 @@ mod tests {
 
     /// A selection stands out from the editor, and highlighted code has a contrast of at
     /// least 3 to 1 on it (`docs/design/app.md`). That a selection needs 1.2 is our own
-    /// limit, a little below what the two have today.
+    /// limit, a little below what the two have today. The line under a bracket without a
+    /// partner can be seen on both (#658).
     ///
     /// The colours left out belong to scopes that no language has (ADR-0284). The one scope
     /// listed here has only blanks, those in a line such as `- - -` in Markdown.
@@ -782,6 +783,12 @@ mod tests {
                 selection.relative_contrast(t.app_bg) > 1.2,
                 "{mode:?}: the selection is too hard to see"
             );
+            for (what, below) in [("the editor", t.app_bg), ("a selection", selection)] {
+                assert!(
+                    t.danger.relative_contrast(below) >= 3.0,
+                    "{mode:?}: the line under a bracket is too hard to see on {what}"
+                );
+            }
             let on_selection = |c: syntect::highlighting::Color| {
                 let text = Color::from_rgba8(c.r, c.g, c.b, f32::from(c.a) / 255.0);
                 over(text, selection).relative_contrast(selection)

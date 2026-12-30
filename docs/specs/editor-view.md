@@ -71,13 +71,15 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 
 ### Brackets
 
-- When the caret touches `(`, `)`, `[`, `]`, `{` or `}`, that bracket and its partner are both
-  marked. If there is one on each side of the caret, the one before it counts.
-- Partners are found over any distance and over nested brackets.
-- A bracket with no partner, or closed by the wrong kind as in `(]`, is marked on its own, in another
-  colour and with a solid line under it.
-- Brackets inside strings and comments count like any other.
-- No bracket is marked while something is selected.
+- When the caret touches `(`, `)`, `[`, `]`, `{` or `}`, there is a faint box behind that bracket and one
+  behind its partner. If there is a bracket on each side of the caret, the one before it counts.
+- A closing bracket belongs to the nearest open one of its own kind before it, over any distance and over
+  nested brackets (ADR-0290). So in `{ foo( }` only the `(` has no partner.
+- Every bracket without a partner has a solid line under it for as long as it has none, wherever the caret
+  is (ADR-0289). That goes for typed text and for opened files, and also while something is selected. With
+  the caret beside it, its box has another colour than that of a pair.
+- Brackets inside strings and comments count like any other, and so do those in plain text.
+- There is no box while something is selected.
 
 ### Selection and caret
 
@@ -214,11 +216,19 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `brackets::tests::nested_brackets_match_the_right_partner`,
   `brackets::tests::unbalanced_openers_and_closers_report_no_partner`,
   `brackets::tests::wrong_kind_closer_is_treated_as_unmatched`,
+  `brackets::tests::a_closing_bracket_takes_the_nearest_open_one_of_its_kind`,
+  `brackets::tests::random_brackets_match_the_reference`,
   `tests::active_bracket_highlights_the_pair_next_to_the_caret`,
   `tests::active_bracket_marks_an_unbalanced_bracket_with_no_partner`,
   `tests::active_bracket_is_none_when_the_caret_touches_no_bracket`,
   `tests::active_bracket_is_none_while_something_is_selected`,
   `text_editor::tests::only_a_bracket_without_a_partner_has_a_line_under_it`.
+- Brackets that keep their line: `tests::a_bracket_without_a_partner_keeps_its_line_while_you_type_on`,
+  `tests::each_tab_shows_the_brackets_of_its_file_that_have_no_partner`,
+  `tests::a_line_under_a_bracket_in_text_with_a_cr_is_on_the_editors_line`,
+  `document::tests::the_brackets_without_a_partner_follow_loads_edits_undo_and_redo`,
+  `text_editor::tests::a_line_is_drawn_for_each_bracket_on_the_list_that_is_on_screen`,
+  `text_editor::tests::the_line_under_a_bracket_can_be_seen_on_a_selection_and_after_scrolling_sideways`.
 - Scrolled sideways: `text_editor::tests::a_click_on_a_line_number_goes_to_the_start_of_the_row`,
   `text_editor::tests::dragging_after_scrolling_sideways_selects_what_is_drawn_under_the_pointer`,
   `text_editor::tests::the_input_method_opens_at_the_caret_after_scrolling_sideways`,

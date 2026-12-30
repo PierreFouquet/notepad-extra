@@ -186,6 +186,17 @@ pub trait ScrollOffset {
     /// A block `width` wide for each selected line break on screen, at the end of its line. The
     /// y is counted from the top of the view.
     fn selected_line_breaks(&self, width: f32) -> impl Iterator<Item = Rectangle>;
+    // NOTEPAD-EXTRA(#658)
+    /// Where those of `brackets` are that lie between the two x of `across`, in the rows on
+    /// screen. The y is counted from the top of the view.
+    ///
+    /// It goes through the glyphs of a row only if its line has such a bracket, and once for
+    /// all of them.
+    fn lone_brackets(
+        &self,
+        brackets: LoneBrackets<'_>,
+        across: ops::Range<f32>,
+    ) -> impl Iterator<Item = Rectangle>;
 }
 
 // NOTEPAD-EXTRA(#126)
@@ -393,6 +404,35 @@ impl ScrollOffset for iced_graphics::text::Editor {
                 })
             })
     }
+
+    // NOTEPAD-EXTRA(#658)
+    fn lone_brackets(
+        &self,
+        brackets: LoneBrackets<'_>,
+        across: ops::Range<f32>,
+    ) -> impl Iterator<Item = Rectangle> {
+        self.buffer().layout_runs().flat_map(move |run| {
+            let (line_start, offsets) = brackets.in_line(run.line_i);
+            let glyphs = if offsets.is_empty() { &[] } else { run.glyphs };
+            // The x first: a line without wrapping can have far more glyphs than fit.
+            let is_visible = move |glyph: &&LayoutGlyph| {
+                glyph.x < across.end && glyph.x + glyph.w > across.start
+            };
+            let is_lone = move |glyph: &&LayoutGlyph| {
+                let next = offsets.partition_point(|&at| at < line_start + glyph.start);
+                offsets
+                    .get(next)
+                    .is_some_and(|&at| at < line_start + glyph.end)
+            };
+            let glyphs = glyphs.iter().filter(is_visible).filter(is_lone);
+            glyphs.map(move |glyph| Rectangle {
+                x: glyph.x,
+                y: run.line_top,
+                width: glyph.w,
+                height: run.line_height,
+            })
+        })
+    }
 }
 
 // NOTEPAD-EXTRA(#381)
@@ -498,6 +538,28 @@ pub struct BracketHighlight {
     pub partner: Option<Position>,
 }
 
+// NOTEPAD-EXTRA(#658)
+/// The brackets without a partner, which get a line under them.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LoneBrackets<'a> {
+    /// Their byte offsets in the text, in order.
+    pub offsets: &'a [usize],
+    /// The byte offset in the text where each line of the editor starts.
+    pub line_starts: &'a [usize],
+}
+
+impl<'a> LoneBrackets<'a> {
+    /// Where `line` starts, and which of the offsets are in it.
+    fn in_line(&self, line: usize) -> (usize, &'a [usize]) {
+        let before = |line| match self.line_starts.get(line) {
+            Some(start) => self.offsets.partition_point(|at| at < start),
+            None => self.offsets.len(),
+        };
+        let start = self.line_starts.get(line).copied().unwrap_or_default();
+        (start, &self.offsets[before(line)..before(line + 1)])
+    }
+}
+
 // NOTEPAD-EXTRA(#79)
 /// `rect` without the strip of `gutter` pixels at its left edge (#41). If the strip is
 /// wider than `rect`, the width is 0.
@@ -586,6 +648,8 @@ where
     active_line: bool,
     /// A bracket pair to highlight, if any (#41).
     bracket: Option<BracketHighlight>,
+    // NOTEPAD-EXTRA(#658)
+    lone_brackets: LoneBrackets<'a>,
 }
 
 impl<'a, Message, Theme, Renderer> TextEditor<'a, highlighter::PlainText, Message, Theme, Renderer>
@@ -618,6 +682,8 @@ where
             line_numbers: false,
             active_line: false,
             bracket: None,
+            // NOTEPAD-EXTRA(#658)
+            lone_brackets: LoneBrackets::default(),
         }
     }
 
@@ -722,6 +788,13 @@ where
     /// Sets the bracket pair to highlight, or `None` for no highlight (#41).
     pub fn bracket_match(mut self, bracket: Option<BracketHighlight>) -> Self {
         self.bracket = bracket;
+        self
+    }
+
+    // NOTEPAD-EXTRA(#658)
+    /// Sets the brackets that get a line under them, wherever the caret is.
+    pub fn lone_brackets(mut self, brackets: LoneBrackets<'a>) -> Self {
+        self.lone_brackets = brackets;
         self
     }
 
@@ -917,6 +990,8 @@ where
             line_numbers: self.line_numbers,
             active_line: self.active_line,
             bracket: self.bracket,
+            // NOTEPAD-EXTRA(#658)
+            lone_brackets: self.lone_brackets,
         }
     }
 
@@ -1209,6 +1284,24 @@ where
         start
     }
 
+    // NOTEPAD-EXTRA(#658)
+    /// The byte offset in [`Content::text`] where each line starts. Like
+    /// [`Content::offset_of`], it is right in every text and walks all the lines.
+    pub fn line_starts(&self) -> Vec<usize> {
+        let internal = self.0.borrow();
+        let editor = &internal.editor;
+        let mut next = 0;
+        let lines = (0..editor.line_count()).map_while(|i| editor.line(i));
+        lines
+            .map(|line| {
+                let start = next;
+                next += line.text.len() + separator(line.ending).len();
+                start
+            })
+            .collect()
+    }
+
+    // NOTEPAD-EXTRA(#153)
     /// The cursor position for byte `offset` of [`Content::text`], as `(position, into)`.
     /// `into` is 0 if a cursor can stand there. It cannot stand inside a two-byte line
     /// ending (`\r\n` or `\n\r`). Then `position` is the end of that line, and `into` says
@@ -2199,13 +2292,14 @@ where
         // --- Matching brackets, behind the text ---
         // A faint box behind the bracket next to the caret, and one behind its partner.
         // A bracket that is not on screen gets none.
+        //
+        // The theme's colour for success, or the one for danger if the bracket has
+        // no partner. A theme without a palette gets the text colour or a red.
+        let (matched, danger) = match theme.palette() {
+            Some(p) => (faint(p.success, 0.30), p.danger),
+            None => (faint(style.value, 0.25), Color::from_rgb(0.9, 0.3, 0.3)),
+        };
         if let Some(bracket) = self.bracket {
-            // The theme's colour for success, or the one for danger if the bracket has
-            // no partner. A theme without a palette gets the text colour or a red.
-            let (matched, danger) = match theme.palette() {
-                Some(p) => (faint(p.success, 0.30), p.danger),
-                None => (faint(style.value, 0.25), Color::from_rgb(0.9, 0.3, 0.3)),
-            };
             let color = if bracket.partner.is_some() {
                 matched
             } else {
@@ -2227,25 +2321,6 @@ where
                                 ..renderer::Quad::default()
                             },
                             color,
-                        );
-                    }
-                    // NOTEPAD-EXTRA(#251)
-                    // A line along the bottom of the box, so that the colour is not the
-                    // only sign of a bracket without a partner.
-                    let line = Rectangle {
-                        y: box_bounds.y + box_bounds.height - 2.0,
-                        height: 2.0,
-                        ..box_bounds
-                    };
-                    if bracket.partner.is_none()
-                        && let Some(clipped) = text_bounds.intersection(&line)
-                    {
-                        renderer.fill_quad(
-                            renderer::Quad {
-                                bounds: clipped,
-                                ..renderer::Quad::default()
-                            },
-                            danger,
                         );
                     }
                 }
@@ -2344,6 +2419,31 @@ where
             }
             // NOTEPAD-EXTRA(#381)
             None => {}
+        }
+
+        // NOTEPAD-EXTRA(#251)
+        // NOTEPAD-EXTRA(#658)
+        // --- Brackets without a partner ---
+        // A line along the bottom of the row, inside the box, so that the colour of the box is
+        // not the only sign. It stays when the caret goes away. The selection has a solid
+        // colour, so the line must be drawn after it.
+        let left = text_bounds.x - text_origin.x;
+        let across = left..left + text_bounds.width;
+        for bracket in internal.editor.lone_brackets(self.lone_brackets, across) {
+            let line = Rectangle {
+                y: bracket.y + bracket.height - 2.0,
+                height: 2.0,
+                ..bracket
+            };
+            if let Some(clipped) = text_bounds.intersection(&(line + translation)) {
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: clipped,
+                        ..renderer::Quad::default()
+                    },
+                    danger,
+                );
+            }
         }
 
         // NOTEPAD-EXTRA(#34)
@@ -3030,6 +3130,7 @@ mod tests {
             (34, "struct BarGeometry {"),
             (228, "struct EditorGeometry {"),
             (41, "pub struct BracketHighlight {"),
+            (658, "pub struct LoneBrackets<'a> {"),
             (41, "    line_numbers: bool,"),
             (
                 41,
@@ -3097,11 +3198,11 @@ mod tests {
         // the caret when it has not moved (#284), the place of the bottom scrollbar (#285), a
         // double-click on a word (#307), a click on a line number (#318), a double-click on an
         // empty line (#322), selected line breaks (#374), where the caret is (#381), cutting off
-        // the text (#411), room for wide digits (#427), the licence text (#77) and these tests
-        // (#78).
+        // the text (#411), room for wide digits (#427), the brackets that keep their line (#658),
+        // the licence text (#77) and these tests (#78).
         for expected in [
             25u32, 33, 34, 41, 77, 78, 79, 126, 137, 153, 220, 228, 229, 239, 251, 283, 284, 285,
-            307, 318, 322, 374, 381, 411, 427,
+            307, 318, 322, 374, 381, 411, 427, 658,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -3179,7 +3280,8 @@ mod tests {
     }
 
     /// A bracket without a partner has a solid line under it, inside its box, so that its
-    /// colour is not the only sign (#251). The two of a pair have their boxes and no line.
+    /// colour is not the only sign (#251). Away from the caret it has the line and no box
+    /// (#658). The two of a pair have their boxes and no line.
     #[test]
     fn only_a_bracket_without_a_partner_has_a_line_under_it() {
         use crate::theme::Tokens;
@@ -3190,16 +3292,17 @@ mod tests {
             let tokens = Tokens::of(mode);
             // The smallest and the largest size of the editor's text (6 and 96 pt).
             for size in [8.0, 16.0, 128.0] {
-                let quads = |partner, height| {
+                let quads = |bracket, lone: &[usize], height| {
                     let content = content_of("()");
                     let mut element: Element<'_, (), iced::Theme, iced::Renderer> =
                         text_editor(&content)
                             .size(size)
                             .height(Length::Fill)
-                            .bracket_match(Some(BracketHighlight {
-                                here: at(0),
-                                partner,
-                            }))
+                            .bracket_match(bracket)
+                            .lone_brackets(LoneBrackets {
+                                offsets: lone,
+                                line_starts: &[0],
+                            })
                             .into();
                     let mut renderer = iced::Renderer::new(iced::Font::MONOSPACE, 16.0.into());
                     let mut tree = widget::Tree::new(&element);
@@ -3239,12 +3342,17 @@ mod tests {
                 };
                 let label = format!("{mode:?} at {size} px");
 
-                let (boxes, lines) = quads(Some(at(1)), 300.0);
+                let beside_the_caret = |partner| {
+                    let here = at(0);
+                    Some(BracketHighlight { here, partner })
+                };
+
+                let (boxes, lines) = quads(beside_the_caret(Some(at(1))), &[], 300.0);
                 let colours: Vec<_> = boxes.iter().map(|(_, color)| *color).collect();
                 assert_eq!(colours, [faint(tokens.accent, 0.30); 2], "{label}");
                 assert_eq!(lines, [], "{label}");
 
-                let (boxes, lines) = quads(None, 300.0);
+                let (boxes, lines) = quads(beside_the_caret(None), &[0], 300.0);
                 let [(box_bounds, color)] = boxes[..] else {
                     panic!("{label}: {boxes:?}");
                 };
@@ -3258,13 +3366,136 @@ mod tests {
                     (line.y + line.height - box_bounds.y - box_bounds.height).abs() < 0.01,
                     "{label}: {line:?} is not along the bottom of {box_bounds:?}"
                 );
+                assert_eq!(quads(None, &[0], 300.0), (vec![], vec![line]), "{label}");
 
                 // Without room for the last 3 px of the row, the line must not land on what is
                 // below the text. There is as much space below the text as above it.
-                let (_, lines) = quads(None, 2.0 * box_bounds.y + box_bounds.height - 3.0);
+                let height = 2.0 * box_bounds.y + box_bounds.height - 3.0;
+                let (_, lines) = quads(None, &[0], height);
                 assert_eq!(lines, [], "{label}");
             }
         }
+    }
+
+    // --- Lines under brackets without a partner (#658) ---
+
+    /// Each bracket on the list is found where its character is, whatever direction the line
+    /// has, wherever it wraps, and however far the text is scrolled. Nothing else is.
+    #[test]
+    fn a_line_is_drawn_for_each_bracket_on_the_list_that_is_on_screen() {
+        let text = format!(
+            "a) b\n\n{HEB} ) {HEB} [\n{}\n)\n()\n{}(",
+            "word ( ".repeat(20),
+            "x\n".repeat(60)
+        );
+        let lone: Vec<usize> = crate::core::brackets::without_partner(&text);
+        // The `)` on a line of its own belongs to the last of the 20 after `word`.
+        assert_eq!(lone.len(), 1 + 2 + 19 + 1, "{lone:?}");
+        for wrapping in [Wrapping::None, Wrapping::Word] {
+            for scrolled in [0, 2, 40] {
+                let mut content = lay_out_at(300.0, wrapping, &text);
+                content.perform(Action::Scroll { lines: scrolled });
+                let starts = content.line_starts();
+                let brackets = LoneBrackets {
+                    offsets: &lone,
+                    line_starts: &starts,
+                };
+                let places: Vec<_> = lone.iter().map(|&at| content.position_of(at).0).collect();
+                let editor = &content.0.borrow().editor;
+                for across in [f32::MIN..f32::MAX, 0.0..300.0, 200.0..500.0] {
+                    let label = format!("{wrapping:?}, {scrolled} lines down, {across:?}");
+                    let mut expected: Vec<_> = places
+                        .iter()
+                        .filter_map(|place| editor.glyph_bounds(place.line, place.column))
+                        .filter(|(x, _, width)| *x < across.end && x + width > across.start)
+                        .collect();
+                    let found = editor.lone_brackets(brackets, across);
+                    let mut found: Vec<_> = found.map(|r| (r.x, r.y, r.width)).collect();
+                    let by_place = |a: &(f32, f32, f32), b: &(f32, f32, f32)| {
+                        a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0))
+                    };
+                    expected.sort_by(by_place);
+                    found.sort_by(by_place);
+                    assert_eq!(found, expected, "{label}");
+                    if scrolled < 40 {
+                        assert!(!found.is_empty(), "{label}: none is on screen");
+                    }
+                }
+            }
+        }
+    }
+
+    /// With no list, and with line starts that end too early, nothing is found and nothing
+    /// panics.
+    #[test]
+    fn a_line_without_a_start_has_no_brackets() {
+        let none: &[usize] = &[];
+        assert_eq!(LoneBrackets::default().in_line(3), (0, none));
+        let brackets = LoneBrackets {
+            offsets: &[1, 4, 5, 9],
+            line_starts: &[0, 4, 6],
+        };
+        assert_eq!(brackets.in_line(0), (0, &[1][..]));
+        assert_eq!(brackets.in_line(1), (4, &[4, 5][..]));
+        assert_eq!(brackets.in_line(2), (6, &[9][..]));
+        assert_eq!(brackets.in_line(3), (0, none));
+    }
+
+    /// The selection has a solid colour, and the line is on top of it. A bracket that comes into
+    /// view when the text is scrolled sideways has its line at its place too.
+    #[test]
+    fn the_line_under_a_bracket_can_be_seen_on_a_selection_and_after_scrolling_sideways() {
+        use iced_core::renderer::Headless;
+        let text = format!("( {}]", "word ".repeat(30));
+        let last = text.len() - 1;
+        let mut window = Window::new(&text);
+        window.lone_brackets = vec![0, last];
+        for column in [0, last] {
+            // Select the bracket, and nothing else. The view goes there.
+            let place = |column| Position { line: 0, column };
+            window.content.move_to(Cursor {
+                position: place(column + 1),
+                selection: Some(place(column)),
+            });
+            window.next_frame(true);
+            let size = Size::new(400, 200);
+            let picture = window.renderer.screenshot(size, 1.0, Color::WHITE);
+            let danger = iced::Theme::Light.palette().danger;
+            // From which x to which x the pixels in the colour of the line go, and those in
+            // the colour of the selection.
+            let [line, selected] = [danger, Window::SELECTION].map(|colour| {
+                let pixels = picture.as_chunks::<4>().0.iter().enumerate();
+                let coloured = pixels.filter(|(_, pixel)| **pixel == colour.into_rgba8());
+                let xs: Vec<_> = coloured.map(|(i, _)| i % 400).collect();
+                xs.iter().min().copied().zip(xs.iter().max().copied())
+            });
+            assert!(
+                line.is_some(),
+                "column {column}: the selection covers the line"
+            );
+            assert_eq!(line, selected, "column {column}: not under the bracket");
+        }
+    }
+
+    /// In a line that is all brackets, each frame goes through the glyphs once. Looking for
+    /// each bracket from the start of the line takes minutes here.
+    #[test]
+    fn many_brackets_in_one_line_are_found_in_one_go() {
+        let count = 50_000;
+        let content = lay_out_at(400.0, Wrapping::None, &"(".repeat(count));
+        let offsets: Vec<usize> = (0..count).collect();
+        let brackets = LoneBrackets {
+            offsets: &offsets,
+            line_starts: &[0],
+        };
+        let editor = &content.0.borrow().editor;
+        let started = std::time::Instant::now();
+        let all = editor.lone_brackets(brackets, f32::MIN..f32::MAX);
+        assert_eq!(all.count(), count);
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_secs(5), "it took {elapsed:?}");
+        let visible = editor.lone_brackets(brackets, 0.0..400.0).count();
+        assert!((10..400).contains(&visible), "{visible} are on screen");
     }
 
     #[test]
@@ -3784,6 +4015,8 @@ mod tests {
         line_numbers: bool,
         wrapping: Wrapping,
         text_size: f32,
+        /// The offsets of the brackets that get a line under them.
+        lone_brackets: Vec<usize>,
         cache: iced_test::runtime::user_interface::Cache,
         renderer: iced::Renderer,
     }
@@ -3799,6 +4032,7 @@ mod tests {
                 line_numbers: true,
                 wrapping: Wrapping::None,
                 text_size: 16.0,
+                lone_brackets: Vec::new(),
                 cache: Default::default(),
                 renderer: iced::Renderer::new(iced::Font::DEFAULT, Pixels(16.0)),
             }
@@ -3814,8 +4048,13 @@ mod tests {
                 &mut Vec<Action>,
             ),
         ) -> usize {
+            let line_starts = self.content.line_starts();
             let element: Element<'_, Action, iced::Theme, iced::Renderer> =
                 text_editor(&self.content)
+                    .lone_brackets(LoneBrackets {
+                        offsets: &self.lone_brackets,
+                        line_starts: &line_starts,
+                    })
                     .line_numbers(self.line_numbers)
                     .wrapping(self.wrapping)
                     .size(self.text_size)
@@ -5772,6 +6011,9 @@ mod tests {
                     });
                 }
                 let text = content.text();
+                let lines = 0..content.line_count();
+                let starts = lines.map(|line| content.offset_of(Position { line, column: 0 }));
+                prop_assert_eq!(content.line_starts(), starts.collect::<Vec<_>>());
                 // The text before and after the offset of a position is the same as on
                 // its line, and the offset leads back to the position.
                 let mut previous = None;

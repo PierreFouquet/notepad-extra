@@ -187,8 +187,8 @@ pub trait ScrollOffset {
     /// y is counted from the top of the view.
     fn selected_line_breaks(&self, width: f32) -> impl Iterator<Item = Rectangle>;
     // NOTEPAD-EXTRA(#658)
-    /// Where those of `brackets` are that lie between the two x of `across`, in the rows on
-    /// screen. The y is counted from the top of the view.
+    /// The place of each of `brackets` that is on screen and between the left and the right edge
+    /// in `across`. The y is counted from the top of the view.
     ///
     /// It goes through the glyphs of a row only if its line has such a bracket, and once for
     /// all of them.
@@ -2300,6 +2300,9 @@ where
         // behind each bracket without a partner. The selection covers them, or selected code
         // would be too hard to read (ADR-0289). A bracket that is not on screen gets none.
         //
+        // The background goes under each box. With the band of the caret's line there, a
+        // bracket would be harder to read than on the other lines.
+        //
         // The theme's colour for success, or the one for danger if the bracket has
         // no partner. A theme without a palette gets the text colour or a red.
         let (matched, danger) = match theme.palette() {
@@ -2315,14 +2318,16 @@ where
         let boxes = pair.chain(lone.iter().map(|&bounds| (bounds, faint(danger, 0.30))));
         for (bounds, color) in boxes {
             if let Some(clipped) = text_bounds.intersection(&(bounds + translation)) {
-                renderer.fill_quad(
-                    renderer::Quad {
-                        bounds: clipped,
-                        border: Border::default().rounded(2.0),
-                        ..renderer::Quad::default()
-                    },
-                    color,
-                );
+                for fill in [style.background, color.into()] {
+                    renderer.fill_quad(
+                        renderer::Quad {
+                            bounds: clipped,
+                            border: Border::default().rounded(2.0),
+                            ..renderer::Quad::default()
+                        },
+                        fill,
+                    );
+                }
             }
         }
 
@@ -3195,7 +3200,7 @@ mod tests {
         // the caret when it has not moved (#284), the place of the bottom scrollbar (#285), a
         // double-click on a word (#307), a click on a line number (#318), a double-click on an
         // empty line (#322), selected line breaks (#374), where the caret is (#381), cutting off
-        // the text (#411), room for wide digits (#427), the brackets that keep their line (#658),
+        // the text (#411), room for wide digits (#427), the brackets without a partner (#658),
         // the licence text (#77) and these tests (#78).
         for expected in [
             25u32, 33, 34, 41, 77, 78, 79, 126, 137, 153, 220, 228, 229, 239, 251, 283, 284, 285,
@@ -3323,6 +3328,7 @@ mod tests {
                     // The boxes, which are faint, and what has a solid colour of danger.
                     let mut boxes = Vec::new();
                     let mut lines = Vec::new();
+                    let mut below = None;
                     for (quad, background) in quads {
                         let iced::Background::Color(color) = *background else {
                             continue;
@@ -3331,9 +3337,12 @@ mod tests {
                             || color == faint(tokens.danger, 0.30)
                         {
                             boxes.push((quad.bounds, color));
+                            // Not the band of the caret's line (ADR-0289).
+                            assert_eq!(below, Some((quad.bounds, tokens.app_bg)));
                         } else if color == tokens.danger {
                             lines.push(quad.bounds);
                         }
+                        below = Some((quad.bounds, color));
                     }
                     (boxes, lines)
                 };
@@ -3391,9 +3400,10 @@ mod tests {
             "word ( ".repeat(20),
             "x\n".repeat(60)
         );
-        let lone: Vec<usize> = crate::core::brackets::without_partner(&text);
-        // The `)` on a line of its own belongs to the last of the 20 after `word`.
-        assert_eq!(lone.len(), 1 + 2 + 19 + 1, "{lone:?}");
+        // Any bracket can be on the list. Whether it has a partner is for the core to say.
+        let brackets = text.match_indices(['(', ')', '[']);
+        let lone: Vec<usize> = brackets.map(|(at, _)| at).collect();
+        assert_eq!(lone.len(), 1 + 2 + 20 + 3 + 1, "{lone:?}");
         for wrapping in [Wrapping::None, Wrapping::Word] {
             for scrolled in [0, 2, 40] {
                 let mut content = lay_out_at(300.0, wrapping, &text);
@@ -4019,7 +4029,7 @@ mod tests {
         line_numbers: bool,
         wrapping: Wrapping,
         text_size: f32,
-        /// The offsets of the brackets that get a line under them.
+        /// The offsets of the brackets without a partner.
         lone_brackets: Vec<usize>,
         cache: iced_test::runtime::user_interface::Cache,
         renderer: iced::Renderer,

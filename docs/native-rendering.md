@@ -100,6 +100,8 @@ drawing that is correct only after you resize the window has this problem.
    So keep the thin line beside the numbers in their layer. In the layer of the caret, iced would draw the
    line again with every blink: it compares the rectangles of a layer by their place in a list, and the
    caret's is missing while the caret is hidden. Every number beside the line would then need a mask.
+   For the same reason, draw what can be there many times, such as the lines under brackets without a
+   partner, before the caret (#658).
 
    The text of the editor is cut off at the clip rectangle that `fill_editor` gets, but only if the
    editor is larger than that rectangle. That is not so when both have the size of the text area, although

@@ -2295,6 +2295,7 @@ where
         let lone: Vec<Rectangle> = lone.collect();
 
         // NOTEPAD-EXTRA(#41)
+        // NOTEPAD-EXTRA(#658)
         // --- Boxes around brackets, behind the text ---
         // A faint box behind the bracket next to the caret, one behind its partner, and one
         // behind each bracket without a partner. The selection covers them, or selected code
@@ -2371,6 +2372,32 @@ where
         // As wide as a space in a font with fixed widths.
         let line_breaks = internal.editor.selected_line_breaks(text_size.0 * 0.6);
 
+        // NOTEPAD-EXTRA(#251)
+        // NOTEPAD-EXTRA(#658)
+        // --- Lines under the brackets without a partner ---
+        // A line along the bottom of the row, inside the box, so that the colour of the box is
+        // not the only sign. The selection has a solid colour, so the lines must be drawn after
+        // it. They must be drawn before the caret, or iced would draw all of them again each
+        // time it blinks (`docs/native-rendering.md`, trap 5).
+        let draw_lines = |renderer: &mut Renderer| {
+            for &bracket in &lone {
+                let line = Rectangle {
+                    y: bracket.y + bracket.height - 2.0,
+                    height: 2.0,
+                    ..bracket
+                };
+                if let Some(clipped) = text_bounds.intersection(&(line + translation)) {
+                    renderer.fill_quad(
+                        renderer::Quad {
+                            bounds: clipped,
+                            ..renderer::Quad::default()
+                        },
+                        danger,
+                    );
+                }
+            }
+        };
+
         // NOTEPAD-EXTRA(#33)
         // The selection must be drawn without focus too. A match of the search is a
         // selection, and it would vanish while you type in the find field. The caret is
@@ -2392,8 +2419,12 @@ where
                         style.selection,
                     );
                 }
+                // NOTEPAD-EXTRA(#658)
+                draw_lines(renderer);
             }
             Some(Selection::Caret(position)) => {
+                // NOTEPAD-EXTRA(#658)
+                draw_lines(renderer);
                 if let Some(focus) = state.focus.as_ref()
                     && focus.is_cursor_visible()
                 {
@@ -2422,30 +2453,8 @@ where
                 // NOTEPAD-EXTRA(#33)
             }
             // NOTEPAD-EXTRA(#381)
-            None => {}
-        }
-
-        // NOTEPAD-EXTRA(#251)
-        // NOTEPAD-EXTRA(#658)
-        // --- Lines under the brackets without a partner ---
-        // A line along the bottom of the row, inside the box, so that the colour of the box is
-        // not the only sign. The selection has a solid colour, so the line must be drawn after
-        // it.
-        for bracket in lone {
-            let line = Rectangle {
-                y: bracket.y + bracket.height - 2.0,
-                height: 2.0,
-                ..bracket
-            };
-            if let Some(clipped) = text_bounds.intersection(&(line + translation)) {
-                renderer.fill_quad(
-                    renderer::Quad {
-                        bounds: clipped,
-                        ..renderer::Quad::default()
-                    },
-                    danger,
-                );
-            }
+            // NOTEPAD-EXTRA(#658)
+            None => draw_lines(renderer),
         }
 
         // NOTEPAD-EXTRA(#34)
@@ -3543,6 +3552,39 @@ mod tests {
         assert_eq!(boxes, lines);
     }
 
+    /// When the caret blinks, the lines under the brackets keep their place in iced's list of
+    /// rectangles. If they did not, iced would draw all of them again, twice a second, and with
+    /// many brackets on screen that takes longer than until the next blink.
+    #[test]
+    fn a_blink_of_the_caret_leaves_the_lines_under_the_brackets_alone() {
+        let mut window = Window::new(&"( ".repeat(10));
+        window.lone_brackets = (0..20).step_by(2).collect();
+        let in_the_text = Point::new(100.0, 15.0);
+        let sent = window.drag(in_the_text, in_the_text);
+        assert!(sent > 0, "the click missed the text and gave no focus");
+        // The caret is there in one of the two frames, and hidden in the other.
+        let now = Instant::now();
+        let blink = Duration::from_millis(Focus::CURSOR_BLINK_INTERVAL_MILLIS as u64);
+        let [first, second] = [now, now + blink].map(|time| {
+            window.frame_at(time, true);
+            let quads = window.renderer.layers().iter();
+            let quads = quads.flat_map(|layer| layer.quads.iter().enumerate());
+            quads
+                .map(|(place, (quad, fill))| (place, quad.bounds, *fill))
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(first.len().abs_diff(second.len()), 1, "only the caret");
+        let danger = iced::Theme::Light.palette().danger;
+        let lines = |frame: &[(usize, Rectangle, iced::Background)]| {
+            let lines = frame.iter().copied();
+            lines
+                .filter(|(_, _, fill)| *fill == iced::Background::Color(danger))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(lines(&first).len(), 10);
+        assert_eq!(lines(&first), lines(&second));
+    }
+
     /// In a line that is all brackets, each frame goes through the glyphs once. Looking for
     /// each bracket from the start of the line takes minutes here.
     #[test]
@@ -4272,9 +4314,14 @@ mod tests {
         /// Tells the widget that a frame is due, and draws it if `draw` is set, which takes
         /// much longer. Returns where the popup of an input method opens.
         fn next_frame(&mut self, draw: bool) -> Option<Rectangle> {
+            self.frame_at(Instant::now(), draw)
+        }
+
+        /// The same for a frame that is due at `time`.
+        fn frame_at(&mut self, time: Instant, draw: bool) -> Option<Rectangle> {
             let mut popup = None;
             self.run(|ui, renderer, actions| {
-                let redraw = Event::Window(window::Event::RedrawRequested(Instant::now()));
+                let redraw = Event::Window(window::Event::RedrawRequested(time));
                 let cursor = mouse::Cursor::Unavailable;
                 let (state, _) =
                     ui.update(&[redraw], cursor, renderer, &mut clipboard::Null, actions);

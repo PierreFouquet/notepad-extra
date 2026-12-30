@@ -734,8 +734,8 @@ fn a_picture_can_be_made_and_is_not_empty() {
     };
     // Drawing takes longer than laying out, so it is worth doing side by side.
     std::thread::scope(|scope| {
-        for part in states.chunks_mut(2) {
-            scope.spawn(|| part.iter_mut().for_each(write));
+        for state in &mut states {
+            scope.spawn(|| write(state));
         }
     });
 }

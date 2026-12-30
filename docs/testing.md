@@ -55,7 +55,7 @@ They do not notice everything:
 - Where a menu floats in the window is not measured.
 
 A test cannot say whether something looks good. For that, this writes a picture of each state, in both
-themes and the four widths, into a folder. It takes about a minute:
+themes and the four widths, into a folder. It takes one to two minutes:
 
 ```sh
 WRITE_PICTURES=/tmp/pictures cargo test -p notepad-iced look::a_picture

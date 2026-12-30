@@ -153,8 +153,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   sight at the left edge, and the view cannot go there.
 - #665: with wrapping on and the caret more than about two window widths into a very long word, the text
   is not drawn.
-- #420: with every blink of the caret, the scrollbar and the status bar are drawn again too. On a large
-  screen that is a lot of work for an app that nobody is using.
+- #420: with every blink of the caret in the text, the scrollbars are drawn again too, and with every blink
+  in the find bar, its buttons and the status bar. That is work for nothing in an app that nobody is using.
 - #461: with wrapping, the handle of the scrollbar can jump and get longer after a change to many
   lines, until you have scrolled past them.
 - #531: while the app is busy, a turn of the mouse wheel right after a key or a click is lost.

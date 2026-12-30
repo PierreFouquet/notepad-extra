@@ -120,10 +120,10 @@ timeout-minutes: ${{ startsWith(matrix.os, 'ubuntu') && 70 || 45 }} # apt's trie
 bash packaging/apt-install
 bash packaging/smoke-linux
 timeout-minutes: 70 # apt's tries: ADR-0281
-bash packaging/smoke-all-linux
 bash packaging/apt-install
 timeout-minutes: 180 # all tests of a distribution wait when its server is dead: ADR-0294
 bash packaging/apt-install
+bash packaging/smoke-all-linux
 bash packaging/smoke-all-linux
 bash packaging/apt-install
 "$again" 15 1200 sh -c 'apt-get update && apt-get install -y --no-install-recommends --download-only "$@"' _ "$@"

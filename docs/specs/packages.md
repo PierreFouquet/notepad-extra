@@ -107,9 +107,9 @@ GitHub in the [spec for releases](releases.md).
   and its engine: `packaging/smoke-all-linux.sh --self-test`. This holds too if a test is killed or the
   whole run is stopped.
 - `packaging.yml` starts these tests for both chips, and the ones on Windows and macOS:
-  `declared_os_floors_match_the_support_floors_file`.
-- No test: on Windows, a test that fails leaves nothing behind that changes the next one, and the Mac
-  tests run after a mistake in the metainfo.
+  `packaging_yml_starts_every_package_test`.
+- No test: on Windows, a test that fails leaves nothing behind that changes the next one, and one that is
+  skipped makes the job red. The Mac tests run after a mistake in the metainfo.
 - Downloads of an image, and the installs: `packaging/try-again.sh --self-test`.
 - No test: `packaging.yml` runs that self-test, and no condition in it switches a download off.
 - What counts as a crash: `the_package_tests_look_for_what_the_app_writes_when_it_fails`, and

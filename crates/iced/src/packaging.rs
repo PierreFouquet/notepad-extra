@@ -470,6 +470,36 @@ fn both_workflows_build_on_the_same_machines() {
     }
 }
 
+/// Several package tests share a job, so one that is lost on the way to it would leave the
+/// run green (#688, ADR-0294). This compares the lines of `packaging.yml` that start them.
+#[test]
+fn packaging_yml_starts_every_package_test() {
+    let packaging =
+        std::fs::read_to_string(repository().join(".github/workflows/packaging.yml")).unwrap();
+    for line in [
+        "bash packaging/smoke-matrix.sh --self-test",
+        "run: bash packaging/smoke-all-linux.sh --self-test",
+        "- { arch: x86_64, runner: ubuntu-24.04 }",
+        "- { arch: aarch64, runner: ubuntu-24.04-arm }",
+        "run: timeout --foreground 170m bash packaging/smoke-all-linux.sh ${{ matrix.arch }}",
+        r#"- { system: "Windows Server 2025", runner: windows-2025, arm: false }"#,
+        r#"- { system: "Windows 11 on Arm", runner: windows-11-arm, arm: true }"#,
+        r"run: ./packaging/smoke-windows.ps1 -Arch arm64 -Packages target\arm64 -Released target\last-release.msi",
+        r"run: ./packaging/smoke-windows.ps1 -Arch x86_64 -Packages target\x86_64 -Released target\last-release.msi",
+        r#"macos="$(bash packaging/smoke-matrix.sh macos)""#,
+        r#"printf 'macos=%s\n' "$macos" | tee -a "$GITHUB_OUTPUT""#,
+        "macos: ${{ steps.matrix.outputs.macos }}",
+        "needs: [prepare, macos-build]",
+        "if: ${{ !cancelled() && needs.macos-build.result == 'success' && needs.prepare.outputs.macos != '' }}",
+        "include: ${{ fromJson(needs.prepare.outputs.macos) }}",
+    ] {
+        assert!(
+            packaging.lines().any(|found| found.trim() == line),
+            "packaging.yml may not run every test: it lacks the line {line:?}"
+        );
+    }
+}
+
 /// The released exe must start on a Windows without the Visual C++ Redistributable
 /// (#184, ADR-0074). The setting for that is in `.cargo/config.toml`. A `RUSTFLAGS`
 /// variable, or moving the file, turns it off without any message.
@@ -589,29 +619,6 @@ fn declared_os_floors_match_the_support_floors_file() {
             floor(releases).split(' ').next(),
             Some(oldest),
             "`{releases}` in support-floors.toml must start with the floor"
-        );
-    }
-    // A test that is lost on the way there would leave the run green (ADR-0294).
-    let packaging = read(".github/workflows/packaging.yml");
-    for line in [
-        "bash packaging/smoke-matrix.sh --self-test",
-        "bash packaging/smoke-all-linux.sh --self-test",
-        "- { arch: x86_64, runner: ubuntu-24.04 }",
-        "- { arch: aarch64, runner: ubuntu-24.04-arm }",
-        "run: timeout 170m bash packaging/smoke-all-linux.sh ${{ matrix.arch }}",
-        r#"- { system: "Windows Server 2025", runner: windows-2025, arm: false }"#,
-        r#"- { system: "Windows 11 on Arm", runner: windows-11-arm, arm: true }"#,
-        r"run: ./packaging/smoke-windows.ps1 -Arch arm64 -Packages target\arm64 -Released target\last-release.msi",
-        r"run: ./packaging/smoke-windows.ps1 -Arch x86_64 -Packages target\x86_64 -Released target\last-release.msi",
-        r#"macos="$(bash packaging/smoke-matrix.sh macos)""#,
-        r#"printf 'macos=%s\n' "$macos" | tee -a "$GITHUB_OUTPUT""#,
-        "macos: ${{ steps.matrix.outputs.macos }}",
-        "if: ${{ !cancelled() && needs.macos-build.result == 'success' && needs.prepare.outputs.macos != '' }}",
-        "include: ${{ fromJson(needs.prepare.outputs.macos) }}",
-    ] {
-        assert!(
-            packaging.lines().any(|found| found.trim() == line),
-            "packaging.yml may not run every test: it lacks the line {line:?}"
         );
     }
 

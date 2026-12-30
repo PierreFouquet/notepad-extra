@@ -36,7 +36,7 @@ one_test() {
       bash "$HERE/try-again.sh" 15 300 docker pull --quiet "$image" || return 1
       bash "$HERE/smoke-desktop.sh" "$image" "$@" || failed=1
       ;;
-    *) echo "unknown kind of test: $kind" >&2; failed=1 ;;
+    *) return 1 ;; # `name` says why
   esac
   return "$failed"
 }
@@ -49,6 +49,8 @@ declare -A RESULT=()    # index -> a row of the table
 
 # Runs when the script ends, also if it is stopped before all tests are done.
 report() {
+  # A second signal must not end this too: GitHub sends INT and then TERM when a run is cancelled.
+  trap '' TERM INT
   local pid index failed=0 table
   # `timeout` hands the signal on to the test, which then removes its container.
   [ "${#RUNNING[@]}" -eq 0 ] || kill "${!RUNNING[@]}" 2>/dev/null || true
@@ -74,6 +76,7 @@ name() {
   case "$kind" in
     system) echo "$image: ${rest// /, }" ;;
     desktop) echo "$image: ${rest/ / on }" ;;
+    *) echo "unknown kind of test: ${TESTS[$1]}" ;;
   esac
 }
 
@@ -104,7 +107,8 @@ finish() {
   took="$((took / 60)):$(printf %02d $((took % 60)))"
   case "$2" in
     0) ;;
-    124 | 137) result="**stopped at its limit of $(limit "${TESTS[$1]}") minutes**" ;;
+    # Any other signal is a failure: only some versions of Bash still know which one it was.
+    124) result="**stopped at its limit of $(limit "${TESTS[$1]}") minutes**" ;;
     stopped) result="**stopped with the whole run**" ;;
     *) result="**failed**" ;;
   esac
@@ -162,8 +166,8 @@ all_tests() {
   while [ "${#RUNNING[@]}" -gt 0 ]; do
     status=0
     wait -n -p pid "${!RUNNING[@]}" 2>/dev/null || status=$?
-    # Bash forgets a process that a signal ended while this script was busy, such as the KILL
-    # after a time limit. Once only such processes are left, `wait` fails and names none.
+    # Before 5.3, Bash forgets a process that a signal ended while this script was busy, such as
+    # the KILL after a time limit. Once only such processes are left, `wait` names none.
     [ -n "${pid:-}" ] || read -r pid _ <<<"${!RUNNING[*]}"
     index="${RUNNING[$pid]}"
     unset "RUNNING[$pid]"
@@ -209,10 +213,13 @@ echo "log of $*"
 if [[ "$*" == *hangs* || "$*" == *waits* ]]; then
   trap 'sleep 0.5; echo "removed the container of $*" >>events' EXIT
   echo "waiting: $*" >>events
-  # Stop the whole run, once all three are in their `sleep 60`.
+  # Stop the whole run, once all three are in their `sleep 60`, with a second signal while they
+  # remove their containers. The first one reaches this process too.
   if [[ "$*" == *waits:3* ]]; then
-    { until [ "$(grep -c ^waiting events)" = 3 ]; do sleep 0.1; done
-      sleep 1; pkill -TERM -f "$PWD/all.sh x86_64"; } &
+    { trap '' TERM
+      until [ "$(grep -c ^waiting events)" = 3 ]; do sleep 0.1; done
+      sleep 1; pkill -TERM -f "$PWD/all.sh x86_64"
+      sleep 0.2; pkill -TERM -f "$PWD/all.sh x86_64"; } &
   fi
   sleep 60
 fi
@@ -320,11 +327,13 @@ EOF2
   grep -q '^--- the end of the log of broken:1: sway on wayland; .*load average' "$work/log" ||
     fail "a failed test does not say how busy the machine is"
 
-  # A signal ends a test while the script deletes an image.
+  # A signal ends the first `killed` while the script deletes an image, and the second one while
+  # it waits.
   run GITHUB_ACTIONS=true <<'EOF2'
 system docker slow:1 deb
 system docker killed:1 deb
 system docker good:1 deb
+system docker killed:2 deb
 EOF2
   [ "$status" = 1 ] || fail "the script ends with $status although a test was killed"
   check_table <<'EOF2'
@@ -333,6 +342,7 @@ EOF2
 | slow:1: deb | ok | M |
 | killed:1: deb | **failed** | M |
 | good:1: deb | ok | M |
+| killed:2: deb | **failed** | M |
 EOF2
 
   # The whole run is stopped while three tests run and one has not started.
@@ -361,6 +371,13 @@ EOF2
   run <<<"system docker good:1 deb"
   [ "$status" = 0 ] || fail "the script ends with $status although every test passed"
   ! grep '^drop' "$work/events" || fail "an image was deleted on a developer's machine"
+  run <<<"flatpak docker good:1 deb"
+  [ "$status" = 1 ] || fail "the script ends with $status although it does not know the test"
+  check_table <<'EOF2'
+| Test | Result | Minutes |
+| --- | --- | --- |
+| unknown kind of test: flatpak docker good:1 deb | **failed** | M |
+EOF2
   run </dev/null
   [ "$status" != 0 ] || fail "the script passes without a test"
   echo "self-test: ok"

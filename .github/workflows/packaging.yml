@@ -59,7 +59,6 @@ jobs:
         id: matrix
         run: |
           bash packaging/smoke-matrix.sh --self-test
-          bash packaging/smoke-all-linux.sh --self-test
           bash packaging/try-again.sh --self-test
           bash packaging/appimage/fetch.sh --self-test
           macos="$(bash packaging/smoke-matrix.sh macos)"
@@ -136,9 +135,13 @@ jobs:
           path: target
       - name: install the display servers for opening the app
         run: sudo bash packaging/apt-install.sh xvfb weston x11-utils x11-apps
-      # Stopped before the job's own limit, so that it can still show its table.
+      # On this machine, because versions of Bash differ in what the script relies on.
+      - name: test the script that runs the tests
+        run: bash packaging/smoke-all-linux.sh --self-test
+      # Stopped before the job's own limit, so that it can still show its table. With
+      # --foreground only the script gets the signal, and it stops its tests itself.
       - name: install and open on every system, and in the desktops
-        run: timeout 170m bash packaging/smoke-all-linux.sh ${{ matrix.arch }}
+        run: timeout --foreground 170m bash packaging/smoke-all-linux.sh ${{ matrix.arch }}
 
   # ---- Windows -------------------------------------------------------------
   windows-build:
@@ -215,6 +218,7 @@ jobs:
         timeout-minutes: 45
         shell: pwsh
         run: ./packaging/smoke-windows.ps1 -Arch x86_64 -Packages target\x86_64 -Released target\last-release.msi
+      # Red too if a test was skipped, because that alone would leave the job green.
       - name: show the results on the page of the run
         if: ${{ !cancelled() }}
         shell: bash
@@ -225,6 +229,8 @@ jobs:
             [ "${{ matrix.arm }}" = false ] || echo "| ${{ matrix.system }}: arm64 packages | ${{ steps.arm64.outcome }} |"
             echo "| ${{ matrix.system }}: x86_64 packages | ${{ steps.x86_64.outcome }} |"
           } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "${{ matrix.arm }}" = false ] || [ "${{ steps.arm64.outcome }}" = success ]
+          [ "${{ steps.x86_64.outcome }}" = success ]
 
   # ---- macOS ---------------------------------------------------------------
   macos-build:

@@ -70,6 +70,8 @@ belongs to its file, so switching away and back changes nothing.
 - Choosing an entry switches to that tab and closes the menu. A click anywhere outside the menu closes
   it too, and does nothing else. So a click on another tab does not switch to it yet.
 - The `×` of an entry leaves the menu open, unless the app has to ask about unsaved changes.
+- When all tabs fit again, the menu closes, for example after a few were closed in it, or after a save
+  has taken the ` •` off a name. It opens again only with the button.
 - The menu scrolls when it has more entries than fit.
 
 ### Known problems
@@ -86,8 +88,6 @@ belongs to its file, so switching away and back changes nothing.
 - #144: two tabs with the same language share the state of the highlighting, so an open comment in
   one can colour the text of the other.
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.
-- #356: if all tabs fit again while the menu of `▾ N more` is open, the menu goes away. When they do not
-  fit any more, it opens by itself.
 
 ## Out of scope
 
@@ -140,6 +140,7 @@ belongs to its file, so switching away and back changes nothing.
   `ui_tests::a_click_beside_an_open_menu_only_closes_it`,
   `tab_bar::ui_tests::the_wheel_scrolls_a_long_list_of_tabs`,
   `tab_bar::ui_tests::closing_a_saved_tab_in_the_list_leaves_the_list_open`,
+  `tab_bar::ui_tests::a_list_that_is_no_longer_needed_does_not_come_back_by_itself`,
   `tab_bar::ui_tests::choosing_a_tab_in_the_list_closes_the_list`,
   `tab_bar::ui_tests::the_active_tab_is_on_the_strip_even_if_it_is_the_last_one`,
   `ui_tests::a_question_an_error_a_drag_or_a_resize_closes_an_open_menu`.

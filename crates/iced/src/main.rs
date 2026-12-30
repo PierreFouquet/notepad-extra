@@ -648,8 +648,8 @@ struct Shell {
     /// many tabs fit on it. Until the first such event, this is iced's default width.
     window_width: f32,
     /// Whether the menu behind `▾ N more` on the tab strip is open (#70). It lists the
-    /// tabs that do not fit, and choosing one closes it. The core knows nothing of it,
-    /// as with [`Shell::drag_hover`].
+    /// tabs that do not fit, and choosing one closes it. So does [`Shell::update`] when all
+    /// tabs fit. The core knows nothing of it, as with [`Shell::drag_hover`].
     tabs_menu_open: bool,
     /// What the status bar and the bracket highlight show for the active document
     /// (#126). [`Shell::update`] refreshes it after `dispatch`, and [`Shell::view`]
@@ -778,6 +778,11 @@ impl Shell {
         if moves_caret_or_text {
             self.refresh_readouts();
             self.refresh_questions();
+            // Once all tabs fit, the list of the others has nothing to show. If it stayed
+            // open, it would come back by itself with the next tab that does not fit (#356).
+            if self.tabs_menu_open && self.tab_split().overflow.is_empty() {
+                self.tabs_menu_open = false;
+            }
         }
         // A question that appears closes an open menu. Otherwise the first click on an
         // answer would only do that (#291).
@@ -1270,8 +1275,7 @@ impl Shell {
         let toolbar = self.toolbar(chrome);
 
         // The names of the tabs and which of them fit, worked out once per frame
-        // (ADR-0162) for the strip, for the overflow menu and for the check below
-        // whether to show that menu.
+        // (ADR-0162) for the strip and for the overflow menu.
         let split = self.tab_split();
         let tabs = self.tab_strip(chrome, &split);
 
@@ -1318,10 +1322,7 @@ impl Shell {
         // The menu that is open, if any.
         let menu = if let Some(anchor) = self.context_menu {
             Some(self.context_menu_card(chrome, anchor))
-        } else if self.tabs_menu_open && !split.overflow.is_empty() {
-            // After tabs were closed in it, the menu can still count as open although all
-            // tabs fit. Then there is nothing to show, and nothing may take a click.
-            //
+        } else if self.tabs_menu_open {
             // It hangs from the top right corner of the editor (#70, ADR-0055). The
             // editor begins right under the tab strip, unless a bar is open between
             // them, so this corner is just below the `▾ N more` button and no offset

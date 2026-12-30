@@ -56,8 +56,12 @@ The box is behind the text and behind the selection. So a bracket that is select
 background of the selection, and the line on top of it. With the box over the selection, some code would
 have a contrast of less than 2 to 1 there, and selected code needs 3 to 1.
 
+In the line with the caret, the grey band behind the line does not show through this box, or code on it
+would be harder to read there.
+
 The boxes of a pair stay as they are in the other languages: only beside the caret, and not while
-something is selected.
+something is selected. The grey band shows through them. Without it they would be fainter, and a pair has
+no line that could make up for that.
 
 Each document keeps a list of its brackets without a partner. An edit with a bracket in it goes through
 the text once to make the list again. Any other edit only moves the places in it. Drawing looks up the
@@ -71,12 +75,14 @@ there as soon as another language is picked.
 - A new tab is Plain Text. So a `(` typed there has no mark until the file is saved under a name whose
   language the app knows, or until the user picks a language.
 - One shell script in three, and one Markdown file in twenty, has a red mark although nothing is wrong
-  with it. If that bothers people, a setting or leaving out strings and comments would be the next step.
+  with it. Logs, CSV files and LaTeX count as languages too, so a `:)` or a line that was cut off is marked
+  there. If that bothers people, a setting or leaving out strings and comments would be the next step.
 - While you type `foo(a, b)`, a `(` is marked until you type the `)`. Inside another call, as in
   `print(foo(a, b)`, it is the one of `print`, because the last `)` belongs to the nearer `(`.
 - On the box, code in a faint colour is hard to read. A bracket in a comment has a contrast of only 2.1 to
-  2.4 to 1. In the dark theme, red and pink code has 2.4 to 2.7, such as the `)` in `case`. On the box of a
-  pair it is about the same (#666), but here it stays like that until the bracket has a partner.
+  2.4 to 1. In the dark theme, red and pink code has 2.4 to 2.7, such as the `)` in `case`. In the light
+  theme, the orange text of a list in Markdown has 2.4. The box of a pair has the same problem (#666), but
+  here it stays like that until the bracket has a partner.
 - Without colours, the box looks much like the selection in the light theme (1.3 to 1). So a marked
   bracket right beside selected text can look selected too, which is why a pair has no boxes then (#363).
 - Typing, pasting or deleting a bracket costs one pass over the text: 3 to 12 ms at 12 MB and up to 0.1 ms
@@ -84,5 +90,7 @@ there as soon as another language is picked.
   for both in AGENTS.md §4 have an exception for this.
 - With the caret beside a bracket without a partner, each message used to read the rest of the document,
   about 11 ms at 12 MB. The list already has the answer, so that cost is gone.
+- Without wrapping, a line is one long row, and all of its letters are gone through in every frame if it
+  has such a bracket: 1.3 to 1.9 ms in a line of 500 KB.
 - The list needs 8 bytes for each bracket without a partner. A file of 12 MB with nothing but `(` would
   need 96 MB, as one with nothing but line breaks does for its line starts.

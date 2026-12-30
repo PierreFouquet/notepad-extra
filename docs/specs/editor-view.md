@@ -82,8 +82,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   partner.
 - Every bracket without a partner has a faint box behind it and a solid line under it for as long as it has
   none, wherever the caret is (ADR-0289). That goes for typed text and for opened files, and also while
-  something is selected. The box has another colour than those of a pair. If the bracket itself is
+  something is selected. The box has a different colour from those of a pair. If the bracket itself is
   selected, the selection covers the box, and the line is on top.
+- The band of the current line does not show through the box of a bracket without a partner.
 - Brackets inside strings and comments count like any other.
 
 ### Selection and caret
@@ -168,7 +169,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   it.
 - Moving by a page with a click beside the handle of a scrollbar. That is a click in the text.
 - Showing spaces, tabs and line ends, indentation guides, folding, and an overview of the document.
-- Turning off the current line or the bracket marks.
+- A setting that turns off the current line or the bracket marks.
 
 ## Acceptance
 
@@ -236,6 +237,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `document::tests::the_brackets_without_a_partner_follow_loads_edits_undo_and_redo`,
   `text_editor::tests::each_bracket_on_the_list_that_is_on_screen_is_marked`,
   `text_editor::tests::the_line_under_a_bracket_can_be_seen_on_a_selection_and_after_scrolling_sideways`.
+  The contrast of the line: `theme::tests::a_selection_can_be_seen_and_code_on_it_can_be_read`.
 - No marks in Plain Text: `document::tests::brackets_are_marked_in_every_language_but_plain_text`,
   `tests::brackets_have_no_marks_in_plain_text`.
 - Scrolled sideways: `text_editor::tests::a_click_on_a_line_number_goes_to_the_start_of_the_row`,

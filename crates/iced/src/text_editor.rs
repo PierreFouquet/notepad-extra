@@ -2296,13 +2296,10 @@ where
 
         // NOTEPAD-EXTRA(#41)
         // NOTEPAD-EXTRA(#658)
-        // --- Boxes around brackets, behind the text ---
+        // --- Boxes behind brackets and their text ---
         // A faint box behind the bracket next to the caret, one behind its partner, and one
         // behind each bracket without a partner. The selection covers them, or selected code
         // would be too hard to read (ADR-0289). A bracket that is not on screen gets none.
-        //
-        // The background goes under each box. With the band of the caret's line there, a
-        // bracket would be harder to read than on the other lines.
         //
         // The theme's colour for success, or the one for danger if the bracket has
         // no partner. A theme without a palette gets the text colour or a red.
@@ -2314,21 +2311,25 @@ where
         let pair = pair.filter_map(|at| {
             let (x, y, width) = internal.editor.glyph_bounds(at.line, at.column)?;
             let bounds = Rectangle::new(Point::new(x, y), Size::new(width, line_h));
-            Some((bounds, matched))
+            Some((bounds, matched.into()))
         });
-        let boxes = pair.chain(lone.iter().map(|&bounds| (bounds, faint(danger, 0.30))));
-        for (bounds, color) in boxes {
+        // Without the background, the band of the caret's line would show through the boxes for
+        // danger, and a bracket would be harder to read there. All backgrounds come first, or
+        // each would leave a light edge on the box before it.
+        let backgrounds = lone.iter().map(|&bounds| (bounds, style.background));
+        let boxes = lone
+            .iter()
+            .map(|&bounds| (bounds, faint(danger, 0.30).into()));
+        for (bounds, fill) in backgrounds.chain(boxes).chain(pair) {
             if let Some(clipped) = text_bounds.intersection(&(bounds + translation)) {
-                for fill in [style.background, color.into()] {
-                    renderer.fill_quad(
-                        renderer::Quad {
-                            bounds: clipped,
-                            border: Border::default().rounded(2.0),
-                            ..renderer::Quad::default()
-                        },
-                        fill,
-                    );
-                }
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: clipped,
+                        border: Border::default().rounded(2.0),
+                        ..renderer::Quad::default()
+                    },
+                    fill,
+                );
             }
         }
 
@@ -3334,24 +3335,27 @@ mod tests {
                     );
                     let layers = renderer.layers().iter();
                     let quads = layers.flat_map(|layer| &layer.quads);
-                    // The boxes, which are faint, and what has a solid colour of danger.
+                    // What has the colour of the background, the boxes, which are faint, and
+                    // what has a solid colour of danger.
+                    let mut plain = Vec::new();
                     let mut boxes = Vec::new();
                     let mut lines = Vec::new();
-                    let mut below = None;
                     for (quad, background) in quads {
                         let iced::Background::Color(color) = *background else {
                             continue;
                         };
-                        if color == faint(tokens.accent, 0.30)
-                            || color == faint(tokens.danger, 0.30)
-                        {
+                        let red = color == faint(tokens.danger, 0.30);
+                        if red || color == faint(tokens.accent, 0.30) {
                             boxes.push((quad.bounds, color));
-                            // Not the band of the caret's line (ADR-0289).
-                            assert_eq!(below, Some((quad.bounds, tokens.app_bg)));
+                            // The band of the caret's line shows only through the boxes of a
+                            // pair (ADR-0289).
+                            assert_eq!(plain.contains(&quad.bounds), red);
+                        } else if color == tokens.app_bg {
+                            assert_eq!(boxes, [], "it would cover the edge of a box");
+                            plain.push(quad.bounds);
                         } else if color == tokens.danger {
                             lines.push(quad.bounds);
                         }
-                        below = Some((quad.bounds, color));
                     }
                     (boxes, lines)
                 };
@@ -3365,6 +3369,9 @@ mod tests {
                 let colours: Vec<_> = boxes.iter().map(|(_, color)| *color).collect();
                 assert_eq!(colours, [faint(tokens.accent, 0.30); 2], "{label}");
                 assert_eq!(lines, [], "{label}");
+
+                let (boxes, lines) = quads(None, &[0, 1], 300.0);
+                assert_eq!((boxes.len(), lines.len()), (2, 2), "{label}");
 
                 let (boxes, lines) = quads(None, &[0], 300.0);
                 let [(box_bounds, color)] = boxes[..] else {

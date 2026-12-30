@@ -68,7 +68,7 @@ A file `broken.txt`, which says it is UTF-8 and has one byte that UTF-8 does not
 5. All letters are right, and the encoding is UTF-8.
 6. The accented letters turn into strange characters. The file on the disk is not changed.
 7. All letters are right again.
-8. A question says that the file has unsaved changes and that they will be lost. After cancelling,
+8. A question says that the file has unsaved edits and that they will be lost. After cancelling,
    the word is still there, and all letters are right.
 9. The word is gone, and the accented letters are strange characters again.
 10. The file is not saved. A message says that one character cannot be written in this encoding.

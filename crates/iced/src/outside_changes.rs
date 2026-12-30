@@ -239,11 +239,11 @@ impl Shell {
                     "\u{201c}{name}\u{201d} changed on disk, and you have unsaved edits."
                 )),
                 chrome
-                    .button("Reload", theme::danger(t))
-                    .on_press(Message::Core(core::Message::ReloadFromDisk { id })),
-                chrome
                     .button("Keep mine", theme::accent(t))
                     .on_press(Message::KeepMyChanges(id, doc.disk_status)),
+                chrome
+                    .button("Reload", theme::danger(t))
+                    .on_press(Message::Core(core::Message::ReloadFromDisk { id })),
                 chrome
                     .button("Save As\u{2026}", theme::ghost(t))
                     .on_press(Message::SaveTabAs(id)),
@@ -1923,6 +1923,22 @@ mod ui_tests {
             let _ = shell.update(checked(&shell, None));
             answers_to(&shell, vec![save_as, ("Keep in editor", keep(&shell))]);
         }
+    }
+
+    #[test]
+    fn the_recommended_answer_is_the_first_in_the_disk_changed_bar() {
+        let (mut shell, _) = shell_with_disk_change("/tmp/note.txt");
+        assert_eq!(
+            from_the_left(&shell, &["Keep mine", "Reload"]),
+            ["Reload", "Keep mine"]
+        );
+        // Now "Reload" loses the letter, so it is no longer the recommended one (#243).
+        let typed = text_editor::Edit::Insert('!');
+        let _ = shell.update(Message::Edit(text_editor::Action::Edit(typed)));
+        assert_eq!(
+            from_the_left(&shell, &["Reload", "Keep mine", "Save As\u{2026}"]),
+            ["Keep mine", "Reload", "Save As\u{2026}"]
+        );
     }
 
     #[test]

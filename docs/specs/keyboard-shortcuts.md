@@ -61,7 +61,7 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 - Text selected on one line is put into the search field when the bar opens. Ctrl+F and Ctrl+H do
   that too while it is open (see [find and replace](find-and-replace.md#the-find-bar)).
 - F3 and Shift+F3 also work while the find bar is closed, with the last search text.
-- Quit asks about unsaved changes first, like closing the window.
+- Quit asks about unsaved edits first, like closing the window.
 - Escape closes one thing at a time, About before the find bar. With neither open, it does nothing.
 
 ### In the text

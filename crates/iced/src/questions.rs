@@ -60,8 +60,9 @@ pub(super) struct PendingLoad {
 }
 
 /// A document whose save waits for an answer. The file has changed on disk since we
-/// loaded or saved it (#51, ADR-0271), or some of its bytes could not be read (#214,
-/// ADR-0224), so the core sent [`Effect::ConfirmOverwrite`] instead of writing.
+/// loaded or saved it (#51, ADR-0271), some of its bytes could not be read (#214, ADR-0224),
+/// or another tab is just saving to it (ADR-0221), so the core sent
+/// [`Effect::ConfirmOverwrite`] instead of writing.
 #[derive(Debug, Clone)]
 pub(super) struct PendingOverwrite {
     pub(super) id: TabId,
@@ -91,7 +92,7 @@ fn load_prompt(pending: &PendingLoad, loses_edits: bool, waiting: usize) -> Stri
     );
     let Some(reason) = &pending.large else {
         return format!(
-            "\u{201c}{name}\u{201d} has unsaved changes. Loading it again will lose them."
+            "\u{201c}{name}\u{201d} has unsaved edits. Loading it again will lose them."
         );
     };
     let cost = if pending.file.tab.is_none() {
@@ -264,7 +265,7 @@ impl Shell {
         let t = chrome.tokens;
         // Read when the bar is drawn, because "Save As" can change it while the bar is open.
         let title = self.title_of(id);
-        let prompt = format!("\u{201c}{title}\u{201d} has unsaved changes.");
+        let prompt = format!("\u{201c}{title}\u{201d} has unsaved edits.");
         let bar = container(
             row![
                 chrome.text(prompt),
@@ -376,7 +377,7 @@ impl Shell {
     }
 
     /// The bar that asks before a save writes over a file (see [`PendingOverwrite`]) and
-    /// says why. Overwrite writes anyway, Save As writes to another file, and Cancel does
+    /// says why. Save As writes to another file, Overwrite writes anyway, and Cancel does
     /// not write.
     pub(super) fn overwrite_confirm_bar<'a>(
         &'a self,
@@ -390,16 +391,24 @@ impl Shell {
         let doc = self.core.docs.iter().find(|doc| doc.id == id);
         let doc = doc.filter(|doc| doc.path.as_ref() == Some(&pending.path));
         let name = format!("\u{201c}{}\u{201d}", core::text::basename(&pending.path));
-        let prompt = match doc {
-            Some(doc) if doc.lossy() && !doc.disk_status.save_asks() => {
+        let changed = doc.is_some_and(|doc| doc.disk_status.save_asks());
+        let lossy = doc.is_some_and(|doc| doc.lossy());
+        let prompt = match (changed, lossy) {
+            (false, true) => {
                 format!("Parts of {name} could not be read. Overwrite it and lose them?")
             }
-            Some(doc) if doc.lossy() => format!(
-                "{name} changed on disk since you opened it, and parts of it could not be \
-                 read. Overwrite it?"
-            ),
-            _ => format!("{name} changed on disk since you opened it. Overwrite it?"),
+            (true, true) => {
+                format!("{name} changed on disk, and parts of it could not be read. Overwrite it?")
+            }
+            // Only if that is the one reason: the other save can fail, and then "Overwrite"
+            // writes over what is in the file now (#627).
+            (false, false) if self.core.another_tab_saves(id, &pending.path) => {
+                format!("Another tab is saving {name}. Overwrite it?")
+            }
+            _ => format!("{name} changed on disk. Overwrite it?"),
         };
+        // The path is the file that "Overwrite" writes.
+        let asked = (id, &pending.path, prompt.clone());
         let path = pending.path.clone();
         let answer = move |choice| Message::OverwriteChoiceMade {
             id,
@@ -410,11 +419,11 @@ impl Shell {
             row![
                 chrome.text(prompt),
                 chrome
-                    .button("Overwrite", theme::danger(t))
-                    .on_press(answer(OverwriteChoice::Overwrite)),
-                chrome
                     .button("Save As\u{2026}", theme::accent(t))
                     .on_press(answer(OverwriteChoice::SaveAs)),
+                chrome
+                    .button("Overwrite", theme::danger(t))
+                    .on_press(answer(OverwriteChoice::Overwrite)),
                 chrome
                     .button("Cancel", theme::ghost(t))
                     .on_press(answer(OverwriteChoice::Cancel)),
@@ -425,10 +434,7 @@ impl Shell {
         )
         .padding(10)
         .style(theme::card(t));
-        // What the words depend on. The path is the file that "Overwrite" writes.
-        let says = doc.map(|doc| (doc.lossy(), doc.disk_status.save_asks()));
-        let says = (&pending.path, says);
-        pause((id, says), bar)
+        pause(asked, bar)
     }
 }
 
@@ -890,8 +896,8 @@ mod tests {
         assert_eq!(
             load_prompt(pending, false, 0),
             "\u{201c}mac.txt\u{201d} has 50000 lines (0.6 MiB) and uses classic Mac OS (CR) \
-             line endings, which are edited as one very long line. Opening it may take a \
-             while and, for the largest files, use several GB of memory."
+             line endings, so typing in it can be slow. Opening it may take a while and, for \
+             the largest files, use several GB of memory."
         );
     }
 
@@ -912,9 +918,9 @@ mod tests {
             .expect("the app asks before it opens the file");
         assert_eq!(
             load_prompt(pending, false, 0),
-            "\u{201c}mac.txt\u{201d} uses classic Mac OS (CR) line endings, which are edited \
-             as one very long line. Opening it may take a while and, for the largest files, \
-             use several GB of memory."
+            "\u{201c}mac.txt\u{201d} uses classic Mac OS (CR) line endings, so typing in it can \
+             be slow. Opening it may take a while and, for the largest files, use several GB \
+             of memory."
         );
         let _ = shell.view(); // the bar can be built, here with the CR text
     }
@@ -1010,9 +1016,9 @@ mod tests {
             .expect("the app asks before it opens the file");
         assert_eq!(
             load_prompt(pending, false, 0),
-            "\u{201c}mac.txt\u{201d} is 8.0 MiB and uses classic Mac OS (CR) line endings, \
-             which are edited as one very long line. Opening it may take a while and, for \
-             the largest files, use several GB of memory."
+            "\u{201c}mac.txt\u{201d} is 8.0 MiB and uses classic Mac OS (CR) line endings, so \
+             typing in it can be slow. Opening it may take a while and, for the largest \
+             files, use several GB of memory."
         );
     }
 
@@ -1875,8 +1881,8 @@ mod tests {
         let _ = shell.update(Message::Core(core::Message::SaveRequested));
         assert!(shows(
             &shell,
-            "\u{201c}old.txt\u{201d} changed on disk since you opened it, and parts of it could \
-             not be read. Overwrite it?"
+            "\u{201c}old.txt\u{201d} changed on disk, and parts of it could not be read. \
+             Overwrite it?"
         ));
         let task = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
         assert_eq!(task.units(), 1, "one answer is enough");
@@ -1887,7 +1893,7 @@ mod tests {
         let _ = shell.update(Message::Core(core::Message::SaveRequested));
         assert!(shows(
             &shell,
-            "\u{201c}old.txt\u{201d} changed on disk since you opened it. Overwrite it?"
+            "\u{201c}old.txt\u{201d} changed on disk. Overwrite it?"
         ));
     }
 
@@ -2006,8 +2012,88 @@ mod tests {
         let _ = shell.update(Message::Core(core::Message::SaveRequested));
         assert!(shows(
             &shell,
-            "\u{201c}new.txt\u{201d} changed on disk since you opened it. Overwrite it?"
+            "Another tab is saving \u{201c}new.txt\u{201d}. Overwrite it?"
         ));
+        // The first save fails, so the tab keeps its own file. The second one is written.
+        let failed = Err(NotSaved::Failed("disk full".into()));
+        let _ = shell.update(file_saved(id, "/tmp/new.txt", "", failed));
+        let _ = shell.update(Message::DismissError);
+        let done = file_saved(other, "/tmp/new.txt", "second", Ok(changed_meta()));
+        let _ = shell.update(done);
+        assert_eq!(path_of(&shell, id), Path::new("/tmp/old.txt"));
+        assert!(shows(
+            &shell,
+            "\u{201c}new.txt\u{201d} changed on disk. Overwrite it?"
+        ));
+    }
+
+    #[test]
+    fn the_overwrite_bar_says_when_another_tab_is_just_saving_the_file() {
+        // The steps of #627. Nobody has opened the file, and nothing is in it yet.
+        let (mut shell, _) = Shell::new();
+        let first = shell.core.active_doc().id;
+        let _ = shell.update(Message::Edit(paste("first")));
+        let _ = shell.update(Message::Core(core::Message::NewTab));
+        let second = shell.core.active_doc().id;
+        let _ = shell.update(Message::Edit(paste("second")));
+        for id in [first, second] {
+            let path = Some(PathBuf::from("/tmp/new.txt"));
+            let _ = shell.update(Message::SavePicked { id, path });
+        }
+        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        let is_saving = "Another tab is saving \u{201c}new.txt\u{201d}. Overwrite it?";
+        assert!(shows(&shell, is_saving));
+        let done = |id, text: &str| file_saved(id, "/tmp/new.txt", text, Ok(changed_meta()));
+        let _ = shell.update(done(first, "first"));
+        assert!(shows(&shell, is_saving), "its own save is not the last one");
+        let _ = shell.update(done(second, "second"));
+        assert!(shows(
+            &shell,
+            "\u{201c}new.txt\u{201d} changed on disk. Overwrite it?"
+        ));
+    }
+
+    #[test]
+    fn another_save_does_not_hide_what_overwrite_would_lose() {
+        // If the other save fails, "Overwrite" writes over what is in the file now.
+        let lossy = open_unreadable;
+        let changed = open_edited_and_changed;
+        let both = |shell: &mut Shell, path: &str| {
+            let id = open_unreadable(shell, path);
+            checked(shell, id, Some(changed_meta()));
+            id
+        };
+        type Open<'a> = &'a dyn Fn(&mut Shell, &str) -> TabId;
+        let ways: [(Open, &str); 3] = [
+            (
+                &lossy,
+                "Parts of \u{201c}old.txt\u{201d} could not be read. Overwrite it and lose them?",
+            ),
+            (
+                &changed,
+                "\u{201c}old.txt\u{201d} changed on disk. Overwrite it?",
+            ),
+            (
+                &both,
+                "\u{201c}old.txt\u{201d} changed on disk, and parts of it could not be read. \
+                 Overwrite it?",
+            ),
+        ];
+        for (open, says) in ways {
+            let (mut shell, _) = Shell::new();
+            let id = open(&mut shell, "/tmp/old.txt");
+            let _ = shell.update(Message::Core(core::Message::NewTab));
+            let _ = shell.update(Message::Edit(paste("other")));
+            let other = shell.core.active_doc().id;
+            let path = Some(PathBuf::from("/tmp/old.txt"));
+            let _ = shell.update(Message::SavePicked { id: other, path });
+            assert!(shell.core.another_tab_saves(id, Path::new("/tmp/old.txt")));
+            let _ = shell.update(Message::TabSelected(0));
+            let _ = shell.update(Message::Core(core::Message::SaveRequested));
+            assert_eq!(overwrite_question(&shell), Some(id), "{says}");
+            assert!(shows(&shell, says), "{says}");
+        }
     }
 
     #[test]
@@ -2497,7 +2583,7 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("2 ")));
         saved(&mut shell, id, "/tmp/new.txt", changed_meta());
         assert_eq!(shell.asks_to_close(), Some(id));
-        let says = "\u{201c}new.txt\u{201d} has unsaved changes.";
+        let says = "\u{201c}new.txt\u{201d} has unsaved edits.";
         assert!(iced_test::simulator(shell.view()).find(says).is_ok());
     }
 
@@ -3320,7 +3406,7 @@ mod ui_tests {
             }
         };
         let shows = |shell: &Shell, text: &str| simulator(shell.view()).find(text).is_ok();
-        let question = "\u{201c}a.txt\u{201d} changed on disk since you opened it. Overwrite it?";
+        let question = "\u{201c}a.txt\u{201d} changed on disk. Overwrite it?";
         assert!(shows(&shell, "a.txt"));
         // Not through `click`: the look at the file that follows would report it as gone.
         let mut ui = simulator(shell.view());
@@ -3332,7 +3418,7 @@ mod ui_tests {
         assert!(shows(&shell, "a.txt \u{2022}"));
 
         click(&mut shell, "\u{00d7}");
-        assert!(shows(&shell, "\u{201c}a.txt\u{201d} has unsaved changes."));
+        assert!(shows(&shell, "\u{201c}a.txt\u{201d} has unsaved edits."));
         click(&mut shell, "Cancel");
         let _ = shell.update(Message::Core(core::Message::QuitRequested));
         assert!(shows(&shell, "1 unsaved document."));
@@ -3487,8 +3573,8 @@ mod ui_tests {
         for (answer, text) in [("Cancel", "xhello"), ("Load anyway", "hello")] {
             let mut shell = shell_asking_to_reopen(path.to_str().unwrap(), "hello".to_string());
             let mut ui = after_the_pause(simulator(shell.view()));
-            let prompt = "\u{201c}note.txt\u{201d} has unsaved changes. Loading it again will \
-                          lose them.";
+            let prompt = "\u{201c}note.txt\u{201d} has unsaved edits. Loading it again will lose \
+                          them.";
             let question = ui.find(prompt).expect("the question").bounds();
             let button = ui.click(answer).expect("the button").bounds();
             assert_eq!(button.y, question.y, "it is beside the text");
@@ -3653,6 +3739,17 @@ mod ui_tests {
         update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
         assert_eq!(std::fs::read_to_string(path).unwrap(), "theirs");
         shell
+    }
+
+    #[test]
+    fn save_as_is_the_first_answer_in_the_overwrite_bar() {
+        // It keeps both versions, so it is the recommended one (#243).
+        let dir = tempfile::tempdir().expect("tempdir");
+        let shell = shell_with_overwrite_question(&dir.path().join("note.txt"));
+        assert_eq!(
+            from_the_left(&shell, &["Overwrite", "Save As\u{2026}", "Cancel"]),
+            ["Save As\u{2026}", "Overwrite", "Cancel"]
+        );
     }
 
     #[test]

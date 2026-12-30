@@ -3,7 +3,7 @@
 Status: accepted
 Issue: #157, #31, #69, #93, #97, #126, #140
 
-The app shows which files have unsaved changes and asks before it throws any of them away.
+The app shows which files have unsaved edits and asks before it throws any of them away.
 
 ## Contract
 
@@ -15,10 +15,10 @@ The app shows which files have unsaved changes and asks before it throws any of 
   Undo, makes the tab saved again. This also holds for a new, empty tab.
 - Only what a save has written counts as saved. What is changed while the file is still being
   written, the text or the encoding, is unsaved when the save is done.
-- While unsaved changes are being written, the tab stays unsaved, even if Undo brings back the text
+- While unsaved edits are being written, the tab stays unsaved, even if Undo brings back the text
   that was saved before. The file is about to get the other one.
 - After a save that failed, the tab is unsaved until a save or `Reload` works; see [opening and
-  saving](open-and-save.md). That is also so if unsaved changes were not written because another program
+  saving](open-and-save.md). That is also so if unsaved edits were not written because another program
   has changed the file.
 - After `Keep mine`, for a file that another program has changed, the tab is unsaved until it is saved or
   loaded again, because its text is in no file (ADR-0250).
@@ -34,9 +34,9 @@ The app shows which files have unsaved changes and asks before it throws any of 
 
 ### Closing a tab
 
-- A tab without unsaved changes closes at once. If its file is just being written, it closes when that
+- A tab without unsaved edits closes at once. If its file is just being written, it closes when that
   is done, and stays open if the save fails.
-- Closing an unsaved tab asks `“name” has unsaved changes.` with the answers `Save`, `Don’t Save`
+- Closing an unsaved tab asks `“name” has unsaved edits.` with the answers `Save`, `Don’t Save`
   and `Cancel`. The question is in the window (ADR-0007).
 - `Save` saves the file and then closes the tab. An `Untitled` tab asks for a place first. If
   another program has changed the file, or parts of it could not be read, the app asks before it
@@ -101,7 +101,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - Quitting again before everything is saved starts over too, so that `Cancel` keeps the app open.
 - `Discard all` closes the app without saving anything more. What was saved before is still written
   to its file first. That answer no longer counts if something is changed before that, if the user
-  saves, or if a tab with unsaved changes is being closed. The app then asks again if anything is
+  saves, or if a tab with unsaved edits is being closed. The app then asks again if anything is
   still unsaved (ADR-0171). If another program has changed a file that is still to be written, the app asks
   before it overwrites that, and waits for the answer. `Overwrite` counts as a save, so after that the app
   asks again about everything that is still unsaved.
@@ -336,3 +336,4 @@ The app shows which files have unsaved changes and asks before it throws any of 
 | #558 | If the `Save As…` of an `Untitled` tab fails while the app asks whether to overwrite that file, `Overwrite` asks for a place, like `Save` on an `Untitled` tab. Until now it did nothing, and after `Discard all` the app then quit without the text | accepted |
 | #616 | The questions of the app (closing, quitting, overwriting and loading a large file) are drawn, listed and answered in a file of their own, `crates/iced/src/questions.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code. Three are new, because no test noticed if `Don’t Save` saved, if a late click took away the question of another tab about the same file, or if `Reopen as…` spoke of unsaved changes that are none | accepted |
 | #616 | Closing a tab and quitting are handled in a file of their own in the core, `crates/core/src/app/closing.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code. Three of the random tests that stay in `app.rs` now also run the same random steps every time, because with one case the coverage check fails for that file (ADR-0105). These runs share one helper, and a test makes sure that it fails with the steps that went wrong. Two more tests are new: one for the find bar after a tab closes or a file is read again, which only random tests noticed, and one that the app still waits for the other tabs after a save was held back | accepted |
+| #405 | The app always says `unsaved edits`, also before closing a tab and before `Reopen as…`, where it said `unsaved changes`. The list of words in the design list gets it too | accepted |

@@ -229,7 +229,7 @@ mod tests {
     use super::PAUSE;
     use crate::keyboard::tests::{App, changed_on_disk, click_at, moved, opened, tap};
     use crate::large_file::tests::long_line;
-    use crate::test_support::{keep, overwrite_click, read_as};
+    use crate::test_support::{keep, overwrite_click, overwrite_question, read_as};
     use crate::{CloseChoice, Message, OverwriteChoice, QuitChoice};
     use iced::{Event, Point, Vector, window};
     use iced_test::simulator::click;
@@ -321,6 +321,23 @@ mod tests {
                 len: 5,
                 hash: 5,
             }),
+        }
+    }
+
+    /// The write of the empty tab at `index` to `name` is done, or it has failed.
+    fn ended(app: &App, index: usize, name: &str, is_done: bool) -> Message {
+        let there = DiskMeta {
+            modified: None,
+            len: 0,
+            hash: 0,
+        };
+        let failed = NotSaved::Failed("disk full".into());
+        Message::Saved {
+            id: app.shell.core.docs[index].id,
+            path: path(name).into(),
+            content: String::new(),
+            encoding: FileEncoding::default(),
+            result: is_done.then_some(there).ok_or(failed),
         }
     }
 
@@ -727,6 +744,24 @@ mod tests {
         app.draws();
         assert!(!app.answers("Overwrite"));
 
+        // The same tab, and a file with the same name in another folder.
+        let mut app = with_question(|app| app.saves_behind_another_tab("here/a.txt"));
+        app.saves_behind_another_tab("there/a.txt");
+        assert!(!app.answers("Overwrite"));
+
+        // The same file, and the other tab that saves to it.
+        let mut app = with_question(|app| app.saves_behind_another_tab("a.txt"));
+        let [first, second] = [0, 1].map(|index| app.shell.core.docs[index].id);
+        app.carry_out(vec![ended(&app, 0, "a.txt", true)]);
+        app.carry_out(vec![
+            overwrite(&app, first),
+            Message::TabSelected(1),
+            Message::Core(core::Message::SaveRequested),
+        ]);
+        app.draws();
+        assert_eq!(overwrite_question(&app.shell), Some(second));
+        assert!(!app.answers("Overwrite"));
+
         // The first of two large files is answered, and another one comes at the same moment.
         let mut app = with_question(|app| {
             app.send(large("one.txt"));
@@ -843,6 +878,30 @@ mod tests {
         app.carry_out(vec![keep(&app.shell)]);
         app.draws();
         assert!(!app.answers("Overwrite"));
+
+        // Another tab was saving to the file for a moment.
+        let mut app = with_question(|app| {
+            app.saves_behind_another_tab("a.txt");
+            for index in [0, 1] {
+                app.send(ended(app, index, "a.txt", false));
+            }
+        });
+        assert!(app.answers("Overwrite"));
+        let id = app.shell.core.docs[1].id;
+        let path = Some(path("a.txt").into());
+        app.carry_out(vec![Message::SavePicked { id, path }]);
+        app.carry_out(vec![ended(&app, 1, "a.txt", false)]);
+        app.draws();
+        assert!(!app.answers("Overwrite"));
+    }
+
+    #[test]
+    fn a_question_that_says_the_same_as_before_has_no_new_pause() {
+        // The first tab's own save ends. The other tab is still saving to the file.
+        let mut app = with_question(|app| app.saves_behind_another_tab("a.txt"));
+        app.carry_out(vec![ended(&app, 0, "a.txt", true)]);
+        app.draws();
+        assert!(app.answers("Overwrite"));
     }
 
     #[test]

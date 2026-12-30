@@ -22,7 +22,7 @@ the libraries in the app, and leads to the project's pages.
   nothing either.
 - Nothing behind it reacts to the pointer either: no button lights up, and the wheel does not scroll
   the text.
-- Closing the window closes the panel too, so that the question about unsaved changes is in front
+- Closing the window closes the panel too, so that the question about unsaved edits is in front
   ([Unsaved changes](unsaved-changes.md#quitting)). A question that comes by itself, such as the one
   about a file that another program has changed, waits behind the panel.
 - If the find bar is open as well, the first Escape closes the panel and the second one the find
@@ -35,7 +35,7 @@ the libraries in the app, and leads to the project's pages.
   a tab named `THIRD-PARTY-LICENSES.txt` (ADR-0277). The text is that of the file of the same name in
   the packages (ADR-0276), and it is built into the program, so no file and no network is needed. The
   GPL, which the app itself is under, is near its end (ADR-0286).
-- The tab is like that of a file that has just been opened: it has no unsaved changes, and it takes
+- The tab is like that of a file that has just been opened: it has no unsaved edits, and it takes
   the place of an untouched `Untitled` tab. It has no file, so `Save` asks where to.
 - If the tab is there already, the button goes to it, with whatever has been typed into it. Once it
   has been saved, it is a file like any other, and the button opens a new tab.

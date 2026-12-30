@@ -107,7 +107,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `Error: Cannot reopen as UTF-8: 1 byte sequence(s) not valid UTF-8`.
 - `Windows-1252`, `ISO-8859-2` and `ISO-8859-15` have a meaning for every byte, so they are never
   refused.
-- If the tab has [unsaved changes](unsaved-changes.md), it asks first:
+- If the tab has [unsaved edits](unsaved-changes.md), it asks first:
   `“name” has unsaved edits. Loading it again will lose them.` with `Load anyway`, in red, and
   `Cancel`. There is no `Save`, because that could write wrongly read letters into the file.
 - The question comes after the file has been read, so on a slow drive it takes that long to appear. It can
@@ -118,7 +118,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - If the reopening is refused, it does not ask, because nothing is lost.
 - If the file is very large, it asks too; see [large files](large-files.md). That question also says
   that unsaved edits will be lost, so there is only one.
-- The question about unsaved changes goes away in the same cases as the one about a large file, and
+- The question about unsaved edits goes away in the same cases as the one about a large file, and
   also when the tab has none any more, because Undo has taken them back. The file is not read again
   then. If the app is asking about something else already, it comes first (ADR-0275).
 - Afterwards the tab is not unsaved, and its undo history is empty.
@@ -235,7 +235,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::decode_strict_blocks_odd_length_utf16`,
   `encoding::tests::every_byte_can_be_read_as_windows_1252`,
   `encoding::tests::utf16_reopened_without_a_bom_saves_without_adding_one`.
-- Unsaved changes: `questions::tests::reopening_asks_before_it_loses_unsaved_changes`,
+- Unsaved edits: `questions::tests::reopening_asks_before_it_loses_unsaved_changes`,
   `questions::tests::the_question_before_reopening_goes_away_with_the_unsaved_changes`,
   `questions::tests::reopening_asks_about_an_encoding_that_was_picked_and_not_saved`,
   `questions::tests::a_refused_reopening_does_not_ask_and_keeps_the_changes`,

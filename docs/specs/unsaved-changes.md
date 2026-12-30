@@ -3,7 +3,7 @@
 Status: accepted
 Issue: #157, #31, #69, #93, #97, #126, #140
 
-The app shows which files have unsaved changes and asks before it throws any of them away.
+The app shows which files have unsaved edits and asks before it throws any of them away.
 
 ## Contract
 
@@ -15,10 +15,10 @@ The app shows which files have unsaved changes and asks before it throws any of 
   Undo, makes the tab saved again. This also holds for a new, empty tab.
 - Only what a save has written counts as saved. What is changed while the file is still being
   written, the text or the encoding, is unsaved when the save is done.
-- While unsaved changes are being written, the tab stays unsaved, even if Undo brings back the text
+- While unsaved edits are being written, the tab stays unsaved, even if Undo brings back the text
   that was saved before. The file is about to get the other one.
 - After a save that failed, the tab is unsaved until a save or `Reload` works; see [opening and
-  saving](open-and-save.md). That is also so if unsaved changes were not written because another program
+  saving](open-and-save.md). That is also so if unsaved edits were not written because another program
   has changed the file.
 - After `Keep mine`, for a file that another program has changed, the tab is unsaved until it is saved or
   loaded again, because its text is in no file (ADR-0250).
@@ -34,7 +34,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
 
 ### Closing a tab
 
-- A tab without unsaved changes closes at once. If its file is just being written, it closes when that
+- A tab without unsaved edits closes at once. If its file is just being written, it closes when that
   is done, and stays open if the save fails.
 - Closing an unsaved tab asks `“name” has unsaved edits.` with the answers `Save`, `Don’t Save`
   and `Cancel`. The question is in the window (ADR-0007).
@@ -101,7 +101,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
 - Quitting again before everything is saved starts over too, so that `Cancel` keeps the app open.
 - `Discard all` closes the app without saving anything more. What was saved before is still written
   to its file first. That answer no longer counts if something is changed before that, if the user
-  saves, or if a tab with unsaved changes is being closed. The app then asks again if anything is
+  saves, or if a tab with unsaved edits is being closed. The app then asks again if anything is
   still unsaved (ADR-0171). If another program has changed a file that is still to be written, the app asks
   before it overwrites that, and waits for the answer. `Overwrite` counts as a save, so after that the app
   asks again about everything that is still unsaved.

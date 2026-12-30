@@ -421,6 +421,7 @@ mod ui_tests {
             assert!(shell.tabs_menu_open);
             make_room(&mut shell);
             assert!(shell.tab_split().overflow.is_empty(), "{what}");
+            assert!(!shell.tabs_menu_open, "{what}");
 
             while shell.tab_split().overflow.is_empty() {
                 let _ = shell.update(Message::Core(core::Message::NewTab));

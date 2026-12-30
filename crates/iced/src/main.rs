@@ -754,6 +754,10 @@ impl Shell {
     /// widget's `Scroll` action) cannot do that either, so they do not refresh the
     /// readouts. But they are there to redraw the window, so they do count.
     /// Any other message may have changed something and does both.
+    ///
+    /// Together with the readouts, the list of further tabs is closed once all tabs fit
+    /// (#356). So a message may only be left out if it cannot change which tabs fit, or
+    /// if it closes the list itself, as [`Message::WindowResized`] does.
     fn update(&mut self, message: Message) -> Task<Message> {
         let changes_state = !matches!(
             message,

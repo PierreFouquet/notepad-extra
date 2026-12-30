@@ -22,7 +22,7 @@ line on the screen, then `12. שלום עולם`, then `last`.
 5. Select one word with the mouse, copy it, and paste it at the end of the same line, using only the
    mouse.
 6. Change the wrapping and hide the line numbers. Close the app without saving, start it again and
-   open the file again.
+   open `view.txt` again.
 7. Turn wrapping off. Move the view to the right until you see the end of the long paragraph. Then turn
    the mouse wheel until only short lines are left, and select one word of a short line by dragging. Show
    the line numbers again, go back to the end of the long paragraph, and click on its line number.
@@ -40,7 +40,7 @@ line on the screen, then `12. שלום עולם`, then `last`.
 12. Put an empty line between two of the short lines. Select that empty line and nothing else, using only
     the keyboard.
 13. Click with the right button of the mouse in the bottom right corner of the text.
-14. At the end of `sum.py`, type `(` on a line of its own, and say whether the app found a partner for
+14. Open `sum.py` again. At its end, type `(` on a line of its own, and say whether the app found a partner for
     it, without going by colours. Type a few more words behind it, and say it again. Then close the
     bracket. Do the same at the end of `view.txt`.
 
@@ -72,5 +72,5 @@ line on the screen, then `12. שלום עולם`, then `last`.
 13. A menu opens beside the pointer, and all of its entries can be read.
 14. In `sum.py` the bracket has a line under it, which a bracket with a partner does not have. After the
     words, the line and the box behind the bracket are still there. When you close the bracket, the line
-    goes. Both brackets then have a box in another colour, because the caret is beside them. In `view.txt`
-    no bracket is ever marked, because it is plain text.
+    goes. Both brackets then have a box in another colour, because the caret is beside one of them. In `view.txt`
+    no bracket is ever marked, because it is plain text. So you cannot tell there.

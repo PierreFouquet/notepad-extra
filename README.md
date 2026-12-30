@@ -18,8 +18,8 @@ Notepad++.
 - **Line endings** (LF or CRLF) stay as they were in the file. A file that mixes both is saved with CRLF.
 - **Status bar** with position, selection, characters, words, lines, language, line ending and
   encoding.
-- **Line numbers**, a highlighted current line, and in code marks for matching brackets and for those
-  without a partner.
+- **Line numbers** and a highlighted current line. Matching brackets and brackets without a partner are
+  marked, except in plain text.
 - **Word wrap, zoom, and a light and a dark theme.** The app remembers these, and your fonts.
 - **Your own fonts** for the text and for the interface. DejaVu Sans Mono is built in, and the rest are
   the ones installed on your computer.

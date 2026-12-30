@@ -111,6 +111,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   click on a button, a dropdown or a tab, not after opening a file, and not while a question is shown.
   The exception is a field of the find bar while the cursor is in it; see
   [Find and replace](find-and-replace.md).
+- A key that types two letters at once, such as `لا` on an Arabic keyboard, types both, in the text and in
+  the fields of the find bar.
 - While the right-click menu, the list of tabs or the list of a dropdown is open, typing does not reach
   the text. The same goes for the About panel; see [About and links](about-and-links.md).
 - A click in the text puts the caret there. A click on a line number puts it at
@@ -152,7 +154,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #290: without wrapping, scrolling one tab sideways scrolls the others too.
 - #312: the right-click menu and the list of tabs stay open while you type, and what you type is lost.
 - #351: on a touch screen, a tap into the text may not put the caret there.
-- #368: a key that types two letters at once, such as `لا` on an Arabic keyboard, types only the first.
+- #676: on Linux with Wayland, the Arabic key for `لا` types both letters once. While it is held down, it
+  goes on with a single character that looks the same, but is another one.
+- #677: after a word from an input method, or a key that types two letters, the caret can stay dark for up
+  to half a second.
 - #382: with wrapping on, the caret is out of sight behind a space at the end of a full row, and hardly
   visible behind a letter that ends right at the edge. The block of a selected line break is cut off or
   missing there in the same way.
@@ -288,6 +293,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `keyboard::tests::escape_with_nothing_to_close_leaves_the_keyboard_with_the_text`,
   `keyboard::tests::the_caret_does_not_blink_after_opening_a_file_behind_another_window`,
   `keyboard::tests::what_comes_and_goes_around_the_text_does_not_reset_the_editor`.
+- A key that types two letters: `keyboard::tests::a_key_that_types_two_letters_types_both`,
+  `keyboard::tests::a_key_that_types_two_letters_types_both_in_a_field_of_the_find_bar`,
+  `keyboard::tests::a_key_that_types_two_letters_types_nothing_where_a_letter_does_not`,
+  `keyboard::tests::a_control_character_is_not_one_of_the_letters_of_a_key`.
 - Typing behind something that is open:
   `keyboard::tests::typing_does_not_reach_the_text_while_a_dropdown_is_open`,
   `keyboard::tests::typing_does_not_reach_the_text_while_a_menu_is_open`.
@@ -349,3 +358,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #666 | The boxes behind brackets are a little paler, those of a pair and those without a partner, so that a bracket in a faint colour is easier to read, as in a comment. It may still have less contrast than selected code needs (ADR-0289) | accepted |
 | #667 | In Markdown, the `)` behind the number of a list item, as in `1) milk`, has no mark if it has no partner. All other brackets in Markdown are marked as before (ADR-0289) | accepted |
 | #668 | The line under a bracket without a partner gets thicker with the text: a seventh of its size, in whole pixels and at least 2 px. At the size the text starts with it is 2 px, as before | accepted |
+| #368 | A key that types two letters at once, such as `لا` on an Arabic keyboard, types both, in the text and in the fields of the find bar | accepted |

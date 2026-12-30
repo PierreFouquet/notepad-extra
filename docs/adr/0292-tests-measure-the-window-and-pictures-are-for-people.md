@@ -19,7 +19,7 @@ which is why ADR-0108 compares none.
 
 Tests measure the window. They build it in different states, widths and with short and long names, and
 check that the label of each button has the room it needs and that edges line up. It has enough room if
-it is as wide as on its own. Asking only whether it is inside the window is not enough: a button that is
+it is as large as on its own. Asking only whether it is inside the window is not enough: a button that is
 squeezed cuts off its own label.
 
 Another test compares the text sizes, gaps and paddings in the code with the ones in

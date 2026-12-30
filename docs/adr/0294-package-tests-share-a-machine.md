@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-12-30
 Issue: #688
-Governs: .github/workflows/packaging.yml, packaging/smoke-matrix.sh, AGENTS.md
+Governs: .github/workflows/packaging.yml, packaging/smoke-matrix.sh, packaging/smoke-all-linux.sh, packaging/smoke-windows.ps1, AGENTS.md
 
 ## Context
 

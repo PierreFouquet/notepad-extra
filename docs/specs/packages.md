@@ -80,6 +80,11 @@ GitHub in the [spec for releases](releases.md).
 - The installed app is also opened from its menu entry in the popular desktops (ADR-0184).
 - On Windows the `.msi` is installed over the last release and over another build of the same
   version, and uninstalled.
+- All tests on Linux for one chip run on one machine, three at the same time, and so do all tests on
+  Windows for one chip, one after the other. A test that fails or runs into its time limit does not
+  stop the others. The job then fails at the end, and the page of the run has a table with the result
+  of each test (ADR-0294).
+- A mistake in the metainfo or the menu entry fails the run, but the packages are still tested.
 - A failed AppImage does not hide the result of the `.deb` and `.rpm` (ADR-0090).
 - The download of a system's image and the install are each tried up to three times, because their
   servers can fail for a moment. A try that hangs is stopped at a time limit. The test itself is
@@ -97,10 +102,13 @@ GitHub in the [spec for releases](releases.md).
 - Install and open: `packaging/smoke-linux.sh`, `packaging/smoke-windows.ps1`,
   `packaging/smoke-macos.sh`.
 - Open from the menu of a desktop: `packaging/smoke-desktop.sh`.
-- Every supported release has its jobs: `packaging/smoke-matrix.sh --self-test`.
+- Every supported release has its tests: `packaging/smoke-matrix.sh --self-test`.
+- Every test on Linux runs and has a result, three at the same time, with its own time limit, its image
+  and its engine: `packaging/smoke-all-linux.sh --self-test`.
+- No test: on Windows, a test that fails leaves nothing behind that changes the next one, and the Mac
+  tests run after a mistake in the metainfo.
 - Downloads of an image, and the installs: `packaging/try-again.sh --self-test`.
-- No test: `packaging.yml` runs that self-test, downloads the image that the test uses, with the same
-  engine, and no condition in it switches a download off.
+- No test: `packaging.yml` runs that self-test, and no condition in it switches a download off.
 - What counts as a crash: `the_package_tests_look_for_what_the_app_writes_when_it_fails`, and
   `an_error_return_is_written_to_stderr_and_reported_even_if_that_is_closed`.
 - What a failed test on Linux prints of a log: `a_failed_package_test_shows_how_far_the_app_got`.

@@ -353,12 +353,23 @@ mod tests {
     #[test]
     fn a_drive_that_does_not_answer_does_not_hold_up_the_save_dialog() {
         // This drive answers after 20 seconds. Whoever waits for that gets the folder too.
+        use iced_test::futures::futures::FutureExt;
         let (_answer, late) = std::sync::mpsc::channel::<()>();
-        let dialog = dialog_for(Some("/drive".into()), Some("a.txt".into()), move |_| {
-            let _ = late.recv_timeout(Duration::from_secs(20));
-            true
-        });
+        let start = std::time::Instant::now();
+        let mut dialog = Box::pin(dialog_for(
+            Some("/drive".into()),
+            Some("a.txt".into()),
+            move |_| {
+                let _ = late.recv_timeout(Duration::from_secs(20));
+                true
+            },
+        ));
+        // iced polls a task on the window's thread first.
+        let polled = (&mut dialog).now_or_never();
+        assert!(polled.is_none(), "the window waits for the drive");
         assert_eq!(shown(dialog), starts_in(None, Some("a.txt")));
+        // The limit is one second. The rest is for a slow computer.
+        assert!(start.elapsed() < Duration::from_secs(10));
     }
 
     #[cfg(unix)]

@@ -58,13 +58,15 @@ fuzz_target!(|input: Input| {
     assert!(lone.is_sorted_by(|a, b| a < b), "{lone:?} is not in order");
     for &at in lone {
         bracket_at(text, at);
-        assert_eq!(doc.bracket_pair(at + 1), None);
+    }
+    for (at, _) in text.match_indices(['(', ')', '[', ']', '{', '}']) {
+        let has_partner = doc.bracket_pair(at + 1).is_some();
+        assert_ne!(has_partner, lone.contains(&at), "the bracket at {at}");
     }
 
     let Some(BracketMatch { here, partner }) = doc.bracket_pair(caret) else {
         return;
     };
-    assert!(!lone.contains(&here) && !lone.contains(&partner));
     let (one, other) = (bracket_at(text, here), bracket_at(text, partner));
     // One opens and the other is its own closing bracket, in either order.
     assert!(

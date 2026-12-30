@@ -284,4 +284,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0288](0288-some-ssh-files-are-told-by-their-folder.md) | Some SSH files are told by the folder they are in | accepted |
 | [0289](0289-a-bracket-without-a-partner-keeps-its-mark.md) | Every bracket without a partner keeps its mark, except in Plain Text | accepted |
 | [0290](0290-a-closing-bracket-takes-the-nearest-of-its-kind.md) | A closing bracket belongs to the nearest open one of its own kind | accepted |
-| [0294](0294-package-tests-share-a-machine.md) | Package tests share a machine where they can | proposed |
+| [0294](0294-package-tests-share-a-machine.md) | Package tests share a machine where they can | accepted |

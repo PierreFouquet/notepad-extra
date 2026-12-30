@@ -1,6 +1,6 @@
 # ADR-0294: Package tests share a machine where they can
 
-Status: proposed
+Status: accepted
 Date: 2026-12-30
 Issue: #688
 Governs: .github/workflows/packaging.yml, packaging/smoke-matrix.sh, AGENTS.md

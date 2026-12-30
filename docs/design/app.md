@@ -141,6 +141,7 @@ Each is a function in `theme.rs`. Styles are written there and nowhere else.
 | Don't save, Don't save any | Discard, Discard all |
 | Replace all | All |
 | file | document, buffer |
+| unsaved edits | unsaved changes |
 
 ## Keyboard
 

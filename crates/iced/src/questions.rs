@@ -91,7 +91,7 @@ fn load_prompt(pending: &PendingLoad, loses_edits: bool, waiting: usize) -> Stri
     );
     let Some(reason) = &pending.large else {
         return format!(
-            "\u{201c}{name}\u{201d} has unsaved changes. Loading it again will lose them."
+            "\u{201c}{name}\u{201d} has unsaved edits. Loading it again will lose them."
         );
     };
     let cost = if pending.file.tab.is_none() {
@@ -264,7 +264,7 @@ impl Shell {
         let t = chrome.tokens;
         // Read when the bar is drawn, because "Save As" can change it while the bar is open.
         let title = self.title_of(id);
-        let prompt = format!("\u{201c}{title}\u{201d} has unsaved changes.");
+        let prompt = format!("\u{201c}{title}\u{201d} has unsaved edits.");
         let bar = container(
             row![
                 chrome.text(prompt),
@@ -2496,7 +2496,7 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("2 ")));
         saved(&mut shell, id, "/tmp/new.txt", changed_meta());
         assert_eq!(shell.asks_to_close(), Some(id));
-        let says = "\u{201c}new.txt\u{201d} has unsaved changes.";
+        let says = "\u{201c}new.txt\u{201d} has unsaved edits.";
         assert!(iced_test::simulator(shell.view()).find(says).is_ok());
     }
 
@@ -3331,7 +3331,7 @@ mod ui_tests {
         assert!(shows(&shell, "a.txt \u{2022}"));
 
         click(&mut shell, "\u{00d7}");
-        assert!(shows(&shell, "\u{201c}a.txt\u{201d} has unsaved changes."));
+        assert!(shows(&shell, "\u{201c}a.txt\u{201d} has unsaved edits."));
         click(&mut shell, "Cancel");
         let _ = shell.update(Message::Core(core::Message::QuitRequested));
         assert!(shows(&shell, "1 unsaved document."));
@@ -3486,8 +3486,8 @@ mod ui_tests {
         for (answer, text) in [("Cancel", "xhello"), ("Load anyway", "hello")] {
             let mut shell = shell_asking_to_reopen(path.to_str().unwrap(), "hello".to_string());
             let mut ui = after_the_pause(simulator(shell.view()));
-            let prompt = "\u{201c}note.txt\u{201d} has unsaved changes. Loading it again will \
-                          lose them.";
+            let prompt = "\u{201c}note.txt\u{201d} has unsaved edits. Loading it again will lose \
+                          them.";
             let question = ui.find(prompt).expect("the question").bounds();
             let button = ui.click(answer).expect("the button").bounds();
             assert_eq!(button.y, question.y, "it is beside the text");

@@ -108,7 +108,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - `Windows-1252`, `ISO-8859-2` and `ISO-8859-15` have a meaning for every byte, so they are never
   refused.
 - If the tab has [unsaved changes](unsaved-changes.md), it asks first:
-  `“name” has unsaved changes. Loading it again will lose them.` with `Load anyway`, in red, and
+  `“name” has unsaved edits. Loading it again will lose them.` with `Load anyway`, in red, and
   `Cancel`. There is no `Save`, because that could write wrongly read letters into the file.
 - The question comes after the file has been read, so on a slow drive it takes that long to appear. It can
   be answered after half a second, so a double click in the list does not answer it (ADR-0273).

@@ -36,7 +36,7 @@ The app shows which files have unsaved changes and asks before it throws any of 
 
 - A tab without unsaved changes closes at once. If its file is just being written, it closes when that
   is done, and stays open if the save fails.
-- Closing an unsaved tab asks `“name” has unsaved changes.` with the answers `Save`, `Don’t Save`
+- Closing an unsaved tab asks `“name” has unsaved edits.` with the answers `Save`, `Don’t Save`
   and `Cancel`. The question is in the window (ADR-0007).
 - `Save` saves the file and then closes the tab. An `Untitled` tab asks for a place first. If
   another program has changed the file, or parts of it could not be read, the app asks before it

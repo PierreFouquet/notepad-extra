@@ -79,8 +79,8 @@ there as soon as another language is picked.
   pair it is about the same (#666), but here it stays like that until the bracket has a partner.
 - Without colours, the box looks much like the selection in the light theme (1.3 to 1). So a marked
   bracket right beside selected text can look selected too, which is why a pair has no boxes then (#363).
-- Typing, pasting or deleting a bracket costs one pass over the text: 11 to 15 ms at 12 MB and 0.1 ms at
-  100 KB. The budget for typing in AGENTS.md §4 has an exception for this.
+- Typing, pasting or deleting a bracket costs one pass over the text: 3 to 12 ms at 12 MB and up to 0.1 ms
+  at 100 KB. The budget for typing in AGENTS.md §4 has an exception for this.
 - With the caret beside a bracket without a partner, each message used to read the rest of the document,
   about 11 ms at 12 MB. The list already has the answer, so that cost is gone.
 - The list needs 8 bytes for each bracket without a partner. A file of 12 MB with nothing but `(` would

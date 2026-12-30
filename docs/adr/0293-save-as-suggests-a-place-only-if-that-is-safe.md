@@ -35,6 +35,7 @@ overwrites the file, the name stays empty.
 - With the name empty, the user has to type it. Whoever wants the old file can pick it in the list, and then
   the system asks before it replaces it.
 - `Save` also asks if the file is missing. Then there is nothing to overwrite, so the name is filled in.
+  After `Keep mine` the app does not take note that the file is gone (ADR-0250), so there it stays empty.
 - The app goes by what it knows. It may not have heard of a change on a network drive (ADR-0045). Then the
   name is filled in, and only the system asks. `Save` looks at the file once more before it writes
   (ADR-0271), and after it has asked, the name stays empty here too.

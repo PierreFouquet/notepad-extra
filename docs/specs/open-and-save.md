@@ -36,8 +36,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   chooses the folder and the name.
 - If `Save` would ask before it overwrites the file, `Save As` leaves the name out. Whoever is asked, and
   chooses `Save As…`, wants to keep that file, so Enter must not pick it (ADR-0293). A file that is missing
-  cannot be overwritten, so its name is filled in. If the app has not heard of a change, as can happen on a
-  network drive, the name is filled in too, and only the system asks before it replaces the file.
+  cannot be overwritten, so its name is filled in. But after `Keep mine` the app does not take note that the
+  file is gone (ADR-0250), and the name stays out. If the app has not heard of a change, as can happen on a
+  network drive, the name is filled in, and only the system asks before it replaces the file.
 - A language that was chosen by hand stays (ADR-0065).
 - Closing the file picker without a choice changes nothing, and the tab stays unsaved.
 - Folders in the chosen path that do not exist are created.

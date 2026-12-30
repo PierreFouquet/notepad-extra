@@ -55,4 +55,5 @@ None of the tools we found reads Rust, so none can check our window:
 - [unslop-anything](https://github.com/erkamyaman/unslop-anything), MIT, aa2c6fc, reads only the code
   of web pages and phone apps. The Rust in its repository is the tool itself.
 
-So reviewers look at the window themselves. #673 is about tests that do a part of it.
+So reviewers look at the window themselves. Tests of our own do a part of it
+([how](../testing.md#the-look-of-the-window)).

@@ -1,6 +1,6 @@
 # ADR-0290: A closing bracket belongs to the nearest open one of its own kind
 
-Status: proposed
+Status: accepted
 Date: 2026-12-30
 Issue: #658
 Governs: crates/core/src/brackets.rs

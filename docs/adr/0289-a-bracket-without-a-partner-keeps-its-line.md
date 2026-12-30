@@ -1,6 +1,6 @@
 # ADR-0289: Every bracket without a partner has its line, wherever the caret is
 
-Status: proposed
+Status: accepted
 Date: 2026-12-30
 Issue: #658
 Governs: crates/core/src/brackets.rs, crates/core/src/document.rs, crates/iced/src/buffers.rs, crates/iced/src/text_editor.rs

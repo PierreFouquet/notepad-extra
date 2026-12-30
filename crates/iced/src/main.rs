@@ -823,7 +823,7 @@ impl Shell {
 
     /// The `iced::Theme` of the whole app (#36, #70). It holds the same colours as
     /// [`tokens`](Self::tokens), for what the shell does *not* style itself, such as
-    /// the boxes around brackets in the editor. iced asks for it on every frame, so a
+    /// the boxes behind brackets in the editor. iced asks for it on every frame, so a
     /// change of theme shows at once. The colours of the highlighted code are chosen in
     /// [`Shell::view`], by the same `ThemeMode`.
     ///
@@ -2889,7 +2889,7 @@ mod tests {
             theme::LIGHT.accent,
             "light primary is LIGHT.accent"
         );
-        // The boxes around matching brackets, and around one without a partner.
+        // The boxes behind matching brackets, and behind one without a partner.
         let boxes = [light.success, light.danger];
         assert_eq!(boxes, [theme::LIGHT.accent, theme::LIGHT.danger]);
         let _ = shell.view(); // the light view can be built
@@ -3085,8 +3085,8 @@ mod tests {
 
         let theme = shell.theme();
         let start = Instant::now();
-        // The rectangles of each layer, with the caret and then without it.
-        let [with, without] = [0, 500].map(|wait| {
+        // The rectangles of each layer, with the caret and without it, or the other way round.
+        let [one, other] = [0, 500].map(|wait| {
             let time = start + Duration::from_millis(wait);
             let frame = iced::Event::Window(iced::window::Event::RedrawRequested(time));
             let nowhere = iced::mouse::Cursor::Unavailable;
@@ -3102,13 +3102,13 @@ mod tests {
             layers.map(|layer| layer.quads.clone()).collect::<Vec<_>>()
         });
         let count = |frame: &[Vec<_>]| frame.iter().map(Vec::len).sum::<usize>();
-        assert_eq!(count(&with), count(&without) + 1, "only the caret");
-        assert_eq!(with.len(), without.len());
+        assert_eq!(count(&one).abs_diff(count(&other)), 1, "only the caret");
+        assert_eq!(one.len(), other.len());
         let danger = iced::Background::Color(theme.palette().danger);
         let mut marks = 0;
-        for (with, without) in with.iter().zip(&without) {
-            let lines = with.iter().filter(|(_, fill)| *fill == danger).count();
-            assert!(lines == 0 || with == without, "the marks have moved");
+        for (one, other) in one.iter().zip(&other) {
+            let lines = one.iter().filter(|(_, fill)| *fill == danger).count();
+            assert!(lines == 0 || one == other, "the marks have moved");
             marks += lines;
         }
         assert_eq!(marks, 30);

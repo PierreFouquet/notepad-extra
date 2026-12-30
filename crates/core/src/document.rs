@@ -1254,8 +1254,8 @@ mod tests {
         }
 
         /// Random edits through `commit`, then undo and redo of all of them. After
-        /// each step the kept counts and line starts must agree with counting from
-        /// scratch. Whether the document is unsaved is compared with the loaded
+        /// each step the kept counts, line starts and brackets without a partner must
+        /// agree with those worked out from scratch. Whether the document is unsaved is compared with the loaded
         /// text, which the test keeps itself, because a clean document has no copy
         /// of it (#140).
         #[test]

@@ -118,7 +118,7 @@ pub fn text_editor<Message>(content: &Content) -> TextEditor<'_, highlighter::Pl
 }
 
 /// How far the text is scrolled and where its lines are. The scrollbars (#34), the line
-/// numbers and the boxes around brackets (#41) need this. iced's own
+/// numbers and the boxes behind brackets (#41) need this. iced's own
 /// [`text::editor::Editor`] trait does not tell, but the editor of the software renderer
 /// has it in its cosmic-text buffer.
 // NOTEPAD-EXTRA(#34)
@@ -572,12 +572,16 @@ fn inset_left(rect: Rectangle, gutter: f32) -> Rectangle {
 
 // NOTEPAD-EXTRA(#41)
 /// `color`, but partly transparent. For the band on the caret's line, the thin line beside
-/// the line numbers and the boxes around brackets (#41), which must not distract from the
+/// the line numbers and the boxes behind brackets (#41), which must not distract from the
 /// text. Made from the theme's own colours, it fits light and dark themes. Text would be
 /// too hard to read in it (#239).
 fn faint(color: Color, alpha: f32) -> Color {
     Color { a: alpha, ..color }
 }
+
+// NOTEPAD-EXTRA(#41)
+/// How strong the band behind the line of the caret is.
+pub const CARET_BAND: f32 = 0.08;
 
 // NOTEPAD-EXTRA(#666)
 /// How strong the colour of the box behind a bracket is. A stronger one makes a bracket in a
@@ -2293,7 +2297,7 @@ where
                         bounds: clipped,
                         ..renderer::Quad::default()
                     },
-                    faint(style.value, 0.08),
+                    faint(style.value, CARET_BAND),
                 );
             }
         }
@@ -3304,11 +3308,12 @@ mod tests {
             // The smallest and the largest size of the editor's text (6 and 96 pt).
             for size in [8.0, 16.0, 128.0] {
                 let quads = |bracket, lone: &[usize], height| {
-                    let content = content_of("()");
+                    let content = content_of("()(");
                     let mut element: Element<'_, (), iced::Theme, iced::Renderer> =
                         text_editor(&content)
                             .size(size)
                             .height(Length::Fill)
+                            .active_line(true)
                             .bracket_match(bracket)
                             .lone_brackets(LoneBrackets {
                                 offsets: lone,
@@ -3339,6 +3344,7 @@ mod tests {
                     let mut plain = Vec::new();
                     let mut boxes = Vec::new();
                     let mut lines = Vec::new();
+                    let mut bands = 0;
                     for (quad, background) in quads {
                         let iced::Background::Color(color) = *background else {
                             continue;
@@ -3346,16 +3352,20 @@ mod tests {
                         let red = color == faint(tokens.danger, BRACKET_BOX);
                         if red || color == faint(tokens.accent, BRACKET_BOX) {
                             boxes.push((quad.bounds, color));
-                            // The band of the caret's line shows only through the boxes of a
-                            // pair (ADR-0289).
+                            // A red box has its own background, so that the band of the
+                            // caret's line shows only through the boxes of a pair (ADR-0289).
                             assert_eq!(plain.contains(&quad.bounds), red);
                         } else if color == tokens.app_bg {
                             assert_eq!(boxes, [], "it would cover the edge of a box");
                             plain.push(quad.bounds);
+                        } else if color == faint(theme.palette().text, CARET_BAND) {
+                            bands += 1;
+                            assert_eq!(plain.len(), 1, "the band is over a box");
                         } else if color == tokens.danger {
                             lines.push(quad.bounds);
                         }
                     }
+                    assert_eq!(bands, 1, "the band of the caret's line");
                     (boxes, lines)
                 };
                 let label = format!("{mode:?} at {size} px");
@@ -3369,6 +3379,10 @@ mod tests {
                 assert_eq!(colours, [faint(tokens.accent, BRACKET_BOX); 2], "{label}");
                 assert_eq!(lines, [], "{label}");
 
+                // A pair right beside a red box is drawn after the background of that box too.
+                let (boxes, lines) = quads(Some(pair), &[2], 300.0);
+                assert_eq!((boxes.len(), lines.len()), (3, 1), "{label}");
+
                 let (boxes, lines) = quads(None, &[0, 1], 300.0);
                 assert_eq!((boxes.len(), lines.len()), (2, 2), "{label}");
 
@@ -3377,6 +3391,10 @@ mod tests {
                     panic!("{label}: {boxes:?}");
                 };
                 assert_eq!(color, faint(tokens.danger, BRACKET_BOX), "{label}");
+                assert!(
+                    (box_bounds.height - 1.3 * size).abs() < 0.01,
+                    "{label}: {box_bounds:?} is not as high as the row"
+                );
                 let [line] = lines[..] else {
                     panic!("{label}: {lines:?}");
                 };

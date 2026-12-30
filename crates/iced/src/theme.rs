@@ -1,7 +1,7 @@
 //! The app's colours and styles (#70). Every colour of the interface is defined
 //! here, once for the light theme and once for the dark one (ADR-0233). The shell
 //! styles its buttons, bars and cards from [`Tokens`]. [`Tokens::iced_theme`] makes an
-//! [`iced::Theme`] of the same colours. It covers the rest, such as the boxes around
+//! [`iced::Theme`] of the same colours. It covers the rest, such as the boxes behind
 //! matching brackets in the editor.
 use crate::{APP_NAME, text_editor};
 use iced::widget::{button, container, text_input};
@@ -759,12 +759,46 @@ mod tests {
         );
     }
 
+    /// The boxes behind brackets stand out from the editor, by the same limit of our own as a
+    /// selection (`a_selection_can_be_seen_and_code_on_it_can_be_read`). The line under a
+    /// bracket without a partner has a contrast of at least 3 to 1 (`docs/design/app.md`): on
+    /// the editor, on a selection (#658), on the bracket's own box, right above it (#666), and on
+    /// the band of the caret's line, where the red box hardly stands out.
+    #[test]
+    fn the_box_and_the_line_of_a_bracket_can_be_seen() {
+        for (mode, t) in [(ThemeMode::Light, LIGHT), (ThemeMode::Dark, DARK)] {
+            // The boxes as `text_editor.rs` draws them.
+            let [its_box, box_of_a_pair] = [t.danger, t.accent].map(|colour| {
+                let a = text_editor::BRACKET_BOX;
+                over(Color { a, ..colour }, t.app_bg)
+            });
+            for (whose, drawn) in [("without a partner", its_box), ("of a pair", box_of_a_pair)] {
+                assert!(
+                    drawn.relative_contrast(t.app_bg) > 1.2,
+                    "{mode:?}: the box behind a bracket {whose} is too hard to see"
+                );
+            }
+            let editor = editor(t)(&iced::Theme::Light, text_editor::Status::Active);
+            let selection = over(editor.selection, t.app_bg);
+            let a = text_editor::CARET_BAND;
+            let band = over(Color { a, ..editor.value }, t.app_bg);
+            for (what, below) in [
+                ("the editor", t.app_bg),
+                ("the band of the caret's line", band),
+                ("a selection", selection),
+                ("its box", its_box),
+            ] {
+                assert!(
+                    t.danger.relative_contrast(below) >= 3.0,
+                    "{mode:?}: the line under a bracket is too hard to see on {what}"
+                );
+            }
+        }
+    }
+
     /// A selection stands out from the editor, and highlighted code has a contrast of at
     /// least 3 to 1 on it (`docs/design/app.md`). That a selection needs 1.2 is our own
-    /// limit, a little below what the two have today. The box behind a bracket needs it too.
-    ///
-    /// The line under a bracket without a partner has 3 to 1 too: on the editor, on a selection
-    /// (#658) and on the bracket's own box, right above it (#666).
+    /// limit, a little below what the two have today.
     ///
     /// The colours left out belong to scopes that no language has (ADR-0284). The one scope
     /// listed here has only blanks, those in a line such as `- - -` in Markdown.
@@ -781,31 +815,10 @@ mod tests {
         ] {
             let editor = editor(t)(&iced::Theme::Light, text_editor::Status::Active);
             let selection = over(editor.selection, t.app_bg);
-            // The boxes as `text_editor.rs` draws them.
-            let [its_box, box_of_a_pair] = [t.danger, t.accent].map(|colour| {
-                let a = text_editor::BRACKET_BOX;
-                over(Color { a, ..colour }, t.app_bg)
-            });
-            for (what, drawn) in [
-                ("the selection", selection),
-                ("the box behind a bracket without a partner", its_box),
-                ("the box behind a bracket of a pair", box_of_a_pair),
-            ] {
-                assert!(
-                    drawn.relative_contrast(t.app_bg) > 1.2,
-                    "{mode:?}: {what} is too hard to see"
-                );
-            }
-            for (what, below) in [
-                ("the editor", t.app_bg),
-                ("a selection", selection),
-                ("its box", its_box),
-            ] {
-                assert!(
-                    t.danger.relative_contrast(below) >= 3.0,
-                    "{mode:?}: the line under a bracket is too hard to see on {what}"
-                );
-            }
+            assert!(
+                selection.relative_contrast(t.app_bg) > 1.2,
+                "{mode:?}: the selection is too hard to see"
+            );
             let on_selection = |c: syntect::highlighting::Color| {
                 let text = Color::from_rgba8(c.r, c.g, c.b, f32::from(c.a) / 255.0);
                 over(text, selection).relative_contrast(selection)

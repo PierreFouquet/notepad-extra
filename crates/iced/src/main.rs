@@ -127,7 +127,6 @@ use opening::pick_open;
 
 // The save dialog, writing a file and what comes after it.
 mod saving;
-use saving::pick_save;
 
 // What other programs do to the open files, and the bar about it (#51).
 mod outside_changes;
@@ -1149,9 +1148,7 @@ impl Shell {
         match effect {
             Effect::PickOpenPath => Task::perform(pick_open(), Message::OpenPicked),
             Effect::ReadFile(file) => Self::read_file(file),
-            Effect::PickSavePath { id } => {
-                Task::perform(pick_save(), move |path| Message::SavePicked { id, path })
-            }
+            Effect::PickSavePath { id } => self.pick_save_path(id),
             Effect::WriteFile {
                 id,
                 path,

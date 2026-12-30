@@ -30,6 +30,10 @@ How files are opened and saved. The app changes nothing in them that the user di
 - An `Untitled` tab has no file, so `Save` shows the system's file picker first.
 - `Save As`, or Ctrl+Shift+S, always shows the file picker. Afterwards the tab belongs to the new
   file: its name, and the language that goes with its name and folder.
+- The file picker of `Save As` starts in the folder of the file, with the name of the file filled in. If
+  the folder is gone or may not be opened, or its drive does not answer within a second, only the name is
+  filled in. A name that is not valid UTF-8 is left out. For an `Untitled` tab the system chooses the
+  folder, and the name is empty.
 - A language that was chosen by hand stays (ADR-0065).
 - Closing the file picker without a choice changes nothing, and the tab stays unsaved.
 - Folders in the chosen path that do not exist are created.
@@ -182,7 +186,6 @@ How files are opened and saved. The app changes nothing in them that the user di
 - #396: if as many files are being read from a slow drive as the computer has processors, the
   keyboard shortcuts do nothing until one of them is read.
 - #452: nothing says that a tab or the app waits for a save before it closes.
-- #295: `Save As` offers neither the name of the file nor its folder.
 - #337: letters that are typed before the file picker has appeared go into the text.
 
 ## Out of scope
@@ -207,6 +210,11 @@ How files are opened and saved. The app changes nothing in them that the user di
   `opening::tests::a_failed_read_shows_an_error_without_touching_docs`.
 - Saving: `app::saving::tests::save_without_path_asks_for_one_then_writes`,
   `app::saving::tests::save_as_asks_for_a_path_for_the_named_tab_even_when_titled`,
+  `saving::tests::the_save_dialog_starts_at_the_file_of_the_tab_it_is_for`,
+  `saving::tests::the_save_dialog_has_only_the_name_if_the_folder_is_gone`,
+  `saving::tests::the_save_dialog_has_only_the_name_if_the_folder_may_not_be_opened` and
+  `saving::tests::a_name_that_is_not_unicode_stays_out_of_the_save_dialog` (both not on Windows),
+  `saving::tests::a_drive_that_does_not_answer_does_not_hold_up_the_save_dialog`,
   `app::saving::tests::file_saved_clears_dirty_and_updates_language`,
   `app::language_and_encoding::tests::manual_override_survives_edits_and_save_as`,
   `app::saving::tests::a_save_of_an_unchanged_file_writes_without_asking`,

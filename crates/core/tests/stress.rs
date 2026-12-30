@@ -902,6 +902,31 @@ fn a_bracket_is_looked_up_among_many_without_a_partner() {
 }
 
 #[test]
+fn a_partner_is_found_behind_many_brackets_that_have_none() {
+    // The shell looks for the partner after each message. The list is walked along with the
+    // text, so in a debug build these brackets take about 2.4 times as long as letters. Looking
+    // up each of them in the list takes 11 times as long.
+    let n = 1_000_000;
+    let time = |between: &str| {
+        let s = rust_tab(format!("({})", between.repeat(n)));
+        let (first, last) = (0, n + 1);
+        let runs = (0..5).map(|_| {
+            let started = Instant::now();
+            for (here, partner) in [(first, last), (last, first)] {
+                assert_eq!(pair(&s, here + 1), Some((here, partner)));
+            }
+            started.elapsed()
+        });
+        runs.min().unwrap()
+    };
+    let (letters, brackets) = (time("x"), time("["));
+    assert!(
+        brackets < letters * 5,
+        "{brackets:?}, and {letters:?} for letters"
+    );
+}
+
+#[test]
 fn the_brackets_without_a_partner_cost_nothing_per_message() {
     // The shell asks after every message, and draws them in every frame. The document
     // remembers them (#658, ADR-0289). Going through this text takes about 1 ms in a

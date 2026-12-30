@@ -67,28 +67,43 @@ pub(crate) fn match_at(text: &str, lone: &[usize], caret: usize) -> Option<Brack
 }
 
 /// The partner of the bracket at `here`: forwards for an opening bracket, backwards for a
-/// closing one. It is where as many brackets have been closed as opened. Those in `lone` do
-/// not count, and the others are always closed in the reverse order, so their kind does not
-/// matter.
+/// closing one. `None` if it is in `lone`.
 fn partner_of(bytes: &[u8], lone: &[usize], here: usize) -> Option<usize> {
-    // Whether the bracket at `at` opens. `None` if it has no partner or is no bracket.
-    let opens = |at: usize| {
-        let (_, opens) = bracket(bytes[at])?;
-        lone.binary_search(&at).is_err().then_some(opens)
-    };
+    let (before, behind) = lone.split_at(lone.partition_point(|&at| at < here));
+    if behind.first() == Some(&here) {
+        return None;
+    }
+    let (_, opens) = bracket(bytes[here])?;
+    if opens {
+        balanced_at(bytes, here..bytes.len(), behind.iter())
+    } else {
+        balanced_at(bytes, (0..=here).rev(), before.iter().rev())
+    }
+}
+
+/// The first of `places` where as many brackets have been closed as opened. Those in `lone`
+/// do not count, and the others are always closed in the reverse order, so their kind does
+/// not matter.
+///
+/// `lone` has the same order as `places`, and both are walked together. If each bracket was
+/// looked up in the list, a text full of brackets would take about 30 times as long.
+fn balanced_at<'a>(
+    bytes: &[u8],
+    mut places: impl Iterator<Item = usize>,
+    lone: impl Iterator<Item = &'a usize>,
+) -> Option<usize> {
+    let mut lone = lone.peekable();
     let mut depth = 0isize;
-    let ends_here = |at: &usize| {
-        let Some(opens) = opens(*at) else {
+    places.find(|at| {
+        let Some((_, opens)) = bracket(bytes[*at]) else {
             return false;
         };
+        if lone.next_if_eq(&at).is_some() {
+            return false;
+        }
         depth += if opens { 1 } else { -1 };
         depth == 0
-    };
-    if opens(here)? {
-        (here..bytes.len()).find(ends_here)
-    } else {
-        (0..=here).rev().find(ends_here)
-    }
+    })
 }
 
 /// Whether there is a bracket in `text`.
@@ -258,7 +273,10 @@ mod tests {
         assert!(without_partner("no brackets, é").is_empty());
         assert!(without_partner("{[()]}").is_empty());
         // Closing ones, opening ones of several kinds, and one behind a letter of two bytes.
-        assert_eq!(without_partner("1) é) ( { ["), [1, 5, 7, 9, 11]);
+        let lone = without_partner("1) é) ( { [");
+        assert_eq!(lone, [1, 5, 7, 9, 11]);
+        // It has exactly the size it needs. A list that grew would have room for 8.
+        assert_eq!(lone.capacity(), 5);
         // They come in the order of the text, although the '[' is found first here.
         assert_eq!(without_partner("{ ( [ ) ]"), [0, 4, 8]);
     }

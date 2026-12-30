@@ -10,8 +10,8 @@
 //!   number of lines, and turns a line and column into a byte offset and back
 //!   without reading the text ([`Document::line_start`], [`Document::offset_at`],
 //!   [`Document::line_col_of`]).
-//! * which brackets have no partner ([`Document::lone_brackets`],
-//!   [`Document::bracket_pair`], ADR-0289).
+//! * which brackets have no partner. [`Document::lone_brackets`] and
+//!   [`Document::bracket_pair`] give those to mark, so none in Plain Text (ADR-0289).
 //! * whether the text is the same as the saved one ([`Document::dirty`]). A second
 //!   copy of the text is kept only while the two differ (ADR-0020).
 //!
@@ -79,7 +79,7 @@ pub struct Document {
     line_starts: Vec<usize>,
     /// The byte offsets of the brackets in `content` that have no partner, in order. It is
     /// right in every language, also in Plain Text, where nobody asks for it (ADR-0289).
-    lone_brackets: Vec<usize>,
+    all_lone_brackets: Vec<usize>,
     /// The text as it was last loaded or saved, kept only while `content` differs
     /// from it, and its encoding. This decides whether the tab shows the "•".
     saved: Baseline,
@@ -155,7 +155,7 @@ impl Document {
             disk: None,
             totals: Totals::default(),
             line_starts: vec![0],
-            lone_brackets: Vec::new(),
+            all_lone_brackets: Vec::new(),
             saved: Baseline {
                 text: None,
                 encoding: FileEncoding::default(),
@@ -231,7 +231,7 @@ impl Document {
     /// None in Plain Text. O(1).
     pub fn lone_brackets(&self) -> &[usize] {
         if self.marks_brackets() {
-            &self.lone_brackets
+            &self.all_lone_brackets
         } else {
             &[]
         }
@@ -242,8 +242,10 @@ impl Document {
     /// each side, only the one before the caret counts (ADR-0128). Any `caret` is allowed.
     /// O(distance between the two).
     pub fn bracket_pair(&self, caret: usize) -> Option<BracketMatch> {
-        self.marks_brackets()
-            .then(|| brackets::match_at(&self.content, &self.lone_brackets, caret))?
+        if !self.marks_brackets() {
+            return None;
+        }
+        brackets::match_at(&self.content, &self.all_lone_brackets, caret)
     }
 
     /// The byte offset of a 0-based `line` and byte `column`, as the editor's
@@ -432,7 +434,7 @@ impl Document {
         text.shrink_to_fit();
         self.totals = Totals::of(&text);
         self.line_starts = line_starts(&text);
-        self.lone_brackets = brackets::without_partner(&text);
+        self.all_lone_brackets = brackets::without_partner(&text);
         self.saved = Baseline {
             text: None, // the same as the content (#140)
             encoding,
@@ -532,11 +534,11 @@ impl Document {
     ///   the words of a text are the words of its lines added up;
     /// * unsaved or not: worked out again, see [`Document::refresh_dirty`].
     ///
-    /// The cost depends on the edit, the lines it touches and the number of lines
-    /// after it, not on the length of the text, with three exceptions: an undo or redo
-    /// that leaves the saved text copies the text once, an edit that makes the text
-    /// as long as the saved one compares the two, and an edit with a bracket in it
-    /// searches the text for those without a partner.
+    /// The cost depends on the edit, the lines it touches, and the number of lines and of
+    /// brackets without a partner after it, not on the length of the text, with three
+    /// exceptions: an undo or redo that leaves the saved text copies the text once, an edit
+    /// that makes the text as long as the saved one compares the two, and an edit with a
+    /// bracket in it searches the text for those without a partner.
     fn splice(&mut self, edit: &Edit, rewrite: Rewrite) {
         let at = edit.at;
         let removed_end = at + edit.removed.len();
@@ -582,10 +584,12 @@ impl Document {
         };
         shift(&mut self.line_starts[shifted_from..]);
         if brackets::any_in(&edit.removed) || brackets::any_in(&edit.inserted) {
-            self.lone_brackets = brackets::without_partner(&self.content);
+            self.all_lone_brackets = brackets::without_partner(&self.content);
         } else {
-            let behind = self.lone_brackets.partition_point(|&bracket| bracket < at);
-            shift(&mut self.lone_brackets[behind..]);
+            let behind = self
+                .all_lone_brackets
+                .partition_point(|&bracket| bracket < at);
+            shift(&mut self.all_lone_brackets[behind..]);
         }
         self.totals.chars = self.totals.chars - removed_chars + inserted_chars;
         self.totals.crs = self.totals.crs - removed_crs + inserted_crs;
@@ -625,7 +629,7 @@ impl Document {
         );
         assert_eq!(self.line_count(), find::line_count(&self.content));
         assert_eq!(
-            self.lone_brackets,
+            self.all_lone_brackets,
             brackets::without_partner(&self.content),
             "the list of brackets without a partner is wrong"
         );

@@ -21,8 +21,8 @@ finding, even if one of these speaks against it:
 - Nothing is on the screen twice.
 - The strongest colour marks the most important thing.
 - A main action, such as the recommended answer of a question, looks like one before you point at it.
-- What stands in one row has the same middle, and what stands below each other in a panel or a list
-  begins at the same edge. Try it with a short file name and with a very long one.
+- Things in one row are centred on the same line, and in a panel or a list each row starts at the same
+  left edge. Try it with short labels and with very long ones, such as the name of a file or of a font.
 - Things that belong together stand closer to each other than to the rest.
 - Buttons, fields and bars keep their size when they are empty, switched off or show an error.
 - In a window of 1024 × 768 nothing is cut off, and the text has most of the height.

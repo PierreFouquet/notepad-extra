@@ -1,7 +1,8 @@
 //! Which brackets belong together (#41), and which have no partner (#658).
 //!
-//! A closing bracket belongs to the nearest open one of its own kind before it. Only
-//! `()`, `[]` and `{}` count, in strings and comments too (ADR-0290).
+//! A closing bracket belongs to the nearest open one of its own kind before it. Those that
+//! were opened in between and are still open then have no partner. Only `()`, `[]` and `{}`
+//! count, in strings and comments too (ADR-0290).
 //!
 //! So whether a bracket has a partner can depend on the whole text. [`without_partner`]
 //! goes through it once and lists those that have none. The document keeps that list, and

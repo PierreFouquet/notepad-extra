@@ -14,8 +14,8 @@ without a partner.
 
 As long as only the bracket beside the caret was marked, nobody saw more than one of them. Now that every
 bracket without a partner keeps its mark (ADR-0289), three of them would turn red each time someone types
-`foo(` inside a block. In finished Rust and Python code too, the old rule leaves about twice as many
-brackets without a partner as the new one.
+`foo(` inside a block. In finished Rust and Python code too, the old rule leaves one and a half
+times to twice as many brackets without a partner as the new one.
 
 ## Decision
 

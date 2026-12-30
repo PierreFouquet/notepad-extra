@@ -16,7 +16,7 @@ again, either by copying the first version or by trying out new ideas.
 The app has its own palette of named colours, one set for light and one for dark, taken one to one
 from the first version's style sheet. The shell styles its bars, buttons, tabs, cards and menus from
 these names. A custom `iced::Theme` made of the same colours covers whatever the shell does not
-style itself, such as the boxes around matching brackets in the editor.
+style itself, such as the boxes behind matching brackets in the editor.
 
 ## Consequences
 

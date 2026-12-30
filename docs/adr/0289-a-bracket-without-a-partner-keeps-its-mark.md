@@ -59,13 +59,13 @@ have a contrast of only 2.2 to 1 there, and selected code needs 3 to 1.
 In the line with the caret, the grey band behind the line does not show through this box, or code on it
 would be harder to read there.
 
-The boxes of a pair stay as they are in the other languages: only beside the caret, and not while
+When a pair has its boxes does not change in the other languages: only beside the caret, and not while
 something is selected. The grey band shows through them. Without it they would be fainter, and a pair has
 no line that could make up for that.
 
-Both kinds of box are a little paler than before: they have a fifth of the strength of their colour, and
-not three tenths (#666). A bracket in a faint colour is easier to read on them. They still stand out from
-the editor by more than 1.2 to 1, as a selection has to. At 0.15 the red one would not in the dark theme.
+Both kinds of box are a little paler than before: the strength of their colour is 0.20 and not 0.30
+(#666). A bracket in a faint colour is easier to read on them. They still stand out from the editor by more
+than 1.2 to 1, as a selection has to. At 0.15 the red one would not in the dark theme.
 Code on a box may have less than the 3 to 1 that selected code needs.
 
 Each document keeps a list of its brackets without a partner. An edit with a bracket in it goes through
@@ -82,22 +82,28 @@ there as soon as another language is picked.
 - One shell script in three, and one Markdown file in twenty, has a red mark although nothing is wrong
   with it. Logs, CSV files and LaTeX count as languages too, so a `:)` or a line that was cut off is marked
   there. If that bothers people, a setting or leaving out strings and comments would be the next step.
+- In the line with the caret, the red box is about as light as the grey band around it: 1.2 to 1 in the light
+  theme, and 1.0 in the dark one. There only its hue and the line under it show.
 - While you type `foo(a, b)`, a `(` is marked until you type the `)`. Inside another call, as in
   `print(foo(a, b)`, it is the one of `print`, because the last `)` belongs to the nearer `(`.
 - On the box, code in a faint colour is still harder to read than elsewhere. A bracket in a comment has a
   contrast of 2.9 to 1 in the light theme and 2.4 in the dark one. On the box of a pair it has 2.6 and 1.9
   in the caret's line. In the dark theme, red and pink code has 2.7 to 3.1 on the red box, such as the `)`
-  in `case`. The maintainer has seen pictures of both boxes and accepts that. If it bothers people, a
-  bracket on a box could get the normal text colour. That needs more work, because the widget gets the
-  colours of the code line by line.
+  in `case`. In the light theme, the orange text of a list in Markdown has 2.9. The maintainer has seen
+  pictures of both boxes and accepts that. If it bothers people, a bracket on a box could get the normal
+  text colour. That needs more work, because the widget gets the colours of the code line by line.
 - Without colours, the box looks the same as the selection in the light theme (1.05 to 1). So a marked
   bracket right beside selected text can look selected too, which is why a pair has no boxes then (#363).
 - Typing, pasting or deleting a bracket costs one pass over the text: 3 to 12 ms at 12 MB and up to 0.1 ms
-  at 100 KB. So does an undo, a redo, a replacement or a text operation that changes a bracket. The budgets
-  for both in AGENTS.md §4 have an exception for this.
+  at 100 KB. So does an undo, a redo, a replacement or a text operation that changes a bracket or has one
+  between its first and its last change. The budgets for both in AGENTS.md §4 have an exception for this.
 - With the caret beside a bracket without a partner, each message used to read the rest of the document,
   about 11 ms at 12 MB. The list already has the answer, so that cost is gone.
 - Without wrapping, a line is one long row, and all of its letters are gone through in every frame if it
   has such a bracket: 1.3 to 1.9 ms in a line of 500 KB.
+- Each such bracket on screen is a little more to paint. A window of 1920 × 1080 that is full of `(` takes
+  0.2 s for each key and not 20 ms, and one with ten of them in each line 24 ms and not 18.
+- In text with a `\r`, each message goes through all the editor's lines if there is such a bracket: about
+  2 ms with 200,000 lines.
 - The list needs 8 bytes for each bracket without a partner. A file of 12 MB with nothing but `(` would
   need 96 MB, as one with nothing but line breaks does for its line starts.

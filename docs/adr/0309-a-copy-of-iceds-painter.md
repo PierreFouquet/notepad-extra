@@ -50,6 +50,8 @@ has to cure a bug that hits this app (ADR-0263). Nothing else goes in.
   until the next message.
 - The painter forgets how a letter looks if it has not painted it for 300 frames. If only the caret blinks
   for a few minutes, the next key takes a little longer.
-- iced's authors no longer work on this painter, so our fixes cannot be offered to them.
+- iced's authors now work on `vello_cpu`. But the release we copied came out in September 2026 only to fix this
+  painter, so our fixes can still be offered to them. That has not been done yet.
+- If another 0.14 of this painter comes out, the copy is raised to it.
 - The copy goes when we take an iced release without this painter. Both issues have to be looked at again
   then, because the new painter may need the same.

@@ -535,7 +535,7 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   upstream has a fix, apply upstream's commit to a copy under `vendor/<crate>/`,
   substituted with `[patch.crates-io]` in the root `Cargo.toml` (ADR-0098). For
   cosmic-text, a small fix of our own may go in too, ready to be offered to them (ADR-0263),
-  and for iced's painter as well, although nobody there would take it any more (ADR-0309).
+  and for iced's painter as well (ADR-0309).
   Each copy carries:
   - a `VENDORED.md` naming the upstream commit, explaining each fix of our own, and
     giving the condition for deleting the copy;

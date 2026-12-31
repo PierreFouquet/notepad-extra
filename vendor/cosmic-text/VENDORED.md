@@ -118,9 +118,6 @@ The fourth one is about speed. Each layout went through all lines above the view
   million random texts that mix scripts were the same. Without the font of the app, 2 of 110 million had one box
   more. [The second review](../../docs/critiques/2026-12-27-486-full-2.md) says which.
 
-On the main branch of cosmic-text (`f9a7e68`, 2026-12-15) none of these five is fixed. None has been offered
-to its authors yet. All five changes also fit there.
-
 - **All lines when a text is opened (#162).** cosmic-text lays out the lines from the top of the view down to its
   height. `Buffer::new_empty` starts without a height, and that counts as endlessly high. iced puts the text in
   before it gives the buffer a size, so every line was laid out, and once more when the font came. Now a new
@@ -130,9 +127,6 @@ to its authors yet. All five changes also fit there.
   Code that never sets a size sees nothing. It has to call `set_size` with `None`.
 - **All lines when the size changes (#139).** `relayout` laid out each line that had a layout. All three functions
   that call it lay out the lines on screen right after, so it is enough to forget the old layout.
-
-cosmic-text 0.19 does the same as the last two in another way, with its change #483. iced 0.14 cannot use that,
-because the functions it calls have changed (ADR-0296).
 
 - **Words that only a late font has (#436).** If the font of the text lacks a letter, the others are tried one
   after the other until one has it, and that again for each word. In Japanese nearly each letter is a word of its
@@ -146,7 +140,19 @@ because the functions it calls have changed (ADR-0296).
   - A font that was loaded later was not noticed. Now `FontSystem::db_mut` empties the memory.
 
   How wide a tab is, the order of the letters in a Hebrew line, and where each letter starts are all worked out
-  after the memory, on a copy. All three faults are also in 0.19.0 and on the main branch (`f9a7e68`).
+  after the memory, on a copy.
+
+Its authors have solved only one of these eight by themselves: since their change #483, which is in 0.19.0, a new
+size lays out only the lines on screen (#139). iced 0.14 cannot use that, because the functions it calls have
+changed (ADR-0296). The other seven are neither in 0.19.0 nor on the main branch (`f9a7e68`, still the newest commit
+on 2026-12-31). Two of them are known there, and both were open on that day:
+
+- [#568](https://github.com/pop-os/cosmic-text/issues/568) reports the direction in the memory for words, the first of
+  the three faults of #436.
+- [#570](https://github.com/pop-os/cosmic-text/pull/570) stops Page Up and Page Down at the ends of the text, which is
+  a part of #499.
+
+None of our fixes has been offered to them yet.
 
 ### The rows of lines that are not on screen
 
@@ -241,7 +247,8 @@ The top-level `THIRD-PARTY.md` lists this copy, for people who check the licence
 
 Delete `vendor/cosmic-text` and the `[patch.crates-io]` entry as soon as the iced we use depends on a
 cosmic-text release with `1e0074c`, `2b4c6be`, `83e8bd2`, `5651c2d`, and #483, and with fixes for #469, #321, #284,
-#499, #486, and #436, and lets the app choose how wide a tab is. Something else then has to switch on
+#499, #486, and #436, gives a text its size before it lays it out (#162), and lets the app choose how wide a tab
+is. iced's main branch still lays out a new text without a size (2026-12-31). Something else then has to switch on
 `shape-run-cache`, for example a line for cosmic-text in `crates/iced/Cargo.toml`. The estimate of `rows_of` has to
 move into the app, and a long scroll has to count in the same way. Then regenerate `Cargo.lock` and run
 `scripts/packaging-deps.sh`. The tests for #149, #294, #469, #321, #284, #499, #486, #470, #162, #139, #461, and

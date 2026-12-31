@@ -80,8 +80,15 @@ details. A distribution that builds with its own packages of the crates, such as
 ## When to drop it
 
 iced has replaced this painter on its main branch by a new one, `vello_cpu` (seen on 2026-12-31). So the copy
-goes when we take an iced release without `iced_tiny_skia`. Delete the folder and its line under
-`[patch.crates-io]`, regenerate `Cargo.lock`, and run `scripts/packaging-deps.sh`.
+goes when we take an iced release without `iced_tiny_skia`:
+
+- Delete the folder, its line under `[patch.crates-io]`, and `iced_tiny_skia` and `tiny-skia` under
+  `[dev-dependencies]` in `crates/iced/Cargo.toml`.
+- Regenerate `Cargo.lock`. Run `scripts/packaging-deps.sh` and `scripts/license-audit.sh --write`.
+- Take the copy out of `THIRD-PARTY.md`, `README.md`, and `AGENTS.md`.
+
+If another 0.14 of `iced_tiny_skia` comes out before that, raise the copy to it and make our changes there again.
+0.14.1 was made in September 2026 only to fix this painter. Our fixes have not been offered to iced yet.
 
 The new painter may need the same fixes:
 

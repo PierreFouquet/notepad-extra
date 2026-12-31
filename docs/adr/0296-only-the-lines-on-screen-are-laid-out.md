@@ -39,4 +39,6 @@ Change #483 is not taken over. Change #490, which starts at the view and not at 
 - The app still asks before it opens a very large file, but at higher limits and in other words (ADR-0298).
 - Code that uses a cosmic-text buffer on its own has to give it a size, or it sees nothing. iced does not pass on
   a size of 0 by 0, so the widget asks for a width of at least 1 px.
-- Both changes go when iced uses cosmic-text 0.19 or newer, which does the same by itself.
+- The change for a new size goes when iced uses cosmic-text 0.19 or newer, which does the same by itself. The one
+  for opening a file does not: a new buffer of 0.19 still counts as endlessly high, and iced's main branch still
+  puts the text in before the size (seen on 2026-12-31). It goes when one of the two has changed.

@@ -86,13 +86,9 @@ const LONG_LINE: usize = 1024;
 /// whole window is painted each time (ADR-0072).
 const SHOW_COLOURS: Duration = Duration::from_millis(100);
 
-fn is_too_long(line: &str) -> bool {
-    line.len() > LONGEST_LINE
-}
-
 /// What the parser reads of `line`: nothing if it is too long.
 fn readable(line: &str) -> &str {
-    if is_too_long(line) { "" } else { line }
+    if line.len() > LONGEST_LINE { "" } else { line }
 }
 
 fn is_long(line: &str) -> bool {
@@ -168,7 +164,7 @@ impl Errand {
         // read the same line itself.
         let work = || colour(&theme, &mut None, self.line.clone(), self.before.clone());
         let coloured = catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|_| Remembered {
-            spans: [plain(&theme, &self.line)].into(),
+            spans: Box::default(),
             text: self.line,
             before: self.before.clone(),
             after: self.before,
@@ -338,23 +334,18 @@ impl SyntectHighlighter {
     fn old_colours(&self, line: &str) -> Option<(Vec<Span>, LineState)> {
         let enough = line.len().div_ceil(2);
         let long = self.remembered.iter().filter(|r| r.text.len() >= enough);
-        let like = long.map(|old| {
-            // The start and the end of the part that differs, and where that end is now.
-            let changed = core::diff(&old.text, line).map_or((0, 0, 0), |edit| {
-                let (start, end) = (edit.at, edit.at + edit.removed.len());
-                (start, end, start + edit.inserted.len())
-            });
-            (old.text.len() - (changed.1 - changed.0), old, changed)
+        let like = long.filter_map(|old| {
+            let edit = core::diff(&old.text, line).unwrap_or_default();
+            let same = old.text.len() - edit.removed.len();
+            (same >= enough).then_some((same, old, edit))
         });
-        let (same, old, (start, end, end_now)) = like.max_by_key(|(same, ..)| *same)?;
-        if same < enough {
-            return None;
-        }
+        let (_, old, edit) = like.max_by_key(|(same, ..)| *same)?;
+        let (start, end) = (edit.at, edit.at + edit.removed.len());
         let moved = |place: usize| {
             if place < start {
                 place
             } else {
-                place.max(end) - end + end_now
+                place.max(end) - end + start + edit.inserted.len()
             }
         };
         let spans = old.spans.iter();
@@ -419,8 +410,11 @@ impl SyntectHighlighter {
         mut stop: impl FnMut() -> bool,
     ) -> bool {
         let next = (self.coloured.end, self.state.clone());
-        let (mut i, mut state) = self.behind.clone().unwrap_or(next);
-        while (i..end).any(|i| is_long(&line(i))) {
+        let (start, mut state) = self.behind.clone().unwrap_or(next);
+        let Some(last) = (start..end).rfind(|&i| is_long(&line(i))) else {
+            return true;
+        };
+        for i in start..=last {
             let text = line(i);
             let text = readable(&text);
             let coloured = match self.take(text, &state) {
@@ -436,7 +430,6 @@ impl SyntectHighlighter {
             };
             state = coloured.after.clone();
             self.remember(coloured);
-            i += 1;
         }
         true
     }
@@ -565,7 +558,6 @@ impl highlighter::Highlighter for SyntectHighlighter {
 
     fn highlight_line(&mut self, line: &str) -> Self::Iterator<'_> {
         let plain = plain(&self.inner, line);
-        let too_long = is_too_long(line);
         let line = readable(line);
         let state = self.state.clone();
         let coloured = match self.take(line, &state) {
@@ -575,22 +567,21 @@ impl highlighter::Highlighter for SyntectHighlighter {
             }
             known => known,
         };
-        let (spans, after) = if let Some(coloured) = coloured {
-            let spans = if too_long {
-                vec![plain]
-            } else {
-                coloured.spans.to_vec()
-            };
-            let after = coloured.after.clone();
+        let (mut spans, after) = if let Some(coloured) = coloured {
+            let shown = (coloured.spans.to_vec(), coloured.after.clone());
             self.remember(coloured);
-            (spans, after)
+            shown
         } else {
             if self.behind.is_none() {
                 self.behind = Some((self.coloured.end, self.state.clone()));
             }
             let old = self.old_colours(line);
-            old.unwrap_or_else(|| (vec![plain], self.state.clone()))
+            old.unwrap_or_else(|| (Vec::new(), self.state.clone()))
         };
+        // One without colours looks like ordinary text.
+        if spans.is_empty() && !plain.0.is_empty() {
+            spans.push(plain);
+        }
         self.state = after;
 
         let states = self.guess.as_mut().unwrap_or(&mut self.exact);
@@ -816,12 +807,6 @@ mod tests {
         let theme = SyntectInner::new(notepad_syntax::highlight_theme(ThemeMode::Light));
         let (range, colour) = plain(&theme, line);
         vec![(range, colour.0)]
-    }
-
-    /// Waits until the thread has coloured `line`, the first one of its text.
-    fn wait_for(hl: &mut SyntectHighlighter, line: &str) {
-        let reading = hl.read_on(0..1, |_| Cow::Borrowed(line), || false);
-        assert_eq!(reading, Reading::Done);
     }
 
     /// The spans of every line, one after the other from the top.
@@ -1319,9 +1304,13 @@ mod tests {
             assert_eq!(shown.remove(7), expected[6], "the new letter");
             assert_eq!(shown, expected);
         }
-        // Less than half of it is the same.
-        let other = one.clone() + &"x".repeat(one.len() + 1);
-        assert_eq!(shown_after(&[&one], &other), no_colours(&other));
+        // Less than half of it is the same, whatever the length of the old one.
+        for other in [
+            one.clone() + &"x".repeat(one.len() + 1),
+            "x".repeat(one.len()),
+        ] {
+            assert_eq!(shown_after(&[&one], &other), no_colours(&other));
+        }
     }
 
     proptest! {
@@ -1529,9 +1518,9 @@ mod tests {
         assert_eq!(hl.exact.checkpoints.len(), 15_000 / CHECKPOINT_INTERVAL + 1);
         // The longest line that has colours.
         let mut hl = SyntectHighlighter::new(&settings("Rust"));
-        let long = "a+".repeat(LONGEST_LINE / 2);
-        wait_for(&mut hl, &long);
-        assert!(hl.highlight_line(&long).count() > 1);
+        let mut editor = Editor::new(vec!["a+".repeat(LONGEST_LINE / 2)]);
+        editor.finish(&mut hl);
+        assert!(editor.shown[0].len() > 1);
     }
 
     /// A line that is too long looks like ordinary text, and those after it have the same colours
@@ -1618,7 +1607,7 @@ mod in_the_window {
             for (i, line) in lines.take(on_screen.end) {
                 let coloured = colour(&theme, &mut None, readable(line).to_owned(), state.clone());
                 state = coloured.after;
-                let spans = if is_too_long(line) {
+                let spans = if coloured.spans.is_empty() {
                     [plain(&theme, line)].into()
                 } else {
                     coloured.spans

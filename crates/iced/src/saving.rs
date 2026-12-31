@@ -23,7 +23,7 @@ impl Shell {
     /// that is what the user sees (ADR-0299).
     ///
     /// Each message that makes the core save has to be named here, and each one that closes a
-    /// tab or the app if nothing is unsaved.
+    /// tab or the app if it finds nothing to ask about.
     pub(super) fn check_texts_before(&mut self, message: &core::Message) {
         let checked = match message {
             core::Message::SaveRequested => Some(self.core.active_doc().id),
@@ -31,7 +31,15 @@ impl Shell {
             | core::Message::OverwriteConfirmed { id, .. }
             | core::Message::TabCloseSave(id)
             | core::Message::TabClosed(id) => Some(*id),
-            core::Message::QuitSaveAll | core::Message::QuitRequested => None, // all of them
+            core::Message::QuitSaveAll
+            | core::Message::QuitRequested
+            | core::Message::QuitDiscardAll { .. } => None, // all of them
+            // The app or a tab may have waited only for this, and closes now.
+            core::Message::FileSaved { .. } | core::Message::TabCloseDiscard(_)
+                if self.core.closing_waits_for_save() =>
+            {
+                None
+            }
             _ => return,
         };
         let differs = |doc: &core::Document| {
@@ -1258,6 +1266,67 @@ mod tests {
         let quit = Message::Core(core::Message::QuitRequested);
         assert!(!update_and_finish(&mut shell, quit), "the app has ended");
         assert_eq!(shell.asks_to_quit(), Some(vec![id]));
+    }
+
+    #[test]
+    fn a_save_before_closing_asks_about_text_that_came_during_it() {
+        // Typed text goes through the shell. Only a mistake of ours can put text into the
+        // editor alone.
+        for (quits, only_shown) in [(false, false), (false, true), (true, true)] {
+            let (mut shell, _path, _dir) = open_a_real_file();
+            let id = shell.core.active_doc().id;
+            let _ = shell.update(Message::Edit(paste("mine, ")));
+            let close = if quits {
+                core::Message::QuitRequested
+            } else {
+                core::Message::TabClosed(id)
+            };
+            let _ = shell.update(Message::Core(close));
+            let (saved, _) = outcome(shell.update(answer(&shell, Answer::Yes)));
+            if only_shown {
+                shell.buffers.get_mut(id).perform(paste("shown, "));
+            } else {
+                let _ = shell.update(Message::Edit(paste("typed, ")));
+            }
+            for message in saved {
+                assert!(!update_and_finish(&mut shell, message), "the app has ended");
+            }
+            let asks = if quits {
+                shell.asks_to_quit() == Some(vec![id])
+            } else {
+                shell.asks_to_close() == Some(id)
+            };
+            assert!(asks, "quits: {quits}, only shown: {only_shown}");
+        }
+    }
+
+    #[test]
+    fn discard_all_asks_about_a_tab_that_only_the_editor_shows_as_changed() {
+        let (mut shell, _path, _dir) = open_a_real_file();
+        let first = shell.core.active_doc().id;
+        let _ = shell.update(Message::Core(core::Message::NewTab));
+        let second = shell.core.active_doc().id;
+        let _ = shell.update(Message::Edit(paste("note")));
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
+        shell.buffers.get_mut(first).perform(paste("shown, "));
+        let discard = answer(&shell, Answer::No);
+        assert!(!update_and_finish(&mut shell, discard), "the app has ended");
+        assert_eq!(shell.asks_to_quit(), Some(vec![first, second]));
+    }
+
+    #[test]
+    fn giving_up_the_tab_that_quitting_waits_for_asks_about_what_only_the_editor_shows() {
+        let (mut shell, _path, _dir) = open_a_real_file();
+        let first = shell.core.active_doc().id;
+        let _ = shell.update(Message::Core(core::Message::NewTab));
+        let second = shell.core.active_doc().id;
+        let _ = shell.update(Message::Edit(paste("note")));
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
+        let _ = shell.update(answer(&shell, Answer::Yes)); // asks where to save it
+        shell.buffers.get_mut(first).perform(paste("shown, "));
+        let give_up = Message::Core(core::Message::TabCloseDiscard(second));
+        assert!(!update_and_finish(&mut shell, give_up), "the app has ended");
+        assert_eq!(shell.asks_to_quit(), Some(vec![first]));
     }
 
     #[test]

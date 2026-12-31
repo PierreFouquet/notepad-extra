@@ -8,6 +8,26 @@ use super::*;
 use std::io::ErrorKind;
 use std::path::Path;
 
+/// The rectangles in one layer of a frame, in the order in which they are drawn.
+type Rectangles = Vec<(iced::advanced::renderer::Quad, iced::Background)>;
+
+/// The rectangles in each layer of the last frame.
+pub(crate) fn rectangles(renderer: &mut iced::Renderer) -> Vec<Rectangles> {
+    let layers = renderer.layers().iter();
+    layers.map(|layer| layer.quads.clone()).collect()
+}
+
+/// The places that iced draws again because the rectangles `before` are now those `after`.
+pub(crate) fn drawn_again(before: &[Rectangles], after: &[Rectangles]) -> Vec<iced::Rectangle> {
+    assert_eq!(before.len(), after.len(), "the number of layers");
+    let layers = before.iter().zip(after);
+    let again = layers.flat_map(|(before, after)| {
+        let place = |(quad, _): &(iced::advanced::renderer::Quad, _)| vec![quad.bounds];
+        iced_graphics::damage::list(before, after, place, PartialEq::eq)
+    });
+    again.collect()
+}
+
 impl Shell {
     /// The tab that the window asks about closing.
     pub(crate) fn asks_to_close(&self) -> Option<TabId> {

@@ -2380,8 +2380,8 @@ where
         let style = theme.style(&self.class, self.last_status.unwrap_or(Status::Active));
 
         // NOTEPAD-EXTRA(#658)
-        // The editor has a layer of its own. In the one of the find bar, iced would draw every
-        // mark of a bracket again with each blink of the caret there
+        // The editor has a layer of its own. Otherwise a rectangle that comes or goes in the bars
+        // around it would make iced draw every mark of a bracket again
         // (`docs/native-rendering.md`, trap 5).
         renderer.start_layer(bounds);
 
@@ -2549,8 +2549,7 @@ where
         // --- Lines under the brackets without a partner ---
         // A line along the bottom of the row, inside the box, so that the colour of the box is
         // not the only sign. The selection has a solid colour, so the lines must be drawn after
-        // it. They must be drawn before the caret, or iced would draw all of them again each
-        // time it blinks (`docs/native-rendering.md`, trap 5).
+        // it.
         //
         // NOTEPAD-EXTRA(#668)
         // The line is thicker in a larger text.
@@ -2577,7 +2576,6 @@ where
         if let Some(position) = caret
             // NOTEPAD-EXTRA(#33)
             && let Some(focus) = state.focus.as_ref()
-            && focus.is_cursor_visible()
         {
             let cursor = Rectangle::new(
                 position + translation,
@@ -2590,12 +2588,21 @@ where
             );
 
             if let Some(clipped_cursor) = text_bounds.intersection(&cursor) {
+                // NOTEPAD-EXTRA(#420)
+                // Do not leave out the hidden caret. All rectangles after it would get another
+                // place in iced's list, and iced would draw them again with each blink
+                // (`docs/native-rendering.md`, trap 5).
+                let color = if focus.is_cursor_visible() {
+                    style.value
+                } else {
+                    Color::TRANSPARENT
+                };
                 renderer.fill_quad(
                     renderer::Quad {
                         bounds: clipped_cursor,
                         ..renderer::Quad::default()
                     },
-                    style.value,
+                    color,
                 );
             }
         }
@@ -2672,9 +2679,7 @@ where
             // be the row and not `gutter`.
             renderer.start_layer(gutter);
             // NOTEPAD-EXTRA(#41)
-            // A thin line between the numbers and the text. It must be in the layer too.
-            // Outside it, iced would redraw it, and every number beside it, whenever the
-            // caret blinks.
+            // A thin line between the numbers and the text.
             renderer.fill_quad(
                 renderer::Quad {
                     bounds: Rectangle {
@@ -3236,7 +3241,7 @@ mod tests {
     //! malformed, if a known change or an issue has lost its marker, or if a marker's
     //! issue has no row in VENDORED.md.
     use super::*;
-    use crate::test_support::content_of;
+    use crate::test_support::{content_of, drawn_again, rectangles};
 
     /// The issue number of a `// NOTEPAD-EXTRA(#NN)` line, or `None` if the line is not a
     /// correct marker. Nothing may follow the `)`, because the reason belongs in the
@@ -3360,14 +3365,14 @@ mod tests {
         // the caret when it has not moved (#284), the place of the bottom scrollbar (#285), a
         // double-click on a word (#307), a click on a line number (#318), a double-click on an
         // empty line (#322), the selected rows (#325), selected line breaks (#374), where the
-        // caret is (#381), cutting off the text (#411), room for wide digits (#427), the rows of
-        // lines that are not on screen (#461), the brackets without a partner (#658), how strong
-        // the boxes behind brackets are (#666), list numbers in Markdown (#667), how thick the
-        // line under a bracket is (#668), what a movement of the pointer costs (#670), the licence
-        // text (#77) and these tests (#78).
+        // caret is (#381), cutting off the text (#411), what a blink of the caret paints (#420),
+        // room for wide digits (#427), the rows of lines that are not on screen (#461), the
+        // brackets without a partner (#658), how strong the boxes behind brackets are (#666), list
+        // numbers in Markdown (#667), how thick the line under a bracket is (#668), what a
+        // movement of the pointer costs (#670), the licence text (#77) and these tests (#78).
         for expected in [
             25u32, 33, 34, 41, 77, 78, 79, 126, 137, 153, 162, 220, 228, 229, 239, 251, 283, 284,
-            285, 307, 318, 322, 325, 374, 381, 411, 427, 461, 658, 666, 667, 668, 670,
+            285, 307, 318, 322, 325, 374, 381, 411, 420, 427, 461, 658, 666, 667, 668, 670,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -3738,37 +3743,43 @@ mod tests {
         assert_eq!(boxes, lines);
     }
 
-    /// When the caret blinks, the lines under the brackets keep their place in iced's list of
-    /// rectangles. If they did not, iced would draw all of them again, twice a second, and with
-    /// many brackets on screen that takes longer than until the next blink.
+    /// The hidden caret keeps its place in iced's list of rectangles (#420). Without it, iced would
+    /// also draw the scrollbars again, twice a second.
     #[test]
-    fn a_blink_of_the_caret_leaves_the_lines_under_the_brackets_alone() {
-        let mut window = Window::new(&"( ".repeat(10));
-        window.lone_brackets = (0..20).step_by(2).collect();
+    fn a_blink_of_the_caret_paints_only_the_caret() {
+        use iced_core::renderer::Headless;
+        // Wide and long enough for both scrollbars.
+        let mut window = Window::new(&("( ".repeat(200) + &"\nx".repeat(50)));
+        window.lone_brackets = (0..400).step_by(2).collect();
         let in_the_text = Point::new(100.0, 15.0);
         let sent = window.drag(in_the_text, in_the_text);
         assert!(sent > 0, "the click missed the text and gave no focus");
-        // The caret is there in one of the two frames, and hidden in the other.
         let now = Instant::now();
         let blink = Duration::from_millis(Focus::CURSOR_BLINK_INTERVAL_MILLIS as u64);
         let [first, second] = [now, now + blink].map(|time| {
-            window.frame_at(time, true);
-            let quads = window.renderer.layers().iter();
-            let quads = quads.flat_map(|layer| layer.quads.iter().enumerate());
-            quads
-                .map(|(place, (quad, fill))| (place, quad.bounds, *fill))
-                .collect::<Vec<_>>()
+            let caret = window.frame_at(time, true);
+            let caret = caret.expect("the editor has the focus").expand(1.0);
+            let drawn = rectangles(&mut window.renderer);
+            let size = Size::new(400, 200);
+            let picture = window.renderer.screenshot(size, 1.0, Color::WHITE);
+            (caret, drawn, picture)
         });
-        assert_eq!(first.len().abs_diff(second.len()), 1, "only the caret");
-        let danger = iced::Theme::Light.palette().danger;
-        let lines = |frame: &[(usize, Rectangle, iced::Background)]| {
-            let lines = frame.iter().copied();
-            lines
-                .filter(|(_, _, fill)| *fill == iced::Background::Color(danger))
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(lines(&first).len(), 10);
-        assert_eq!(lines(&first), lines(&second));
+
+        let caret = first.0;
+        let again = drawn_again(&first.1, &second.1);
+        assert!(!again.is_empty(), "the caret does not blink");
+        assert!(again.iter().all(|area| area.is_within(&caret)), "{again:?}");
+        // The caret is there in one of the two pictures, and gone in the other.
+        let [first, second] = [&first.2, &second.2].map(|picture| picture.as_chunks::<4>().0);
+        let differs = (0..first.len()).filter(|&i| first[i] != second[i]);
+        let differs: Vec<_> = differs
+            .map(|i| Point::new((i % 400) as f32, (i / 400) as f32))
+            .collect();
+        assert!(!differs.is_empty(), "nobody sees the caret blink");
+        assert!(
+            differs.iter().all(|&pixel| caret.contains(pixel)),
+            "{differs:?}"
+        );
     }
 
     /// In a line that is all brackets, each frame goes through the glyphs once, in about 20 ms

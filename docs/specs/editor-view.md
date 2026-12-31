@@ -167,8 +167,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   sight at the left edge, and the view cannot go there.
 - #665: with wrapping on and the caret more than about two window widths into a very long word, the text
   is not drawn.
-- #420: with every blink of the caret in the text, the scrollbars are drawn again too, and with every blink
-  in the find bar, its buttons and the status bar. That is work for nothing in an app that nobody is using.
 - #531: while the app is busy, a turn of the mouse wheel right after a key or a click is lost.
 - #532: while the app is busy, the handle of the scrollbar runs ahead of the pointer until its next move.
 
@@ -332,7 +330,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::a_double_click_on_an_empty_line_selects_nothing`.
 - Moving the pointer over the text: `keyboard::tests::moving_the_pointer_over_the_text_asks_for_nothing`,
   `text_editor::tests::moving_the_pointer_walks_no_lines`.
-- No test: the blinking of the caret.
+- The blinking of the caret: `text_editor::tests::a_blink_of_the_caret_paints_only_the_caret`,
+  `tests::a_blink_in_a_field_of_the_find_bar_paints_only_the_caret`.
 - First contact: `evals/editor-view.md`.
 
 ## Changes
@@ -372,3 +371,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #461 | With wrapping on, the scrollbar estimates the rows of lines that were not on screen yet from their length. So it is about right as soon as a file is open, and its handle no longer jumps after a change to many lines (ADR-0297) | accepted |
 | #325 | With much text selected, the app no longer goes through all selected lines after every message, such as a key or a step of the mouse. It looks only at the rows on screen, and the picture stays the same. If the selection starts above the view, an input method opens its popup at the first selected row on screen, and no longer at a place outside the text area | accepted |
 | #670 | Moving the pointer over the text no longer paints anything. The right-click menu still opens at the pointer (ADR-0302) | accepted |
+| #420 | A blink of the caret paints only the caret again, in the text and in the fields of the find bar. On a Mac the whole window is still painted each time | accepted |

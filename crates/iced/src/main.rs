@@ -3039,54 +3039,43 @@ mod tests {
         assert_eq!(marked_brackets(&shell), at_the_caret);
     }
 
-    /// The find bar is drawn before the editor, and the caret of its field is a rectangle that is
-    /// missing half of the time. That must not move the rectangles of the editor in iced's list,
-    /// or iced draws all marks again with each blink. With one in each line on screen that takes
-    /// about as long as until the next blink.
+    /// iced's text field leaves out its caret while it is hidden. If that moved other rectangles in
+    /// iced's list, iced would draw the buttons and the status bar again too, twice a second (#420).
     #[test]
-    fn a_blink_in_the_find_field_leaves_the_marks_of_brackets_alone() {
+    fn a_blink_in_a_field_of_the_find_bar_paints_only_the_caret() {
         use iced::advanced::{clipboard, renderer::Style, widget::operation};
         use iced_test::runtime::{UserInterface, user_interface::Cache};
         use std::time::{Duration, Instant};
-        let mut shell = shell_with_a_rust_tab();
-        let _ = shell.update(Message::Edit(paste(&"( ( (\n".repeat(10))));
+        let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Core(core::Message::FindOpened));
         let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, 16.0.into());
         let window = iced::Size::new(900.0, 600.0);
         let mut ui = UserInterface::build(shell.view(), window, Cache::default(), &mut renderer);
-        let field = find_bar::FindField::Find.id();
-        let mut focus = operation::focusable::focus::<()>(field);
-        ui.operate(&renderer, &mut operation::black_box(&mut focus));
-
-        let theme = shell.theme();
-        let start = Instant::now();
-        // The rectangles of each layer, with the caret and without it, or the other way round.
-        let [one, other] = [0, 500].map(|wait| {
-            let time = start + Duration::from_millis(wait);
-            let frame = iced::Event::Window(iced::window::Event::RedrawRequested(time));
-            let nowhere = iced::mouse::Cursor::Unavailable;
-            let _ = ui.update(
-                &[frame],
-                nowhere,
-                &mut renderer,
-                &mut clipboard::Null,
-                &mut Vec::new(),
+        for field in find_bar::FindField::ALL {
+            let mut focus = operation::focusable::focus::<()>(field.id());
+            ui.operate(&renderer, &mut operation::black_box(&mut focus));
+            let start = Instant::now();
+            // With the caret and without it, or the other way round.
+            let [one, other] = [0, 500].map(|wait| {
+                let time = start + Duration::from_millis(wait);
+                let frame = iced::Event::Window(iced::window::Event::RedrawRequested(time));
+                let nowhere = iced::mouse::Cursor::Unavailable;
+                let _ = ui.update(
+                    &[frame],
+                    nowhere,
+                    &mut renderer,
+                    &mut clipboard::Null,
+                    &mut Vec::new(),
+                );
+                ui.draw(&mut renderer, &shell.theme(), &Style::default(), nowhere);
+                rectangles(&mut renderer)
+            });
+            let again = drawn_again(&one, &other);
+            assert!(
+                matches!(again[..], [caret] if caret.width == 1.0),
+                "{field:?}: {again:?}"
             );
-            ui.draw(&mut renderer, &theme, &Style::default(), nowhere);
-            let layers = renderer.layers().iter();
-            layers.map(|layer| layer.quads.clone()).collect::<Vec<_>>()
-        });
-        let count = |frame: &[Vec<_>]| frame.iter().map(Vec::len).sum::<usize>();
-        assert_eq!(count(&one).abs_diff(count(&other)), 1, "only the caret");
-        assert_eq!(one.len(), other.len());
-        let danger = iced::Background::Color(theme.palette().danger);
-        let mut marks = 0;
-        for (one, other) in one.iter().zip(&other) {
-            let lines = one.iter().filter(|(_, fill)| *fill == danger).count();
-            assert!(lines == 0 || one == other, "the marks have moved");
-            marks += lines;
         }
-        assert_eq!(marks, 30);
     }
 
     /// The brackets of a file are marked right after it is opened, and each tab shows its own.

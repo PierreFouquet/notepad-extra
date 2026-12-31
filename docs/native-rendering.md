@@ -98,13 +98,12 @@ drawing that is correct only after you resize the window has this problem.
    Cutting off takes time. For each text that it cuts off, iced first fills a mask: a picture as large as
    the window that says which pixels may be drawn. When it draws the whole window, only the first and the
    last number need one. When it draws a part of it, so does each number that is only partly in that part.
-   So keep the thin line beside the numbers in their layer. In the layer of the caret, iced would draw the
-   line again with every blink: it compares the rectangles of a layer by their place in a list, and the
-   caret's is missing while the caret is hidden. Every number beside the line would then need a mask.
-   For the same reason, draw what can be there many times, such as the lines under brackets without a
-   partner, before the caret (#658). The caret in the find bar comes before the whole editor, so the
-   editor has a layer of its own. What the bars around the editor draw is therefore under it, even if it
-   is drawn later.
+
+   iced compares the rectangles of a layer by their place in a list. If one is missing, it draws all that
+   come after it again. So a rectangle that comes and goes keeps its place: while the caret is hidden, it
+   is drawn see-through (#420). iced's own text field leaves its caret out, so each field of the find bar
+   is in a layer of its own. The editor has one too, so that nothing in the bars around it can move its
+   rectangles. What those bars draw is therefore under it, even if it is drawn later.
 
    The text of the editor is cut off at the clip rectangle that `fill_editor` gets, but only if the
    editor is larger than that rectangle. That is not so when both have the size of the text area, although

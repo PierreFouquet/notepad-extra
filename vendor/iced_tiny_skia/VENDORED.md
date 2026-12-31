@@ -89,6 +89,7 @@ goes when we take an iced release without `iced_tiny_skia`:
 
 If another 0.14 of `iced_tiny_skia` comes out before that, raise the copy to it and make our changes there again.
 0.14.1 was made in September 2026 only to fix this painter. Our fixes have not been offered to iced yet.
+#712 collects what could go to them.
 
 The new painter may need the same fixes:
 

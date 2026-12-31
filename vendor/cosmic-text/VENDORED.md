@@ -170,7 +170,8 @@ on 2026-12-31). Two of them are known there, and both were open on that day:
 - [#570](https://github.com/pop-os/cosmic-text/pull/570) stops Page Up and Page Down at the ends of the text, which is
   a part of #499.
 
-None of our fixes has been offered to them yet.
+None of our fixes has been offered to them yet. #713 collects what could go to them. They accept no generated
+text.
 
 ### The rows of lines that are not on screen
 

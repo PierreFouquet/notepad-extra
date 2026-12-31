@@ -116,7 +116,5 @@ there as soon as another language is picked.
   has such a bracket: 1.3 to 1.9 ms in a line of 500 KB.
 - Each such bracket on screen is a little more to paint. A window of 1920 × 1080 that is full of `(` takes
   0.2 s for each key and not 20 ms, and one with ten of them in each line 24 ms and not 18.
-- In text with a `\r`, each message goes through all the editor's lines if there is such a bracket: about
-  2 ms with 200,000 lines.
 - The list needs 8 bytes for each bracket without a partner. A file of 12 MB with nothing but `(` would
   need 96 MB, as one with nothing but line breaks does for its line starts.

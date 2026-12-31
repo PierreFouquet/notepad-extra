@@ -266,6 +266,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::the_input_method_opens_at_the_caret_after_scrolling_sideways`,
   `text_editor::tests::the_input_method_opens_at_the_first_selected_row_on_screen`,
   `text_editor::tests::the_pointer_is_a_hand_over_the_handle_of_the_bottom_scrollbar`.
+- Text with single carriage returns: `text_editor::tests::offsets::conversions_index_the_text_after_any_edits`,
+  `text_editor::tests::the_lines_are_walked_once_until_the_next_edit`.
 - Where the caret is: `text_editor::tests::the_caret_at_the_start_of_a_line_is_at_the_edge_where_it_begins`,
   `text_editor::tests::the_caret_in_a_line_of_both_directions_is_where_the_next_character_begins`,
   `text_editor::tests::the_caret_moves_on_with_every_letter`,
@@ -384,3 +386,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #708 | Letters far outside the part of the window that is painted are left out. So with a very long line and no wrapping, a blink of the caret, a key, or a step of scrolling no longer waits until all letters of the line are painted. The picture stays the same (ADR-0309) | accepted |
 | #290 | Without wrapping, each tab keeps its own sideways position. Scrolling one tab sideways no longer scrolls the others (ADR-0301) | accepted |
 | #702 | Pasting, cutting, or undoing text whose brackets all have their partner in it no longer searches the whole text for brackets without one. The partner of the bracket beside the caret is looked for only when the caret or the text has changed. The marks are the same (ADR-0289) | accepted |
+| #704 | In text with single carriage returns, the editor remembers where its lines start until the next edit. So moving the caret there no longer goes through all lines. Every position stays the same (ADR-0027) | accepted |

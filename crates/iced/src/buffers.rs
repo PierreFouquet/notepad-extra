@@ -207,8 +207,7 @@ impl Buffers {
                 here: to_pos(m.here),
                 partner: to_pos(m.partner),
             }),
-            line_starts: (doc.has_cr() && !doc.lone_brackets().is_empty())
-                .then(|| editor.line_starts()),
+            line_starts: doc.has_cr().then(|| editor.line_starts()),
         }
     }
 
@@ -244,10 +243,9 @@ pub(crate) struct Readouts {
     /// The bracket pair next to the caret (#41), in the widget's coordinates. `None` if
     /// [`core::Document::bracket_pair`] gives none, or if something is selected (#363).
     pub(crate) bracket: Option<BracketHighlight>,
-    /// Where the editor's lines start in the text, if there are brackets without a partner to
-    /// mark and the text holds a `\r`. Otherwise `None`: without a `\r`, the document has the
-    /// same lines.
-    line_starts: Option<Vec<usize>>,
+    /// Where the editor's lines start in the text, if it holds a `\r`. Otherwise `None`: then the
+    /// document has the same lines.
+    line_starts: Option<Arc<[usize]>>,
 }
 
 impl Readouts {
@@ -290,10 +288,9 @@ enum Round {
 
 /// The position in `editor` of byte `offset` of `doc`'s text, which is the text
 /// `editor` holds. Without a `\r`, both have the same lines, and the line index finds
-/// the place in O(log n) (#126). With a `\r`, only the buffer knows its own lines, and
-/// going through them takes O(lines) (#153, ADR-0027). With the line index, the caret
-/// could land past the end of a line, and the next key press would panic inside
-/// cosmic-text.
+/// the place in O(log n) (#126). With a `\r`, only the buffer knows its own lines (#153,
+/// ADR-0027). With the line index, the caret could land past the end of a line, and the next
+/// key press would panic inside cosmic-text.
 fn editor_position(
     doc: &core::Document,
     editor: &text_editor::Content,
@@ -331,21 +328,11 @@ fn caret_and_selection(
     doc: &core::Document,
     editor: &text_editor::Content,
 ) -> (usize, Option<(usize, usize)>) {
-    let at = editor.cursor().position;
-    let caret = doc_offset(doc, editor, at);
-    // An end on the caret's own line is found from the caret. In text with a `\r`, each
-    // use of `doc_offset` walks the lines again (ADR-0027).
-    let offset = |end: Position| {
-        if end.line == at.line {
-            caret - at.column + end.column
-        } else {
-            doc_offset(doc, editor, end)
-        }
-    };
+    let offset = |position| doc_offset(doc, editor, position);
     let selection = editor
         .selection_bounds()
         .map(|(start, end)| (offset(start), offset(end)));
-    (caret, selection)
+    (offset(editor.cursor().position), selection)
 }
 
 /// Where an edit goes in a buffer that still holds the text from before it, for text
@@ -634,18 +621,18 @@ pub(crate) mod tests {
         assert_eq!(content.text(), "a\rb");
     }
 
-    /// To list where the editor's lines start, all of them are gone through, and that after each
-    /// message. So it is done only for text with a `\r` and a bracket to mark (ADR-0027).
+    /// To list where the editor's lines start, all of them are gone through after each edit. So
+    /// it is done only for text with a `\r` (ADR-0027).
     #[test]
-    fn the_editors_lines_are_listed_only_for_brackets_in_text_with_a_cr() {
-        for (text, listed) in [("a\n(", None), ("a\r()", None), ("a\r(", Some(vec![0, 2]))] {
+    fn the_editors_lines_are_listed_only_for_text_with_a_cr() {
+        for (text, listed) in [("a\n(", None), ("a\r(", Some(&[0, 2][..]))] {
             let mut state = core::State::default();
             let _ = core::update(&mut state, core::Message::SetLanguage(Some("Rust".into())));
             let _ = core::update(&mut state, core::Message::Edited(text.into()));
             let mut buffers = Buffers::default();
             buffers.sync(&state.docs);
             let readouts = buffers.readouts(state.active_doc());
-            assert_eq!(readouts.line_starts, listed, "{text:?}");
+            assert_eq!(readouts.line_starts.as_deref(), listed, "{text:?}");
         }
     }
 }

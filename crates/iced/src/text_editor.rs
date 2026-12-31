@@ -1293,6 +1293,9 @@ where
     /// line into view, a line that runs from right to left moves to the right, and the caret
     /// with it. The view does not follow the caret for that.
     scrolled: bool,
+    // NOTEPAD-EXTRA(#704)
+    /// What [`Content::line_starts`] gives, from the first call until the next edit.
+    line_starts: Option<Arc<[usize]>>,
 }
 
 // NOTEPAD-EXTRA(#220)
@@ -1354,6 +1357,8 @@ where
                 Some(0.0),
             )),
             scrolled: false,
+            // NOTEPAD-EXTRA(#704)
+            line_starts: None,
         }))
     }
 
@@ -1390,6 +1395,8 @@ where
         match action {
             Action::SelectLine => internal.selects_lines = true,
             Action::SelectAll => internal.selects_lines = false,
+            // NOTEPAD-EXTRA(#704)
+            Action::Edit(_) => internal.line_starts = None,
             _ => {}
         }
 
@@ -1517,42 +1524,49 @@ where
     /// the text.
     ///
     /// It is right in every text, even in one holding a `\r`, where the core's line index
-    /// is not (ADR-0027). But it walks the lines up to `position`, so it is slower.
+    /// is not (ADR-0027). What it costs: [`Content::line_starts`].
     pub fn offset_of(&self, position: Position) -> usize {
-        let internal = self.0.borrow();
-        let editor = &internal.editor;
-        let count = editor.line_count();
-        let mut start = 0;
-        for i in 0..count {
-            let Some(line) = editor.line(i) else {
-                break;
-            };
-            if i == position.line {
-                return start + position.column.min(line.text.len());
-            }
-            start += line.text.len();
-            if i + 1 < count {
-                start += separator(line.ending).len();
-            }
-        }
-        start
+        let starts = self.line_starts();
+        let line = position.line.min(starts.len() - 1);
+        let length = self.length_of(line);
+        let column = if line == position.line {
+            position.column.min(length)
+        } else {
+            length
+        };
+        starts[line] + column
     }
 
-    // NOTEPAD-EXTRA(#658)
+    // NOTEPAD-EXTRA(#704)
     /// The byte offset in [`Content::text`] where each line starts. Like
-    /// [`Content::offset_of`], it is right in every text and walks all the lines.
-    pub fn line_starts(&self) -> Vec<usize> {
+    /// [`Content::offset_of`], it is right in every text. The first call after an edit walks
+    /// all the lines, and the others cost nothing.
+    pub fn line_starts(&self) -> Arc<[usize]> {
+        let mut internal = self.0.borrow_mut();
+        let Internal {
+            editor,
+            line_starts,
+            ..
+        } = &mut *internal;
+        let list = || {
+            let mut next = 0;
+            let lines = (0..editor.line_count()).map_while(|i| editor.line(i));
+            lines
+                .map(|line| {
+                    let start = next;
+                    next += line.text.len() + separator(line.ending).len();
+                    start
+                })
+                .collect()
+        };
+        Arc::clone(line_starts.get_or_insert_with(list))
+    }
+
+    // NOTEPAD-EXTRA(#704)
+    /// How many bytes the text of `line` has.
+    fn length_of(&self, line: usize) -> usize {
         let internal = self.0.borrow();
-        let editor = &internal.editor;
-        let mut next = 0;
-        let lines = (0..editor.line_count()).map_while(|i| editor.line(i));
-        lines
-            .map(|line| {
-                let start = next;
-                next += line.text.len() + separator(line.ending).len();
-                start
-            })
-            .collect()
+        internal.editor.line(line).map_or(0, |line| line.text.len())
     }
 
     // NOTEPAD-EXTRA(#153)
@@ -1560,41 +1574,20 @@ where
     /// `into` is 0 if a cursor can stand there. It cannot stand inside a two-byte line
     /// ending (`\r\n` or `\n\r`). Then `position` is the end of that line, and `into` says
     /// how many bytes `offset` lies past it. An offset past the end of the text gives the
-    /// end. This walks the lines, like [`Content::offset_of`].
+    /// end. What it costs: [`Content::line_starts`].
     pub fn position_of(&self, offset: usize) -> (Position, usize) {
-        let internal = self.0.borrow();
-        let editor = &internal.editor;
-        let count = editor.line_count();
-        let mut start = 0;
-        let mut end_of_text = Position { line: 0, column: 0 };
-        for i in 0..count {
-            let Some(line) = editor.line(i) else {
-                break;
-            };
-            let end = start + line.text.len();
-            if offset <= end {
-                return (
-                    Position {
-                        line: i,
-                        column: offset - start,
-                    },
-                    0,
-                );
-            }
-            end_of_text = Position {
-                line: i,
-                column: line.text.len(),
-            };
-            if i + 1 == count {
-                break;
-            }
-            let next = end + separator(line.ending).len();
-            if offset < next {
-                return (end_of_text, offset - end);
-            }
-            start = next;
-        }
-        (end_of_text, 0)
+        let starts = self.line_starts();
+        // The first line starts at 0, so at least one is not after `offset`.
+        let line = starts.partition_point(|&start| start <= offset) - 1;
+        let column = offset - starts[line];
+        let end = self.length_of(line);
+        let into = if line + 1 < starts.len() {
+            column.saturating_sub(end)
+        } else {
+            0
+        };
+        let column = column.min(end);
+        (Position { line, column }, into)
     }
 
     /// Returns the selected text of the [`Content`].
@@ -1624,8 +1617,8 @@ where
 }
 
 // NOTEPAD-EXTRA(#153)
-// `text()`, `offset_of` and `position_of` must all use this. Otherwise the offsets do not
-// fit the text that the core holds.
+// `text()` and `line_starts` must both use this. Otherwise the offsets do not fit the text
+// that the core holds.
 /// What [`Content::text`] writes after each line but the last: the line's own ending, or
 /// `\n` if it has none. The rule is upstream's.
 fn separator(ending: LineEnding) -> &'static str {
@@ -3477,6 +3470,7 @@ mod tests {
             ),
             (153, "fn separator(ending: LineEnding) -> &'static str {"),
             (220, "    selects_lines: bool,"),
+            (704, "    pub fn line_starts(&self) -> Arc<[usize]> {"),
             (
                 220,
                 "    pub fn selection_bounds(&self) -> Option<(Position, Position)> {",
@@ -3528,12 +3522,12 @@ mod tests {
         // caret paints (#420), room for wide digits (#427), the rows of lines that are not on
         // screen (#461), the brackets without a partner (#658), how strong the boxes behind
         // brackets are (#666), list numbers in Markdown (#667), how thick the line under a bracket
-        // is (#668), what a movement of the pointer costs (#670), the licence text (#77) and these
-        // tests (#78).
+        // is (#668), what a movement of the pointer costs (#670), keeping where the lines start
+        // (#704), the licence text (#77) and these tests (#78).
         for expected in [
             25u32, 33, 34, 41, 77, 78, 79, 126, 137, 138, 144, 153, 162, 220, 228, 229, 239, 251,
             283, 284, 285, 290, 307, 318, 322, 325, 374, 381, 411, 420, 427, 461, 658, 666, 667,
-            668, 670,
+            668, 670, 704,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -6996,6 +6990,8 @@ mod tests {
             ) {
                 let mut content = content_of(&start);
                 for op in ops {
+                    // Asked before each edit, so that a list that outlives it is noticed (#704).
+                    content.line_starts();
                     content.perform(match op {
                         Op::Paste(s) => Action::Edit(Edit::Paste(Arc::new(s))),
                         Op::Enter => Action::Edit(Edit::Enter),
@@ -7005,9 +7001,9 @@ mod tests {
                     });
                 }
                 let text = content.text();
-                let lines = 0..content.line_count();
-                let starts = lines.map(|line| content.offset_of(Position { line, column: 0 }));
-                prop_assert_eq!(content.line_starts(), starts.collect::<Vec<_>>());
+                prop_assert_eq!(content.line_starts().len(), content.line_count());
+                let past_the_end = Position { line: usize::MAX, column: 0 };
+                prop_assert_eq!(content.offset_of(past_the_end), text.len());
                 // The text before and after the offset of a position is the same as on
                 // its line, and the offset leads back to the position.
                 let mut previous = None;
@@ -7423,6 +7419,30 @@ mod tests {
             elapsed < Duration::from_secs(2),
             "100,000 calls took {elapsed:?}: selection_bounds() reads the selected text"
         );
+    }
+
+    /// After an edit, all lines are gone through once to find where they start, and not again for
+    /// each position (#704). With a walk for each, 20,000 of them would take over a minute in a
+    /// release build.
+    #[test]
+    fn the_lines_are_walked_once_until_the_next_edit() {
+        let mut content = lay_out_at(300.0, Wrapping::None, &"a\r".repeat(200_000));
+        let end = Position {
+            line: 200_000,
+            column: 0,
+        };
+        let started = Instant::now();
+        for step in 0..10_000 {
+            content.perform(Action::Move(Motion::Right));
+            assert_eq!(content.offset_of(end), 400_000);
+            assert_eq!(content.position_of(400_000), (end, 0));
+            // Looked at after each step, because all of them could take many minutes.
+            let elapsed = started.elapsed();
+            assert!(
+                elapsed < Duration::from_secs(5),
+                "{step} steps took {elapsed:?}"
+            );
+        }
     }
 
     /// `text()` gives the same as iced's own version, `upstream` here, which is slower. It

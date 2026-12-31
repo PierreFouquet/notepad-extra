@@ -85,6 +85,7 @@ window reacts late.
 - Below the limits, a key takes about as long as in a short file. Only the text behind it has to move, which
   takes up to a few milliseconds at 200,000 lines (ADR-0299). At 5,000,000 lines a key takes about 0.1 s
   (ADR-0298).
+- Lines are laid out when they come on screen. A page with lines of 100 KB each takes 0.1 to 0.5 s.
 - In an open file, pasting, deleting or changing many lines at once takes a fraction of a second, and so
   does undoing it: about 0.1 s for 50,000 lines, and 0.4 s for 200,000. The right colours can come a little
   later ([highlighting](highlighting.md#colours)).

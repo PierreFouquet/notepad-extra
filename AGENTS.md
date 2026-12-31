@@ -361,6 +361,8 @@ avoided. None is a bug to fix in passing. A change to one of them is a separate 
   line of up to 1 KB, because a line cannot be interrupted: up to 35 ms in TypeScript, and 0.4 to 0.8 s with 1,000
   blanks in a row in Less, Sass, SCSS, or SystemVerilog (ADR-0303). After a jump to the end of a log with 500,000
   lines (27 MB), one processor is busy for about 25 s.
+- While long lines wait for their colours, each picture looks for the old ones of all of them (ADR-0311). With 47 such
+  lines on screen that takes up to 2 ms at 8 KB a line and 7 ms at 16 KB, and with 120 lines 10 and 33 ms.
 - In a very large window full of long lines, the window's thread is busy until all of them have their colours. With
   4.3 KB of JSON in each line that takes about 1 s at 1920 × 1080, 7 s at 1200 × 4000, and 10 s at 3840 × 2160 with
   letters of 6 pt.

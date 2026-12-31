@@ -36,5 +36,6 @@ This narrows ADR-0296, where those lines stayed laid out.
   still remembered.
 - With wrapping on, the scrollbar estimates the rows of a forgotten line, as it does for one that was never on screen
   (ADR-0297).
-- To forget, all lines are looked at once, which takes about 1 ms at 500,000 lines. In ordinary text that happens
+- To forget, all lines are looked at once, and the memory of some thousand lines is given back. That takes 5 to 6 ms
+  in a log with 20,000 lines, and 11 to 13 ms with 500,000. In ordinary text that happens
   after some 80 pages, and with a line of more than 256 KB on screen after each key in it.

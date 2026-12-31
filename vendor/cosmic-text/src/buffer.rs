@@ -477,11 +477,13 @@ impl Buffer {
                 }
             }
             let mut total_height = 0.0;
-            // NOTEPAD-EXTRA(#162): iced divides the height by that of a row. Because of rounding, that
-            // can be one row more than here, and iced panics if it is not laid out
-            let enough = scroll_end + metrics.line_height / 2.0;
+            // NOTEPAD-EXTRA(#162): iced counts the rows from `scroll.line` on, and panics if one of them is
+            // not laid out. Because of rounding, that can be more rows than the height alone gives
+            let height = self.height_opt.unwrap_or(f32::INFINITY);
+            let rows_of_iced = (height / metrics.line_height).ceil() as usize;
+            let mut rows = 0;
             for line_i in self.scroll.line..self.lines.len() {
-                if total_height > enough {
+                if total_height > scroll_end && rows >= rows_of_iced {
                     if prune {
                         self.lines[line_i].reset_shaping();
                         continue;
@@ -495,6 +497,8 @@ impl Buffer {
                 let layout = self
                     .line_layout(font_system, line_i)
                     .expect("shape_until_scroll invalid line");
+                // NOTEPAD-EXTRA(#162)
+                rows += layout.len();
                 for layout_line in layout {
                     let line_height = layout_line.line_height_opt.unwrap_or(metrics.line_height);
                     layout_height += line_height;
@@ -505,6 +509,8 @@ impl Buffer {
                 if line_i == self.scroll.line && layout_height <= self.scroll.vertical {
                     self.scroll.line += 1;
                     self.scroll.vertical -= layout_height;
+                    // NOTEPAD-EXTRA(#162)
+                    rows = 0;
                 }
             }
 

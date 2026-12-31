@@ -141,7 +141,9 @@ Only the numbers in `Cargo.toml` change. skrifa, which reads the fonts for both,
 - **One row more than fits (#162).** `shape_until_scroll` adds up the heights of the rows until the view is full,
   but iced divides the height of the view by that of a row. Because of rounding, iced can count one row more, and
   then it panics, because that row is not laid out. With the rows of the app, this happened at every 91st height
-  of the view. Now half a row more than the view counts as full.
+  of the view. Behind a line of many thousand rows, it can be several rows, because the heights add up to a number
+  so large that each row is rounded too. Now `shape_until_scroll` counts the rows as iced does, and goes on
+  until there are as many as iced asks for.
 
 - **Words that only a font far down the list has (#436).** If the font of the text lacks a letter, the others are tried one
   after the other until one has it, and that again for each word. In Japanese nearly each letter is a word of its
@@ -219,7 +221,7 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). In word
   the scroll position back to the last line (#284), and goes on from there (#162). Our own changes are that
   `Motion::PreviousWord` goes through the words forwards (#321), that `Buffer::new_empty` sets `tab_width` to 4
   instead of 8 (#470) and `height_opt` to 0 instead of `None` (#162), that `shape_until_scroll` does nothing before
-  there is a size (#162), that `relayout` only forgets (#139), that lines out of sight are forgotten, with the field `laid_out` (#162), that half a row more is laid out (`enough`, #162),
+  there is a size (#162), that `relayout` only forgets (#139), that lines out of sight are forgotten, with the field `laid_out` (#162), that as many rows are laid out as iced asks for (`rows_of_iced`, #162),
   the function `rows_of` with the field
   `width_per_byte` (#461), and `layout_cursor`, `Motion::LayoutCursor`, `Motion::Up`, `Motion::Down` and
   `Motion::Vertical` (#499).

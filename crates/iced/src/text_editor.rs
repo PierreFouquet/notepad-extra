@@ -4257,6 +4257,32 @@ mod tests {
             }
         }
 
+        /// The heights of very many rows add up to a number so large that `f32` rounds each row
+        /// behind them to a height of its own.
+        #[test]
+        fn are_laid_out_behind_a_line_of_very_many_rows() {
+            use iced_graphics::text::cosmic_text::{Attrs, Buffer, Metrics, Scroll, Shaping, Wrap};
+            const ROWS: usize = 34_000;
+            const ROW: f32 = 6.0 * 1.3;
+            const VIEW: f32 = 8_000.0;
+            let text = "a ".repeat(ROWS) + "\n" + &"b\n".repeat(2_000);
+            let mut fonts = only_own_fonts();
+            let mut buffer = Buffer::new_empty(Metrics::new(6.0, ROW));
+            buffer.set_text(&mut fonts, &text, &Attrs::new(), Shaping::Advanced, None);
+            buffer.set_wrap(&mut fonts, Wrap::Word);
+            buffer.set_size(&mut fonts, Some(6.0), Some(VIEW));
+            let rows = |buffer: &Buffer, line: usize| Some(buffer.lines[line].layout_opt()?.len());
+            assert_eq!(rows(&buffer, 0), Some(ROWS));
+
+            let vertical = (0..ROWS).fold(0.0, |sum, _| sum + ROW);
+            buffer.set_scroll(Scroll::new(0, vertical, 0.0));
+            buffer.shape_until_scroll(&mut fonts, true);
+            assert_eq!(buffer.scroll().line, 1);
+            for line in 1..=(VIEW / ROW).ceil() as usize {
+                assert_eq!(rows(&buffer, line), Some(1), "line {line}");
+            }
+        }
+
         proptest! {
             // Laying out this much takes a while in a debug build.
             #![proptest_config(ProptestConfig::with_cases(4))]

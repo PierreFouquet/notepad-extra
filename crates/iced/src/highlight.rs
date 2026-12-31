@@ -123,18 +123,28 @@ fn plain(theme: &SyntectInner<'_>, line: &str) -> Span {
     (0..line.len(), Highlight(theme.get_default()))
 }
 
-fn colour(theme: &SyntectInner<'_>, line: String, before: LineState) -> Remembered {
+/// Colours `line`. `styles` are those of the scopes at the end of the line that was coloured last,
+/// in the same theme. If `line` goes on from there, they need not be made anew. That takes time by
+/// the square of their number, which some made-up texts let grow without an end (#138).
+fn colour(
+    theme: &SyntectInner<'_>,
+    styles: &mut Option<HighlightState>,
+    line: String,
+    before: LineState,
+) -> Remembered {
     #[cfg(test)]
     assert!(!line.contains(tests::PANIC), "a test asks for this panic");
     let mut parser = before.parser.clone();
     let ops = parser.parse_line(&line, notepad_syntax::syntax_set());
     let ops = ops.unwrap_or_default();
+    let last = styles.take().filter(|last| last.path == before.scopes);
+    let mut colours = last.unwrap_or_else(|| HighlightState::new(theme, before.scopes.clone()));
     // The iterator moves the scopes past the line, but only if it runs to its end.
-    let mut colours = HighlightState::new(theme, before.scopes.clone());
     let spans = RangedHighlightIterator::new(&mut colours, &ops, &line, theme)
         .map(|(style, _text, range)| (range, Highlight(style)))
         .collect();
-    let scopes = colours.path;
+    let scopes = colours.path.clone();
+    *styles = Some(colours);
     Remembered {
         text: line,
         before,
@@ -156,7 +166,7 @@ impl Errand {
         let theme = SyntectInner::new(notepad_syntax::highlight_theme(self.theme));
         // Do not let a panic of the parser out. It would end the thread, and the window would then
         // read the same line itself.
-        let work = || colour(&theme, self.line.clone(), self.before.clone());
+        let work = || colour(&theme, &mut None, self.line.clone(), self.before.clone());
         let coloured = catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|_| Remembered {
             spans: [plain(&theme, &self.line)].into(),
             text: self.line,
@@ -236,6 +246,8 @@ impl States {
 pub struct SyntectHighlighter {
     settings: Settings,
     inner: SyntectInner<'static>,
+    /// For [`colour`].
+    styles: Option<HighlightState>,
     /// The right states, from line 0 on.
     exact: States,
     /// While the view is further down than those: states that begin near the view, as if
@@ -281,6 +293,7 @@ impl SyntectHighlighter {
         Self {
             settings: *settings,
             inner: SyntectInner::new(theme),
+            styles: None,
             exact: States::new(0, state.clone()),
             guess: None,
             coloured: 0..0,
@@ -412,7 +425,10 @@ impl SyntectHighlighter {
             let text = readable(&text);
             let coloured = match self.take(text, &state) {
                 None if is_long(text) => self.ask(text, &state, &mut stop),
-                None => Some(colour(&self.inner, text.to_owned(), state.clone())),
+                None => {
+                    let text = text.to_owned();
+                    Some(colour(&self.inner, &mut self.styles, text, state.clone()))
+                }
                 known => known,
             };
             let Some(coloured) = coloured else {
@@ -521,6 +537,7 @@ impl highlighter::Highlighter for SyntectHighlighter {
         } else if new_settings.theme != self.settings.theme {
             self.settings = *new_settings;
             self.inner = SyntectInner::new(notepad_syntax::highlight_theme(new_settings.theme));
+            self.styles = None;
             self.remembered.clear();
             self.asked = None;
             self.start_at(self.states().first);
@@ -552,7 +569,10 @@ impl highlighter::Highlighter for SyntectHighlighter {
         let line = readable(line);
         let state = self.state.clone();
         let coloured = match self.take(line, &state) {
-            None if !is_long(line) => Some(colour(&self.inner, line.to_owned(), state)),
+            None if !is_long(line) => {
+                let line = line.to_owned();
+                Some(colour(&self.inner, &mut self.styles, line, state))
+            }
             known => known,
         };
         let (spans, after) = if let Some(coloured) = coloured {
@@ -813,7 +833,7 @@ mod tests {
         let mut state = SyntectHighlighter::new(settings).state;
         let theme = SyntectInner::new(notepad_syntax::highlight_theme(settings.theme));
         let spans = lines.iter().map(|line| {
-            let coloured = colour(&theme, readable(line).to_owned(), state.clone());
+            let coloured = colour(&theme, &mut None, readable(line).to_owned(), state.clone());
             state = coloured.after;
             coloured
                 .spans
@@ -1081,6 +1101,25 @@ mod tests {
         assert_eq!(hl.remembered.len(), before + 1);
     }
 
+    /// Cost pin: a line does not pay for the scopes that those before it have opened. Those of `new `
+    /// never end. If the styles of all of them are made anew for each line, `rest` is 10 to 30 times
+    /// `nest`, and otherwise about a third of it.
+    #[test]
+    fn deep_nesting_is_paid_for_once() {
+        let mut hl = SyntectHighlighter::new(&settings("JavaScript"));
+        let mut time = |line: &str, times: usize| {
+            let start = Instant::now();
+            for _ in 0..times {
+                let _ = hl.highlight_line(line).count();
+            }
+            start.elapsed()
+        };
+        let nest = time(&"new ".repeat(250), 8);
+        let rest = time("new ", 100);
+        assert!(hl.state.scopes.len() > 2_000, "it does not nest any more");
+        assert!(rest < 2 * nest, "{rest:?} after {nest:?}");
+    }
+
     /// The lines on screen are all known, but among others that came later. Those that are missing
     /// must not push them out in the same frame, or some would have wrong colours until the next.
     #[test]
@@ -1253,7 +1292,12 @@ mod tests {
     fn highlighter_that_knows(lines: &[&str]) -> SyntectHighlighter {
         let mut hl = SyntectHighlighter::new(&settings("Rust"));
         for line in lines {
-            hl.remember(colour(&hl.inner, line.to_string(), hl.state.clone()));
+            hl.remember(colour(
+                &hl.inner,
+                &mut None,
+                line.to_string(),
+                hl.state.clone(),
+            ));
         }
         hl
     }
@@ -1572,7 +1616,7 @@ mod in_the_window {
             let mut wrong = Vec::new();
             let lines = doc.content().split('\n').enumerate();
             for (i, line) in lines.take(on_screen.end) {
-                let coloured = colour(&theme, readable(line).to_owned(), state.clone());
+                let coloured = colour(&theme, &mut None, readable(line).to_owned(), state.clone());
                 state = coloured.after;
                 let spans = if is_too_long(line) {
                     [plain(&theme, line)].into()

@@ -5070,12 +5070,10 @@ mod tests {
                 let moved = Event::Mouse(mouse::Event::CursorMoved { position });
                 let cursor = mouse::Cursor::Available(position);
                 let _ = ui.update(&[moved], cursor, renderer, &mut clipboard::Null, actions);
+                // Looked at after each movement, because all of them could take minutes.
+                let took = started.elapsed();
+                assert!(took < Duration::from_secs(5), "{i} movements took {took:?}");
             }
-            let took = started.elapsed();
-            assert!(
-                took < Duration::from_secs(5),
-                "10,000 movements took {took:?}"
-            );
         });
     }
 
@@ -8009,7 +8007,7 @@ mod tests {
             const ICON: &str = "\u{e800}";
             let last = file_of(crate::fonts::SYMBOL_FAMILY);
             let face = Arc::new(crate::fonts::BUNDLED_FONT_FACES[0]);
-            let time_with = |fonts_before: usize| {
+            let time_with = |fonts_before: usize, limit: Duration| {
                 let mut fonts = fontdb::Database::new();
                 for _ in 0..fonts_before {
                     fonts.load_font_source(fontdb::Source::Binary(face.clone()));
@@ -8019,14 +8017,16 @@ mod tests {
                 // Only here are they all tried.
                 assert_eq!(boxes(&mut fonts, ICON, &APP), 0);
                 let started = Instant::now();
-                boxes(&mut fonts, &format!("{ICON} ").repeat(5_000), &APP);
+                for part in 1..=50 {
+                    boxes(&mut fonts, &format!("{ICON} ").repeat(100), &APP);
+                    // Looked at after each part, because all of them could take a minute.
+                    let took = started.elapsed();
+                    assert!(took < limit, "{part} parts took {took:?}, not {limit:?}");
+                }
                 started.elapsed()
             };
-            let (one, many) = (time_with(1), time_with(200));
-            assert!(
-                many < one * 10,
-                "{one:?} behind 1 font, {many:?} behind 200"
-            );
+            let one = time_with(1, Duration::MAX);
+            time_with(200, one * 10);
         }
 
         /// In Hebrew a `<` is drawn as a `>`, also if the same one was in an English text before,

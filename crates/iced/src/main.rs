@@ -880,8 +880,7 @@ impl Shell {
                     // A real edit closes the error banner, and the status bar (Ln/Col,
                     // …) is back (#97 item 7, ADR-0166).
                     self.error = None;
-                    let text = self.active_editor().text();
-                    self.apply_core(core::Message::Edited(text))
+                    self.take_shown_text()
                 } else {
                     Task::none()
                 }
@@ -1096,8 +1095,15 @@ impl Shell {
         Subscription::batch(subs)
     }
 
+    /// Give the core the text that the editor of the active tab shows.
+    fn take_shown_text(&mut self) -> Task<Message> {
+        let text = self.active_editor().text();
+        self.apply_core(core::Message::Edited(text))
+    }
+
     /// Give a message to the core and carry out every [`Effect`] it returns.
     fn apply_core(&mut self, msg: core::Message) -> Task<Message> {
+        self.check_texts_before(&msg);
         // What comes when a file has been written, the user has not just asked for.
         let by_itself = matches!(msg, core::Message::FileSaved { .. });
         let effects = core::update(&mut self.core, msg);

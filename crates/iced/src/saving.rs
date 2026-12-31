@@ -18,6 +18,37 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 impl Shell {
+    /// Whatever `message` makes the core save is the text that the editor shows. The two are
+    /// always the same. If they ever were not, the core takes the editor's, because that is
+    /// what the user sees (ADR-0299).
+    ///
+    /// Each message that makes the core save has to be named here.
+    pub(super) fn check_texts_before(&mut self, message: &core::Message) {
+        let saved = match message {
+            core::Message::SaveRequested => Some(self.core.active_doc().id),
+            core::Message::SavePathChosen { id, .. }
+            | core::Message::OverwriteConfirmed { id, .. }
+            | core::Message::TabCloseSave(id) => Some(*id),
+            core::Message::QuitSaveAll => None, // all of them
+            _ => return,
+        };
+        let differs = |doc: &core::Document| {
+            saved.is_none_or(|id| id == doc.id) && !self.buffers.get(doc.id).holds(doc.content())
+        };
+        let docs = self.core.docs.iter().enumerate();
+        let wrong: Vec<usize> = docs.filter(|(_, d)| differs(d)).map(|(i, _)| i).collect();
+        if wrong.is_empty() {
+            return;
+        }
+        // The core changes only the text of the active tab. Neither message has an effect.
+        let active = self.core.active;
+        for index in wrong {
+            let _ = self.apply_core(core::Message::TabSelected(index));
+            let _ = self.take_shown_text();
+        }
+        let _ = self.apply_core(core::Message::TabSelected(active));
+    }
+
     /// [`Effect::PickSavePath`]: show the save dialog for document `id`, and report what was
     /// picked with [`Message::SavePicked`].
     pub(super) fn pick_save_path(&self, id: TabId) -> Task<Message> {
@@ -1159,6 +1190,53 @@ mod tests {
         let click = overwrite_click(&shell, id, choice);
         update_and_finish(&mut shell, click);
         assert_eq!(text_in(&path).as_deref(), Some("mine, hello"));
+    }
+
+    #[test]
+    fn a_save_writes_what_the_editor_shows() {
+        // Only a mistake of ours can make the two texts differ, so the test does it past the
+        // shell. Every save but `Save` can be of a tab in the background.
+        type Click = fn(&Shell, TabId) -> Message;
+        let saves: [(&str, Click); 5] = [
+            ("Save", |_, _| Message::Core(core::Message::SaveRequested)),
+            ("Save As", |shell, id| {
+                let path = Some(path_of(shell, id));
+                Message::SavePicked { id, path }
+            }),
+            ("Overwrite", |shell, id| {
+                overwrite_click(shell, id, OverwriteChoice::Overwrite)
+            }),
+            ("Save before closing", |_, id| {
+                let choice = CloseChoice::Save;
+                Message::CloseChoiceMade { id, choice }
+            }),
+            ("Save all", |_, _| {
+                Message::QuitChoiceMade(QuitChoice::SaveAll)
+            }),
+        ];
+        for (name, click) in saves {
+            let (mut shell, path, _dir) = open_a_real_file();
+            let id = shell.core.active_doc().id;
+            let _ = shell.update(Message::Edit(paste("mine, ")));
+            if name == "Overwrite" {
+                std::fs::write(&path, "their text").expect("change the file");
+                update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
+                assert_eq!(overwrite_question(&shell), Some(id));
+            }
+            if name != "Save" {
+                let _ = shell.update(Message::Core(core::Message::NewTab));
+            }
+            let active = shell.core.active_doc().id;
+            shell.buffers.get_mut(id).perform(paste("shown, "));
+            let message = click(&shell, id);
+            update_and_finish(&mut shell, message);
+            assert_eq!(
+                text_in(&path).as_deref(),
+                Some("mine, shown, hello"),
+                "{name}"
+            );
+            assert_eq!(shell.core.active_doc().id, active, "{name}");
+        }
     }
 
     #[test]

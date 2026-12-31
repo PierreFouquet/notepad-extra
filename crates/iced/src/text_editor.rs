@@ -1482,40 +1482,28 @@ where
         // The shell calls this on every keystroke, so it must stay at one borrow and one
         // allocation. `self.line()` would copy each line, while `editor.line()` only
         // borrows it.
-        //
-        // As in upstream, each line is followed by its own ending, or by `\n` if it has
-        // none. Nothing follows the last line.
         let internal = self.0.borrow();
-        let editor = &internal.editor;
-        let count = editor.line_count();
-
-        // NOTEPAD-EXTRA(#126)
-        let capacity = (0..count)
-            .map_while(|i| editor.line(i))
-            .enumerate()
-            .map(|(i, line)| {
-                line.text.len()
-                    + if i + 1 < count {
-                        separator(line.ending).len()
-                    } else {
-                        0
-                    }
-            })
-            .sum();
-
-        let mut contents = String::with_capacity(capacity);
-        for i in 0..count {
-            let Some(line) = editor.line(i) else {
-                break;
-            };
-            contents.push_str(&line.text);
-            // NOTEPAD-EXTRA(#126)
-            if i + 1 < count {
-                contents.push_str(separator(line.ending));
-            }
-        }
+        let all = || pieces(&internal.editor);
+        let mut contents = String::with_capacity(all().map(|piece| piece.len()).sum());
+        contents.extend(all());
 
         contents
+    }
+
+    // NOTEPAD-EXTRA(#161)
+    /// Whether [`Content::text`] would give `text`. This goes through both once and copies
+    /// neither.
+    pub fn holds(&self, text: &str) -> bool {
+        let internal = self.0.borrow();
+        let mut rest = text;
+        let fits = pieces(&internal.editor).all(|piece| match rest.strip_prefix(&*piece) {
+            Some(behind) => {
+                rest = behind;
+                true
+            }
+            None => false,
+        });
+        fits && rest.is_empty()
     }
 
     // NOTEPAD-EXTRA(#153)
@@ -1614,6 +1602,17 @@ where
     pub fn is_empty(&self) -> bool {
         self.0.borrow().editor.is_empty()
     }
+}
+
+// NOTEPAD-EXTRA(#126)
+/// What [`Content::text`] is made of: each line, and what stands between it and the next.
+fn pieces(editor: &impl text::Editor) -> impl Iterator<Item = Cow<'_, str>> {
+    let count = editor.line_count();
+    let lines = (0..count).map_while(move |i| Some((i + 1 == count, editor.line(i)?)));
+    lines.flat_map(|(is_last, line)| {
+        let behind = if is_last { "" } else { separator(line.ending) };
+        [line.text, Cow::Borrowed(behind)]
+    })
 }
 
 // NOTEPAD-EXTRA(#153)
@@ -3468,6 +3467,7 @@ mod tests {
                 153,
                 "    pub fn position_of(&self, offset: usize) -> (Position, usize) {",
             ),
+            (161, "    pub fn holds(&self, text: &str) -> bool {"),
             (153, "fn separator(ending: LineEnding) -> &'static str {"),
             (220, "    selects_lines: bool,"),
             (704, "    pub fn line_starts(&self) -> Arc<[usize]> {"),
@@ -3511,23 +3511,23 @@ mod tests {
         // selection without focus (#33), the scrollbars (#34), line numbers, the caret's line and
         // brackets (#41), the maths in the core (#79), speed in large documents (#126), `move_to`
         // (#137), colours after a jump (#138), the highlighter of each tab (#144), positions in
-        // text with a `\r` (#153), a text area without any room (#162), where the selection starts
-        // and ends (#220), where the parts of the widget are (#228), following the caret sideways
-        // (#229), the colour of the line numbers (#239), the line under a bracket without a
-        // partner (#251), cutting off the line numbers (#283), showing the caret when it has not
-        // moved (#284), the place of the bottom scrollbar (#285), the sideways position of each
-        // tab (#290), a double-click on a word (#307), a click on a line number (#318), a
-        // double-click on an empty line (#322), the selected rows (#325), selected line breaks
-        // (#374), where the caret is (#381), cutting off the text (#411), what a blink of the
-        // caret paints (#420), room for wide digits (#427), the rows of lines that are not on
-        // screen (#461), the brackets without a partner (#658), how strong the boxes behind
-        // brackets are (#666), list numbers in Markdown (#667), how thick the line under a bracket
-        // is (#668), what a movement of the pointer costs (#670), keeping where the lines start
-        // (#704), the licence text (#77) and these tests (#78).
+        // text with a `\r` (#153), comparing its text with another (#161), a text area without any
+        // room (#162), where the selection starts and ends (#220), where the parts of the widget
+        // are (#228), following the caret sideways (#229), the colour of the line numbers (#239),
+        // the line under a bracket without a partner (#251), cutting off the line numbers (#283),
+        // showing the caret when it has not moved (#284), the place of the bottom scrollbar
+        // (#285), the sideways position of each tab (#290), a double-click on a word (#307), a
+        // click on a line number (#318), a double-click on an empty line (#322), the selected rows
+        // (#325), selected line breaks (#374), where the caret is (#381), cutting off the text
+        // (#411), what a blink of the caret paints (#420), room for wide digits (#427), the rows
+        // of lines that are not on screen (#461), the brackets without a partner (#658), how
+        // strong the boxes behind brackets are (#666), list numbers in Markdown (#667), how thick
+        // the line under a bracket is (#668), what a movement of the pointer costs (#670), keeping
+        // where the lines start (#704), the licence text (#77) and these tests (#78).
         for expected in [
-            25u32, 33, 34, 41, 77, 78, 79, 126, 137, 138, 144, 153, 162, 220, 228, 229, 239, 251,
-            283, 284, 285, 290, 307, 318, 322, 325, 374, 381, 411, 420, 427, 461, 658, 666, 667,
-            668, 670, 704,
+            25u32, 33, 34, 41, 77, 78, 79, 126, 137, 138, 144, 153, 161, 162, 220, 228, 229, 239,
+            251, 283, 284, 285, 290, 307, 318, 322, 325, 374, 381, 411, 420, 427, 461, 658, 666,
+            667, 668, 670, 704,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -6862,6 +6862,12 @@ mod tests {
             assert_eq!(text.capacity(), text.len(), "the memory for {input:?}");
             // `Clone` uses `text()`.
             assert_eq!(content.clone().text(), input, "clone of {input:?}");
+            assert!(content.holds(input), "it holds {input:?}");
+            assert!(!content.holds(&format!("{input}.")), "more than {input:?}");
+            let mut shorter = input.to_owned();
+            if shorter.pop().is_some() {
+                assert!(!content.holds(&shorter), "less than {input:?}");
+            }
         }
     }
 

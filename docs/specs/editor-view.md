@@ -168,6 +168,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   is not drawn.
 - #531: while the app is busy, a turn of the mouse wheel right after a key or a click is lost.
 - #532: while the app is busy, the handle of the scrollbar runs ahead of the pointer until its next move.
+- #715: without wrapping, dragging the scrollbar to the bottom can leave the last row cut in half.
 
 ## Out of scope
 

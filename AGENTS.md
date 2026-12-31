@@ -396,7 +396,13 @@ avoided. None is a bug to fix in passing. A change to one of them is a separate 
 
 What breaks a budget above is listed here, each with an issue that has measurements and an idea for a fix. Do
 not fix one in passing without the numbers its issue asks for, and do not add another without opening an issue.
-At the moment there is none.
+
+- #716: an empty line in Command Help, and a few short lines of Fish or Scala, make syntect go round in circles, and
+  the app freezes for good. In a line of 1 to 16 KB only the thread for long lines hangs, and no long line gets colours
+  any more until the app is started again.
+- #717: with `.*` on, a search such as `a(.*b)?` takes 4.4 s in a line of 80,000 bytes, and again after each key. Twice
+  the length takes four times as long.
+- #718: in a line of endlessly joined emoji, a key takes 0.17 s at 16 KB and 0.66 s at 32 KB.
 
 ### Adding a cache or a fast path
 

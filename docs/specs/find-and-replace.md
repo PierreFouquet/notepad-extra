@@ -107,6 +107,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   and `)` around the search text, which the user did not type.
 - #244: in a narrow window, `Go` and `×` are cut off.
 - #245: one match reads `1 matches`.
+- #714: the bar still says `2 / 9` after the caret has moved away from the match.
+- #717: with `.*` on, a search such as `a(.*b)?` takes seconds in a very long line, after each key.
 - #679: a mark that is typed onto a letter in the middle of a field, such as an Arabic vowel sign, moves the
   caret one letter too far.
 - With Enter pressed right before or right after a `\r`, the editor shows an empty line. But the text

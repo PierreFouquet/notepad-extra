@@ -87,6 +87,7 @@ name, and the user can choose another one.
 
 - #515: on Linux, some Japanese and Chinese names that are not UTF-8 are cut off in the middle of a
   letter, and the file gets no language.
+- #716: an empty `.help` file, and a few short lines of Fish or Scala, freeze the app for good.
 
 ## Out of scope
 

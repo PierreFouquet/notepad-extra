@@ -109,6 +109,7 @@ window reacts late.
   error.
 - #323: `Load anyway` while the tab is still being saved to the same file can read a file that is
   only half written. The tab then counts as unsaved, but the next save writes that half.
+- #718: a line of endlessly joined emoji makes the app slow, long before it is long enough for the question.
 
 ## Out of scope
 

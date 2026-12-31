@@ -205,6 +205,11 @@ impl fmt::Display for Metrics {
     }
 }
 
+// NOTEPAD-EXTRA(#162)
+/// Once lines with this many bytes of text have been laid out, those that are not on screen are
+/// forgotten. A laid out line takes more than 200 times the memory of its text
+const LAID_OUT_BYTES: usize = 256 * 1024;
+
 /// A buffer of text that is shaped and laid out
 #[derive(Debug)]
 pub struct Buffer {
@@ -222,6 +227,9 @@ pub struct Buffer {
     // NOTEPAD-EXTRA(#461)
     /// How wide the text on screen is for each of its bytes. Zero until there is some.
     width_per_byte: f32,
+    // NOTEPAD-EXTRA(#162)
+    /// How many bytes of text were laid out since lines were forgotten the last time
+    laid_out: usize,
 }
 
 impl Clone for Buffer {
@@ -238,6 +246,8 @@ impl Clone for Buffer {
             tab_width: self.tab_width,
             // NOTEPAD-EXTRA(#461)
             width_per_byte: self.width_per_byte,
+            // NOTEPAD-EXTRA(#162)
+            laid_out: self.laid_out,
         }
     }
 }
@@ -271,6 +281,8 @@ impl Buffer {
             tab_width: 4,
             // NOTEPAD-EXTRA(#461)
             width_per_byte: 0.0,
+            // NOTEPAD-EXTRA(#162)
+            laid_out: 0,
         }
     }
 
@@ -504,7 +516,9 @@ impl Buffer {
 
         // NOTEPAD-EXTRA(#461)
         let (mut width, mut bytes) = (0.0, 0);
+        let mut last_line = self.scroll.line;
         for run in self.layout_runs() {
+            last_line = run.line_i;
             if let (Some(first), Some(last)) = (run.glyphs.first(), run.glyphs.last()) {
                 width += run.line_w;
                 bytes += last.end.max(first.end) - first.start.min(last.start);
@@ -512,6 +526,17 @@ impl Buffer {
         }
         if bytes > 0 {
             self.width_per_byte = width / bytes as f32;
+        }
+
+        // NOTEPAD-EXTRA(#162)
+        if self.laid_out > LAID_OUT_BYTES {
+            self.laid_out = 0;
+            let on_screen = self.scroll.line..=last_line;
+            for (line_i, line) in self.lines.iter_mut().enumerate() {
+                if !on_screen.contains(&line_i) {
+                    line.forget_shaping();
+                }
+            }
         }
     }
 
@@ -581,6 +606,10 @@ impl Buffer {
         line_i: usize,
     ) -> Option<&[LayoutLine]> {
         let line = self.lines.get_mut(line_i)?;
+        // NOTEPAD-EXTRA(#162)
+        if line.layout_opt().is_none() {
+            self.laid_out += line.text().len();
+        }
         Some(line.layout(
             font_system,
             self.metrics.font_size,

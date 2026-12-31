@@ -1,7 +1,7 @@
 # Vendored crate: `vendor/cosmic-text`
 
-This is **cosmic-text 0.15.0** with four changes by its own authors that are not in 0.15, eight small ones of
-our own (ADR-0263, ADR-0296, ADR-0308), an estimate for the scrollbar (ADR-0297), and tabs of four columns (ADR-0266).
+This is **cosmic-text 0.15.0** with four changes by its own authors that are not in 0.15, nine small ones of
+our own (ADR-0263, ADR-0296, ADR-0308, ADR-0314), an estimate for the scrollbar (ADR-0297), and tabs of four columns (ADR-0266).
 `[patch.crates-io]` in the root `Cargo.toml` makes the workspace use it instead of the release on
 crates.io. It is a dependency and not a member of the workspace (`exclude = ["vendor"]`), so our
 formatting, clippy and tests do not run on it.
@@ -127,6 +127,10 @@ The fourth one is about speed. Each layout went through all lines above the view
   Code that never sets a size sees nothing. It has to call `set_size` with `None`.
 - **All lines when the size changes (#139).** `relayout` laid out each line that had a layout. All three functions
   that call it lay out the lines on screen right after, so it is enough to forget the old layout.
+- **All lines that were on screen once (#162).** They stayed laid out, and that needs 200 to 370 times the memory of
+  the text. The `prune` of `shape_until_scroll` does not help: it keeps the memory of each line for its next layout. Now the buffer
+  counts the bytes that it lays out. After 256 KB, `shape_until_scroll` lets all lines that are not on
+  screen give their memory back (ADR-0314).
 
 - **Words that only a late font has (#436).** If the font of the text lacks a letter, the others are tried one
   after the other until one has it, and that again for each word. In Japanese nearly each letter is a word of its
@@ -142,9 +146,9 @@ The fourth one is about speed. Each layout went through all lines above the view
   How wide a tab is, the order of the letters in a Hebrew line, and where each letter starts are all worked out
   after the memory, on a copy.
 
-Its authors have solved only one of these eight by themselves: since their change #483, which is in 0.19.0, a new
+Its authors have solved only one of these nine by themselves: since their change #483, which is in 0.19.0, a new
 size lays out only the lines on screen (#139). iced 0.14 cannot use that, because the functions it calls have
-changed (ADR-0296). The other seven are neither in 0.19.0 nor on the main branch (`f9a7e68`, still the newest commit
+changed (ADR-0296). The other eight are neither in 0.19.0 nor on the main branch (`f9a7e68`, still the newest commit
 on 2026-12-31). Two of them are known there, and both were open on that day:
 
 - [#568](https://github.com/pop-os/cosmic-text/issues/568) reports the direction in the memory for words, the first of
@@ -195,9 +199,11 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). In word
   the scroll position back to the last line (#284), and goes on from there (#162). Our own changes are that
   `Motion::PreviousWord` goes through the words forwards (#321), that `Buffer::new_empty` sets `tab_width` to 4
   instead of 8 (#470) and `height_opt` to 0 instead of `None` (#162), that `shape_until_scroll` does nothing before
-  there is a size (#162), that `relayout` only forgets (#139), the function `rows_of` with the field
+  there is a size (#162), that `relayout` only forgets (#139), that lines out of sight are forgotten, with the field `laid_out` (#162),
+  the function `rows_of` with the field
   `width_per_byte` (#461), and `layout_cursor`, `Motion::LayoutCursor`, `Motion::Up`, `Motion::Down` and
   `Motion::Vertical` (#499).
+- **`src/buffer_line.rs`** has the function `forget_shaping` (#162).
 - **`Cargo.toml`** is the published one without the sections `[[test]]`, `[[bench]]`,
   `[dev-dependencies.*]` and `[profile.test]`. They are only for building cosmic-text on its own, and
   name files that are not copied here. A `NOTEPAD-EXTRA(#149)` comment at the top says so. The feature
@@ -247,7 +253,7 @@ The top-level `THIRD-PARTY.md` lists this copy, for people who check the licence
 
 Delete `vendor/cosmic-text` and the `[patch.crates-io]` entry as soon as the iced we use depends on a
 cosmic-text release with `1e0074c`, `2b4c6be`, `83e8bd2`, `5651c2d`, and #483, and with fixes for #469, #321, #284,
-#499, #486, and #436, gives a text its size before it lays it out (#162), and lets the app choose how wide a tab
+#499, #486, and #436, gives a text its size before it lays it out and forgets lines out of sight (#162), and lets the app choose how wide a tab
 is. iced's main branch still lays out a new text without a size (2026-12-31). Something else then has to switch on
 `shape-run-cache`, for example a line for cosmic-text in `crates/iced/Cargo.toml`. The estimate of `rows_of` has to
 move into the app, and a long scroll has to count in the same way. Then regenerate `Cargo.lock` and run

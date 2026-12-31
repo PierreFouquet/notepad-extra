@@ -202,6 +202,13 @@ impl BufferLine {
         self.reset_layout();
     }
 
+    // NOTEPAD-EXTRA(#162)
+    /// Reset shaping and layout, and give back their memory, which [`Self::reset_shaping`] keeps
+    pub fn forget_shaping(&mut self) {
+        self.shape_opt = Cached::Empty;
+        self.layout_opt = Cached::Empty;
+    }
+
     /// Reset only layout cache
     pub fn reset_layout(&mut self) {
         self.layout_opt.set_unused();

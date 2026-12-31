@@ -306,3 +306,5 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0310](0310-long-lines-in-a-thread.md) | Long lines get their colours in a thread | accepted |
 | [0311](0311-an-edited-long-line-keeps-its-old-colours.md) | An edited long line keeps its old colours until the new ones are there | accepted |
 | [0312](0312-only-half-a-bracket-pair-searches-the-text.md) | Only an edit with half a pair of brackets searches the text for brackets | proposed |
+| [0313](0313-twice-as-many-remembered-lines-as-the-view-needs.md) | The highlighter remembers twice as many lines as the view needs | proposed |
+| [0314](0314-lines-out-of-sight-give-their-memory-back.md) | Lines out of sight give their memory back | proposed |

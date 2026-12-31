@@ -4153,6 +4153,39 @@ mod tests {
         }
     }
 
+    /// A line that is laid out takes more than 200 times the memory of its text. So once 256 KB
+    /// of text were laid out, the lines that are not on screen give theirs back (ADR-0314).
+    #[test]
+    fn paging_through_a_text_does_not_keep_all_lines_laid_out() {
+        let words = "words ".repeat(80);
+        let text: String = (0..2_000).map(|i| format!("{i} {words}\n")).collect();
+        for wrapping in [Wrapping::None, Wrapping::Word] {
+            let mut window = Window::new(&text);
+            window.wrapping = wrapping;
+            window.next_frame(true);
+            let place = window.content.0.borrow().editor.glyph_bounds(0, 20);
+            assert!(place.is_some());
+            for page in 0..100 {
+                window.content.perform(Action::Scroll { lines: 10 });
+                window.next_frame(true);
+                let laid_out = window.content.lines_laid_out();
+                assert!(
+                    laid_out < 600,
+                    "{laid_out} lines on page {page}, {wrapping:?}"
+                );
+            }
+            // One that only counts as unused would keep its memory.
+            let internal = window.content.0.borrow();
+            let mut lines = internal.editor.buffer().lines.iter();
+            assert!(!lines.any(|line| format!("{line:?}").contains("shape_opt: Unused")));
+            drop(internal);
+
+            window.content.perform(Action::Scroll { lines: -1_000 });
+            window.next_frame(true);
+            assert_eq!(window.content.0.borrow().editor.glyph_bounds(0, 20), place);
+        }
+    }
+
     /// Nothing is laid out before the text has a size (#162). iced sets the font, the size of the
     /// letters and the wrapping first, and each of them would lay out the first line in vain.
     #[test]

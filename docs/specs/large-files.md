@@ -77,6 +77,9 @@ window reacts late.
 | 200,000 | 12 MB | 0.3 s | 84 MB more |
 | 1,000,000 | 66 MB | 1.6 s | 403 MB more |
 
+- The memory grows with what was on screen, because each line keeps its colours: by about 3 KB for a line of a log,
+  and by up to 70 times the text in JSON. So all of a log with 200,000 lines takes about 0.6 GB
+  more (ADR-0314).
 - A key takes about as long in a long file as in a short one. Only the text behind it has to move, which
   takes up to a few milliseconds at 200,000 lines (ADR-0299).
 - In an open file, pasting, deleting or changing many lines at once takes a fraction of a second, and so

@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-10-10
 Issue: #126
-Governs: AGENTS.md, CLAUDE.md
+Governs: AGENTS.md
 
 ## Context
 
@@ -13,7 +13,7 @@ with their own name. A set of rules for each would have to be kept equal by hand
 ## Decision
 
 All rules for working on the project are in `AGENTS.md`. A file that one particular tool looks for,
-such as `CLAUDE.md`, only includes it and adds nothing.
+such as `AGENTS.md`, only includes it and adds nothing.
 
 ## Consequences
 

@@ -13,7 +13,7 @@ two common cases:
 
 - Many programs save by writing a temporary file and renaming it over the old one. Events then carry
   the temporary name, and the file that was watched is gone.
-- A file opened through a symbolic link, such as `CLAUDE.md -> AGENTS.md`, is written under the name
+- A file opened through a symbolic link, such as `CLAUDE.md -> AGENTS.md` (an example of something which may be symbolically linked), is written under the name
   of its target. The first version of this feature compared paths and never noticed such a change.
 
 ## Decision

@@ -1,8 +1,8 @@
 # How to work on Notepad Extra
 
 Instructions for every contributor to this repository, coding agents first. Read
-this file before changing anything. `CLAUDE.md` imports it; keep all rules here
-(ADR-0212). This file says what to do. The reason for a rule is in
+this file before changing anything. Keep all rules here (ADR-0212).
+This file says what to do. The reason for a rule is in
 [`docs/adr/`](docs/adr/README.md), under the number the rule names.
 
 - §1 Non-negotiables (read even if you read nothing else)

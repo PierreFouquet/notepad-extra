@@ -27,7 +27,7 @@ one file, both are told about changes.
   read it as the file itself and not its name. So the file is also found by another path: through a
   link to it or to its folder, with `..`, or with other capital letters on Windows and macOS. The tab
   keeps the path and the name it has. Opening `CLAUDE.md`, a link to `AGENTS.md`, goes to the tab
-  `AGENTS.md`.
+  `AGENTS.md` (as an example).
 - For this the app reads the file first and then asks the system for the real paths, but only of tabs
   whose file has the same time and size, or is known to have changed. For a changed file the app does
   not keep up with the time and size, because it can be a log that grows all the time (#309). So opening

@@ -346,7 +346,7 @@ mod tests {
     #[test]
     fn a_sibling_change_maps_back_to_the_open_file_in_that_dir() {
         let mut by_dir: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
-        by_dir.insert(PathBuf::from("/t"), vec![PathBuf::from("/t/CLAUDE.md")]);
+        by_dir.insert(PathBuf::from("/t"), vec![PathBuf::from("/t/AGENTS.md")]);
         by_dir.insert(
             PathBuf::from("/other"),
             vec![PathBuf::from("/other/note.txt")],
@@ -354,7 +354,7 @@ mod tests {
 
         let mut dirs_hit = HashSet::new();
         let event_for = |path: &str| Event::new(EventKind::Any).add_path(path.into());
-        // `CLAUDE.md` is a link to `AGENTS.md`, so a write to it is reported like this.
+        // `AGENTS.md` is a link to `AGENTS.md`, so a write to it is reported like this.
         note_touched_dirs(&mut dirs_hit, event_for("/t/AGENTS.md"), &by_dir);
         // An event in a folder that is not watched does not count.
         note_touched_dirs(&mut dirs_hit, event_for("/elsewhere/x.txt"), &by_dir);
@@ -362,7 +362,7 @@ mod tests {
         // The result is the file that is open, not the one in the event.
         assert_eq!(
             files_in_touched_dirs(&dirs_hit, &by_dir),
-            vec![PathBuf::from("/t/CLAUDE.md")]
+            vec![PathBuf::from("/t/AGENTS.md")]
         );
     }
 

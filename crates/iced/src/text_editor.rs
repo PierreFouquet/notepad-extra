@@ -4448,14 +4448,12 @@ mod tests {
     /// the view would jump to the top.
     #[test]
     fn rewrites_in_place_keep_the_scroll_position() {
+        use crate::test_support::{file_read, read_as};
         use crate::{Message, Shell};
         use notepad_core as core;
         let text: String = (0..2_000).map(|i| format!("line {i}\n")).collect();
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::FileRead {
-            file: notepad_core::FileToRead::opening("/tmp/scroll.txt"),
-            result: crate::test_support::read_as(text),
-        });
+        let _ = shell.update(file_read("/tmp/scroll.txt", read_as(text)));
         let id = shell.core.active_doc().id;
         // What a frame does: the editor scrolls until a moved caret is visible.
         let frame = |shell: &mut Shell| {

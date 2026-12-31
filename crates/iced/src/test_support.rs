@@ -68,7 +68,12 @@ pub(crate) fn file_read(
     path: impl Into<PathBuf>,
     result: Result<(DiskMeta, Vec<u8>), String>,
 ) -> Message {
-    let file = FileToRead::opening(path);
+    read_done(FileToRead::opening(path), result)
+}
+
+/// What the app gets when `file` has been read.
+pub(crate) fn read_done(file: FileToRead, result: Result<(DiskMeta, Vec<u8>), String>) -> Message {
+    let result = opening::decode(&file, result);
     Message::FileRead { file, result }
 }
 
@@ -84,7 +89,7 @@ pub(crate) fn file_read_again(
         decode,
         ..FileToRead::opening(path)
     };
-    Message::FileRead { file, result }
+    read_done(file, result)
 }
 
 /// What a test takes for the version of the file at `path`: a hash and the length of

@@ -229,7 +229,8 @@ mod tests {
     use super::PAUSE;
     use crate::keyboard::tests::{App, changed_on_disk, click_at, moved, opened, tap};
     use crate::large_file::tests::long_line;
-    use crate::test_support::{keep, overwrite_click, overwrite_question, read_as};
+    use crate::test_support::{file_read, file_read_again, read_as};
+    use crate::test_support::{keep, overwrite_click, overwrite_question};
     use crate::{CloseChoice, Message, OverwriteChoice, QuitChoice};
     use iced::{Event, Point, Vector, window};
     use iced_test::simulator::click;
@@ -358,14 +359,8 @@ mod tests {
     /// The file of the active tab was read again, as after `Reopen as…`.
     fn read_again(app: &App, text: String) -> Message {
         let doc = app.shell.core.active_doc();
-        Message::FileRead {
-            file: FileToRead {
-                tab: Some(doc.id),
-                decode: Decode::Strict(FileEncoding::default()),
-                ..FileToRead::opening(doc.path.clone().unwrap())
-            },
-            result: read_as(text),
-        }
+        let decode = Decode::Strict(FileEncoding::default());
+        file_read_again(doc.id, doc.path.clone().unwrap(), decode, read_as(text))
     }
 
     fn overwrite(app: &App, id: TabId) -> Message {
@@ -868,10 +863,7 @@ mod tests {
 
         // Parts of the file could not be read. It is deleted, and that is answered.
         let mut app = with_question(|app| {
-            app.send(Message::FileRead {
-                file: FileToRead::opening(path("a.txt")),
-                result: read_as(b"\xef\xbb\xbfte\xffxt"),
-            });
+            app.send(file_read(path("a.txt"), read_as(b"\xef\xbb\xbfte\xffxt")));
             app.send(Message::Core(core::Message::SaveRequested));
         });
         app.carry_out(vec![deleted(&app)]);

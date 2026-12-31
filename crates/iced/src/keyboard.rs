@@ -589,7 +589,7 @@ impl Overlay<Message, Theme, Renderer> for Above<'_> {
 pub(crate) mod tests {
     use super::{follow, types};
     use crate::pause::PAUSE;
-    use crate::test_support::keep;
+    use crate::test_support::{file_read, keep, read_as, read_done};
     use crate::{FindField, Message, Shell, on_event};
     use iced::advanced::renderer::{Headless, Style};
     use iced::advanced::{Clipboard, InputMethod, clipboard, input_method};
@@ -1077,10 +1077,7 @@ pub(crate) mod tests {
 
     /// Open a file, as after a choice in the file dialog.
     pub(crate) fn opened(path: &str, text: &str) -> Message {
-        Message::FileRead {
-            file: FileToRead::opening(path),
-            result: crate::test_support::read_as(text),
-        }
+        file_read(path, read_as(text))
     }
 
     /// Another program has written to the file of the active tab, so a question appears.
@@ -2257,7 +2254,7 @@ pub(crate) mod tests {
                     path: "/tmp/notes.txt".into(),
                     content: content.into(),
                     encoding: Default::default(),
-                    result: Ok(crate::test_support::read_as("").expect("a text").0),
+                    result: Ok(read_as("").expect("a text").0),
                 });
             }
             app.carry_out(messages);
@@ -3235,13 +3232,11 @@ pub(crate) mod tests {
             }),
             // The numbers of the steps start anew, so this one has that of the replacement.
             ("a reload and a text operation", |app| {
-                app.send(Message::FileRead {
-                    file: FileToRead {
-                        tab: Some(app.shell.core.active_doc().id),
-                        ..FileToRead::opening("/tmp/notes.txt")
-                    },
-                    result: crate::test_support::read_as(b"a fox"),
-                });
+                let file = FileToRead {
+                    tab: Some(app.shell.core.active_doc().id),
+                    ..FileToRead::opening("/tmp/notes.txt")
+                };
+                app.send(read_done(file, read_as(b"a fox")));
                 assert_eq!(app.text(), "a fox");
                 app.send(Message::SelectTextOp("UPPERCASE".into()));
             }),

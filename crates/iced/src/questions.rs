@@ -12,6 +12,7 @@
 #[cfg(doc)]
 use super::Effect;
 use super::{CloseChoice, Message, OverwriteChoice, Question, QuitChoice, Shell, core, theme};
+use crate::opening::decode;
 use crate::pause::pause;
 use iced::widget::{container, row};
 use iced::{Element, Task};
@@ -154,6 +155,7 @@ impl Shell {
                 } else {
                     core::io::read_file_bytes(path)
                 };
+                let result = decode(&p.file, result);
                 self.load_file(p.file, result, true)
             }
             None => Task::none(),

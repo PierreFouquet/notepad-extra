@@ -15,6 +15,22 @@ use iced::{Element, Fill, Task};
 use notepad_core::{DiskMeta, FileToRead};
 use std::path::{Path, PathBuf};
 
+/// The text of a file, the encoding it had, whether some bytes could not be read, and what the
+/// file looked like.
+pub(super) type FileText = (String, core::FileEncoding, bool, DiskMeta);
+
+/// Turn what was read from `file` into its text. For a large file whose encoding has to be
+/// guessed, that takes 0.1 s or more (ADR-0259), so do it where the file is read.
+pub(super) fn decode(
+    file: &FileToRead,
+    read: Result<(DiskMeta, Vec<u8>), String>,
+) -> Result<FileText, String> {
+    let (disk, bytes) = read?;
+    // This takes the bytes over, so that valid UTF-8, the usual case, is not copied (#126).
+    let (content, encoding, lossy) = file.decode.decode(bytes)?;
+    Ok((content, encoding, lossy, disk))
+}
+
 impl Shell {
     /// Open the files from the command line, one tab for each file (#92). The `.desktop`
     /// entry's `Exec=notepad-extra %F` and the man page's `FILE…` promise it. Each goes
@@ -36,7 +52,7 @@ impl Shell {
                 // A drop and the picker give the full path. A tab is found by it before
                 // the file is read (ADR-0221), and some languages by the folder (ADR-0288).
                 let file = FileToRead::opening(std::path::absolute(&path).unwrap_or(path));
-                let result = core::io::read_file_bytes(&file.path);
+                let result = decode(&file, core::io::read_file_bytes(&file.path));
                 self.dispatch(Message::FileRead { file, result })
             })
             .collect();
@@ -91,28 +107,28 @@ impl Shell {
         })
     }
 
-    /// Read a file in the background and send its bytes as [`Message::FileRead`]. A file
-    /// from the open dialog, a dropped one (#42) and one that a tab needs again all come
-    /// this way.
+    /// Read a file and send its text as [`Message::FileRead`]. A file from the open dialog, a
+    /// dropped one (#42) and one that a tab needs again all come this way. If the task is
+    /// chained behind another one, as in [`Shell::open`], this happens in the background.
     pub(super) fn read_file(file: FileToRead) -> Task<Message> {
         Task::perform(
             async move {
-                let result = core::io::read_file_bytes(&file.path);
+                let result = decode(&file, core::io::read_file_bytes(&file.path));
                 (file, result)
             },
             |(file, result)| Message::FileRead { file, result },
         )
     }
 
-    /// Take in the bytes of a file that was read. Every file comes through here (#236).
-    /// Its text goes to the core, for a new tab or in place of the text of
+    /// Take in the text of a file that was read. Every file comes through here (#236).
+    /// It goes to the core, for a new tab or in place of the text of
     /// [`FileToRead::tab`], and the editor buffer it belongs to is built. If the file is
     /// large (#102, ADR-0048), or if "Reopen as…" would lose unsaved changes (#212), this
     /// only asks, unless the user has already `agreed`.
     pub(super) fn load_file(
         &mut self,
-        file: FileToRead,
-        result: Result<(DiskMeta, Vec<u8>), String>,
+        mut file: FileToRead,
+        result: Result<FileText, String>,
         agreed: bool,
     ) -> Task<Message> {
         if let Some(id) = file.tab {
@@ -135,13 +151,7 @@ impl Shell {
         {
             return self.open(open);
         }
-        // The decoding takes the bytes over, so that valid UTF-8, the usual case, is not
-        // copied (#126).
-        let text = result.and_then(|(disk, bytes)| {
-            let (content, encoding, lossy) = file.decode.decode(bytes)?;
-            Ok((content, encoding, lossy, disk))
-        });
-        let (content, encoding, lossy, disk) = match text {
+        let (content, encoding, lossy, disk) = match result {
             Ok(text) => text,
             Err(e) => {
                 self.error = Some(e);
@@ -158,6 +168,10 @@ impl Shell {
             // that there are unsaved edits.
             let reopened = matches!(file.decode, core::Decode::Strict(_));
             if large.is_some() || (reopened && loses_edits(&self.core, &file)) {
+                if !reopened {
+                    // After a yes the encoding is not guessed again, if it still fits.
+                    file.decode = core::Decode::Keep(encoding);
+                }
                 let mut place = 0;
                 if file.tab.is_none() {
                     let opens =
@@ -657,10 +671,31 @@ mod tests {
         std::fs::write(&path, "old").expect("seed the file");
         let (mut shell, _) = Shell::new();
         let work = shell.update(Message::FileDropped(path.clone()));
-        std::fs::write(&path, "new").expect("change the file");
+        std::fs::write(&path, b"caf\xe9 cr\xe8me").expect("change the file");
         let results = finish(work);
+        // The message brings the text, so the window does not wait for the guess either.
+        let has_text = |m: &Message| matches!(m, Message::FileRead { result: Ok((text, ..)), .. } if text == "café crème");
+        assert!(results.iter().any(has_text), "{results:?}");
         deliver(&mut shell, results);
-        assert_eq!(shell.core.active_doc().content(), "new");
+        assert_eq!(shell.core.active_doc().content(), "café crème");
+    }
+
+    #[test]
+    fn a_yes_does_not_guess_the_encoding_of_the_file_again() {
+        let (mut shell, _) = Shell::new();
+        let latin = core::FileEncoding::from_label("Windows-1252").unwrap();
+        let bytes = [b"caf\xe9 cr\xe8me", long_line("a").as_bytes()].concat();
+        let _ = shell.update(file_read("/tmp/cafe.txt", read_as(bytes)));
+        let asked = shell.asks_to_load()[0].file.decode;
+        assert_eq!(asked, core::Decode::Keep(latin));
+        let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
+        // "Reopen as…" still takes no other encoding than the one that was picked.
+        let id = open_file(&mut shell, "/tmp/plain.txt", "plain");
+        let _ = shell.update(Message::Edit(paste("!")));
+        let strict = core::Decode::Strict(latin);
+        let read = file_read_again(id, "/tmp/plain.txt", strict, read_as("plain"));
+        let _ = shell.update(read);
+        assert_eq!(shell.asks_to_load()[0].file.decode, strict);
     }
 
     #[test]

@@ -123,7 +123,7 @@ mod about;
 
 // How files get into the app, and how they are read (#29, #42, #92).
 mod opening;
-use opening::pick_open;
+use opening::{FileText, pick_open};
 
 // The save dialog, writing a file and what comes after it.
 mod saving;
@@ -356,15 +356,13 @@ enum Message {
     /// The drag left the window without a drop (#42): hide the overlay.
     FilesHoveredLeft,
     /// A file has been read, to open it or because a tab that has it open needs it again
-    /// (reload, "Reopen as…"). The result is what the file looked like before that, and the
-    /// raw bytes. They are passed by value, so that a UTF-8 file is not copied (#126). An
-    /// error only means that the file could not be read: it is missing, it is a folder, or
-    /// access is denied. What happens to bytes that are not valid is up to
-    /// [`FileToRead::decode`]: "Reopen as…" refuses them (ADR-0037), and any other file is
-    /// shown as well as it can be (ADR-0034).
+    /// (reload, "Reopen as…"). An error means that the file could not be read, because it is
+    /// missing, it is a folder, or access is denied, or that some bytes are not valid. That is
+    /// up to [`FileToRead::decode`]: "Reopen as…" refuses them (ADR-0037), and any other file
+    /// is shown as well as it can be (ADR-0034).
     FileRead {
         file: FileToRead,
-        result: Result<(DiskMeta, Vec<u8>), String>,
+        result: Result<FileText, String>,
     },
     /// The user said yes to loading the file of the [`PendingLoad`] with this id
     /// (#102, #212). It is read again (#210) and loads like any other file.
@@ -3603,8 +3601,8 @@ mod tests {
                 Message::Core(core::Message::SaveRequested) | Message::Saved { .. }
             );
             if let Message::FileRead { result, .. } = &message {
-                let (disk, bytes) = result.as_ref().expect("the bytes of the file");
-                self.known = String::from_utf8(bytes.clone()).expect("UTF-8");
+                let (text, _, _, disk) = result.as_ref().expect("the text of the file");
+                self.known = text.clone();
                 self.known_time = disk.modified.expect("a time");
                 self.is_replaced = self.shell.core.is_being_saved(self.id);
             }

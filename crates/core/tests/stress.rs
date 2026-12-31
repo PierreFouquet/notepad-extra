@@ -1027,7 +1027,7 @@ fn the_brackets_without_a_partner_cost_nothing_per_message() {
 #[test]
 fn an_edit_with_no_bracket_or_whole_pairs_does_not_search_for_brackets() {
     // The list of brackets without a partner is made again only after an edit with one bracket
-    // of a pair (#702, ADR-0289). Undo and redo at the very end take a few microseconds,
+    // of a pair (#702, ADR-0312). Undo and redo at the very end take a few microseconds,
     // because nothing behind the edit has to move. Searching the text each time would take
     // over two minutes for all of them in a debug build. Each edit has a line break, so that it
     // is a step of its own.

@@ -32,5 +32,5 @@ out once for each `view`, not once for each part that needs them.
 - The stored values can become stale if something changes the caret or a document outside `update`.
   A new path like that has to refresh them. Tests check both that they follow each kind of change
   and that the excluded messages leave them alone.
-- With the caret beside a bracket that has a partner, each message still costs the way to it. Those without
-  a partner are on a list, so nothing is searched for them (ADR-0289).
+- With the caret beside a bracket that has a partner, the way to it is searched once, until the caret or the
+  text changes (ADR-0312). Those without a partner are on a list, so nothing is searched for them (ADR-0289).

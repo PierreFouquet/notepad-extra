@@ -35,7 +35,7 @@ use unicode_segmentation::UnicodeSegmentation;
 /// The text is private. Read it with [`Document::content`]. Only methods of
 /// `Document` change it, and they update everything that depends on it (ADR-0018).
 /// From outside the core, that happens through [`crate::update`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Document {
     pub id: TabId,
     /// `None` until the document is first saved.
@@ -614,8 +614,8 @@ impl Document {
             }
         };
         shift(&mut self.line_starts[shifted_from..]);
-        // A closing bracket takes the nearest open one. So if all brackets of a piece have
-        // their partner in it, no other bracket gets or loses one.
+        // If all brackets of a piece have their partner in it, no other bracket gets or loses
+        // one (ADR-0312).
         let only_pairs = |piece: &str| brackets::without_partner(piece).is_empty();
         if only_pairs(&edit.removed) && only_pairs(&edit.inserted) {
             let behind = self

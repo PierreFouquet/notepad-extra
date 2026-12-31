@@ -46,7 +46,8 @@ This takes the place of ADR-0028.
 - The next key no longer repairs a difference by itself. That is why the checks are part of the decision.
 - A save takes a little longer, because it reads the editor's text once. So does closing a tab or the app, where
   the texts are compared in the same way.
-- A bracket still makes the core go through the whole text (ADR-0289), and so does an open find bar.
+- A bracket without its partner still makes the core go through the whole text (ADR-0312), and so do some
+  searches while the find bar is open (ADR-0305).
 - Enter in a row of empty lines counts as an edit in that place now. Before, it counted as one behind the last of
   them, and an undo put the caret there.
 - Changes that start in the core travel the other way as exact edits (ADR-0252).

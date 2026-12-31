@@ -81,8 +81,8 @@ Both kinds of box are a little paler than before: the strength of their colour i
 than 1.2 to 1, as a selection has to. At 0.15 the red one would not in the dark theme.
 Code on a box may have less than the 3 to 1 that selected code needs.
 
-Each document keeps a list of its brackets without a partner. An edit that has a bracket and not its
-partner goes through the text once to make the list again. Any other edit only moves the places in it. Drawing looks up the
+Each document keeps a list of its brackets without a partner. An edit with a bracket in it goes through
+the text once to make the list again. Any other edit only moves the places in it. Drawing looks up the
 ones on screen and searches for nothing (ADR-0162). The list is kept in Plain Text too, so that it is
 there as soon as another language is picked.
 
@@ -107,6 +107,7 @@ there as soon as another language is picked.
   text colour. That needs more work, because the widget gets the colours of the code line by line.
 - Without colours, the box looks the same as the selection in the light theme (1.05 to 1). So a marked
   bracket right beside selected text can look selected too, which is why a pair has no boxes then (#363).
+- Since ADR-0312, an edit with only whole pairs of brackets no longer goes through the text.
 - Typing, pasting or deleting a bracket without its partner costs one pass over the text: 3 to 12 ms at
   12 MB and up to 0.1 ms at 100 KB. So does an undo, a redo, a replacement or a text operation that has only
   one bracket of a pair between its first and its last change. The budgets for both in AGENTS.md §4 have an exception for this.

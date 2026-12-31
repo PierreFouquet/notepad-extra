@@ -24,7 +24,7 @@ Not taken:
 
 ## Decision
 
-The three become steps of the job `core`, which is then called "core, licences and docs".
+The three become steps of the job `core`, which is then called "core, licences, and docs".
 
 - A check that fails does not stop the others. The job is red at the end, and its page shows which steps
   failed.

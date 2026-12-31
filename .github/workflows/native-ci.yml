@@ -27,17 +27,17 @@ jobs:
   # checkout has the same two lines, so that a check that fails or hangs does not stop the
   # others. The two steps that prepare Rust have them too, or they would be skipped.
   core:
-    name: "core, licences and docs"
+    name: "core, licences, and docs"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      # Pointers to decisions, statuses, personas and indexes in docs/ (#157).
+      # Pointers to decisions, statuses, personas, and indexes in docs/ (#157).
       - name: test of the script that checks the planning docs
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: bash scripts/planning-docs.sh --self-test
-      - name: planning docs (links, statuses and indexes)
+      - name: planning docs (links, statuses, and indexes)
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: bash scripts/planning-docs.sh --check
@@ -83,7 +83,7 @@ jobs:
           bash scripts/no-c-code.sh --self-test
           bash scripts/license-audit.sh --self-test
           bash scripts/packaging-deps.sh --self-test
-      # Fails if a crate would compile C code on Linux, Windows or macOS (#273, ADR-0002).
+      # Fails if a crate would compile C code on Linux, Windows, or macOS (#273, ADR-0002).
       - name: no crate compiles C code
         if: ${{ !cancelled() }}
         timeout-minutes: 10

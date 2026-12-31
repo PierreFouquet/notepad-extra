@@ -79,9 +79,9 @@ window reacts late.
 | 200,000 | 12 MB | 0.3 s | 84 MB more |
 | 1,000,000 | 66 MB | 1.6 s | 403 MB more |
 
-- The memory grows with what was on screen, because each line keeps its colours: by about 3 KB for a line of a log,
-  and by up to 70 times the text in JSON. So all of a log with 200,000 lines takes about 0.6 GB
-  more (ADR-0314).
+- What is on screen needs many times the memory of its text. Lines that go out of sight give it back, with their
+  colours, and get the same colours again when they come back into view (ADR-0314, ADR-0318). After
+  paging through all of a log with 200,000 lines, the app needs about 0.17 GB more than right after opening it.
 - Below the limits, a key takes about as long as in a short file. Only the text behind it has to move, which
   takes up to a few milliseconds at 200,000 lines (ADR-0299). At 5,000,000 lines a key takes about 0.1 s
   (ADR-0298).
@@ -174,7 +174,9 @@ window reacts late.
   `text_editor::tests::paging_past_empty_lines_keeps_all_rows_on_screen_laid_out`,
   `text_editor::tests::rows_on_screen::stay_laid_out_after_random_steps`,
   `text_editor::tests::rows_on_screen::are_laid_out_in_a_view_of_any_height`,
-  `text_editor::tests::rows_on_screen::are_laid_out_behind_a_line_of_very_many_rows`.
+  `text_editor::tests::rows_on_screen::are_laid_out_behind_a_line_of_very_many_rows`,
+  `highlight::in_the_window::paging_through_a_text_does_not_keep_all_colours`,
+  `highlight::tests::random_steps_end_in_the_colours_of_a_new_highlighter`.
 - Characters that no font has: `text_editor::tests::a_long_line_that_no_font_has_opens_quickly`,
   `text_editor::tests::characters_from_another_font_stay_in_their_place`,
   `text_editor::tests::without_a_font::a_line_of_words_that_no_font_has_opens_quickly`,
@@ -225,3 +227,4 @@ window reacts late.
 | #161 | A survey compares three ways to get an edit from the editor to the core, with measurements. The text stays in both places (ADR-0299) | accepted |
 | #161 | Right before a save, and before a tab or the app closes in any way, the app compares the text that it works with and the one in the editor. If they ever differ, the one on the screen counts (ADR-0299) | accepted |
 | #161 | After a key, a paste, or any other edit, the editor hands over only the lines that the edit touched, and no longer the whole text. In a file of 200,000 lines, a key then takes about a tenth of the time. The text, the counts, the unsaved mark, and undo are the same as before. Only an undo among equal lines, such as empty ones, now puts the caret where the edit was, and no longer behind the last of them (ADR-0299) | accepted |
+| #721 | Lines out of sight also give back the memory for their colours, and get the same colours again when they come back into view. So the 32 MiB of JSON that took 3.8 GB take 0.44. A line of more than 1 KB can be without colours for a moment then, as when it was on screen for the first time, and in lines of 16 KB of JSON, Page Up takes 0.3 s instead of 0.15 (ADR-0318) | proposed |

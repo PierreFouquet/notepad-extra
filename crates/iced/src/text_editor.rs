@@ -157,6 +157,10 @@ pub trait ScrollOffset {
     // NOTEPAD-EXTRA(#710)
     /// The lines on screen, as iced's `highlight` counts them. It colours no line after these.
     fn coloured_lines(&self) -> ops::Range<usize>;
+    // NOTEPAD-EXTRA(#721)
+    /// Whether a line on screen that comes before line `end` has no colours. A line loses them
+    /// some time after it went out of sight (ADR-0318).
+    fn lacks_colours(&self, end: usize) -> bool;
     // NOTEPAD-EXTRA(#41)
     /// Where the character at byte `byte_col` of `line` is, as `(x, y, width)`, for the
     /// box around a bracket (#41). The y is counted from the top of the view. `None` if
@@ -224,6 +228,10 @@ pub trait ViewHighlighter: text::Highlighter {
     /// line up to `top`, or the one after those that have their colours. If the highlighter does
     /// not know enough of the text above for the right colours, it may guess.
     fn look_at(&mut self, _top: usize) {}
+
+    /// Some lines on screen have lost their colours, so the next [`ViewHighlighter::look_at`]
+    /// starts at the view again (ADR-0318).
+    fn colour_again(&mut self) {}
 
     /// Goes on with what the lines `view` need for the right colours, until that is done or
     /// `stop` says so. `line` gives the text of a line. This runs before each frame, and the
@@ -351,6 +359,14 @@ impl ScrollOffset for iced_graphics::text::Editor {
             fits
         });
         first..first + on_screen.count()
+    }
+
+    // NOTEPAD-EXTRA(#721)
+    fn lacks_colours(&self, end: usize) -> bool {
+        let lines = &self.buffer().lines;
+        let on_screen = self.coloured_lines().take_while(|&i| i < end);
+        let mut lines = on_screen.map(|i| &lines[i]);
+        lines.any(|line| !line.text().is_empty() && line.attrs_list().spans_iter().next().is_none())
     }
 
     // NOTEPAD-EXTRA(#229)
@@ -2057,6 +2073,13 @@ where
             }
         }
 
+        // NOTEPAD-EXTRA(#721)
+        // Do this here and not in `draw`, because `read_on` comes before it and has to know.
+        let mut highlighter = highlighter.borrow_mut();
+        if internal.editor.lacks_colours(highlighter.current_line()) {
+            highlighter.colour_again();
+        }
+
         match self.height {
             Length::Fill | Length::FillPortion(_) | Length::Fixed(_) => {
                 layout::Node::new(limits.max())
@@ -3417,6 +3440,12 @@ mod tests {
                 .collect()
         }
 
+        /// How many lines have colours in memory.
+        pub(crate) fn lines_with_colours(&self) -> usize {
+            let lines = 0..self.line_count();
+            lines.filter(|&line| !self.colours(line).is_empty()).count()
+        }
+
         /// The text as it was handed to the renderer. It cannot be upgraded any more once the
         /// editor has changed something, and then the renderer paints the whole text again.
         pub(crate) fn drawn_text(&self) -> iced_graphics::text::editor::Weak {
@@ -3575,11 +3604,12 @@ mod tests {
         // (#658), how strong the boxes behind brackets are (#666), list numbers in Markdown
         // (#667), how thick the line under a bracket is (#668), what a movement of the pointer
         // costs (#670), keeping where the lines start (#704), the lines that a frame colours
-        // (#710), the licence text (#77) and these tests (#78).
+        // (#710), lines that have lost their colours (#721), the licence text (#77) and these
+        // tests (#78).
         for expected in [
             25u32, 33, 34, 41, 77, 78, 79, 126, 137, 138, 144, 153, 161, 162, 220, 228, 229, 239,
             251, 283, 284, 285, 290, 307, 318, 322, 325, 374, 381, 411, 420, 427, 461, 658, 666,
-            667, 668, 670, 704, 710,
+            667, 668, 670, 704, 710, 721,
         ] {
             assert!(
                 issues.contains(&expected),

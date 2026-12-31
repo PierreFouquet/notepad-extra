@@ -547,7 +547,7 @@ impl Buffer {
             let on_screen = self.scroll.line..=last_line;
             for (line_i, line) in self.lines.iter_mut().enumerate() {
                 if !on_screen.contains(&line_i) {
-                    line.forget_shaping();
+                    line.forget();
                 }
             }
         }

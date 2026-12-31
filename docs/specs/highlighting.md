@@ -78,7 +78,8 @@ name, and the user can choose another one.
   an error.
 - A line of more than 1 KB shows its text at once. If its colours take longer than a moment, they follow, and
   the app reacts to keys all the time (ADR-0310). In a very large window, where painting takes long, the colours
-  come in fewer steps (ADR-0317).
+  come in fewer steps (ADR-0317). The same goes for such a line that comes back into
+  view after some pages (ADR-0318).
 - While the user types in such a line, it keeps its old colours for up to about a second, until the new ones are
   there. A new letter has the colour of the one before it. So the line and those after it can have wrong colours
   for that time (ADR-0311).

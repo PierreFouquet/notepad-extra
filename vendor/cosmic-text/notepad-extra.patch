@@ -90,7 +90,7 @@ index e1edbd2..9c1fdd6 100644
 -[profile.test]
 -opt-level = 1
 diff --git a/src/buffer.rs b/src/buffer.rs
-index 369f861..712eb70 100644
+index 369f861..048484b 100644
 --- a/src/buffer.rs
 +++ b/src/buffer.rs
 @@ -205,6 +205,11 @@ impl fmt::Display for Metrics {
@@ -281,7 +281,7 @@ index 369f861..712eb70 100644
 +            let on_screen = self.scroll.line..=last_line;
 +            for (line_i, line) in self.lines.iter_mut().enumerate() {
 +                if !on_screen.contains(&line_i) {
-+                    line.forget_shaping();
++                    line.forget();
 +                }
 +            }
 +        }
@@ -484,18 +484,21 @@ index 369f861..712eb70 100644
                  } else if cursor.line > 0 {
                      cursor.line -= 1;
 diff --git a/src/buffer_line.rs b/src/buffer_line.rs
-index d8689fd..2e5e635 100644
+index d8689fd..19e6604 100644
 --- a/src/buffer_line.rs
 +++ b/src/buffer_line.rs
-@@ -202,6 +202,13 @@ impl BufferLine {
+@@ -202,6 +202,16 @@ impl BufferLine {
          self.reset_layout();
      }
  
 +    // NOTEPAD-EXTRA(#162)
-+    /// Reset shaping and layout, and give back their memory, which [`Self::reset_shaping`] keeps
-+    pub fn forget_shaping(&mut self) {
++    // NOTEPAD-EXTRA(#721)
++    /// Reset shaping and layout, and give back their memory, which [`Self::reset_shaping`] keeps.
++    /// The attribute spans go too, so all of the line then has the default [`Attrs`]
++    pub fn forget(&mut self) {
 +        self.shape_opt = Cached::Empty;
 +        self.layout_opt = Cached::Empty;
++        self.attrs_list.clear_spans();
 +    }
 +
      /// Reset only layout cache

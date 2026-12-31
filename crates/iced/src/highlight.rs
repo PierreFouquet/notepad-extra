@@ -139,16 +139,20 @@ fn colour(
     let last = styles.take().filter(|last| last.path == before.scopes);
     let mut colours = last.unwrap_or_else(|| HighlightState::new(theme, before.scopes.clone()));
     // The iterator moves the scopes past the line, but only if it runs to its end.
-    let spans = RangedHighlightIterator::new(&mut colours, &ops, &line, theme)
-        .map(|(style, _text, range)| (range, Highlight(style)))
-        .collect();
+    let mut spans: Vec<Span> = Vec::new();
+    for (style, _text, range) in RangedHighlightIterator::new(&mut colours, &ops, &line, theme) {
+        match spans.last_mut() {
+            Some((last, Highlight(same))) if *same == style => last.end = range.end,
+            _ => spans.push((range, Highlight(style))),
+        }
+    }
     let scopes = colours.path.clone();
     *styles = Some(colours);
     Remembered {
         text: line,
         before,
         after: LineState { parser, scopes },
-        spans,
+        spans: spans.into(),
     }
 }
 
@@ -470,6 +474,10 @@ impl ViewHighlighter for SyntectHighlighter {
         if other_states || far_up || !coloured.contains(&top) {
             self.start_at(top);
         }
+    }
+
+    fn colour_again(&mut self) {
+        self.coloured.start = self.coloured.end;
     }
 
     fn read_on<'a>(
@@ -936,7 +944,7 @@ mod tests {
     /// What iced does with the highlighter, without a window.
     struct Editor {
         lines: Vec<String>,
-        /// The colours of each line, or none if it was never on screen.
+        /// The colours of each line, or none if it was never on screen or has lost them.
         shown: Vec<Spans>,
         top: usize,
         rows: usize,
@@ -969,9 +977,22 @@ mod tests {
             self.lines.splice(old, new);
         }
 
+        /// The lines out of sight lose their colours, as after some pages (ADR-0318).
+        fn forget(&mut self) {
+            let view = self.on_screen();
+            let lines = self.shown.iter_mut().enumerate();
+            let lines = lines.filter(|(i, _)| !view.contains(i));
+            lines.for_each(|(_, spans)| spans.clear());
+        }
+
         /// Lets the highlighter read no more than `most` lines, and draws a frame. It waits about
         /// `most` milliseconds for a long line.
         fn frame(&mut self, hl: &mut SyntectHighlighter, most: usize) -> Reading {
+            // The widget looks at this after each layout.
+            let mut known = self.on_screen().take_while(|&i| i < hl.current_line());
+            if known.any(|i| self.shown[i].is_empty() && !self.lines[i].is_empty()) {
+                hl.colour_again();
+            }
             let mut read = 0;
             let stop = || {
                 read += 1;
@@ -1453,6 +1474,8 @@ mod tests {
         Language,
         /// iced takes all colours away and says that line 0 has changed.
         Font,
+        /// The view has this many lines, after a new size of the window or with wrapping.
+        Rows(usize),
     }
 
     fn step() -> impl Strategy<Value = Step> {
@@ -1475,26 +1498,28 @@ mod tests {
             1 => Just(Step::Theme),
             1 => Just(Step::Language),
             1 => Just(Step::Font),
+            1 => (1usize..60).prop_map(Step::Rows),
         ]
     }
 
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(16))]
-        /// Invalidation pin for what the highlighter keeps (#126, #138). After each step the
+        /// Invalidation pin for what the highlighter keeps (#126, #138, #721). After each step the
         /// colours on screen are those of a new highlighter, also while it only guesses, and
         /// they are no guess any more once it has read on for as long as it wants. If something
-        /// is not right yet, another frame is due.
+        /// is not right yet, another frame is due. Any step can cost the lines out of sight their
+        /// colours.
         #[test]
         fn random_steps_end_in_the_colours_of_a_new_highlighter(
             steps in prop::collection::vec(
-                (step(), prop::sample::select(vec![0usize, 7, 60, 1_000])),
+                (step(), prop::sample::select(vec![0usize, 7, 60, 1_000]), any::<bool>()),
                 1..30,
             ),
         ) {
             let mut now = settings("Rust");
             let mut hl = SyntectHighlighter::new(&now);
             let mut editor = Editor::new(stateful_corpus(200));
-            for (step, most) in steps {
+            for (step, most, forgets) in steps {
                 let last = editor.lines.len() - 1;
                 match step {
                     Step::GoTo(line) => editor.top = line,
@@ -1512,8 +1537,12 @@ mod tests {
                         editor.shown.fill(Vec::new());
                         hl.change_line(0);
                     }
+                    Step::Rows(rows) => editor.rows = rows,
                 }
                 editor.top = editor.top.min(editor.lines.len() - 1);
+                if forgets {
+                    editor.forget();
+                }
                 hl.update(&now);
                 let reading = editor.frame(&mut hl, most);
                 let all_right = hl.guess.is_none() && hl.behind.is_none();
@@ -1829,6 +1858,31 @@ mod in_the_window {
         assert_eq!(window.paints(usize::MAX), 1, "frames that painted the text");
         assert_eq!(window.shell.repaint_nudge, nudge.wrapping_add(1));
         window.check("after the thread was done");
+    }
+
+    /// Lines out of sight give back the memory of their colours together with that of their layout
+    /// (#721, ADR-0318). They used to keep it until the file was closed. When they come back into
+    /// view, the first frame already shows them in their colours.
+    #[test]
+    fn paging_through_a_text_does_not_keep_all_colours() {
+        let mut window = App::start();
+        // Few letters, but almost 1 KB, and it is the bytes that count.
+        let words = "😀😀😀 ".repeat(75);
+        let lines = (0..350).map(|i| format!("let x{i} = 1; // {words}"));
+        window.open("/tmp/code.rs", &Vec::from_iter(lines).join("\n"));
+        let mut most = 0;
+        for _ in 0..9 {
+            window.shows(Message::Edit(Action::Move(Motion::PageDown)));
+            most = most.max(window.shell.active_editor().lines_with_colours());
+        }
+        let last = window.shell.active_editor().lines_on_screen().end;
+        assert!(last > 280, "only {last} lines were on screen");
+        assert!(most < 220, "{most} lines have colours");
+
+        let back = Message::Edit(Action::Move(Motion::DocumentStart));
+        window.carry_out(vec![back]);
+        window.paints(1);
+        window.check("the first frame at the top");
     }
 
     /// What was read of a text stays known while another tab is shown (#144).

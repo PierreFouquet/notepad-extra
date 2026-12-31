@@ -1,7 +1,7 @@
 # Vendored crate: `vendor/cosmic-text`
 
 This is **cosmic-text 0.15.0** with five changes by its own authors that are not in 0.15, ten small ones of
-our own (ADR-0263, ADR-0296, ADR-0308, ADR-0314), an estimate for the scrollbar (ADR-0297), and tabs of four columns (ADR-0266).
+our own (ADR-0263, ADR-0296, ADR-0308, ADR-0314, ADR-0318), an estimate for the scrollbar (ADR-0297), and tabs of four columns (ADR-0266).
 `[patch.crates-io]` in the root `Cargo.toml` makes the workspace use it instead of the release on
 crates.io. It is a dependency and not a member of the workspace (`exclude = ["vendor"]`), so our
 formatting, clippy and tests do not run on it.
@@ -134,10 +134,13 @@ Only the numbers in `Cargo.toml` change. skrifa, which reads the fonts for both,
   Code that never sets a size sees nothing. It has to call `set_size` with `None`.
 - **All lines when the size changes (#139).** `relayout` laid out each line that had a layout. All three functions
   that call it lay out the lines on screen right after, so it is enough to forget the old layout.
-- **All lines that were on screen once (#162).** They stayed laid out, and that needs 200 to 370 times the memory of
+- **All lines that were on screen once (#162, #721).** They stayed laid out, and that needs 200 to 370 times the memory of
   the text. The `prune` of `shape_until_scroll` does not help: it keeps the memory of each line for its next layout. Now the buffer
   counts the bytes that it lays out. After 256 KB, `shape_until_scroll` lets all lines that are not on
-  screen give their memory back (ADR-0314).
+  screen give their memory back (ADR-0314). Their colours go too, which are attribute spans, and all of such a line
+  then has the default attributes (ADR-0318). So whoever sets spans has to look whether a line in view still
+  has them, as our editor does. In a text that sets them only once, as with iced's `rich_text`, they would be
+  gone after 256 KB. The app has no such text.
 - **One row more than fits (#162).** `shape_until_scroll` adds up the heights of the rows until the view is full,
   but iced divides the height of the view by that of a row. Because of rounding, iced can count one row more, and
   then it panics, because that row is not laid out. With the rows of the app, this happened at every 91st height

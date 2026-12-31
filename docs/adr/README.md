@@ -296,5 +296,6 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0300](0300-after-a-long-jump-the-colours-are-a-guess-at-first.md) | After a long jump the colours are a guess at first | accepted |
 | [0301](0301-what-the-editor-knows-of-a-text-belongs-to-its-tab.md) | What the editor knows of a text belongs to its tab | accepted |
 | [0302](0302-the-editor-says-where-it-was-right-clicked.md) | The editor says where it was right-clicked, and the shell draws the menu | accepted |
+| [0303](0303-some-bash-patterns-are-changed-when-the-app-is-built.md) | Some Bash patterns are changed when the app is built | accepted |
 | [0308](0308-shaped-words-are-remembered.md) | The app remembers how each word is drawn | accepted |
 | [0309](0309-a-copy-of-iceds-painter.md) | We carry a copy of iced's painter with two fixes of our own | accepted |

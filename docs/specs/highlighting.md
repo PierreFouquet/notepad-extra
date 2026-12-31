@@ -81,7 +81,6 @@ name, and the user can choose another one.
 
 - #515: on Linux, some Japanese and Chinese names that are not UTF-8 are cut off in the middle of a
   letter, and the file gets no language.
-- #663: a line of Bash with hundreds of spaces in a row takes long to colour, 0.5 s for 1,000 of them.
 
 ## Out of scope
 
@@ -123,7 +122,8 @@ name, and the user can choose another one.
   `every_line_has_the_colours_it_has_with_a_line_end`,
   `each_of_our_languages_has_its_colours`, `a_private_key_has_its_colours`,
   `a_file_path_has_a_colour_in_both_themes`, `a_very_long_line_of_jump_hosts_is_quick`,
-  `a_long_key_is_quick`,
+  `a_long_key_is_quick`, `a_command_behind_many_blanks_has_its_colour`,
+  `the_bash_rules_find_the_same_as_those_of_two_face`,
   `the_numbered_parts_of_a_pattern_have_their_colours`,
   `a_line_that_is_not_finished_changes_no_colours_after_it`.
 - A choice by hand: `app::language_and_encoding::tests::set_language_overrides_detection_without_losing_it`,
@@ -170,3 +170,4 @@ name, and the user can choose another one.
 | #144 | Each tab has its own colours. An open comment in one tab no longer colours the text of another one in the same language, and a long file keeps its colours after a change of tab (ADR-0301) | accepted |
 | #138 | A new theme colours only the lines on screen again, and no longer the whole text above them (ADR-0300) | accepted |
 | #138 | A jump far down, such as Ctrl+End in a long file, no longer waits until all lines in between are coloured. The lines on screen get their colours at once. If those depend on something further up, such as an open comment, they can be wrong at first, and the app puts them right as soon as it has read the text in between (ADR-0300) | accepted |
+| #663 | A line of Bash with many spaces in a row gets its colours quickly, and a command behind more than about 1,000 of them gets the right ones too (ADR-0303) | accepted |

@@ -1,0 +1,31 @@
+# ADR-0303: Some Bash patterns are changed when the app is built
+
+Status: accepted
+Date: 2026-12-31
+Issue: #663
+Governs: crates/syntax/build.rs
+
+## Context
+
+Seven patterns in the Bash rules of `two-face` begin with any number of blanks. For a run of spaces, our
+engine starts at each one, takes all that follow, and then gives them back one by one. In a line with
+1,000 spaces that takes 0.5 s, with each edit of the line. After a million steps the engine gives up, and
+syntect takes that for "not found". So behind still more spaces, a command also had the wrong colours.
+
+These are the rules from November 2019 that bat ships. Newer ones need features that syntect 5.3 lacks. A
+newer engine would do better, but syntect 5.3 asks for this one.
+
+## Decision
+
+The build script (ADR-0285) puts `(?>\s*)` in the place of `\s*` at the beginning of these patterns, and
+`(?>\s+)` in the place of `\s+`. That takes all blanks in one go and never gives one back. It finds the same
+as before, because what has to come after the blanks is never a blank itself.
+
+## Consequences
+
+- There is no copy of the Bash rules to look after. The build stops if a new `two-face` has none of these
+  patterns any more.
+- A test compares what both versions find in thousands of short lines.
+- Other languages have such patterns too, most of them SystemVerilog, Less, and Sass. They stay as they are
+  until somebody has measured them.
+- When syntect uses an engine that does this itself, the list goes.

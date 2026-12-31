@@ -15,7 +15,7 @@ opens a file with a line of 500 KB (ADR-0298), but a line of 400 KB is slow too.
 
 ## Decision
 
-A line of more than 16 KB is read as if it were empty, and gets no colours.
+A line of more than 16 KB is read as if it were empty, and gets no colours. All of it looks like ordinary text.
 
 ## Consequences
 

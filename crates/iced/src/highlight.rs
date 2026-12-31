@@ -85,9 +85,13 @@ const LONG_LINE: usize = 1024;
 /// whole window is painted each time (ADR-0072).
 const SHOW_COLOURS: Duration = Duration::from_millis(100);
 
+fn is_too_long(line: &str) -> bool {
+    line.len() > LONGEST_LINE
+}
+
 /// What the parser reads of `line`: nothing if it is too long.
 fn readable(line: &str) -> &str {
-    if line.len() > LONGEST_LINE { "" } else { line }
+    if is_too_long(line) { "" } else { line }
 }
 
 fn is_long(line: &str) -> bool {
@@ -108,6 +112,11 @@ struct Remembered {
     before: LineState,
     after: LineState,
     spans: Box<[(Range<usize>, Highlight)]>,
+}
+
+/// The colour of all of `line` while it has no others. It is that of ordinary text.
+fn plain(theme: &SyntectInner<'_>, line: &str) -> (Range<usize>, Highlight) {
+    (0..line.len(), Highlight(theme.get_default()))
 }
 
 fn colour(theme: &SyntectInner<'_>, line: String, before: LineState) -> Remembered {
@@ -520,6 +529,8 @@ impl highlighter::Highlighter for SyntectHighlighter {
     }
 
     fn highlight_line(&mut self, line: &str) -> Self::Iterator<'_> {
+        let plain = plain(&self.inner, line);
+        let too_long = is_too_long(line);
         let line = readable(line);
         let known = self.find(line, &self.state);
         let coloured = match known.and_then(|i| self.remembered.remove(i)) {
@@ -529,15 +540,20 @@ impl highlighter::Highlighter for SyntectHighlighter {
             known => known,
         };
         let (spans, after) = if let Some(coloured) = coloured {
-            let shown = (coloured.spans.to_vec(), coloured.after.clone());
+            let spans = if too_long {
+                vec![plain]
+            } else {
+                coloured.spans.to_vec()
+            };
+            let after = coloured.after.clone();
             self.remember(coloured);
-            shown
+            (spans, after)
         } else {
             if self.behind.is_none() {
                 self.behind = Some((self.coloured.end, self.state.clone()));
             }
             let old = self.old_colours(line);
-            old.unwrap_or_else(|| (Vec::new(), self.state.clone()))
+            old.unwrap_or_else(|| (vec![plain], self.state.clone()))
         };
         self.state = after;
 
@@ -754,6 +770,13 @@ mod tests {
 
     fn spans_of(hl: &mut SyntectHighlighter, line: &str) -> Spans {
         hl.highlight_line(line).map(|(r, h)| (r, h.0)).collect()
+    }
+
+    /// A line without colours in the light theme.
+    fn no_colours(line: &str) -> Spans {
+        let theme = SyntectInner::new(notepad_syntax::highlight_theme(ThemeMode::Light));
+        let (range, colour) = plain(&theme, line);
+        vec![(range, colour.0)]
     }
 
     /// Waits until the thread has coloured `line`, the first one of its text.
@@ -1106,7 +1129,7 @@ mod tests {
         let mut editor = Editor::new(lines);
         assert_eq!(editor.frame(&mut hl, 0), Reading::More);
         assert_eq!(editor.shown[0], fresh[0]);
-        assert!(editor.shown[1].is_empty());
+        assert_eq!(editor.shown[1], no_colours(&editor.lines[1]));
         assert_eq!(
             hl.exact.line, 1,
             "nobody knows the state after the long line"
@@ -1115,7 +1138,7 @@ mod tests {
         // The line changes before the thread is done, and then the view moves away from it.
         editor.replace(&mut hl, 1..2, vec![slow_line("/*")]);
         assert_eq!(editor.frame(&mut hl, 0), Reading::More);
-        assert!(editor.shown[1].is_empty());
+        assert_eq!(editor.shown[1], no_colours(&editor.lines[1]));
         assert_eq!(editor.shown[2], fresh[0]);
         editor.top = 80;
         assert_eq!(editor.frame(&mut hl, 0), Reading::More);
@@ -1198,7 +1221,7 @@ mod tests {
         }
         // Less than half of it is the same.
         let other = one.clone() + &"x".repeat(one.len() + 1);
-        assert!(shown_after(&[&one], &other).is_empty());
+        assert_eq!(shown_after(&[&one], &other), no_colours(&other));
     }
 
     proptest! {
@@ -1411,16 +1434,23 @@ mod tests {
         assert!(hl.highlight_line(&long).count() > 1);
     }
 
-    /// A line that is too long has no colours, and those after it have the same as after an empty
-    /// one, also when the highlighter only reads it (ADR-0304).
+    /// A line that is too long looks like ordinary text, and those after it have the same colours
+    /// as after an empty one, also when the highlighter only reads it (ADR-0304).
     #[test]
     fn a_very_long_line_has_no_colours() {
         let code = || "let x = 1;".to_string();
         let comment = |bytes: usize| format!("/*{}", "x".repeat(bytes - 2));
         let mut lines = vec![code(), comment(LONGEST_LINE + 1), code()];
         let shown = fresh_run(&lines);
-        assert!(shown[1].iter().all(|(range, _)| range.is_empty()));
         assert_eq!(shown[2], shown[0]);
+        let mut hl = SyntectHighlighter::new(&settings("Rust"));
+        assert_eq!(spans_of(&mut hl, &lines[1]), no_colours(&lines[1]));
+        for theme in [ThemeMode::Light, ThemeMode::Dark] {
+            let text = ["x".to_owned(), "x".repeat(LONGEST_LINE + 1)];
+            let [short, long] = text.map(|line| line_colors("Plain Text", theme, &line));
+            assert_eq!(short, long, "{theme:?}");
+            assert_eq!(short.len(), 1, "{theme:?}");
+        }
 
         lines.resize_with(100, code);
         let mut editor = Editor::new(lines.clone());
@@ -1488,8 +1518,13 @@ mod in_the_window {
             for (i, line) in lines.take(on_screen.end) {
                 let coloured = colour(&theme, readable(line).to_owned(), state.clone());
                 state = coloured.after;
-                let spans = coloured.spans.into_iter();
-                let expected = letters(line, spans.map(|(range, h)| (range, rgba(h))));
+                let spans = if is_too_long(line) {
+                    [plain(&theme, line)].into()
+                } else {
+                    coloured.spans
+                };
+                let spans = spans.into_iter().map(|(range, h)| (range, rgba(h)));
+                let expected = letters(line, spans);
                 if on_screen.contains(&i) && letters(line, editor.colours(i)) != expected {
                     wrong.push(i);
                 }
@@ -1624,7 +1659,7 @@ mod in_the_window {
         window.paints(1);
         let editor = window.shell.active_editor();
         assert_eq!(editor.lines_on_screen(), 0..3);
-        assert!(editor.colours(0).is_empty());
+        assert_eq!(editor.colours(0).len(), 1);
         assert_eq!(window.wrong_lines(), [0, 1]);
 
         let nudge = window.shell.repaint_nudge;

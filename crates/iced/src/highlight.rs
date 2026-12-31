@@ -272,8 +272,8 @@ pub struct SyntectHighlighter {
     /// lines that got their colours in it.
     frame: Option<Instant>,
     painted: bool,
-    /// How long the slowest of the frames that did so took since `shown`. The others say nothing
-    /// about painting, and can seem long because the user was in another tab. If they leave during
+    /// How long the slowest of the frames that did so took since `shown`. The others may have
+    /// painted nothing, and can seem long because the user was in another tab. If they leave during
     /// one that counts, the next colours can come up to 1.3 s late.
     slowest: Duration,
     /// The state at the start of line `coloured.end`, which gets its colours next.
@@ -1278,7 +1278,7 @@ mod tests {
         let lines: Vec<_> = (0..40).map(|i| format!("[{items}{i}]")).collect();
         let slow = Duration::from_millis(60);
         // After a message, iced asks again before it paints, and more often with the wheel and keys.
-        for (painting, asks) in [(Duration::ZERO, 1), (slow, 1), (slow, 3)] {
+        for (painting, asks) in [(Duration::ZERO, 1), (slow, 1), (slow, 2)] {
             let pause = SHOW_COLOURS.max(3 * painting);
             let mut editor = Editor::new(lines.clone());
             editor.rows = lines.len();
@@ -1289,6 +1289,8 @@ mod tests {
                 let before = Instant::now();
                 let reading = editor.read_on(&mut hl, 0);
                 if reading == Reading::Arrived {
+                    // Or one slow picture would hold up the colours until the file is closed.
+                    assert_eq!(hl.slowest, Duration::ZERO);
                     for _ in 0..asks {
                         editor.read_on(&mut hl, 0);
                     }

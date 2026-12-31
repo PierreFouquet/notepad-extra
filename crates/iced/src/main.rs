@@ -772,7 +772,7 @@ impl Shell {
             // (ADR-0299). With a `\r`, the lines themselves can differ (ADR-0027).
             let doc = self.core.active_doc();
             if !doc.has_cr() && doc.line_count() != self.active_editor().line_count() {
-                let _ = self.take_shown_text(); // has no effect of its own
+                self.take_shown_text();
             }
             self.refresh_readouts();
             self.refresh_questions();
@@ -1110,9 +1110,10 @@ impl Shell {
     }
 
     /// Give the core the text that the editor of the active tab shows.
-    fn take_shown_text(&mut self) -> Task<Message> {
+    fn take_shown_text(&mut self) {
         let text = self.active_editor().text();
-        self.apply_core(core::Message::Edited(text))
+        // This message has no effect.
+        let _ = self.apply_core(core::Message::Edited(text));
     }
 
     /// Give a message to the core and carry out every [`Effect`] it returns.

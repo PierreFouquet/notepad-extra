@@ -26,7 +26,10 @@ impl Shell {
     /// tab or the app if it finds nothing to ask about.
     pub(super) fn check_texts_before(&mut self, message: &core::Message) {
         let checked = match message {
-            core::Message::SaveRequested => Some(self.core.active_doc().id),
+            // A file that is opened takes the place of a new tab that is still empty.
+            core::Message::SaveRequested | core::Message::FileLoaded { .. } => {
+                Some(self.core.active_doc().id)
+            }
             core::Message::SavePathChosen { id, .. }
             | core::Message::OverwriteConfirmed { id, .. }
             | core::Message::TabCloseSave(id)
@@ -50,11 +53,11 @@ impl Shell {
         if wrong.is_empty() {
             return;
         }
-        // The core changes only the text of the active tab. Neither message has an effect.
+        // The core changes only the text of the active tab.
         let active = self.core.active;
         for index in wrong {
             let _ = self.apply_core(core::Message::TabSelected(index));
-            let _ = self.take_shown_text();
+            self.take_shown_text();
         }
         let _ = self.apply_core(core::Message::TabSelected(active));
     }
@@ -1266,6 +1269,16 @@ mod tests {
         let quit = Message::Core(core::Message::QuitRequested);
         assert!(!update_and_finish(&mut shell, quit), "the app has ended");
         assert_eq!(shell.asks_to_quit(), Some(vec![id]));
+    }
+
+    #[test]
+    fn opening_a_file_keeps_a_new_tab_in_which_only_the_editor_shows_text() {
+        let (mut shell, _) = Shell::new();
+        let new = shell.core.active_doc().id;
+        shell.buffers.get_mut(new).perform(paste("shown"));
+        let _ = shell.update(file_read("/tmp/a.txt", read_as("file")));
+        let texts = shell.core.docs.iter().map(|doc| doc.content());
+        assert_eq!(texts.collect::<Vec<_>>(), ["shown", "file"]);
     }
 
     #[test]

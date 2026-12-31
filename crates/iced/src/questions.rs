@@ -3396,8 +3396,8 @@ mod ui_tests {
     #[test]
     fn large_file_bar_cancel_button_loads_nothing() {
         // A file with exactly as many lines as the limit makes the bar appear.
-        // The user cancels, so the text is never shaped and the test stays fast,
-        // although the limit and the Cancel button are the real ones.
+        // The user cancels, so nothing is loaded. The limit and the Cancel button are
+        // the real ones.
         let (mut shell, _) = Shell::new();
         let big = many_lines();
         let _ = shell.update(file_read("/tmp/huge.log", read_as(big)));

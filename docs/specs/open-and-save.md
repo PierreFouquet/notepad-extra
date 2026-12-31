@@ -224,6 +224,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `saving::tests::a_save_writes_what_the_editor_shows`,
   `saving::tests::closing_asks_about_what_only_the_editor_shows`,
   `saving::tests::a_save_before_closing_asks_about_text_that_came_during_it`,
+  `saving::tests::opening_a_file_keeps_a_new_tab_in_which_only_the_editor_shows_text`,
   `saving::tests::discard_all_asks_about_a_tab_that_only_the_editor_shows_as_changed`,
   `saving::tests::giving_up_the_tab_that_quitting_waits_for_asks_about_what_only_the_editor_shows`,
   `app::saving::tests::save_as_asks_for_a_path_for_the_named_tab_even_when_titled`,

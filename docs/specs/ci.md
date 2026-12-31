@@ -53,8 +53,9 @@ cover.
   `packaging-deps.sh` pass, and `scripts/planning-docs.sh` finds no problem.
 - `license-audit.sh` and `packaging-deps.sh` stop if `Cargo.lock` is out of date.
 
-The checks that take seconds and need no other system share the job "core, licences, and docs". One that
-fails, or is stopped after 10 minutes, does not stop the others, and the job is red at the end (ADR-0295).
+The checks of `native-ci.yml` that take seconds and need no other system share the job "core, licences, and
+docs". One that fails, or is stopped after 10 minutes, does not stop the others, and the job is red at the
+end. Only cargo can hold up the steps after it, if it hangs in a build or a download (ADR-0295).
 
 ### The weekly look at the supported systems
 

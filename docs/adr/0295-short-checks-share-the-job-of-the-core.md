@@ -45,9 +45,11 @@ The three become steps of the job `core`, which is then called "core, licences, 
   machine comes with. Their results do not count then, green ones included.
 - The checks of the licences and of the copied code no longer have a machine of their own. They run before
   clippy and the tests, because those run code of the dependencies, which could change what the checks
-  read. What earlier runs on `main` left in the cache is still there before them.
-- If a build hangs, the next step that builds waits for it and is stopped after 10 minutes too. The other
-  checks are not affected.
+  read. What earlier runs on `main`, or of the same pull request, left in the cache is still there before
+  them.
+- If a build hangs, the next step that builds waits for it and is stopped after 10 minutes too. If cargo
+  hangs while it downloads crates, every later step that needs crates waits like that, so the job can reach
+  its 45 minutes before the tests have run. It is not green then either.
 - A check without the condition or the time limit would go unnoticed until another one fails or hangs. So
   a test looks for both in every check of this job.
 - If the job ever takes longer than the fuzz targets, it is time to split it again.

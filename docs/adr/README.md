@@ -295,3 +295,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0299](0299-an-edit-hands-over-only-the-lines-it-touched.md) | The editor keeps its own text and hands over only the lines that an edit touched | accepted |
 | [0302](0302-the-editor-says-where-it-was-right-clicked.md) | The editor says where it was right-clicked, and the shell draws the menu | accepted |
 | [0308](0308-shaped-words-are-remembered.md) | The app remembers how each word is drawn | accepted |
+| [0309](0309-a-copy-of-iceds-painter.md) | We carry a copy of iced's painter with two fixes of our own | proposed |

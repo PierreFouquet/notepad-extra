@@ -1,0 +1,55 @@
+# ADR-0309: We carry a copy of iced's painter with two fixes of our own
+
+Status: proposed
+Date: 2026-12-31
+Issue: #707, #708
+Governs: vendor, Cargo.toml
+
+## Context
+
+`iced_tiny_skia` paints the window (ADR-0006). It compares each frame with an older one and paints only
+what has changed. Two things make it slow, and the app cannot change either of them from outside:
+
+- On a Mac it paints the whole window in every frame, even if only the caret blinks (#707). The crate
+  `softbuffer`, which brings the picture to the screen, hands out empty memory for each frame there. So
+  nothing is left of the last picture.
+- It paints all letters of the rows on screen, also those far outside the part that has changed (#708).
+  Without wrapping, a line of 500 KB has about 500,000 of them, and each blink of the caret waits for all.
+
+A copy should carry a fix by the authors if there is one (ADR-0098). Here none fits:
+
+- softbuffer keeps its memory on a Mac since March 2026 (`cadb780`), but only on its main branch. The change
+  is long, has unsafe code, and builds on others that iced 0.14 cannot use.
+- iced has replaced this painter on its main branch by a new one, `vello_cpu`. That one still paints all
+  letters, and on a Mac it needs the new softbuffer.
+
+Not taken:
+
+- A copy of softbuffer. We would have to rewrite its change for 0.4.8, and it does nothing for #708.
+- To give the painter a shortened copy of a long line. That is more code, and it does nothing for #707.
+
+## Decision
+
+`vendor/iced_tiny_skia` is 0.14.1 with two small fixes of our own:
+
+- On a Mac the painter keeps the last picture. It paints what has changed into that one, and then copies it
+  into the empty memory.
+- On every system it leaves out the letters that are not in or near the part it paints.
+
+The copy is kept and checked like the one of cosmic-text (ADR-0098). Like there, a fix has to be small and
+has to cure a bug that hits this app (ADR-0263). Nothing else goes in.
+
+## Consequences
+
+- On a Mac, too, a blink of the caret paints only the caret. The frame after a key or any other message still
+  paints the whole window, on every system (ADR-0072). The copy does not change that.
+- On a Mac the app needs memory for one more picture, about 20 MB for a window of 2880 × 1800 pixels, and
+  copies it once for each frame. The other systems do neither.
+- A letter can reach past its place, as accents and emoji do. So the painter also paints the letters around
+  the part, up to twice the size of the text away. If one reaches even further, a piece of it can be missing
+  until the next message.
+- The painter forgets how a letter looks if it has not painted it for 300 frames. If only the caret blinks
+  for a few minutes, the next key takes a little longer.
+- iced's authors no longer work on this painter, so our fixes cannot be offered to them.
+- The copy goes when we take an iced release without this painter. Both issues have to be looked at again
+  then, because the new painter may need the same.

@@ -56,7 +56,8 @@ Which code from others the project uses, under which conditions, and how that is
 
 - A crate is patched only if its newest usable release has a bug that hits the app. The patch is the
   fix of its authors (ADR-0098). The copy of cosmic-text also holds small ones of our own, which can be
-  offered to them (ADR-0263), and one line that is no fix: how wide a tab is drawn (ADR-0266). The copy
+  offered to them (ADR-0263), and two changes that are no fixes: how wide a tab is drawn (ADR-0266), and how
+  many rows a line counts for that was never on screen (ADR-0297). The copy
   of iced's painter holds only small ones of our own (ADR-0309).
 - Each copy under `vendor/` is exactly that release plus the recorded patch, and says when it can
   go.

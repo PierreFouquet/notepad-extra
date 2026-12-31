@@ -41,6 +41,7 @@ colours are painted at most every 0.1 s, because the whole window is painted for
 - A line of up to 1 KB can still hold up the window, for 14 to 35 ms in TypeScript.
 - After a new theme, another language or a reload, the thread first finishes the line that the tab had handed
   over before, although nobody needs it any more. The other tabs wait for that too.
-- If the system has no thread for us, the window does the work itself. It does so too if the parser ever panics in
-  the thread. Then the app ends, as it did when the window did all the work.
+- If the system has no thread for us, the window does the work itself.
+- If the parser ever panics in the thread, the line has no colours, and the thread goes on. In a line of up to 1 KB, a
+  panic still ends the app. We know of no text that causes one.
 - The next version of syntect will be able to pause inside a line. Then the thread can go.

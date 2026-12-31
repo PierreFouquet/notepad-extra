@@ -803,6 +803,7 @@ pub(crate) mod tests {
                 );
                 while due && frames < most && messages.is_empty() {
                     frames += 1;
+                    assert!(frames < 10_000, "the window never comes to rest");
                     self.now += Duration::from_millis(10);
                     let text = self.shell.active_editor().drawn_text();
                     let (state, _) = ui.update(

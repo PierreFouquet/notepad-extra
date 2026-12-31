@@ -25,6 +25,7 @@ use crate::text_editor::{Reading, ViewHighlighter};
 use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::ops::Range;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::LazyLock;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SendError, Sender, channel};
 use std::time::{Duration, Instant};
@@ -120,6 +121,8 @@ fn plain(theme: &SyntectInner<'_>, line: &str) -> (Range<usize>, Highlight) {
 }
 
 fn colour(theme: &SyntectInner<'_>, line: String, before: LineState) -> Remembered {
+    #[cfg(test)]
+    assert!(!line.contains(tests::PANIC), "a test asks for this panic");
     let mut parser = before.parser.clone();
     let ops = parser.parse_line(&line, notepad_syntax::syntax_set());
     let ops = ops.unwrap_or_default();
@@ -148,8 +151,17 @@ struct Errand {
 impl Errand {
     fn run(self) {
         let theme = SyntectInner::new(notepad_syntax::highlight_theme(self.theme));
+        // Do not let a panic of the parser out. It would end the thread, and the window would then
+        // read the same line itself.
+        let work = || colour(&theme, self.line.clone(), self.before.clone());
+        let coloured = catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|_| Remembered {
+            spans: [plain(&theme, &self.line)].into(),
+            text: self.line,
+            before: self.before.clone(),
+            after: self.before,
+        });
         // Nobody may want the colours any more.
-        let _ = self.answer.send(colour(&theme, self.line, self.before));
+        let _ = self.answer.send(coloured);
     }
 }
 
@@ -576,6 +588,9 @@ mod tests {
     use super::*;
     use iced_core::text::highlighter::Highlighter as _;
     use proptest::prelude::*;
+
+    /// The parser panics in a line with this.
+    pub(super) const PANIC: &str = "\u{0}panic";
 
     fn settings(syntax: &'static str) -> Settings {
         Settings {
@@ -1091,15 +1106,16 @@ mod tests {
     }
 
     /// Cost pin for #710. The whole window is painted each time that there are new colours, so
-    /// those of several lines are shown together.
+    /// those of several lines are shown together. But the first ones do not wait for the last.
     #[test]
     fn many_long_lines_are_painted_a_few_times() {
         let items = r#"{"a":1.5,"b":"c"},"#.repeat(200);
         let lines = (0..Editor::ROWS).map(|i| format!("[{items}{i}]"));
         let mut editor = Editor::new(lines.collect());
         let mut hl = SyntectHighlighter::new(&settings("JSON"));
-        let mut last = None;
+        let (start, mut painted, mut last) = (Instant::now(), 0, None);
         loop {
+            assert!(start.elapsed() < Duration::from_secs(60), "never done");
             let before = Instant::now();
             let reading = editor.frame(&mut hl, 0);
             if reading == Reading::Arrived {
@@ -1107,12 +1123,27 @@ mod tests {
                 let early = last.is_some_and(|last: Instant| last.elapsed() < SHOW_COLOURS);
                 assert!(all || !early, "painted twice in {SHOW_COLOURS:?}");
                 last = Some(before);
+                painted += 1;
             }
             if reading == Reading::Done {
                 break;
             }
         }
+        assert!(painted > 1, "no colours before the last line had them");
         editor.check(&hl);
+    }
+
+    /// No real text is known for which it does.
+    #[test]
+    fn a_panic_of_the_parser_in_a_long_line_costs_only_its_colours() {
+        let bad = format!("let x = 1;{PANIC}{}", " ".repeat(LONG_LINE));
+        let good = format!("let x = [{}];", "1, ".repeat(LONG_LINE / 3 + 1));
+        let mut editor = Editor::new(vec![bad.clone(), good.clone()]);
+        let mut hl = SyntectHighlighter::new(&settings("Rust"));
+        editor.finish(&mut hl);
+        assert_eq!(editor.shown[0], no_colours(&bad));
+        // The thread goes on after it.
+        assert_eq!(editor.shown[1], fresh_run(&[good])[0]);
     }
 
     /// The lines after a long one have their colours at once, as if it was not there. When the

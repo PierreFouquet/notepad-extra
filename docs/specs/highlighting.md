@@ -199,6 +199,6 @@ name, and the user can choose another one.
 | #699 | A line of more than 16 KB has no colours, so that typing in it does not wait for them (ADR-0304) | accepted |
 | #710 | The window no longer waits for the colours of a line of more than 1 KB, as in minified code or a log. The text is there at once, and the colours follow (ADR-0310) | accepted |
 | #710 | While the user types in a line of more than 1 KB, it keeps its old colours until the new ones are there, and no longer turns black with each key (ADR-0311) | accepted |
-| #710 | In a very large window full of lines of more than 1 KB, the colours are there up to four times sooner, because the window is painted less often until then (ADR-0317) | proposed |
+| #710 | In a very large window full of lines of more than 1 KB, the colours are there up to four times sooner, because the window is painted less often until then (ADR-0317) | accepted |
 | #700 | After a key, only the lines whose colours can have changed are read again, and no longer all from there to the end of the view | accepted |
 | #144 | If a text changes twice before the window is drawn again, the colours follow both changes | accepted |

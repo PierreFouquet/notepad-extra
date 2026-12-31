@@ -1,6 +1,6 @@
 # ADR-0317: When painting is slow, new colours are shown less often
 
-Status: proposed
+Status: accepted
 Date: 2026-12-31
 Issue: #710
 Governs: crates/iced/src/highlight.rs

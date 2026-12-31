@@ -310,4 +310,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0314](0314-lines-out-of-sight-give-their-memory-back.md) | Lines out of sight give their memory back | accepted |
 | [0315](0315-many-very-long-lines-ask-first-too.md) | A file with many very long lines asks first, too | accepted |
 | [0316](0316-the-pair-beside-the-caret-is-remembered.md) | The pair of brackets beside the caret is remembered until the caret or the text changes | accepted |
-| [0317](0317-slow-painting-shows-new-colours-less-often.md) | When painting is slow, new colours are shown less often | proposed |
+| [0317](0317-slow-painting-shows-new-colours-less-often.md) | When painting is slow, new colours are shown less often | accepted |

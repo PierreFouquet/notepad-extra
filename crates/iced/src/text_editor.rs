@@ -4129,11 +4129,11 @@ mod tests {
             let mut window = Window::new(&"some words in a line\n".repeat(3_000));
             window.wrapping = wrapping;
             window.next_frame(true);
-            let laid_out = laid_out_lines(&window);
-            assert!(
-                (5..40).contains(&laid_out),
-                "{laid_out} lines, {wrapping:?}"
-            );
+            // The first size makes the editor forget the layout, but not which glyphs a line has.
+            let internal = window.content.0.borrow();
+            let lines = internal.editor.buffer().lines.iter();
+            let shaped = lines.filter(|line| line.shape_opt().is_some()).count();
+            assert!((5..40).contains(&shaped), "{shaped} lines, {wrapping:?}");
         }
     }
 

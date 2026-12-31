@@ -571,6 +571,7 @@ mod tests {
         hl.update(&dark);
         let top = 4 * CHECKPOINT_INTERVAL + 5;
         hl.look_at(top);
+        assert!(hl.guess.is_none(), "the states are gone");
         assert_eq!(hl.current_line(), 4 * CHECKPOINT_INTERVAL);
         let on_screen = lines.iter().enumerate().take(top + 20);
         for (i, line) in on_screen.skip(hl.current_line()) {
@@ -1180,8 +1181,7 @@ mod in_the_window {
         let mut window = Window::new();
         window.open("/tmp/code.rs", &"let x = 1;\n".repeat(200));
         window.send(Message::Edit(Action::Scroll { lines: 45 }));
-        // The second edit is behind the state that is kept for line 64.
-        for (line, text) in [(50, "/*"), (70, "y")] {
+        let paste_at = |window: &mut Window, line, text: &str| {
             let position = Position { line, column: 0 };
             window.shell.active_editor_mut().move_to(Cursor {
                 position,
@@ -1189,10 +1189,20 @@ mod in_the_window {
             });
             let paste = Edit::Paste(std::sync::Arc::new(text.to_string()));
             let _ = window.shell.update(Message::Edit(Action::Edit(paste)));
-        }
+        };
+        // The second edit is behind the state that is kept for line 64.
+        paste_at(&mut window, 50, "/*");
+        paste_at(&mut window, 70, "y");
         window.draw(usize::MAX);
         assert!(window.shell.active_editor().lines_on_screen().contains(&55));
         window.check("after both edits");
+
+        // The next colours come from that state, so it must know about the first edit.
+        window.send(Message::Edit(Action::Scroll { lines: 25 }));
+        assert!(window.shell.active_editor().lines_on_screen().start > 64);
+        paste_at(&mut window, 75, "z");
+        window.draw(usize::MAX);
+        window.check("after an edit further down");
     }
 
     /// Opens a long text that ends inside a comment, and goes to its end. Without the text

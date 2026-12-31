@@ -264,9 +264,9 @@ pub struct SyntectHighlighter {
     asked: Option<Receiver<Remembered>>,
     /// When colours from the thread were shown for the last time.
     shown: Option<Instant>,
-    /// When the last frame began, and how long the slowest one since `shown` took. That is the one
-    /// that painted those colours.
-    frame: Instant,
+    /// When the last frame began, if another one was due right after it, and how long the slowest
+    /// of those since `shown` took. That is the one that painted those colours.
+    frame: Option<Instant>,
     slowest: Duration,
     /// The state at the start of line `coloured.end`, which gets its colours next.
     state: LineState,
@@ -303,7 +303,7 @@ impl SyntectHighlighter {
             behind: None,
             asked: None,
             shown: None,
-            frame: Instant::now(),
+            frame: None,
             slowest: Duration::ZERO,
             state,
             remembered: VecDeque::new(),
@@ -463,7 +463,11 @@ impl ViewHighlighter for SyntectHighlighter {
             }
             !fits
         };
-        if other_states || !(self.coloured.start..=self.coloured.end).contains(&top) {
+        // From a long line that still waits to the end of the view, there must not be more lines
+        // than are remembered (ADR-0313). One further up has to wait until it is in view again.
+        let far_up = self.behind.as_ref().is_some_and(|(i, _)| *i < start);
+        let coloured = self.coloured.start..=self.coloured.end;
+        if other_states || far_up || !coloured.contains(&top) {
             self.start_at(top);
         }
     }
@@ -475,10 +479,9 @@ impl ViewHighlighter for SyntectHighlighter {
         mut stop: impl FnMut() -> bool,
     ) -> Reading {
         self.rows = view.len();
-        let last = std::mem::replace(&mut self.frame, Instant::now());
-        // Only while the thread is busy, one frame comes right after the other.
-        if self.asked.is_some() {
-            self.slowest = self.slowest.max(self.frame - last);
+        let now = Instant::now();
+        if let Some(last) = self.frame.replace(now) {
+            self.slowest = self.slowest.max(now - last);
         }
         // What is on screen comes first.
         self.look_at(view.start);
@@ -523,6 +526,7 @@ impl ViewHighlighter for SyntectHighlighter {
             self.exact.push(state);
         }
         if self.guess.take().is_none() {
+            self.frame = None;
             return Reading::Done;
         }
         self.start_at(view.start);
@@ -1146,6 +1150,49 @@ mod tests {
     fn slow_line(end: &str) -> String {
         let code = "function f(a,b){if(a>0){return b[a]+`x${a}`}else{c.push(b[1])}}";
         code.repeat((LONGEST_LINE - end.len()) / code.len()) + end
+    }
+
+    /// A long line can go out of sight before it has its colours. When it kept the ones below it
+    /// waiting, more lines were gone through in each frame than are remembered, and there was no
+    /// end (ADR-0313).
+    #[test]
+    fn a_long_line_that_went_out_of_sight_holds_nothing_up() {
+        let mut lines: Vec<_> = (0..1_000).map(|i| format!("let x{i} = {i};")).collect();
+        let (first, second) = (5, 155);
+        lines[first] = slow_line("");
+        lines[second] = slow_line("1");
+        let mut editor = Editor::new(lines);
+        let mut hl = SyntectHighlighter::new(&settings("TypeScript"));
+        // It has read the whole text, and does not remember the first lines any more.
+        editor.top = 900;
+        editor.finish(&mut hl);
+        for top in (0..=second).step_by(10) {
+            editor.top = top;
+            editor.frame(&mut hl, 0);
+        }
+        let start = Instant::now();
+        while editor.frame(&mut hl, 8) != Reading::Done {
+            assert!(start.elapsed() < Duration::from_secs(60), "never done");
+        }
+        editor.check(&hl);
+    }
+
+    /// The pause between new colours depends on how long the frames take (ADR-0317), and not on
+    /// how long nobody touched the app.
+    #[test]
+    fn a_rest_is_no_slow_frame() {
+        let mut lines = vec!["let x = 1;".to_owned(); 200];
+        lines[100] = slow_line("");
+        let mut editor = Editor::new(lines);
+        let mut hl = SyntectHighlighter::new(&settings("TypeScript"));
+        editor.top = 95;
+        assert_eq!(editor.frame(&mut hl, 0), Reading::More);
+        editor.top = 0;
+        assert_eq!(editor.frame(&mut hl, 0), Reading::Done);
+        hl.slowest = Duration::ZERO;
+        std::thread::sleep(Duration::from_millis(5));
+        editor.frame(&mut hl, 0);
+        assert_eq!(hl.slowest, Duration::ZERO);
     }
 
     /// Cost pin for #710.

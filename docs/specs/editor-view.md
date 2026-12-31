@@ -344,7 +344,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - Moving the pointer over the text: `keyboard::tests::moving_the_pointer_over_the_text_asks_for_nothing`,
   `text_editor::tests::moving_the_pointer_walks_no_lines`.
 - The blinking of the caret: `text_editor::tests::a_blink_of_the_caret_paints_only_the_caret`,
-  `tests::a_blink_in_a_field_of_the_find_bar_paints_only_the_caret`.
+  `tests::a_blink_in_a_field_of_the_find_bar_paints_only_the_caret`,
+  `text_editor::tests::with_empty_memory::a_blink_at_the_end_of_a_long_line_paints_the_letters_too`.
 - Letters outside the painted part: `text_editor::tests::a_window_painted_in_small_parts_looks_the_same`,
   `text_editor::tests::letters_far_from_the_painted_part_cost_next_to_nothing`.
 - What is painted on a Mac: `text_editor::tests::with_empty_memory::a_blink_paints_only_the_caret`,

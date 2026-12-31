@@ -171,6 +171,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `app::find_bar::tests::clearing_the_query_clears_the_count_and_the_error`, `find::tests::empty_pattern_is_a_named_error`,
   `app::find_bar::tests::an_edit_counts_the_matches_again_while_the_bar_is_open`,
   `app::tests::the_find_bar_is_right_after_any_message`,
+  `app::find_bar::tests::taking_out_the_last_cr_searches_the_whole_text`,
   `app::find_bar::tests::switching_tabs_makes_find_search_the_new_document`,
   `app::find_bar::tests::a_new_document_makes_find_search_its_text`,
   `app::find_bar::tests::a_reload_and_a_closed_tab_make_find_search_the_text_that_is_there_then`,

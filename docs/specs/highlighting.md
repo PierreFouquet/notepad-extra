@@ -154,8 +154,11 @@ name, and the user can choose another one.
   `highlight::tests::resuming_from_a_checkpoint_reproduces_a_fresh_run_for_every_line`,
   `highlight::tests::malformed_input_does_not_panic`,
   `highlight::tests::huge_input_highlights_without_panic`,
-  `highlight::tests::a_very_long_line_has_no_colours`.
+  `highlight::tests::a_very_long_line_has_no_colours`,
+  `highlight::tests::deep_nesting_is_paid_for_once`.
 - A key: `highlight::tests::a_key_reads_one_line_again`,
+  `highlight::tests::a_tall_view_comes_to_rest`,
+  `highlight::tests::a_known_line_is_not_dropped_before_its_turn`,
   `highlight::in_the_window::two_edits_before_a_frame_are_both_coloured`.
 - A new theme: `highlight::tests::a_new_theme_starts_at_the_view`.
 - After a jump: `highlight::tests::a_jump_colours_what_is_on_screen_and_then_reads_on`,
@@ -169,7 +172,8 @@ name, and the user can choose another one.
   `highlight::tests::an_edited_long_line_keeps_its_colours_until_the_new_ones_are_there`,
   `highlight::tests::a_long_line_takes_the_colours_of_the_line_that_is_most_like_it`,
   `highlight::tests::old_colours_move_with_their_letters`,
-  `highlight::tests::a_long_line_has_the_colours_of_the_theme`.
+  `highlight::tests::a_long_line_has_the_colours_of_the_theme`,
+  `highlight::tests::a_panic_of_the_parser_in_a_long_line_costs_only_its_colours`.
 - Two tabs: `highlight::in_the_window::two_tabs_of_one_language_do_not_share_their_colours`,
   `highlight::in_the_window::a_tab_goes_on_reading_where_it_was`.
 - A file that takes the place of the untouched `Untitled` tab:

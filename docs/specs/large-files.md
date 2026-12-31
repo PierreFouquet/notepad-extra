@@ -169,6 +169,9 @@ window reacts late.
   `tests::a_text_with_other_lines_than_the_editor_is_put_right`.
 - Nothing is laid out in vain: `text_editor::tests::a_new_text_is_not_laid_out_before_it_has_a_size`,
   `text_editor::tests::a_text_opens_in_a_window_without_any_room`.
+- Lines out of sight: `text_editor::tests::paging_through_a_text_does_not_keep_all_lines_laid_out`,
+  `text_editor::tests::paging_past_empty_lines_keeps_all_rows_on_screen_laid_out`,
+  `text_editor::tests::rows_on_screen::stay_laid_out_after_random_steps`.
 - Characters that no font has: `text_editor::tests::a_long_line_that_no_font_has_opens_quickly`,
   `text_editor::tests::characters_from_another_font_stay_in_their_place`,
   `text_editor::tests::without_a_font::a_line_of_words_that_no_font_has_opens_quickly`,
@@ -179,7 +182,9 @@ window reacts late.
   `text_editor::tests::without_a_font::what_is_remembered_changes_no_text`.
 - Shaped words: `text_editor::tests::without_a_font::a_letter_that_only_the_last_font_has_is_looked_for_once`,
   `text_editor::tests::without_a_font::a_bracket_is_mirrored_even_if_it_was_shaped_the_other_way_before`,
-  `text_editor::tests::without_a_font::the_memory_for_words_starts_over_when_it_is_full`, and the last one above.
+  `text_editor::tests::without_a_font::the_memory_for_words_starts_over_when_it_is_full`,
+  `text_editor::tests::without_a_font::words_that_are_made_to_have_the_same_hash_are_found_quickly`, and the
+  last one above.
 - No test: how much of this is remembered at most, because only cosmic-text itself can see that.
 - No test: a word of one character is not checked for neighbours, and nothing is looked up for a word that
   lacks nothing. Both only save time, up to a tenth.

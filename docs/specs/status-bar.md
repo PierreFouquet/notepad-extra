@@ -70,6 +70,7 @@ file is stored. An error is shown there too.
   `status::tests::column_counts_characters_not_bytes`,
   `status::tests::selection_length_counts_characters_and_is_order_independent`,
   `status::tests::document_length_and_line_count`, `status::tests::word_count_is_unicode_aware`,
+  `document::tests::a_sign_that_ends_a_word_does_so_between_any_two_neighbours`,
   `status::tests::trailing_newline_counts_a_final_empty_line`,
   `status::tests::a_selection_around_the_caret_counts_in_full`,
   `status_bar::tests::status_reports_the_caret_line_and_column`, `status_bar::tests::status_reports_the_selection_length`,

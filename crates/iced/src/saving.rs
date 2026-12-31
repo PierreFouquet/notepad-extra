@@ -14,7 +14,7 @@ use notepad_core::{DiskMeta, TabId};
 use rfd::AsyncFileDialog;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 impl Shell {
@@ -103,7 +103,7 @@ impl Shell {
         &mut self,
         id: TabId,
         path: PathBuf,
-        content: String,
+        content: Arc<String>,
         encoding: core::FileEncoding,
         result: Result<DiskMeta, NotSaved>,
     ) -> Task<Message> {
@@ -166,7 +166,7 @@ impl Shell {
     pub(super) fn write_file(
         id: TabId,
         path: PathBuf,
-        content: String,
+        content: Arc<String>,
         eol: core::EndOfLine,
         encoding: core::FileEncoding,
         expected: Option<core::Expected>,
@@ -177,7 +177,7 @@ impl Shell {
         let failed = Message::Saved {
             id,
             path: path.clone(),
-            content: String::new(),
+            content: Arc::default(),
             encoding,
             result: Err(NotSaved::Failed(error.into())),
         };
@@ -243,7 +243,7 @@ async fn dialog_for(
 fn write_document(
     id: TabId,
     path: PathBuf,
-    content: String,
+    content: Arc<String>,
     eol: core::EndOfLine,
     encoding: core::FileEncoding,
     expected: Option<core::Expected>,
@@ -460,7 +460,7 @@ mod tests {
                 std::io::copy(&mut pipe, &mut std::io::sink()).expect("the rest");
             }
         });
-        let text = "x".repeat(1 << 20);
+        let text = Arc::new("x".repeat(1 << 20));
         let utf8 = core::FileEncoding::from_label("UTF-8").expect("UTF-8");
         let done = write_document(7, path, text, core::EndOfLine::Lf, utf8, None);
         let Message::Saved { result, .. } = done else {
@@ -480,7 +480,7 @@ mod tests {
         let done = write_document(
             7,
             path.clone(),
-            "é\nb".into(),
+            Arc::new("é\nb".into()),
             core::EndOfLine::Crlf,
             latin,
             None,
@@ -506,7 +506,7 @@ mod tests {
         let done = write_document(
             7,
             path.clone(),
-            "你".into(),
+            Arc::new("你".into()),
             core::EndOfLine::Lf,
             latin,
             None,
@@ -1448,7 +1448,7 @@ mod tests {
             let encoding = shell.core.active_doc().encoding;
             // Not as long as "old". Both writes can get the same time, and then only the length
             // tells them apart (#583).
-            let text = "newer".to_string();
+            let text = Arc::new("newer".into());
             let _ = shell.update(Message::SavePicked {
                 id,
                 path: Some(path.clone()),

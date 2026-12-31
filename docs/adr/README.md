@@ -32,7 +32,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0017](0017-app-id.md) | The app id is io.github.PierreFouquet.NotepadExtra | accepted |
 | [0018](0018-document-owns-its-text.md) | A document owns its text; only its methods change it | accepted |
 | [0019](0019-unsaved-is-an-exact-comparison.md) | Whether a file is unsaved is an exact comparison, never a hash | accepted |
-| [0020](0020-no-second-copy-when-clean.md) | A clean document keeps no second copy of its text | accepted |
+| [0020](0020-no-second-copy-when-clean.md) | A clean document keeps no second copy of its text | superseded by ADR-0307 |
 | [0021](0021-text-is-held-with-lf.md) | Text is held with `\n`; the file's own line ending returns on save | accepted |
 | [0022](0022-words-by-unicode-rules.md) | Words are counted by Unicode rules, not by spaces | accepted |
 | [0023](0023-undo-stores-the-changed-span.md) | Undo stores the changed span, not snapshots | accepted |
@@ -299,5 +299,6 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0303](0303-some-bash-patterns-are-changed-when-the-app-is-built.md) | Some Bash patterns are changed when the app is built | accepted |
 | [0304](0304-a-line-of-more-than-16-kb-has-no-colours.md) | A line of more than 16 KB has no colours | accepted |
 | [0306](0306-words-are-counted-between-two-signs-that-end-them.md) | Words are counted again only between two signs that end every word | accepted |
+| [0307](0307-a-text-is-shared-until-it-changes.md) | A text is shared until it changes | accepted |
 | [0308](0308-shaped-words-are-remembered.md) | The app remembers how each word is drawn | accepted |
 | [0309](0309-a-copy-of-iceds-painter.md) | We carry a copy of iced's painter with two fixes of our own | accepted |

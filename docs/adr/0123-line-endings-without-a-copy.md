@@ -26,5 +26,3 @@ new one only for `\r\n`.
 - Looking for `\r\n` and putting it back use the standard library. We also tried our own loops, and
   they were not faster. For finding `\r\n` in a text full of single `\r`, the library was four times
   as fast.
-- A save still copies the text once, because of how the core hands over its effects (ADR-0004,
-  #147).

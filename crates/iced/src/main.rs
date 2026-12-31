@@ -381,7 +381,7 @@ enum Message {
     Saved {
         id: TabId,
         path: PathBuf,
-        content: String,
+        content: Arc<String>,
         encoding: core::FileEncoding,
         /// `Ok` is the fingerprint of the bytes just written (#51). From now on the
         /// file on disk is compared with it. `Err` says why nothing was written, or why
@@ -3613,7 +3613,7 @@ mod tests {
                     content,
                     result: Err(_),
                     ..
-                } => Some(content.clone()),
+                } => Some(content.to_string()),
                 _ => None,
             };
             let before = self.on_disk();

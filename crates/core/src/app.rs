@@ -13,6 +13,7 @@ use crate::text::EndOfLine;
 use std::io::ErrorKind;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 /// The id of an open document. It never changes, so an effect that finishes later
@@ -328,7 +329,7 @@ pub enum Message {
         id: TabId,
         path: PathBuf,
         disk: Option<DiskMeta>,
-        content: String,
+        content: Arc<String>,
         encoding: FileEncoding,
     },
     /// The shell could not write document `id` to `path`, as [`Effect::WriteFile`] asked.
@@ -342,7 +343,7 @@ pub enum Message {
     SaveFailed {
         id: TabId,
         path: PathBuf,
-        content: String,
+        content: Arc<String>,
     },
     /// The shell has not written document `id` to `path`, because the file is not the one that
     /// the [`Effect::WriteFile`] expected there. `found` is what it is now, as for
@@ -357,7 +358,7 @@ pub enum Message {
         id: TabId,
         path: PathBuf,
         found: Result<DiskMeta, Look>,
-        content: String,
+        content: Arc<String>,
     },
     /// The user cancelled the save of document `id`, in the dialog or in the question
     /// about overwriting. If the tab was going to close or the app to quit after this
@@ -607,10 +608,12 @@ pub enum Effect {
     /// and the shell sends [`Message::SaveHeldBack`]. With `None` it does not look, because
     /// the user has just picked the file in the system's dialog. One of the three messages has
     /// to come, because the next save of this file waits for it (#353).
+    ///
+    /// The document shares `content` until its next edit (ADR-0307).
     WriteFile {
         id: TabId,
         path: PathBuf,
-        content: String,
+        content: Arc<String>,
         eol: EndOfLine,
         encoding: FileEncoding,
         expected: Option<Expected>,
@@ -858,20 +861,13 @@ fn undo_or_redo(state: &mut State, step: fn(&mut Document) -> Option<Edit>) -> V
     after_rewrite(state, Some(edit), None, (caret, caret))
 }
 
-/// Make `new_content` the text of the active document, for a replacement or a text
-/// operation. `edit` is what turns the old text into it, or `None` if they are equal.
-/// `highlight` and `reveal` are for [`after_rewrite`].
-fn rewrite(
-    state: &mut State,
-    new_content: String,
-    edit: Option<Edit>,
-    highlight: Option<Match>,
-    reveal: (usize, usize),
-) -> Vec<Effect> {
+/// Make `edit` in the active document, for `All` or a text operation, or nothing if it is
+/// `None`. `reveal` is for [`after_rewrite`].
+fn rewrite(state: &mut State, edit: Option<Edit>, reveal: (usize, usize)) -> Vec<Effect> {
     if let Some(edit) = &edit {
-        state.docs[state.active].commit_rewrite(new_content, edit.clone());
+        state.docs[state.active].commit_rewrite(edit.clone());
     }
-    after_rewrite(state, edit, highlight, reveal)
+    after_rewrite(state, edit, None, reveal)
 }
 
 /// Everything that follows a change that the core has made to the text of the active
@@ -1239,13 +1235,13 @@ mod tests {
                     1 => Message::SaveFailed {
                         id,
                         path,
-                        content: c,
+                        content: c.into(),
                     },
                     2 => Message::SaveHeldBack {
                         id,
                         path,
                         found,
-                        content: c,
+                        content: c.into(),
                     },
                     _ => file_saved(id, path, c, None),
                 }

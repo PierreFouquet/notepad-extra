@@ -4,7 +4,7 @@
 
 #[cfg(doc)]
 use super::Message;
-use super::{Effect, State, rewrite};
+use super::{Effect, State, after_rewrite, rewrite};
 use crate::find::{self, Match, Matcher, SearchError, SearchOptions};
 use crate::history;
 
@@ -267,7 +267,11 @@ pub(super) fn replace_current(state: &mut State, selection: (usize, usize)) -> V
     // The place of the match is known. A comparison of the texts could name another one
     // between equal letters, and Undo would put the caret there (#520).
     let edit = (rep.edit.removed != rep.edit.inserted).then_some(rep.edit);
-    let content = &rep.text;
+    let doc = &mut state.docs[state.active];
+    if let Some(edit) = &edit {
+        doc.commit_rewrite(edit.clone());
+    }
+    let content = doc.content();
     // As in `replace_all`, an empty match right behind the new text does not count (#497,
     // #514). At the end of the text there is nothing behind it.
     let end = rep.range.end;
@@ -280,7 +284,7 @@ pub(super) fn replace_current(state: &mut State, selection: (usize, usize)) -> V
     let next = next.or_else(|| matcher.find_from(content, 0));
     // Reveal the next match, or the new replacement if there is none.
     let reveal = next.unwrap_or(rep.range);
-    rewrite(state, rep.text, edit, next, (reveal.start, reveal.end))
+    after_rewrite(state, edit, next, (reveal.start, reveal.end))
 }
 
 /// Replace every match, as one undo step. `replace_all` goes through the text once,
@@ -300,7 +304,7 @@ pub(super) fn replace_all_matches(state: &mut State, mut selection: (usize, usiz
         return vec![];
     }
     let edit = history::diff(state.docs[state.active].content(), &new_content);
-    rewrite(state, new_content, edit, None, selection)
+    rewrite(state, edit, selection)
 }
 
 #[cfg(test)]

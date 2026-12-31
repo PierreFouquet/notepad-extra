@@ -62,13 +62,11 @@ impl std::fmt::Display for SearchError {
     }
 }
 
-/// What [`Matcher::replace_next`] returns: the new text, and where the replacement
-/// is in it, so that it can be selected.
+/// What [`Matcher::replace_next`] returns: the change, and where the replacement is in the
+/// text after it, so that it can be selected.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Replacement {
-    /// The whole text after the replacement.
-    pub text: String,
-    /// The bytes the replacement takes up.
+    /// The bytes the replacement takes up in the new text.
     pub range: Match,
     /// The change: the match and what has taken its place, both without the start that they
     /// share. If they are equal, nothing is left of either.
@@ -196,7 +194,7 @@ impl Matcher {
     }
 
     /// Replace the next match at byte `from` or later, or the first one in the text
-    /// if there is none. Returns the new text and where the replacement is in it,
+    /// if there is none. Returns the edit that does it and where the replacement is then,
     /// or `None` if nothing matches.
     pub fn replace_next(&self, text: &str, from: usize, replacement: &str) -> Option<Replacement> {
         let found = self
@@ -206,29 +204,21 @@ impl Matcher {
         let caps = self.re.captures_at(text, found.start)?;
         let m = caps.get(0).expect("group 0 always present on a match");
         let (start, end) = (m.start(), m.end());
-        // Write straight into the new text (ADR-0136). `replacement.len()` is exact
-        // for plain text and close enough for a replacement with `$1`.
-        let mut out = String::with_capacity(text.len() - (end - start) + replacement.len());
-        out.push_str(&text[..start]);
-        self.expand_into(&caps, replacement, &mut out);
-        let new_end = out.len();
-        out.push_str(&text[end..]);
+        let mut new = String::with_capacity(replacement.len());
+        self.expand_into(&caps, replacement, &mut new);
+        let range = Match {
+            start,
+            end: start + new.len(),
+        };
         // Without the start they share, `$0;` for a match over many lines changes only its
         // end. A shared end has to stay, because Undo puts the caret behind it (#520).
-        let at = start + shared_start(&text[start..end], &out[start..new_end]);
+        let shared = shared_start(&text[start..end], &new);
         let edit = Edit {
-            at,
-            removed: text[at..end].to_string(),
-            inserted: out[at..new_end].to_string(),
+            at: start + shared,
+            removed: text[start + shared..end].to_string(),
+            inserted: new.split_off(shared),
         };
-        Some(Replacement {
-            edit,
-            text: out,
-            range: Match {
-                start,
-                end: new_end,
-            },
-        })
+        Some(Replacement { range, edit })
     }
 
     /// Write the replacement for one match into `dst`. Only a regular expression
@@ -483,6 +473,13 @@ mod tests {
 
     fn literal(pattern: &str) -> Matcher {
         Matcher::new(pattern, SearchOptions::default()).expect("compiles")
+    }
+
+    /// `text` after this replacement.
+    fn replaced(text: &str, replacement: &Replacement) -> String {
+        let mut text = text.to_string();
+        replacement.edit.apply(&mut text);
+        text
     }
 
     /// All matches in a list.
@@ -753,7 +750,8 @@ mod tests {
     fn replace_next_passes_over_the_middle_of_an_lf_cr() {
         let m = Matcher::new("^", opts(false, false, true)).unwrap();
         let rep = m.replace_next("a\n\rb", 2, "> ").unwrap();
-        assert_eq!((&*rep.text, rep.range.start), ("a\n\r> b", 3));
+        let new = replaced("a\n\rb", &rep);
+        assert_eq!((&*new, rep.range.start), ("a\n\r> b", 3));
         let m = Matcher::new("^$", opts(false, false, true)).unwrap();
         assert_eq!(m.replace_next("a\n\rb", 0, "X"), None);
     }
@@ -839,11 +837,12 @@ mod tests {
     fn replace_next_replaces_one_and_reports_range() {
         let m = literal("ab");
         let r = m.replace_next("ab_ab", 0, "Z").unwrap();
-        assert_eq!(r.text, "Z_ab");
+        let new = replaced("ab_ab", &r);
+        assert_eq!(new, "Z_ab");
         assert_eq!(r.range, Match { start: 0, end: 1 });
         // Going on from the reported range finds the second one.
-        let r2 = m.replace_next(&r.text, r.range.end, "Z").unwrap();
-        assert_eq!(r2.text, "Z_Z");
+        let r2 = m.replace_next(&new, r.range.end, "Z").unwrap();
+        assert_eq!(replaced(&new, &r2), "Z_Z");
     }
 
     #[test]
@@ -873,7 +872,7 @@ mod tests {
         // Starting after the only match, the search wraps around and still replaces
         // it.
         let r = m.replace_next("ab", 10, "Z").unwrap();
-        assert_eq!(r.text, "Z");
+        assert_eq!(replaced("ab", &r), "Z");
     }
 
     #[test]
@@ -1128,12 +1127,15 @@ mod tests {
             );
             if let Some(first) = hits.first() {
                 let rep = m.replace_next(&text, 0, &replacement).unwrap();
-                prop_assert!(rep.text.starts_with(&text[..first.start]));
-                prop_assert!(rep.text.ends_with(&text[first.end..]));
-                prop_assert_eq!(rep.range.start, first.start);
-                let mut edited = text.clone();
-                rep.edit.apply(&mut edited);
-                prop_assert_eq!(edited, rep.text);
+                let caps = m.re.captures_at(&text, first.start).unwrap();
+                let mut new = String::new();
+                m.expand_into(&caps, &replacement, &mut new);
+                let end = first.start + new.len();
+                prop_assert_eq!(rep.range, Match { start: first.start, end });
+                prop_assert_eq!(
+                    replaced(&text, &rep),
+                    format!("{}{new}{}", &text[..first.start], &text[first.end..])
+                );
             }
         }
 

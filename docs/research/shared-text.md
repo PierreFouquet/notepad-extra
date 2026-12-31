@@ -63,7 +63,7 @@ What has to be taken care of:
   comparison. Only where several places give the same text, such as a line pasted above an equal one, the
   place can be another one. It is then nearer to the caret.
 - **The saved text** is copied once at the first key after a load or a save, as undo does today
-  (ADR-0020). Today that key moves the old text instead.
+  (ADR-0307). Today that key moves the old text instead.
 - **Memory:** a Rust `String` that is full doubles its room when a letter is put in. For 13 MB that would
   be 13 MB for nothing, so the room has to be chosen by hand.
 

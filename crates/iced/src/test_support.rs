@@ -119,7 +119,7 @@ pub(crate) fn file_saved(
     Message::Saved {
         id,
         path: path.into(),
-        content: content.into(),
+        content: Arc::new(content.into()),
         encoding: core::FileEncoding::default(),
         result,
     }
@@ -139,7 +139,7 @@ pub(crate) fn saved(shell: &mut Shell, id: TabId, path: &str, disk: DiskMeta) {
     let _ = shell.update(Message::Saved {
         id,
         path,
-        content,
+        content: content.into(),
         encoding,
         result: Ok(disk),
     });

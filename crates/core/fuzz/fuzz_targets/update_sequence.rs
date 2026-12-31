@@ -65,7 +65,7 @@ const MESSAGES: &[Make] = &[
             id: arb_id(u)?,
             path: arb_path(u)?,
             disk: None,
-            content: String::arbitrary(u)?,
+            content: String::arbitrary(u)?.into(),
             encoding: FileEncoding::default(),
         })
     },
@@ -73,7 +73,7 @@ const MESSAGES: &[Make] = &[
         Ok(Message::SaveFailed {
             id: arb_id(u)?,
             path: arb_path(u)?,
-            content: String::arbitrary(u)?,
+            content: String::arbitrary(u)?.into(),
         })
     },
     // Find, Replace and Go to line (#33). The check of `find.current` below
@@ -168,7 +168,7 @@ const MESSAGES: &[Make] = &[
             id: arb_id(u)?,
             path: arb_path(u)?,
             found: arb_file(u)?,
-            content: String::arbitrary(u)?,
+            content: String::arbitrary(u)?.into(),
         })
     },
     |u| Ok(Message::ReloadFromDisk { id: arb_id(u)? }),

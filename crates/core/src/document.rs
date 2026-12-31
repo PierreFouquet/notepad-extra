@@ -13,7 +13,7 @@
 //! * which brackets have no partner. [`Document::lone_brackets`] and
 //!   [`Document::bracket_pair`] give those to mark, so none in Plain Text (ADR-0289).
 //! * whether the text is the same as the saved one ([`Document::dirty`]). A second
-//!   copy of the text is kept only while the two differ (ADR-0020).
+//!   text is kept only while the two differ (ADR-0307).
 //!
 //! The text changes only through the methods of `Document`.
 
@@ -27,6 +27,7 @@ use std::borrow::Cow;
 use std::cell::Cell;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// One open document.
@@ -44,8 +45,8 @@ pub struct Document {
     pub(crate) name: Option<&'static str>,
     /// The text, with `\n` line endings only (see [`EndOfLine`]). Private: a change
     /// that does not go through a method here leaves the values below wrong
-    /// (ADR-0018).
-    content: String,
+    /// (ADR-0018). The saved text and a save on its way can share it (ADR-0307).
+    content: Arc<String>,
     /// The line ending of the file, which a save puts back.
     pub eol: EndOfLine,
     /// The language that [`notepad_syntax::detect`] finds from the path (#32), or
@@ -127,14 +128,13 @@ impl Totals {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Baseline {
     /// The text as last loaded or saved, or `None` while `content` is the same
-    /// (ADR-0020). So `text.is_some()` means that the document differs from what
+    /// (ADR-0307). So `text.is_some()` means that the document differs from what
     /// was last loaded or saved. The file itself may have changed since.
     ///
-    /// The first edit away from the saved text puts the old text here: moved when the
-    /// core has built a whole new text, cloned once when the text is changed in place. If
-    /// the text was edited during a save, the end of the save
-    /// moves the written text here. An edit back to the saved text removes it again.
-    text: Option<String>,
+    /// The first edit away from the saved text leaves the old text here. If the text was
+    /// edited during a save, the end of the save puts the written text here. An edit back to
+    /// the saved text removes it again.
+    text: Option<Arc<String>>,
     /// The encoding at the last load or save, which the file has. Choosing another
     /// one makes an unchanged document unsaved, so that the next save converts the
     /// file.
@@ -150,7 +150,7 @@ impl Document {
             id,
             path: None,
             name: None,
-            content: String::new(),
+            content: Arc::default(),
             eol: EndOfLine::default(),
             detected_lang: notepad_syntax::PLAIN_TEXT,
             manual_lang: None,
@@ -437,7 +437,7 @@ impl Document {
     /// Take `text` as the new content and as the saved text: a file is opened,
     /// reloaded after a change by another program, or reopened in another encoding.
     /// It empties the history and costs O(length of `text`). `text` is moved and not
-    /// copied, and a clean document keeps no second copy (ADR-0020). The caller
+    /// copied, and a clean document keeps no second copy (ADR-0307). The caller
     /// sets the path and the language, because a reload keeps them and a load does
     /// not.
     pub(crate) fn load(
@@ -462,7 +462,7 @@ impl Document {
             lossy,
         };
         self.outdated = false;
-        self.content = text;
+        self.content = Arc::new(text);
         self.eol = eol;
         self.encoding = encoding;
         self.history = History::new();
@@ -472,21 +472,20 @@ impl Document {
         self.loaded = self.revision;
     }
 
-    /// A copy of the text, to be written to the file. What is typed from now on is a
-    /// new undo step, so undo can stop at exactly this text (ADR-0024), even if the
-    /// user types on while the file is being written (#163).
-    pub(crate) fn text_to_save(&mut self) -> String {
+    /// The text, to be written to the file. It is not copied, and no later edit changes it
+    /// (ADR-0307). What is typed from now on is a new undo step, so undo can stop at exactly
+    /// this text (ADR-0024), even if the user types on while the file is being written (#163).
+    pub(crate) fn text_to_save(&mut self) -> Arc<String> {
         self.outdated = self.dirty();
         self.history.end_typing();
-        self.content.clone()
+        Arc::clone(&self.content)
     }
 
     /// The file now holds `text` in this `encoding`, so they are the saved ones. The
     /// "•" goes if the document has not changed since [`Document::text_to_save`].
-    /// `text` is taken by value, so it is not copied (#163).
-    pub(crate) fn mark_saved(&mut self, text: String, encoding: FileEncoding) {
+    pub(crate) fn mark_saved(&mut self, text: Arc<String>, encoding: FileEncoding) {
         // The document may have changed during the save, so keep `text` to compare
-        // with (#163). `refresh_dirty` drops it again if it has not (ADR-0020).
+        // with (#163). `refresh_dirty` drops it again if it has not (ADR-0307).
         self.saved = Baseline {
             text: Some(text),
             encoding,
@@ -507,18 +506,17 @@ impl Document {
         let Some(edit) = edit else {
             return false;
         };
-        self.splice(&edit, Rewrite::InPlace);
+        self.splice(&edit);
         self.history.record(edit);
         true
     }
 
     /// Like [`Document::commit`], for a change the core makes itself: replace next,
     /// replace all, and the text operations (#54). It is always an undo step of its
-    /// own. `edit` must turn the text into `new_content`; the shell makes the same one in
-    /// its editor (ADR-0252). An edit of the user goes through `commit`, because the editor
-    /// already has that text.
-    pub(crate) fn commit_rewrite(&mut self, new_content: String, edit: Edit) {
-        self.splice(&edit, Rewrite::Adopt(new_content));
+    /// own. The shell makes the same `edit` in its editor (ADR-0252). An edit of the user goes
+    /// through `commit`, because the editor already has that text.
+    pub(crate) fn commit_rewrite(&mut self, edit: Edit) {
+        self.splice(&edit);
         self.history.record_alone(edit);
     }
 
@@ -526,7 +524,7 @@ impl Document {
     /// caller can show where it was, or `None` when there is nothing to undo.
     pub(crate) fn undo(&mut self) -> Option<Edit> {
         let edit = self.history.undo()?;
-        self.splice(&edit, Rewrite::InPlace);
+        self.splice(&edit);
         Some(edit)
     }
 
@@ -534,17 +532,14 @@ impl Document {
     /// when there is nothing to redo.
     pub(crate) fn redo(&mut self) -> Option<Edit> {
         let edit = self.history.redo()?;
-        self.splice(&edit, Rewrite::InPlace);
+        self.splice(&edit);
         Some(edit)
     }
 
-    /// Make `edit` in the text, the way `rewrite` says, and update everything that
-    /// depends on the text from the edit alone (#126). `rewrite` must give the same
-    /// text as `edit`.
+    /// Make `edit` in the text, and update everything that depends on the text from the
+    /// edit alone (#126).
     ///
-    /// * saved text: if the document was clean, the old text is kept as the saved
-    ///   one first (#140). It is moved if the core has built a new text, and cloned if
-    ///   the edit is made in place;
+    /// * saved text: if the document was clean, the old text is kept as the saved one (#140);
     /// * characters and `\r`: add those in the new text, take off those in the old;
     /// * line starts: those in the removed text go, those in the new text come in,
     ///   and all later ones move by the difference in length;
@@ -557,10 +552,10 @@ impl Document {
     ///
     /// The cost depends on the edit, the words around it, and the number of lines and of
     /// brackets without a partner after it, not on the length of the text, with three
-    /// exceptions: an edit in place that leaves the saved text copies the text once, an edit
-    /// that makes the text as long as the saved one compares the two, and an edit with only
-    /// one bracket of a pair searches the text for those without a partner.
-    fn splice(&mut self, edit: &Edit, rewrite: Rewrite) {
+    /// exceptions: the first edit after a load or a save, and one that needs more memory, copy
+    /// the text once, an edit that makes the text as long as the saved one compares the two, and
+    /// an edit with only one bracket of a pair searches the text for those without a partner.
+    fn splice(&mut self, edit: &Edit) {
         let at = edit.at;
         let removed_end = at + edit.removed.len();
         // `lo` is the first line that starts after `at`, and `hi` the first one that
@@ -578,25 +573,25 @@ impl Document {
         let removed_crs = crs(&edit.removed);
         let inserted_crs = crs(&edit.inserted);
 
-        match rewrite {
-            Rewrite::Adopt(new_content) => {
-                let old = std::mem::replace(&mut self.content, new_content);
-                self.saved.text.get_or_insert(old);
-            }
-            Rewrite::InPlace => {
-                self.saved.text.get_or_insert_with(|| self.content.clone());
-                // A full `String` doubles its room. For a large text that would be as much
-                // again for nothing.
-                let more = edit.inserted.len().saturating_sub(edit.removed.len());
-                let len = self.content.len();
-                if self.content.capacity() - len < more {
-                    self.content.reserve_exact(more + len.min(SPARE_ROOM));
-                }
-                edit.apply(&mut self.content);
+        let inserted_end = at + edit.inserted.len();
+        let new_len = inserted_end + behind.len();
+
+        self.saved
+            .text
+            .get_or_insert_with(|| Arc::clone(&self.content));
+        match Arc::get_mut(&mut self.content).filter(|text| text.capacity() >= new_len) {
+            Some(text) => edit.apply(text),
+            // Somebody else needs the old text, or there is no room for the new one. A full
+            // `String` would double its room, and a large text does not need as much again.
+            None => {
+                let mut text = String::with_capacity(new_len + new_len.min(SPARE_ROOM));
+                text.push_str(&self.content[..at]);
+                text.push_str(&edit.inserted);
+                text.push_str(&self.content[removed_end..]);
+                self.content = Arc::new(text);
             }
         }
 
-        let inserted_end = at + edit.inserted.len();
         let new_words = words(&self.content[from..inserted_end + up_to]);
 
         let tail = self.line_starts.len() - hi; // line starts after the edit
@@ -675,21 +670,11 @@ impl Document {
             );
         }
         assert_ne!(
-            self.saved.text.as_deref(),
-            Some(self.content.as_str()),
+            self.saved.text.as_ref(),
+            Some(&self.content),
             "a clean document holds a second copy of its text (#140)"
         );
     }
-}
-
-/// How [`Document::splice`] changes the text.
-enum Rewrite {
-    /// Take over a whole new text that the core has built. The old text is then free to be
-    /// kept as the saved one.
-    Adopt(String),
-    /// Change the text where it is, with [`Edit::apply`], for an edit of the user, undo and
-    /// redo.
-    InPlace,
 }
 
 /// How many bytes a large text can grow by before it needs new memory.
@@ -797,6 +782,11 @@ mod tests {
     /// The editor's text is now `text`.
     fn commit(d: &mut Document, text: &str) -> bool {
         d.commit(0..usize::MAX, text)
+    }
+
+    /// The saved text, if the document differs from it.
+    fn kept(d: &Document) -> Option<&str> {
+        d.saved.text.as_ref().map(|text| text.as_str())
     }
 
     /// Save `d`, with nothing edited while the file is written.
@@ -1123,12 +1113,15 @@ mod tests {
         // (#140).
         let mut d = doc("saved");
         assert_eq!(d.saved.text, None);
-        // The first edit makes one, and later edits keep it.
+        let loaded = d.content().as_ptr();
+        // The first edit leaves it as the saved text and works on a copy, and later edits
+        // copy nothing.
         assert!(commit(&mut d, "saved!"));
-        assert_eq!(d.saved.text.as_deref(), Some("saved"));
-        let copy = d.saved.text.as_ref().map(|s| s.as_ptr());
+        assert_eq!(kept(&d), Some("saved"));
+        let changed = d.content().as_ptr();
         assert!(commit(&mut d, "saved!!"));
-        assert_eq!(d.saved.text.as_ref().map(|s| s.as_ptr()), copy);
+        assert_eq!(d.content().as_ptr(), changed);
+        assert_eq!(kept(&d).map(str::as_ptr), Some(loaded));
         d.assert_derived_data_matches_recount();
         // An edit back to the saved text drops it.
         assert!(commit(&mut d, "saved"));
@@ -1163,10 +1156,11 @@ mod tests {
         let written = d.text_to_save();
         let memory = written.as_ptr();
         assert!(commit(&mut d, "abc"));
+        assert_eq!(*written, "ab", "a later edit has changed what is written");
         d.mark_saved(written, d.encoding);
         // Moved and not cloned, in place of the older text.
-        assert_eq!(d.saved.text.as_deref(), Some("ab"));
-        assert_eq!(d.saved.text.as_ref().map(|s| s.as_ptr()), Some(memory));
+        assert_eq!(kept(&d), Some("ab"));
+        assert_eq!(kept(&d).map(str::as_ptr), Some(memory));
         d.assert_derived_data_matches_recount();
         // An edit back to it drops the copy.
         assert!(commit(&mut d, "ab"));
@@ -1217,15 +1211,14 @@ mod tests {
 
     #[test]
     fn undo_or_redo_from_a_clean_document_copies_the_text_it_leaves() {
-        // Undo and redo change the text in place, so leaving the saved text that
-        // way has to copy it first (#140).
+        // Undo and redo must leave the saved text alone too (#140).
         let mut d = doc("a");
         assert!(commit(&mut d, "ab"));
         save(&mut d);
         assert_eq!(d.saved.text, None);
         assert!(d.undo().is_some());
         assert_eq!(d.content(), "a");
-        assert_eq!(d.saved.text.as_deref(), Some("ab"));
+        assert_eq!(kept(&d), Some("ab"));
         assert!(d.dirty());
         d.assert_derived_data_matches_recount();
         // Redo gives the saved text again, so the copy goes.
@@ -1239,7 +1232,7 @@ mod tests {
         assert_eq!(d.saved.text, None);
         assert!(d.redo().is_some());
         assert_eq!(d.content(), "ab");
-        assert_eq!(d.saved.text.as_deref(), Some("a"));
+        assert_eq!(kept(&d), Some("a"));
         assert!(d.dirty());
         d.assert_derived_data_matches_recount();
     }

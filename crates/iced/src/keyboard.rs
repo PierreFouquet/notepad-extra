@@ -931,7 +931,7 @@ pub(crate) mod tests {
             let done = Message::Saved {
                 id,
                 path: path.clone(),
-                content: doc.content().to_string(),
+                content: doc.content().to_string().into(),
                 encoding: doc.encoding,
                 result: Ok(DiskMeta {
                     modified: None,
@@ -2255,7 +2255,7 @@ pub(crate) mod tests {
                 messages.push(Message::Saved {
                     id,
                     path: "/tmp/notes.txt".into(),
-                    content,
+                    content: content.into(),
                     encoding: Default::default(),
                     result: Ok(crate::test_support::read_as("").expect("a text").0),
                 });

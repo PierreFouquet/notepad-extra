@@ -2138,7 +2138,7 @@ mod tests {
                 let task = shell.update(Message::Saved {
                     id,
                     path: PathBuf::from("/tmp/new.txt"),
-                    content,
+                    content: content.into(),
                     encoding: shell.core.active_doc().encoding,
                     result: Ok(changed_meta()),
                 });

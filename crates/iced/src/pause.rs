@@ -314,7 +314,7 @@ mod tests {
         Message::Saved {
             id,
             path: doc.path.clone().unwrap(),
-            content: content.into(),
+            content: content.to_string().into(),
             encoding: doc.encoding,
             result: Ok(DiskMeta {
                 modified: None,
@@ -335,7 +335,7 @@ mod tests {
         Message::Saved {
             id: app.shell.core.docs[index].id,
             path: path(name).into(),
-            content: String::new(),
+            content: Default::default(),
             encoding: FileEncoding::default(),
             result: is_done.then_some(there).ok_or(failed),
         }

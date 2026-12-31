@@ -14,8 +14,8 @@ reviews.
 - Keep sentences short, but keep the words that tie them together: because, so, but, for example. A
   row of chopped sentences is as hard to follow as one endless one.
 - Call the same thing by the same name everywhere.
-- In a list of three or more, put a comma before the last "and" or "or" too: "It runs on Windows, macOS,
-  and Linux".
+- In a list of three or more, put a comma before the "and" or "or" that introduces the last item: "It runs
+  on Windows, macOS, and Linux".
 
 ## Like a person
 

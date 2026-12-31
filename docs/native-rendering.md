@@ -30,7 +30,8 @@ iced does not offer from the cosmic-text buffer inside the editor:
 | `lone_brackets` | where the brackets without a partner are on screen, between a left and a right edge, but not list numbers in Markdown (#667) | the boxes behind them and the lines under them (#658) |
 | `selected_line_breaks` | the block at the end of each line whose line break is selected | drawing the selection (#374) |
 | `visible_runs_include_rtl` | whether right-to-left text is on screen | the editor's width without wrapping (ADR-0071) |
-| `caret_or_selection` | what is selected, or else where the caret is | drawing the two, the band on the caret's line, following the caret, the popup of an input method (#381) |
+| `caret` | where the caret is, while nothing is selected | drawing it, the band on its line, following it, the popup of an input method (#381) |
+| `selected_rows` | a rectangle for each selected row on screen | drawing the selection, the popup of an input method (#325) |
 
 The scrollbars (#34), the line numbers, the band on the caret's line and the brackets (#41) are all
 drawn in the widget's `draw`. `iced_core` and `iced_graphics` are pinned to the versions iced itself

@@ -118,7 +118,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - A click in the text puts the caret there. A click on a line number puts it at
   the left end of that row, and the view goes there if it was scrolled sideways.
 - However far the text is scrolled sideways, clicking and dragging take the character under the pointer.
-  An input method, with which you write Chinese or Japanese for example, opens its popup at the caret.
+  An input method, with which you write Chinese or Japanese for example, opens its popup at the caret, or
+  at the first selected row on screen if something is selected.
 - In a line that runs from right to left, as in Hebrew or Arabic, the caret is at the right edge at the
   start of the line and to the left of the text at its end, also if a number stands there. In between it
   is where the next character begins: on the right of a Hebrew letter, on the left of a digit. The same
@@ -260,6 +261,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - Scrolled sideways: `text_editor::tests::a_click_on_a_line_number_goes_to_the_start_of_the_row`,
   `text_editor::tests::dragging_after_scrolling_sideways_selects_what_is_drawn_under_the_pointer`,
   `text_editor::tests::the_input_method_opens_at_the_caret_after_scrolling_sideways`,
+  `text_editor::tests::the_input_method_opens_at_the_first_selected_row_on_screen`,
   `text_editor::tests::the_pointer_is_a_hand_over_the_handle_of_the_bottom_scrollbar`.
 - Where the caret is: `text_editor::tests::the_caret_at_the_start_of_a_line_is_at_the_edge_where_it_begins`,
   `text_editor::tests::the_caret_in_a_line_of_both_directions_is_where_the_next_character_begins`,
@@ -281,6 +283,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::a_page_key_goes_to_the_first_or_the_last_row_and_keeps_the_column`,
   `text_editor::tests::a_page_key_with_nowhere_to_go_costs_no_more_than_an_arrow_key`.
 - Selection: `text_editor::tests::selection_bounds_cover_what_is_selected_and_not_where_the_click_was`,
+  `text_editor::tests::the_selected_rows_are_those_iced_would_draw`,
+  `text_editor::tests::selected_rows::in_a_random_text`,
+  `text_editor::tests::the_selected_rows_cost_nothing_with_everything_selected`,
   `ui_tests::a_text_operation_after_a_double_or_triple_click_changes_what_is_selected`,
   `tests::buffer_sync::the_buffer_always_holds_the_documents_text`.
 - Caret and tabs: `tests::switching_tabs_restores_the_caret`,

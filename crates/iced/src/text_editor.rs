@@ -96,7 +96,7 @@ use std::ops::DerefMut;
 use std::sync::Arc;
 
 // NOTEPAD-EXTRA(#381)
-use iced_graphics::text::cosmic_text::{LayoutGlyph, LayoutLine};
+use iced_graphics::text::cosmic_text::{BufferLine, LayoutGlyph, LayoutLine, ShapeLine};
 // NOTEPAD-EXTRA(#79)
 use notepad_core::geometry;
 // NOTEPAD-EXTRA(#307)
@@ -169,12 +169,20 @@ pub trait ScrollOffset {
     /// than what is visible (ADR-0071). It looks only at the lines on screen.
     fn visible_runs_include_rtl(&self) -> bool;
     // NOTEPAD-EXTRA(#381)
-    /// What is selected, or else where the caret is. `None` if the caret is in a line that is
+    /// Where the caret is. `None` if something is selected, or if the caret is in a line that is
     /// not on screen. The y is counted from the top of the view.
     ///
     /// Use this instead of iced's `selection()`. That one panics when the caret is before the
     /// first character of its first row, or in a line that is not laid out.
-    fn caret_or_selection(&self) -> Option<Selection>;
+    fn caret(&self) -> Option<Point>;
+    // NOTEPAD-EXTRA(#325)
+    /// A rectangle for each selected row on screen, without the line breaks, which
+    /// [`ScrollOffset::selected_line_breaks`] gives. The y is counted from the top of the view.
+    /// `ends` are those of [`Content::selection_bounds`].
+    ///
+    /// It goes through the glyphs of a row only if a part of the row is selected and its line has
+    /// text that runs from right to left. iced's `selection()` goes through all selected lines.
+    fn selected_rows(&self, ends: (Position, Position)) -> impl Iterator<Item = Rectangle>;
     // NOTEPAD-EXTRA(#284)
     /// How many rows the view has to go down until the row of the caret is in it, or up if it
     /// is less than 0. It is 0 if the row is in view. While something is selected, the caret is
@@ -326,10 +334,10 @@ impl ScrollOffset for iced_graphics::text::Editor {
     }
 
     // NOTEPAD-EXTRA(#381)
-    fn caret_or_selection(&self) -> Option<Selection> {
+    fn caret(&self) -> Option<Point> {
         let cursor = self.cursor();
         if cursor.selection.is_some() {
-            return Some(self.selection());
+            return None;
         }
         let Position { line, column } = cursor.position;
         let mut tops = self.visible_line_tops(self.bounds().height);
@@ -341,19 +349,50 @@ impl ScrollOffset for iced_graphics::text::Editor {
         // the same place. But iced keeps its result, and we would read a long line again in every
         // frame. Do not ask iced for the caret before a blank at which the line wraps. That blank
         // is in no row, and iced panics.
-        if !shape.rtl && shape.spans.iter().all(|span| span.level.is_ltr()) {
+        if is_left_to_right(shape) {
             let first = rows.first()?.glyphs.first();
-            if first.is_none_or(|first| first.start <= column) {
-                return Some(self.selection());
+            if first.is_none_or(|first| first.start <= column)
+                && let Selection::Caret(caret) = self.selection()
+            {
+                return Some(caret);
             }
-            return Some(Selection::Caret(Point::new(0.0, top)));
+            return Some(Point::new(0.0, top));
         }
 
         let row = caret_row(self, rows);
-        Some(Selection::Caret(Point::new(
+        Some(Point::new(
             caret_x(&rows[row].glyphs, shape.rtl, column, line.text().len()),
             top + row as f32 * self.line_height(),
-        )))
+        ))
+    }
+
+    // NOTEPAD-EXTRA(#325)
+    fn selected_rows(&self, (start, end): (Position, Position)) -> impl Iterator<Item = Rectangle> {
+        let (height, view) = (self.line_height(), self.bounds().height);
+        self.visible_line_tops(view)
+            .filter(move |(i, _)| (start.line..=end.line).contains(i))
+            .flat_map(move |(i, top)| {
+                let line = &self.buffer().lines[i];
+                let from = if i == start.line { start.column } else { 0 };
+                let to = if i == end.line {
+                    end.column
+                } else {
+                    usize::MAX
+                };
+                let rows = line.layout_opt().map_or(&[][..], Vec::as_slice);
+                let rows = rows.iter().enumerate();
+                rows.map(move |(row, glyphs)| (top + row as f32 * height, glyphs))
+                    .filter(move |(y, _)| y + height > 0.0 && *y < view)
+                    .filter_map(move |(y, row)| {
+                        let (x, width) = selected_part(line, row, from..to)?;
+                        Some(Rectangle {
+                            x,
+                            y,
+                            width,
+                            height,
+                        })
+                    })
+            })
     }
 
     // NOTEPAD-EXTRA(#284)
@@ -442,6 +481,55 @@ impl ScrollOffset for iced_graphics::text::Editor {
             })
         })
     }
+}
+
+// NOTEPAD-EXTRA(#381)
+/// Whether a line runs from left to right throughout. Then its glyphs are in the order of the
+/// text.
+fn is_left_to_right(line: &ShapeLine) -> bool {
+    !line.rtl && line.spans.iter().all(|span| span.level.is_ltr())
+}
+
+// NOTEPAD-EXTRA(#325)
+/// The x and the width of the glyphs in `row` that are selected if the bytes `selected` of its
+/// `line` are, or `None` if there are none. The result is the one of iced's `selection()`.
+fn selected_part(
+    line: &BufferLine,
+    row: &LayoutLine,
+    selected: ops::Range<usize>,
+) -> Option<(f32, f32)> {
+    let glyphs = &row.glyphs;
+    let (start, end) = (glyphs.first()?.start, glyphs.last()?.end);
+    let selected = start.max(selected.start)..end.min(selected.end);
+    if selected.is_empty() {
+        return None;
+    }
+    // This is a rule and not a shortcut. In a row with text of both directions, what follows
+    // would stop too early.
+    if selected == (start..end) {
+        return (row.w > 0.0).then_some((0.0, row.w));
+    }
+    let is_before = |glyph: &LayoutGlyph| glyph.start < selected.start;
+    let is_up_to_the_end = |glyph: &LayoutGlyph| glyph.start < selected.end;
+    // A line without wrapping can be very long, and this is asked in every frame. So the glyphs
+    // are looked up if they are in order.
+    let is_in_order = line.shape_opt().is_some_and(is_left_to_right);
+    let first = if is_in_order {
+        Some(glyphs.partition_point(is_before)).filter(|&first| first < glyphs.len())
+    } else {
+        glyphs.iter().position(|glyph| !is_before(glyph))
+    };
+    let (before, rest) = glyphs.split_at(first.unwrap_or(0));
+    let (x, width) = if is_in_order {
+        let rest = &rest[..rest.partition_point(is_up_to_the_end)];
+        let (first, last) = (rest.first()?, rest.last()?);
+        (first.x, last.x + last.w - first.x)
+    } else {
+        let width = |glyph: &LayoutGlyph| glyph.w;
+        let rest = rest.iter().take_while(|glyph| is_up_to_the_end(glyph));
+        (before.iter().map(width).sum(), rest.map(width).sum())
+    };
+    (width > 0.0).then_some((x, width))
 }
 
 // NOTEPAD-EXTRA(#381)
@@ -879,18 +967,8 @@ where
         // NOTEPAD-EXTRA(#229)
         let editor = &self.content.0.borrow().editor;
         let cursor = editor.cursor();
-        // Do not ask for the caret here while something is selected. It would copy a list of
-        // all selected rows in every frame (#325).
-        let caret = if cursor.selection.is_none()
-            // NOTEPAD-EXTRA(#381)
-            && let Some(Selection::Caret(caret)) = editor.caret_or_selection()
-        {
-            // NOTEPAD-EXTRA(#229)
-            Some(caret)
-        } else {
-            None
-        };
         // NOTEPAD-EXTRA(#381)
+        let caret = editor.caret();
         // Out of sight, the caret keeps its last x. Otherwise the text would move sideways
         // when you scroll down and back up.
         let last_x = state.last_caret.and_then(|(_, x)| x);
@@ -1072,13 +1150,14 @@ where
         let translation = text_origin - Point::ORIGIN;
 
         // NOTEPAD-EXTRA(#381)
-        let cursor = match internal.editor.caret_or_selection() {
-            Some(Selection::Caret(position)) => position,
-            Some(Selection::Range(ranges)) => {
-                ranges.first().cloned().unwrap_or_default().position()
-            }
-            None => Point::ORIGIN,
+        // NOTEPAD-EXTRA(#325)
+        let selected = || {
+            let ends = internal.selection_bounds()?;
+            let first = internal.editor.selected_rows(ends).next()?;
+            Some(first.position())
         };
+        let cursor = internal.editor.caret().or_else(selected);
+        let cursor = cursor.unwrap_or(Point::ORIGIN);
 
         let line_height = self
             .line_height
@@ -1113,6 +1192,28 @@ where
     /// like that until nothing is selected any more, also with Shift and an arrow key. The
     /// editor knows it too, but does not say.
     selects_lines: bool,
+}
+
+// NOTEPAD-EXTRA(#220)
+impl<R> Internal<R>
+where
+    R: text::Renderer,
+{
+    /// The same as [`Content::selection_bounds`], for code that has borrowed the content already.
+    fn selection_bounds(&self) -> Option<(Position, Position)> {
+        let cursor = self.editor.cursor();
+        let (caret, other) = (cursor.position, cursor.selection?);
+        let (mut start, mut end) = if (caret.line, caret.column) < (other.line, other.column) {
+            (caret, other)
+        } else {
+            (other, caret)
+        };
+        if self.selects_lines {
+            start.column = 0;
+            end.column = self.editor.line(end.line)?.text.len();
+        }
+        (start != end).then_some((start, end))
+    }
 }
 
 impl<R> Content<R>
@@ -1375,20 +1476,7 @@ where
     /// as both ends, although a whole line is selected. This does not read the selected
     /// text.
     pub fn selection_bounds(&self) -> Option<(Position, Position)> {
-        let internal = self.0.borrow();
-        let editor = &internal.editor;
-        let cursor = editor.cursor();
-        let (caret, other) = (cursor.position, cursor.selection?);
-        let (mut start, mut end) = if (caret.line, caret.column) < (other.line, other.column) {
-            (caret, other)
-        } else {
-            (other, caret)
-        };
-        if internal.selects_lines {
-            start.column = 0;
-            end.column = editor.line(end.line)?.text.len();
-        }
-        (start != end).then_some((start, end))
+        self.0.borrow().selection_bounds()
     }
 
     /// Returns the kind of [`LineEnding`] used for separating lines in the [`Content`].
@@ -2288,14 +2376,14 @@ where
         let translation = text_origin - Point::ORIGIN;
 
         // NOTEPAD-EXTRA(#381)
-        let selection = internal.editor.caret_or_selection();
+        let caret = internal.editor.caret();
 
         // NOTEPAD-EXTRA(#41)
         // --- The caret's line, behind the text ---
         // A faint band across the text area. There is none while text is selected,
         // because the selection has its own colour.
         if self.active_line
-            && let Some(Selection::Caret(caret)) = &selection
+            && let Some(caret) = caret
         {
             let band = Rectangle {
                 x: text_bounds.x,
@@ -2404,9 +2492,11 @@ where
         // The selection must be drawn without focus too. A match of the search is a
         // selection, and it would vanish while you type in the find field. The caret is
         // drawn only with focus, and blinks.
-        if let Some(Selection::Range(ranges)) = &selection {
+        //
+        // NOTEPAD-EXTRA(#325)
+        if let Some(ends) = internal.selection_bounds() {
             // NOTEPAD-EXTRA(#374)
-            let ranges = ranges.iter().copied().chain(line_breaks);
+            let ranges = internal.editor.selected_rows(ends).chain(line_breaks);
             for range in ranges.filter_map(|range| text_bounds.intersection(&(range + translation)))
             {
                 renderer.fill_quad(
@@ -2448,7 +2538,9 @@ where
         }
 
         // NOTEPAD-EXTRA(#33)
-        if let Some(Selection::Caret(position)) = selection
+        // NOTEPAD-EXTRA(#381)
+        if let Some(position) = caret
+            // NOTEPAD-EXTRA(#33)
             && let Some(focus) = state.focus.as_ref()
             && focus.is_cursor_visible()
         {
@@ -3188,9 +3280,10 @@ mod tests {
                 "    pub fn selection_bounds(&self) -> Option<(Position, Position)> {",
             ),
             (
-                381,
-                "    fn caret_or_selection(&self) -> Option<Selection>;",
+                325,
+                "    fn selected_rows(&self, ends: (Position, Position)) -> impl Iterator<Item = Rectangle>;",
             ),
+            (381, "    fn caret(&self) -> Option<Point>;"),
             (
                 381,
                 "fn caret_x(glyphs: &[LayoutGlyph], rtl: bool, column: usize, line_end: usize) -> f32 {",
@@ -3227,14 +3320,14 @@ mod tests {
         // under a bracket without a partner (#251), cutting off the line numbers (#283), showing
         // the caret when it has not moved (#284), the place of the bottom scrollbar (#285), a
         // double-click on a word (#307), a click on a line number (#318), a double-click on an
-        // empty line (#322), selected line breaks (#374), where the caret is (#381), cutting off
-        // the text (#411), room for wide digits (#427), the brackets without a partner (#658),
-        // how strong the boxes behind brackets are (#666), list numbers in Markdown (#667), how
-        // thick the line under a bracket is (#668), the licence text (#77) and these
-        // tests (#78).
+        // empty line (#322), the selected rows (#325), selected line breaks (#374), where the
+        // caret is (#381), cutting off the text (#411), room for wide digits (#427), the brackets
+        // without a partner (#658), how strong the boxes behind brackets are (#666), list numbers
+        // in Markdown (#667), how thick the line under a bracket is (#668), the licence text
+        // (#77) and these tests (#78).
         for expected in [
             25u32, 33, 34, 41, 77, 78, 79, 126, 137, 153, 220, 228, 229, 239, 251, 283, 284, 285,
-            307, 318, 322, 374, 381, 411, 427, 658, 666, 667, 668,
+            307, 318, 322, 325, 374, 381, 411, 427, 658, 666, 667, 668,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -4443,11 +4536,13 @@ mod tests {
         fn caret_and_text(&mut self) -> (f32, f32) {
             let popup = self.next_frame(false);
             let popup = popup.expect("the editor has the focus");
-            let in_text = match self.content.0.borrow().editor.caret_or_selection() {
-                Some(Selection::Caret(caret)) => caret.x,
-                Some(Selection::Range(ranges)) => ranges[0].x,
-                None => 0.0,
-            };
+            let internal = self.content.0.borrow();
+            let selected = internal.selection_bounds().map(|ends| {
+                let first = internal.editor.selected_rows(ends).next();
+                first.expect("a selected row is on screen").x
+            });
+            let caret = internal.editor.caret().map(|caret| caret.x);
+            let in_text = selected.or(caret).unwrap_or(0.0);
             (popup.x, popup.x - in_text)
         }
     }
@@ -5669,10 +5764,9 @@ mod tests {
             let mut caret_at = |column| {
                 put_caret(&mut window.content, 0, column);
                 let editor = &window.content.0.borrow().editor;
-                match editor.caret_or_selection() {
-                    Some(Selection::Caret(caret)) => (caret.x, editor.glyph_bounds(0, column)),
-                    other => panic!("{other:?} at {column} of {line:?}"),
-                }
+                let caret = editor.caret();
+                let caret = caret.unwrap_or_else(|| panic!("no caret at {column} of {line:?}"));
+                (caret.x, editor.glyph_bounds(0, column))
             };
             for (column, c) in line.char_indices().skip(1) {
                 if !c.is_alphanumeric() {
@@ -5709,15 +5803,20 @@ mod tests {
     /// A text, laid out in a window `width` wide and high enough for all of it.
     fn lay_out_at(width: f32, wrapping: Wrapping, text: &str) -> Content<iced::Renderer> {
         let mut content = content_of(text);
+        lay_out_in(&mut content, Size::new(width, 1_000.0), wrapping);
+        content
+    }
+
+    /// Lays out the text for a view of this size.
+    fn lay_out_in(content: &mut Content<iced::Renderer>, view: Size, wrapping: Wrapping) {
         content.0.get_mut().editor.update(
-            Size::new(width, 1_000.0),
+            view,
             iced::Font::DEFAULT,
             Pixels(16.0),
             LineHeight::default(),
             wrapping,
             &mut highlighter::PlainText,
         );
-        content
     }
 
     /// Whatever a text is made of and wherever it wraps, the caret is in the row of the
@@ -5757,8 +5856,8 @@ mod tests {
                             position: Position { line, column },
                             selection: Some(Position { line: 0, column: 0 }),
                         });
-                        let selection = content.0.borrow().editor.caret_or_selection();
-                        assert!(matches!(selection, Some(Selection::Range(_))), "{at}");
+                        // While something is selected, there is no caret.
+                        assert_eq!(content.0.borrow().editor.caret(), None, "{at}");
                     }
                 }
             }
@@ -5770,9 +5869,8 @@ mod tests {
     fn check_the_row_of_the_caret(content: &Content<iced::Renderer>, at: &str) {
         use iced_graphics::text::cosmic_text::LayoutRun;
         let editor = &content.0.borrow().editor;
-        let Some(Selection::Caret(caret)) = editor.caret_or_selection() else {
-            panic!("no caret at {at}");
-        };
+        let caret = editor.caret();
+        let caret = caret.unwrap_or_else(|| panic!("no caret at {at}"));
         let Position { line, column } = editor.cursor().position;
         let mut rows = editor.buffer().layout_runs();
         let row = rows
@@ -5869,10 +5967,10 @@ mod tests {
                 let xs = [right - 1.0, left + 1.0];
                 for x in xs.into_iter().take(if both_ends { 2 } else { 1 }) {
                     content.perform(Action::Click(Point::new(x, top + 5.0)));
-                    let caret = content.0.borrow().editor.caret_or_selection();
-                    let Some(Selection::Caret(caret)) = caret else {
-                        panic!("{caret:?} after a click at {x}, {top} in {text:?}");
-                    };
+                    let caret = content.0.borrow().editor.caret();
+                    let caret = caret.unwrap_or_else(|| {
+                        panic!("no caret after a click at {x}, {top} in {text:?}")
+                    });
                     assert!(
                         // Left of the row, it would be outside the text area.
                         caret.x > left - 0.1
@@ -5896,10 +5994,9 @@ mod tests {
             let mut content = lay_out_at(400.0, Wrapping::None, &text);
             let xs = columns.map(|column| {
                 put_caret(&mut content, 0, column);
-                match content.0.borrow().editor.caret_or_selection() {
-                    Some(Selection::Caret(caret)) => caret.x,
-                    other => panic!("{other:?} at {column} of {text:?}"),
-                }
+                let caret = content.0.borrow().editor.caret();
+                let caret = caret.unwrap_or_else(|| panic!("no caret at {column} of {text:?}"));
+                caret.x
             });
             assert!(
                 xs.windows(2).all(|x| x[0] > x[1] + 1.0),
@@ -5917,9 +6014,9 @@ mod tests {
         put_caret(&mut content, 0, 7);
         let editor = &content.0.borrow().editor;
         let (left, ..) = editor.glyph_bounds(0, 7).expect("the line is on screen");
-        let caret = editor.caret_or_selection();
+        let caret = editor.caret();
         assert!(
-            matches!(caret, Some(Selection::Caret(caret)) if (caret.x - left).abs() < 0.1),
+            caret.is_some_and(|caret| (caret.x - left).abs() < 0.1),
             "{caret:?}, and the letter begins at {left}"
         );
     }
@@ -5948,9 +6045,9 @@ mod tests {
                     } else {
                         last.x + last.w
                     };
-                    let caret = editor.caret_or_selection();
+                    let caret = editor.caret();
                     assert!(
-                        matches!(caret, Some(Selection::Caret(caret)) if (caret.x - behind).abs() < 0.1),
+                        caret.is_some_and(|caret| (caret.x - behind).abs() < 0.1),
                         "{column} of {text:?} at {width} px: {caret:?}, not {behind}"
                     );
                 }
@@ -5994,7 +6091,7 @@ mod tests {
         let (_, text) = window.caret_and_text();
         let caret_in_view = |window: &Window| {
             let editor = &window.content.0.borrow().editor;
-            editor.caret_or_selection().is_some()
+            editor.caret().is_some()
         };
         window.wheel(15.0);
         window.next_frame(false);
@@ -6335,6 +6432,246 @@ mod tests {
         });
         assert_eq!(caret(&content), (at(0, 3), Some(at(0, 1))));
         assert_eq!(content.selection().as_deref(), Some("bc"));
+    }
+
+    /// Checks the selected rows on screen against the list that iced makes of all of them, and
+    /// that each is where its letters are drawn. `at` is for the message.
+    fn check_the_selected_rows(content: &Content<iced::Renderer>, at: &str) {
+        let internal = content.0.borrow();
+        let editor = &internal.editor;
+        let view = editor.bounds().height;
+        let ends = internal.selection_bounds();
+        let ours = ends.map(|ends| editor.selected_rows(ends).collect());
+        let ours: Vec<Rectangle> = ours.unwrap_or_default();
+        // Without a selection, iced looks for the caret, and panics if that is out of view.
+        let mut iced = Vec::new();
+        if editor.cursor().selection.is_some()
+            && let Selection::Range(rows) = editor.selection()
+        {
+            iced = rows;
+        }
+        iced.retain(|row| row.y + row.height > 0.01 && row.y < view - 0.01);
+        let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+        let is_same = |(a, b): (&Rectangle, &Rectangle)| {
+            near(a.x, b.x) && near(a.y, b.y) && near(a.width, b.width) && near(a.height, b.height)
+        };
+        assert!(
+            ours.len() == iced.len() && ours.iter().zip(&iced).all(is_same),
+            "{at}, {ends:?}: {ours:?} and not {iced:?}"
+        );
+        // cosmic-text draws no row of which only a hair is on screen.
+        let is_drawn = |row: &&Rectangle| row.y + row.height > 4.0 && row.y < view - 4.0;
+        for row in ours.iter().filter(is_drawn) {
+            let mut runs = editor.buffer().layout_runs();
+            assert!(
+                runs.any(|run| near(run.line_top, row.y)),
+                "{at}, {ends:?}: no letters are drawn at {row:?}"
+            );
+        }
+    }
+
+    /// The selected rows on screen are the ones that iced would draw, and only they are looked
+    /// at (#325). In a row that is selected as a whole and has text of both directions, adding up
+    /// the letters would stop too early.
+    #[test]
+    fn the_selected_rows_are_those_iced_would_draw() {
+        let text = format!(
+            "{}\n\n{HEB} abc {HEB} 12\nabc {HEB} def\nlast line",
+            ["word"; 30].join(" ")
+        );
+        let lines: Vec<&str> = text.split('\n').collect();
+        for wrapping in [Wrapping::None, Wrapping::Word, Wrapping::WordOrGlyph] {
+            let mut content = content_of(&text);
+            // Three rows and a bit.
+            let view = Size::new(120.0, 70.0);
+            let ends: Vec<Position> = lines
+                .iter()
+                .enumerate()
+                .flat_map(|(line, text)| {
+                    let middle = text.char_indices().map(|(column, _)| column);
+                    let middle = middle.filter(|column| *column % 10 == 0);
+                    middle
+                        .chain([text.len()])
+                        .map(move |column| Position { line, column })
+                })
+                .collect();
+            for &position in &ends {
+                for &other in &ends {
+                    content.move_to(Cursor {
+                        position,
+                        selection: Some(other),
+                    });
+                    lay_out_in(&mut content, view, wrapping);
+                    check_the_selected_rows(&content, &format!("{wrapping:?}"));
+                    content.perform(Action::Scroll { lines: -2 });
+                    lay_out_in(&mut content, view, wrapping);
+                    check_the_selected_rows(&content, &format!("{wrapping:?}, two rows up"));
+                }
+            }
+        }
+    }
+
+    mod selected_rows {
+        //! The same for random texts, selections and places of the view (#325).
+        use super::*;
+        use proptest::prelude::*;
+        use proptest::sample::Index;
+
+        const PARTS: [&str; 10] = [
+            "word",
+            " ",
+            "\t",
+            "12",
+            "a-b-c-d-e",
+            HEB,
+            // Arabic lam and alef, which are drawn as one.
+            "\u{644}\u{627}",
+            // An emoji of three characters.
+            "\u{1f468}\u{200d}\u{1f469}",
+            "\n",
+            "\n",
+        ];
+
+        #[derive(Debug, Clone)]
+        enum Selected {
+            /// From one place to another, in either direction.
+            Characters([Index; 4]),
+            /// Whole lines, as after a triple-click, and then so many more with Shift and Down.
+            Lines(Index, usize),
+        }
+
+        fn selected() -> impl Strategy<Value = Selected> {
+            prop_oneof![
+                3 => any::<[Index; 4]>().prop_map(Selected::Characters),
+                1 => (any::<Index>(), 0..3_usize)
+                    .prop_map(|(line, more)| Selected::Lines(line, more)),
+            ]
+        }
+
+        /// A place between two characters.
+        fn place(content: &Content<iced::Renderer>, line: Index, column: Index) -> Position {
+            let line = line.index(content.line_count());
+            let text = content.line(line).expect("a line").text.into_owned();
+            let columns = text.char_indices().map(|(column, _)| column);
+            let columns: Vec<usize> = columns.chain([text.len()]).collect();
+            Position {
+                line,
+                column: *column.get(&columns),
+            }
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(256))]
+            #[test]
+            fn in_a_random_text(
+                parts in prop::collection::vec(prop::sample::select(PARTS.to_vec()), 0..200),
+                wrapping in prop::sample::select(
+                    vec![Wrapping::None, Wrapping::Word, Wrapping::WordOrGlyph],
+                ),
+                width in 60.0..260.0_f32,
+                height in 1.0..150.0_f32,
+                steps in prop::collection::vec((selected(), -40..40_i32), 1..6),
+            ) {
+                let view = Size::new(width, height);
+                let mut content = content_of(&parts.concat());
+                lay_out_in(&mut content, view, wrapping);
+                for (selected, scroll) in steps {
+                    match selected {
+                        Selected::Characters([line, column, other_line, other_column]) => {
+                            let cursor = Cursor {
+                                position: place(&content, line, column),
+                                selection: Some(place(&content, other_line, other_column)),
+                            };
+                            content.move_to(cursor);
+                        }
+                        Selected::Lines(line, more) => {
+                            let position = place(&content, line, line);
+                            content.move_to(Cursor { position, selection: None });
+                            content.perform(Action::SelectLine);
+                            for _ in 0..more {
+                                content.perform(Action::Select(Motion::Down));
+                            }
+                        }
+                    }
+                    lay_out_in(&mut content, view, wrapping);
+                    check_the_selected_rows(&content, "before the scroll");
+                    content.perform(Action::Scroll { lines: scroll });
+                    lay_out_in(&mut content, view, wrapping);
+                    check_the_selected_rows(&content, "after the scroll");
+                }
+            }
+        }
+    }
+
+    /// While everything is selected, only the rows on screen are looked at (#325). A scroll by
+    /// no row makes iced forget its list, as each message does.
+    #[test]
+    fn the_selected_rows_cost_nothing_with_everything_selected() {
+        let mut content = content_of(&"some words\n".repeat(20_000));
+        content.perform(Action::SelectAll);
+        lay_out_in(&mut content, Size::new(400.0, 200.0), Wrapping::None);
+        let started = Instant::now();
+        for _ in 0..5_000 {
+            content.perform(Action::Scroll { lines: 0 });
+            let internal = content.0.borrow();
+            let ends = internal.selection_bounds().expect("everything is selected");
+            let rows = internal.editor.selected_rows(ends).count();
+            assert!((1..20).contains(&rows), "{rows} rows on screen");
+        }
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "5,000 messages took {elapsed:?}: the selected rows are looked for in the whole text"
+        );
+    }
+
+    /// Where the selection starts and ends in a long line that is not wrapped is looked up, and
+    /// not searched for from its start in every frame (#325).
+    #[test]
+    fn the_ends_of_a_selection_in_a_long_line_are_looked_up() {
+        let mut content = content_of(&"some words and ".repeat(7_000));
+        content.move_to(Cursor {
+            position: Position {
+                line: 0,
+                column: 100_000,
+            },
+            selection: Some(Position {
+                line: 0,
+                column: 50_000,
+            }),
+        });
+        lay_out_in(&mut content, Size::new(400.0, 200.0), Wrapping::None);
+        let internal = content.0.borrow();
+        let ends = internal.selection_bounds().expect("half of it is selected");
+        let started = Instant::now();
+        for _ in 0..10_000 {
+            assert_eq!(internal.editor.selected_rows(ends).count(), 1);
+        }
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "10,000 frames took {elapsed:?}: the whole line is searched for each"
+        );
+    }
+
+    /// If the selection starts above the view, the popup of an input method opens at the first
+    /// selected row on screen, and not at a place outside the text (#325).
+    #[test]
+    fn the_input_method_opens_at_the_first_selected_row_on_screen() {
+        let mut window = Window::new(&"word\n".repeat(100));
+        let click = Point::new(200.0, 15.0);
+        window.drag(click, click);
+        window.content.perform(Action::SelectAll);
+        window.next_frame(false);
+        window.wheel(5.0);
+        let popup = window.next_frame(false).expect("the editor has the focus");
+        let editor = &window.content.0.borrow().editor;
+        assert!(editor.scroll_top() > 0.0, "nothing is above the view");
+        // The text area begins 5 px below the edge of the widget.
+        assert!(
+            popup.y <= 5.0 && popup.y > 5.0 - editor.line_height(),
+            "the popup opens at {popup:?}"
+        );
     }
 
     /// `selection_bounds()` covers what the editor copies, for each kind of selection and

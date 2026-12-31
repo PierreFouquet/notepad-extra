@@ -1156,6 +1156,7 @@ where
             let first = internal.editor.selected_rows(ends).next()?;
             Some(first.position())
         };
+        // NOTEPAD-EXTRA(#325)
         let cursor = internal.editor.caret().or_else(selected);
         let cursor = cursor.unwrap_or(Point::ORIGIN);
 

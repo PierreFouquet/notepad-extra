@@ -494,11 +494,13 @@ fn a_file_path_has_a_colour_in_both_themes() {
 /// long line then takes at least four times as long as the same text in 16 lines.
 #[test]
 fn a_very_long_line_of_jump_hosts_is_quick() {
+    // The shortest of several runs, so that a pause of the machine in one of them does not count.
     let time = |lines: usize, hosts: usize| {
         let line = format!("ProxyJump {}", "a:".repeat(hosts));
-        time_to_parse("SSH Config", &vec![line.as_str(); lines])
+        let lines = vec![line.as_str(); lines];
+        let run = |_| time_to_parse("SSH Config", &lines);
+        (0..5).map(run).min().unwrap()
     };
-    time(1, 10);
     // The same amount of text, so that other programs slow both down alike.
     let (short, long) = (time(16, 1_000), time(1, 16_000));
     assert!(

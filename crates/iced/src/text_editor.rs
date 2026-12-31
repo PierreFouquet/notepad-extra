@@ -5961,6 +5961,100 @@ mod tests {
         assert!(drawn(&mut window, 5..30), "no text");
     }
 
+    // --- Painting a part of the window (#708) ---
+
+    /// Paints these parts of the last frame into `picture`, as iced does when only they have
+    /// changed.
+    fn paint(
+        renderer: &mut iced::Renderer,
+        picture: &mut tiny_skia::Pixmap,
+        scale: f32,
+        parts: &[Rectangle],
+    ) {
+        let size = Size::new(picture.width(), picture.height());
+        let viewport = iced_graphics::Viewport::with_physical_size(size, scale);
+        let mut mask = tiny_skia::Mask::new(size.width, size.height).expect("a mask");
+        let pixels = &mut picture.as_mut();
+        renderer.draw(pixels, &mut mask, &viewport, parts, Color::WHITE);
+    }
+
+    /// iced's painter leaves out the letters that are not near the part it paints. But a letter
+    /// can reach past its place, and then a piece of it belongs into the part next to it. Here
+    /// each part is smaller than a letter, so if the painter left out too much, pieces would be
+    /// missing everywhere.
+    #[test]
+    fn a_window_painted_in_small_parts_looks_the_same() {
+        let rows = [
+            // Several accents on one letter.
+            "e\u{301}A\u{30a}\u{301} Z\u{300}\u{301}\u{302}\u{303}\u{316}\u{317} j\u{308}fW",
+            // The second emoji is one of three characters.
+            "\u{1f600}x\u{1f468}\u{200d}\u{1f469}x\u{2764}\u{fe0f}",
+            // Arabic lam and alef, which are drawn as one, and a letter that is a whole sentence.
+            "\u{633}\u{644}\u{627}\u{645} \u{fdfd}",
+            // Hebrew, Thai, and Hindi, with marks above and below.
+            "\u{5e9}\u{5c1}\u{5b8}\u{5dc} \u{e17}\u{e35}\u{e48} \u{915}\u{94d}\u{937}\u{93f}",
+            "a line that goes on behind the right edge of the window",
+        ];
+        crate::fonts::load_bundled();
+        let font = iced::Font::with_name(crate::fonts::BUNDLED_FAMILY);
+        let mut window = Window::new(&rows.join("\n"));
+        window.renderer = iced::Renderer::new(font, Pixels(16.0));
+        (window.width, window.height) = (200.0, 120.0);
+        window.next_frame(true);
+
+        let whole = [Rectangle::with_size(Size::new(200.0, 120.0))];
+        let corners = (0..12).flat_map(|row| (0..20).map(move |column| (column, row)));
+        let parts = corners.map(|(column, row)| {
+            let corner = Point::new(column as f32 * 10.0, row as f32 * 10.0);
+            Rectangle::new(corner, Size::new(10.0, 10.0))
+        });
+        let parts: Vec<_> = parts.collect();
+        for scale in [1.0, 1.5, 2.0] {
+            let [whole, in_parts] = [&whole[..], &parts[..]].map(|parts| {
+                let [width, height] = [200.0, 120.0].map(|side| (side * scale) as u32);
+                let mut picture = tiny_skia::Pixmap::new(width, height).expect("a picture");
+                paint(&mut window.renderer, &mut picture, scale, parts);
+                picture.take()
+            });
+            let ink = whole.iter().filter(|value| **value < 128).count();
+            assert!(ink > 1_000, "there is hardly any text: {ink}");
+            // Two of 255 are nothing but rounding.
+            let differs = |(a, b): &(&u8, &u8)| a.abs_diff(**b) > 2;
+            let different = whole.iter().zip(&in_parts).filter(differs).count();
+            assert_eq!(different, 0, "values of the picture, scaled by {scale}");
+        }
+    }
+
+    /// The painter has to go through all letters of the line, because those of a line in both
+    /// directions are not in order. But only the ones near the part that it paints cost more
+    /// than that. If it paints all of them, it takes far longer than this allows.
+    #[test]
+    fn letters_far_from_the_painted_part_cost_next_to_nothing() {
+        let mut window = Window::new(&"x".repeat(50_000));
+        (window.width, window.height) = (200.0, 60.0);
+        window.next_frame(true);
+        let mut picture = tiny_skia::Pixmap::new(200, 60).expect("a picture");
+        let caret = Rectangle::new(Point::new(100.0, 5.0), Size::new(3.0, 20.0));
+
+        let (mut painting, mut walking) = (Duration::MAX, Duration::MAX);
+        for _ in 0..5 {
+            let started = Instant::now();
+            paint(&mut window.renderer, &mut picture, 1.0, &[caret]);
+            painting = painting.min(started.elapsed());
+
+            let editor = &window.content.0.borrow().editor;
+            let started = Instant::now();
+            for letter in editor.buffer().layout_runs().flat_map(|row| row.glyphs) {
+                std::hint::black_box(letter.physical((0.0, 0.0), 1.0));
+            }
+            walking = walking.min(started.elapsed());
+        }
+        assert!(
+            painting < walking * 8,
+            "{painting:?}, and going through the letters {walking:?}"
+        );
+    }
+
     // --- Where the caret is (#381) ---
 
     /// Puts the caret at `column` of `line`, with nothing selected.

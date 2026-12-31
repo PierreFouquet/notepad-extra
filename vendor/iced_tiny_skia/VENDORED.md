@@ -7,8 +7,18 @@ we have a copy: ADR-0309.
 
 ## What differs from the release
 
-Nothing yet. [`notepad-extra.patch`](notepad-extra.patch) will have the exact difference.
+The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). Each change is marked
+`// NOTEPAD-EXTRA(#NN)`.
 
+- **Letters outside the painted part (#708).** `draw` in `src/text.rs` handed every letter of the rows on
+  screen to the drawing library, wherever it was. Now it gets the rectangle to be painted (`clip_bounds`) and
+  leaves out each letter whose place is further away from it than its own width and twice the size of the text.
+  Without that margin, pieces would be missing of letters that reach past their place, such as accents, emoji,
+  and tall scripts. Each letter is looked at by itself, because those of a line in both directions are not in
+  order. Whole rows are not left out, because accents on top of each other can reach into the row above.
+  `trim` forgets a letter that was not painted for 300 frames. It runs once for each frame, after all parts
+  are painted, so a frame never loses a letter that it still needs.
+  The other changes, in `src/engine.rs` too, only pass the rectangle on.
 - **Not copied** are `Cargo.lock`, `Cargo.toml.orig` and `.cargo_vcs_info.json` from the package. Nothing
   that builds the app reads them.
 - **Ours** are this file, `notepad-extra.patch` and `upstream.toml`, which holds the name, version and
@@ -64,3 +74,8 @@ details. A distribution that builds with its own packages of the crates, such as
 iced has replaced this painter on its main branch by a new one, `vello_cpu` (seen on 2026-12-31). So the copy
 goes when we take an iced release without `iced_tiny_skia`. Delete the folder and its line under
 `[patch.crates-io]`, regenerate `Cargo.lock`, and run `scripts/packaging-deps.sh`.
+
+The new painter may need the same fixes:
+
+- #708: it still paints all letters of the rows on screen. The tests are in `crates/iced/src/text_editor.rs`,
+  under "Painting a part of the window".

@@ -43,6 +43,8 @@ impl Pipeline {
         color: Color,
         pixels: &mut tiny_skia::PixmapMut<'_>,
         clip_mask: Option<&tiny_skia::Mask>,
+        // NOTEPAD-EXTRA(#708)
+        clip_bounds: Rectangle,
         transformation: Transformation,
     ) {
         let Some(paragraph) = paragraph.upgrade() else {
@@ -59,6 +61,8 @@ impl Pipeline {
             color,
             pixels,
             clip_mask,
+            // NOTEPAD-EXTRA(#708)
+            clip_bounds,
             transformation,
         );
     }
@@ -70,6 +74,8 @@ impl Pipeline {
         color: Color,
         pixels: &mut tiny_skia::PixmapMut<'_>,
         clip_mask: Option<&tiny_skia::Mask>,
+        // NOTEPAD-EXTRA(#708)
+        clip_bounds: Rectangle,
         transformation: Transformation,
     ) {
         let Some(editor) = editor.upgrade() else {
@@ -86,6 +92,8 @@ impl Pipeline {
             color,
             pixels,
             clip_mask,
+            // NOTEPAD-EXTRA(#708)
+            clip_bounds,
             transformation,
         );
     }
@@ -103,6 +111,8 @@ impl Pipeline {
         shaping: Shaping,
         pixels: &mut tiny_skia::PixmapMut<'_>,
         clip_mask: Option<&tiny_skia::Mask>,
+        // NOTEPAD-EXTRA(#708)
+        clip_bounds: Rectangle,
         transformation: Transformation,
     ) {
         let line_height = f32::from(line_height);
@@ -147,6 +157,8 @@ impl Pipeline {
             color,
             pixels,
             clip_mask,
+            // NOTEPAD-EXTRA(#708)
+            clip_bounds,
             transformation,
         );
     }
@@ -158,6 +170,8 @@ impl Pipeline {
         color: Color,
         pixels: &mut tiny_skia::PixmapMut<'_>,
         clip_mask: Option<&tiny_skia::Mask>,
+        // NOTEPAD-EXTRA(#708)
+        clip_bounds: Rectangle,
         transformation: Transformation,
     ) {
         let mut font_system = font_system().write().expect("Write font system");
@@ -170,6 +184,8 @@ impl Pipeline {
             color,
             pixels,
             clip_mask,
+            // NOTEPAD-EXTRA(#708)
+            clip_bounds,
             transformation,
         );
     }
@@ -188,6 +204,8 @@ fn draw(
     color: Color,
     pixels: &mut tiny_skia::PixmapMut<'_>,
     clip_mask: Option<&tiny_skia::Mask>,
+    // NOTEPAD-EXTRA(#708)
+    clip_bounds: Rectangle,
     transformation: Transformation,
 ) {
     let position = position * transformation;
@@ -200,6 +218,20 @@ fn draw(
                 (position.x, position.y),
                 transformation.scale_factor(),
             );
+
+            // NOTEPAD-EXTRA(#708)
+            // A letter can reach past its place, as accents and emoji do.
+            let reach = (glyph.w + 2.0 * glyph.font_size)
+                * transformation.scale_factor();
+            let place = Point::new(
+                physical_glyph.x as f32,
+                physical_glyph.y as f32
+                    + run.line_y * transformation.scale_factor(),
+            );
+
+            if !clip_bounds.expand(reach).contains(place) {
+                continue;
+            }
 
             if let Some((buffer, placement)) = glyph_cache.allocate(
                 physical_glyph.cache_key,

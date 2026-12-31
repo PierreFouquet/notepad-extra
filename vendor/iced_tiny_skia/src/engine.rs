@@ -362,6 +362,8 @@ impl Engine {
                     *color,
                     pixels,
                     clip_mask,
+                    // NOTEPAD-EXTRA(#708)
+                    clip_bounds,
                     transformation,
                 );
             }
@@ -400,6 +402,8 @@ impl Engine {
                     *color,
                     pixels,
                     clip_mask,
+                    // NOTEPAD-EXTRA(#708)
+                    clip_bounds,
                     transformation,
                 );
             }
@@ -441,6 +445,8 @@ impl Engine {
                     *shaping,
                     pixels,
                     clip_mask,
+                    // NOTEPAD-EXTRA(#708)
+                    clip_bounds,
                     transformation,
                 );
             }
@@ -476,6 +482,8 @@ impl Engine {
                     raw.color,
                     pixels,
                     clip_mask,
+                    // NOTEPAD-EXTRA(#708)
+                    clip_bounds,
                     transformation,
                 );
             }

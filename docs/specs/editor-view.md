@@ -332,6 +332,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::moving_the_pointer_walks_no_lines`.
 - The blinking of the caret: `text_editor::tests::a_blink_of_the_caret_paints_only_the_caret`,
   `tests::a_blink_in_a_field_of_the_find_bar_paints_only_the_caret`.
+- Letters outside the painted part: `text_editor::tests::a_window_painted_in_small_parts_looks_the_same`,
+  `text_editor::tests::letters_far_from_the_painted_part_cost_next_to_nothing`.
 - First contact: `evals/editor-view.md`.
 
 ## Changes

@@ -89,6 +89,10 @@ tempfile = "3.6"
 # which the test passes on to `Shell::update` (ADR-0108).
 iced_test = "=0.14.0"
 
+# For tests that let iced's painter paint only a part of the window (#708). It must be the
+# version that our copy of the painter uses, or the types would not match.
+tiny-skia = { version = "0.11", default-features = false, features = ["std"] }
+
 # Tests with random input (#137): after any series of edits, undos, replacements and text
 # operations, the editor of every tab must hold the same text as its document.
 proptest = "1"

@@ -240,6 +240,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `brackets::tests::a_closing_bracket_takes_the_nearest_open_one_of_its_kind`,
   `brackets::tests::random_brackets_match_the_reference`,
   `tests::active_bracket_highlights_the_pair_next_to_the_caret`,
+  `document::tests::the_pair_beside_the_caret_follows_loads_edits_and_undo`,
+  `a_far_partner_is_looked_for_once`,
   `tests::active_bracket_is_none_beside_a_bracket_without_a_partner`,
   `tests::active_bracket_is_none_when_the_caret_touches_no_bracket`,
   `tests::active_bracket_is_none_while_something_is_selected`,
@@ -248,6 +250,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `tests::each_tab_shows_the_brackets_of_its_file_that_have_no_partner`,
   `tests::the_mark_of_a_bracket_in_text_with_a_cr_is_on_the_editors_line`,
   `document::tests::the_brackets_without_a_partner_follow_loads_edits_undo_and_redo`,
+  `an_edit_with_no_bracket_or_whole_pairs_does_not_search_for_brackets`,
   `text_editor::tests::each_bracket_on_the_list_that_is_on_screen_is_marked`,
   `text_editor::tests::the_line_under_a_bracket_can_be_seen_on_a_selection_and_after_scrolling_sideways`.
   The contrast of the line and of the boxes: `theme::tests::the_box_and_the_line_of_a_bracket_can_be_seen`.
@@ -380,3 +383,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #707 | On a Mac, a blink of the caret paints only the caret again, as on the other systems. After a key or any other message the whole window is still painted, on every system (ADR-0309) | accepted |
 | #708 | Letters far outside the part of the window that is painted are left out. So with a very long line and no wrapping, a blink of the caret, a key, or a step of scrolling no longer waits until all letters of the line are painted. The picture stays the same (ADR-0309) | accepted |
 | #290 | Without wrapping, each tab keeps its own sideways position. Scrolling one tab sideways no longer scrolls the others (ADR-0301) | accepted |
+| #702 | Pasting, cutting, or undoing text whose brackets all have their partner in it no longer searches the whole text for brackets without one. The partner of the bracket beside the caret is looked for only when the caret or the text has changed. The marks are the same (ADR-0289) | accepted |

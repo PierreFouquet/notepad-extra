@@ -977,26 +977,49 @@ fn the_brackets_without_a_partner_cost_nothing_per_message() {
 }
 
 #[test]
-fn an_edit_without_a_bracket_does_not_search_for_brackets() {
-    // Only an edit with a bracket in it makes the list of those without a partner again
-    // (ADR-0289). Undo and redo of a line break at the very end take a few microseconds,
-    // because nothing behind it has to move. Searching the text each time would take over
-    // two minutes for all of them in a debug build.
+fn an_edit_with_no_bracket_or_whole_pairs_does_not_search_for_brackets() {
+    // The list of brackets without a partner is made again only after an edit with one bracket
+    // of a pair (#702, ADR-0289). Undo and redo at the very end take a few microseconds,
+    // because nothing behind the edit has to move. Searching the text each time would take
+    // over two minutes for all of them in a debug build. Each edit has a line break, so that it
+    // is a step of its own.
     let mut s = as_rust(two_hundred_thousand_lines());
     let text = format!("{}(", s.active_doc().content());
     let lone = [text.len() - 1];
-    update(&mut s, Message::Edited(text.clone()));
-    update(&mut s, Message::Edited(format!("{text}\n")));
+    for edit in ["\n", "f(a[0]) {}\n"] {
+        update(&mut s, Message::Edited(text.clone()));
+        update(&mut s, Message::Edited(format!("{text}{edit}")));
+        let started = Instant::now();
+        for step in 0..1_000 {
+            update(&mut s, Message::Undo);
+            update(&mut s, Message::Redo);
+            assert_eq!(s.active_doc().lone_brackets(), lone);
+            // Looked at after each step, because all of them could take many minutes.
+            let elapsed = started.elapsed();
+            assert!(
+                elapsed < Duration::from_secs(5),
+                "{step} steps with {edit:?} took {elapsed:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_far_partner_is_looked_for_once() {
+    // The shell asks after every message, also after one that changes neither the caret nor the
+    // text, such as a letter for the find bar. Each walk to the partner reads all 5.4 MB here,
+    // which takes some milliseconds in a release build. For all calls it would be minutes (#702).
+    let text = "lorem ipsum dolor sit amet\n".repeat(200_000);
+    let s = rust_tab(format!("({text})"));
+    let partner = text.len() + 1;
     let started = Instant::now();
-    for step in 0..1_000 {
-        update(&mut s, Message::Undo);
-        update(&mut s, Message::Redo);
-        assert_eq!(s.active_doc().lone_brackets(), lone);
-        // Looked at after each step, because all of them could take many minutes.
+    for call in 0..100_000 {
+        assert_eq!(pair(std::hint::black_box(&s), 1), Some((0, partner)));
+        // Looked at after each call, because all of them could take many minutes.
         let elapsed = started.elapsed();
         assert!(
             elapsed < Duration::from_secs(5),
-            "{step} steps took {elapsed:?}"
+            "{call} calls took {elapsed:?}"
         );
     }
 }

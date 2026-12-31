@@ -24,6 +24,7 @@ use crate::find;
 use crate::history::{Edit, History};
 use crate::text::{self, EndOfLine};
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -80,6 +81,9 @@ pub struct Document {
     /// The byte offsets of the brackets in `content` that have no partner, in order. It is
     /// right in every language, also in Plain Text, where nobody asks for it (ADR-0289).
     all_lone_brackets: Vec<usize>,
+    /// The caret that [`Document::bracket_pair`] was asked about last, and its answer, until
+    /// the text changes (#702).
+    last_pair: Cell<Option<(usize, Option<BracketMatch>)>>,
     /// The text as it was last loaded or saved, kept only while `content` differs
     /// from it, and its encoding. This decides whether the tab shows the "•".
     saved: Baseline,
@@ -156,6 +160,7 @@ impl Document {
             totals: Totals::default(),
             line_starts: vec![0],
             all_lone_brackets: Vec::new(),
+            last_pair: Cell::new(None),
             saved: Baseline {
                 text: None,
                 encoding: FileEncoding::default(),
@@ -247,12 +252,20 @@ impl Document {
     /// The bracket beside byte `caret` and its partner, to mark them as a pair (#41). `None`
     /// if there is no bracket, or one without a partner, and in Plain Text. If there is one on
     /// each side, only the one before the caret counts (ADR-0128). Any `caret` is allowed.
-    /// O(distance between the two).
+    /// O(distance between the two), and O(1) if the last call was about the same `caret` and
+    /// the text has not changed since.
     pub fn bracket_pair(&self, caret: usize) -> Option<BracketMatch> {
         if !self.marks_brackets() {
             return None;
         }
-        brackets::match_at(&self.content, &self.all_lone_brackets, caret)
+        if let Some((asked, pair)) = self.last_pair.get()
+            && asked == caret
+        {
+            return pair;
+        }
+        let pair = brackets::match_at(&self.content, &self.all_lone_brackets, caret);
+        self.last_pair.set(Some((caret, pair)));
+        pair
     }
 
     /// The byte offset of a 0-based `line` and byte `column`, as the editor's
@@ -442,6 +455,7 @@ impl Document {
         self.totals = Totals::of(&text);
         self.line_starts = line_starts(&text);
         self.all_lone_brackets = brackets::without_partner(&text);
+        self.last_pair.set(None);
         self.saved = Baseline {
             text: None, // the same as the content (#140)
             encoding,
@@ -534,8 +548,9 @@ impl Document {
     /// * characters and `\r`: add those in the new text, take off those in the old;
     /// * line starts: those in the removed text go, those in the new text come in,
     ///   and all later ones move by the difference in length;
-    /// * brackets without a partner: the later ones move too. Only if there is a bracket
-    ///   in the removed or the new text, the whole text is searched again (ADR-0289);
+    /// * brackets without a partner: the later ones move too. Only if the removed or the
+    ///   new text has a bracket whose partner is not in it, the whole text is searched again
+    ///   (ADR-0289);
     /// * words: those between the nearest two signs that end every word are counted before
     ///   and after ([`ends_a_word`], ADR-0306);
     /// * unsaved or not: worked out again, see [`Document::refresh_dirty`].
@@ -543,8 +558,8 @@ impl Document {
     /// The cost depends on the edit, the words around it, and the number of lines and of
     /// brackets without a partner after it, not on the length of the text, with three
     /// exceptions: an undo or redo that leaves the saved text copies the text once, an edit
-    /// that makes the text as long as the saved one compares the two, and an edit with a
-    /// bracket in it searches the text for those without a partner.
+    /// that makes the text as long as the saved one compares the two, and an edit with only
+    /// one bracket of a pair searches the text for those without a partner.
     fn splice(&mut self, edit: &Edit, rewrite: Rewrite) {
         let at = edit.at;
         let removed_end = at + edit.removed.len();
@@ -591,14 +606,18 @@ impl Document {
             }
         };
         shift(&mut self.line_starts[shifted_from..]);
-        if brackets::any_in(&edit.removed) || brackets::any_in(&edit.inserted) {
-            self.all_lone_brackets = brackets::without_partner(&self.content);
-        } else {
+        // A closing bracket takes the nearest open one. So if all brackets of a piece have
+        // their partner in it, no other bracket gets or loses one.
+        let only_pairs = |piece: &str| brackets::without_partner(piece).is_empty();
+        if only_pairs(&edit.removed) && only_pairs(&edit.inserted) {
             let behind = self
                 .all_lone_brackets
                 .partition_point(|&bracket| bracket < at);
             shift(&mut self.all_lone_brackets[behind..]);
+        } else {
+            self.all_lone_brackets = brackets::without_partner(&self.content);
         }
+        self.last_pair.set(None);
         self.totals.chars = self.totals.chars - removed_chars + inserted_chars;
         self.totals.crs = self.totals.crs - removed_crs + inserted_crs;
         self.totals.words = self.totals.words - old_words + new_words;
@@ -641,6 +660,13 @@ impl Document {
             brackets::without_partner(&self.content),
             "the list of brackets without a partner is wrong"
         );
+        if let Some((caret, pair)) = self.last_pair.get() {
+            assert_eq!(
+                pair,
+                brackets::match_at(&self.content, &self.all_lone_brackets, caret),
+                "the kept pair is from another text"
+            );
+        }
         assert_ne!(
             self.saved.text.as_deref(),
             Some(self.content.as_str()),
@@ -840,12 +866,14 @@ mod tests {
         d.manual_lang = Some("Rust");
         assert_eq!(d.lone_brackets(), [1, 3]);
         // No bracket in the edit: before both, between them, right behind one, and over
-        // several characters. Those behind it move.
+        // several characters. Then one with whole pairs. Those behind it move.
         for (text, lone) in [
             ("é a) { b", [4, 6]),
             ("é a) xy { b", [4, 9]),
             ("é a)z xy { b", [4, 10]),
             ("é a)y { b", [4, 7]),
+            ("é a)y { b\n", [4, 7]),
+            ("é a){[]}()y { b\n", [4, 13]),
             ("é a)y { b\n", [4, 7]),
         ] {
             assert!(d.commit(text.into()));
@@ -871,6 +899,24 @@ mod tests {
         );
         assert_eq!(d.lone_brackets(), [0]);
         assert!(Document::blank(1).lone_brackets().is_empty());
+    }
+
+    /// The pair is kept until the text changes (#702), whatever changes it.
+    #[test]
+    fn the_pair_beside_the_caret_follows_loads_edits_and_undo() {
+        let mut d = doc("(a)");
+        d.manual_lang = Some("Rust");
+        let partner = |d: &Document, caret| d.bracket_pair(caret).map(|m| m.partner);
+        assert_eq!(partner(&d, 1), Some(2));
+        assert_eq!(partner(&d, 3), Some(0), "another caret");
+        assert_eq!(partner(&d, 1), Some(2));
+        assert!(d.commit("(ab)".into()));
+        assert_eq!(partner(&d, 1), Some(3));
+        assert!(d.undo().is_some());
+        assert_eq!(partner(&d, 1), Some(2));
+        let encoding = FileEncoding::default();
+        d.load("(abc)".into(), EndOfLine::Lf, encoding, false, None);
+        assert_eq!(partner(&d, 1), Some(4));
     }
 
     /// In Plain Text no bracket is marked, and in any other language all are, also if the
@@ -1290,17 +1336,25 @@ mod tests {
             }
         }
 
-        /// Random edits through `commit`, then undo and redo of all of them. After
-        /// each step the kept counts, line starts and brackets without a partner must
-        /// agree with those worked out from scratch. Whether the document is unsaved is compared with the loaded
-        /// text, which the test keeps itself, because a clean document has no copy
-        /// of it (#140).
+        /// Random edits through `commit`, some of them with whole pairs of brackets, then undo
+        /// and redo of all of them. After each step the kept counts, line starts, brackets
+        /// without a partner, and the pair beside the caret must agree with those worked out
+        /// from scratch. Whether the document is unsaved is compared with the loaded text,
+        /// which the test keeps itself, because a clean document has no copy of it (#140).
         #[test]
         fn incremental_splices_match_a_full_recount(
             base in seam_text(40),
-            edits in prop::collection::vec((0usize..60, 0usize..12, seam_text(10)), 0..12),
+            edits in prop::collection::vec(
+                (
+                    0usize..60,
+                    0usize..12,
+                    prop_oneof![4 => seam_text(10), 1 => Just("([]a){}".to_string())],
+                ),
+                0..12,
+            ),
         ) {
             let mut d = doc(&base);
+            d.manual_lang = Some("Rust");
             for (pos, len, insert) in edits {
                 let text = d.content();
                 let lo = find::floor_boundary(text, pos);
@@ -1312,9 +1366,11 @@ mod tests {
                 d.commit(next);
                 d.assert_derived_data_matches_recount();
                 prop_assert_eq!(d.dirty(), d.content() != base);
+                d.bracket_pair(pos);
             }
             while d.undo().is_some() {
                 d.assert_derived_data_matches_recount();
+                d.bracket_pair(1);
                 prop_assert_eq!(d.dirty(), d.content() != base);
             }
             prop_assert_eq!(d.content(), base.as_str());

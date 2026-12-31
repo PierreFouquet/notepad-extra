@@ -8164,6 +8164,20 @@ mod tests {
             );
         }
 
+        /// The sign behind each letter joins it with the next one, without an end (#719).
+        #[test]
+        fn an_endless_syllable_is_laid_out() {
+            // Without the table `GSUB`, the font is treated like one that is made for this script.
+            let mut font = crate::fonts::BUNDLED_FONT_FACES[0].to_vec();
+            let table = font.windows(4).position(|tag| tag == b"GSUB").unwrap();
+            font[table..table + 4].copy_from_slice(b"GSUA");
+            let mut fonts = fontdb::Database::new();
+            fonts.load_font_data(font);
+            let syllable = "\u{915}\u{94d}".repeat(300);
+            let shown = glyphs(&mut with_only(fonts), &syllable, &APP);
+            assert!(shown.len() >= 600, "{} glyphs", shown.len());
+        }
+
         /// What is remembered cannot grow for ever (ADR-0308). A word that has no room even alone
         /// does not push out the others.
         #[test]
@@ -8458,6 +8472,20 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// These signs open one part of the text inside the other. On the highest level, the letters run
+    /// from left to right, and no level is left that runs the other way (#720).
+    #[test]
+    fn a_row_on_the_highest_level_of_direction_is_laid_out() {
+        let signs = "\u{2067}\u{2066}".repeat(62) + "\u{2067}";
+        let text = signs.clone() + &"some words ".repeat(30);
+        let content = lay_out_at(300.0, Wrapping::Word, &text);
+        let internal = content.0.borrow();
+        let row = internal.editor.buffer().layout_runs().nth(3).unwrap();
+        let words: String = row.glyphs.iter().map(|g| &text[g.start..g.end]).collect();
+        assert!(words.len() > 20 && text.contains(&words), "{words:?}");
+        assert!(row.glyphs.is_sorted_by(|a, b| a.x < b.x));
     }
 
     #[test]

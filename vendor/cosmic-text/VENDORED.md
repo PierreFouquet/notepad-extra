@@ -1,6 +1,6 @@
 # Vendored crate: `vendor/cosmic-text`
 
-This is **cosmic-text 0.15.0** with four changes by its own authors that are not in 0.15, nine small ones of
+This is **cosmic-text 0.15.0** with five changes by its own authors that are not in 0.15, ten small ones of
 our own (ADR-0263, ADR-0296, ADR-0308, ADR-0314), an estimate for the scrollbar (ADR-0297), and tabs of four columns (ADR-0266).
 `[patch.crates-io]` in the root `Cargo.toml` makes the workspace use it instead of the release on
 crates.io. It is a dependency and not a member of the workspace (`exclude = ["vendor"]`), so our
@@ -52,6 +52,13 @@ The fourth one is about speed. Each layout went through all lines above the view
 0.2 ms at the end of 200,000 lines. Since
 [`5651c2d`](https://github.com/pop-os/cosmic-text/commit/5651c2d96727749f8b19df4fda332bd8a2e6d823)
 ("Optimize shape_until_scroll with large line count") it starts at the view (#162). It is in 0.19.0 too.
+
+The fifth one is a newer harfrust, the library that shapes the text (#719). harfrust 0.3 counts the parts of a syllable
+in one byte and panics if there are more than 256, which a made-up text in an Indic script can have. The cure is in
+0.4.1, but cosmic-text 0.15 asks for 0.3. Its authors changed that in
+[`eebdd01`](https://github.com/pop-os/cosmic-text/commit/eebdd01a8e0c4298d316c893e8ada683d396bec9) and
+[`7051682`](https://github.com/pop-os/cosmic-text/commit/7051682e70defcab6b683d6e9db07124a6de0df7), which are in 0.16.0.
+Only the numbers in `Cargo.toml` change. skrifa, which reads the fonts for both, goes from 0.37 to 0.39 with it.
 
 ### Our own fixes
 
@@ -148,9 +155,14 @@ The fourth one is about speed. Each layout went through all lines above the view
   How wide a tab is, the order of the letters in a Hebrew line, and where each letter starts are all worked out
   after the memory, on a copy.
 
-Its authors have solved only one of these nine by themselves: since their change #483, which is in 0.19.0, a new
+- **A row on the highest level of direction (#720).** Signs can open one part of a text inside another, up to a level of
+  126. To put the words of a wrapped row in order, `reorder` looks for the lowest level in it that runs from right to
+  left, and it panicked if there was none. If all of the row is on level 126, there is none, but then there is also
+  nothing to turn around.
+
+Its authors have solved only one of these ten by themselves: since their change #483, which is in 0.19.0, a new
 size lays out only the lines on screen (#139). iced 0.14 cannot use that, because the functions it calls have
-changed (ADR-0296). The other eight are neither in 0.19.0 nor on the main branch (`f9a7e68`, still the newest commit
+changed (ADR-0296). The other nine are neither in 0.19.0 nor on the main branch (`f9a7e68`, still the newest commit
 on 2026-12-31). Two of them are known there, and both were open on that day:
 
 - [#568](https://github.com/pop-os/cosmic-text/issues/568) reports the direction in the memory for words, the first of
@@ -192,8 +204,9 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). In word
   and `shape_run` puts the glyphs of the next font in all at once and sorts them.
 - **`src/shape.rs`**, **`src/font/system.rs`**, **`src/font/fallback/mod.rs`** and **`src/font/mod.rs`**: `shape_run`
   leaves out what is in `FontSystem::without_font` and adds to it (#486).
+- **`src/shape.rs`**: `reorder` returns the row as it is if there is no level from right to left (#720).
 - **`src/shape_run_cache.rs`**, **`src/shape.rs`** and **`src/font/system.rs`**: `ShapeRunKey` has the field `rtl`, and
-  `ShapeRunCache` has a limit and the function `clear` (#436).
+  `ShapeRunCache` has a limit, a table with a random seed, and the function `clear` (#436).
 - **`src/lib.rs`** has the type `HashSet`, from the commit `2b4c6be`.
 - **`src/edit/editor.rs`**: `delete_range` takes the lines out with one `drain`, and `insert_at` puts
   them in with one `splice` (#469). `Action::Scroll` skips whole lines on a long way (#284).
@@ -209,7 +222,7 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). In word
 - **`Cargo.toml`** is the published one without the sections `[[test]]`, `[[bench]]`,
   `[dev-dependencies.*]` and `[profile.test]`. They are only for building cosmic-text on its own, and
   name files that are not copied here. A `NOTEPAD-EXTRA(#149)` comment at the top says so. The feature
-  `shape-run-cache` is one of the default ones (#436).
+  `shape-run-cache` is one of the default ones (#436). It asks for harfrust 0.4.1 and skrifa 0.39 (#719).
 - **Not copied** are the tests, benches, examples, fonts, screenshots and helper scripts of the
   package (5.6 MB). The rest of `src/`, both licence files, `README.md` and `CHANGELOG.md` are
   unchanged.
@@ -254,10 +267,10 @@ The top-level `THIRD-PARTY.md` lists this copy, for people who check the licence
 ## When to drop it
 
 Delete `vendor/cosmic-text` and the `[patch.crates-io]` entry as soon as the iced we use depends on a
-cosmic-text release with `1e0074c`, `2b4c6be`, `83e8bd2`, `5651c2d`, and #483, and with fixes for #469, #321, #284,
-#499, #486, and #436, gives a text its size before it lays it out and forgets lines out of sight (#162), and lets the app choose how wide a tab
+cosmic-text release with `1e0074c`, `2b4c6be`, `83e8bd2`, `5651c2d`, `7051682`, and #483, and with fixes for #469, #321,
+#284, #499, #486, #436, and #720, gives a text its size before it lays it out and forgets lines out of sight (#162), and lets the app choose how wide a tab
 is. iced's main branch still lays out a new text without a size (2026-12-31). Something else then has to switch on
 `shape-run-cache`, for example a line for cosmic-text in `crates/iced/Cargo.toml`. The estimate of `rows_of` has to
 move into the app, and a long scroll has to count in the same way. Then regenerate `Cargo.lock` and run
-`scripts/packaging-deps.sh`. The tests for #149, #294, #469, #321, #284, #499, #486, #470, #162, #139, #461, and
-#436 in `crates/iced/src/text_editor.rs` must still pass.
+`scripts/packaging-deps.sh`. The tests for #149, #294, #469, #321, #284, #499, #486, #470, #162, #139, #461, #436,
+#719, and #720 in `crates/iced/src/text_editor.rs` must still pass.

@@ -3066,8 +3066,8 @@ the following restrictions:
 ================================================================================
 For:
   font-types 0.10.1: LICENSE-APACHE
-  read-fonts 0.35.0: LICENSE-APACHE
-  skrifa 0.37.0: LICENSE-APACHE
+  read-fonts 0.36.0: LICENSE-APACHE
+  skrifa 0.39.0: LICENSE-APACHE
 
 Apache License
 
@@ -3140,8 +3140,8 @@ limitations under the License.
 ================================================================================
 For:
   font-types 0.10.1: LICENSE-MIT
-  read-fonts 0.35.0: LICENSE-MIT
-  skrifa 0.37.0: LICENSE-MIT
+  read-fonts 0.36.0: LICENSE-MIT
+  skrifa 0.39.0: LICENSE-MIT
 
 Copyright (c) 2019 Colin Rothfels
 
@@ -4049,7 +4049,7 @@ limitations under the License.
 
 ================================================================================
 For:
-  harfrust 0.3.2: LICENSE
+  harfrust 0.4.1: LICENSE
 
 The MIT License (MIT)
 
@@ -4076,7 +4076,7 @@ SOFTWARE.
 
 ================================================================================
 For:
-  harfrust 0.3.2: scripts/ms-use/COPYING
+  harfrust 0.4.1: scripts/ms-use/COPYING
   windows-link 0.101.0: license-mit
   windows-link 0.2.1: license-mit
   windows-sys 0.101.0: license-mit

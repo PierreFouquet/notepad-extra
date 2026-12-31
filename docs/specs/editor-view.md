@@ -169,6 +169,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #531: while the app is busy, a turn of the mouse wheel right after a key or a click is lost.
 - #532: while the app is busy, the handle of the scrollbar runs ahead of the pointer until its next move.
 - #715: without wrapping, dragging the scrollbar to the bottom can leave the last row cut in half.
+- #722: without wrapping, the end of a Hebrew or Arabic line of some thousand letters can be out of view at the
+  left edge, and what is typed there too. It is in the file all the same.
+- #723: with wrapping on, in a line of 1 MB or more, the caret is drawn too far down, and a click goes to a
+  row further down than the one under the pointer: half a row at 1 MB, and almost three at 3 MB.
 
 ## Out of scope
 
@@ -217,6 +221,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - After the lines on screen were deleted:
   `text_editor::tests::scrolling_far_right_after_the_lines_on_screen_are_gone_shows_what_is_left`,
   `text_editor::tests::delete_in_a_window_without_room_for_text_shows_what_is_left_when_there_is_room`.
+- Texts that crashed the app: `text_editor::tests::without_a_font::an_endless_syllable_is_laid_out`,
+  `text_editor::tests::a_row_on_the_highest_level_of_direction_is_laid_out`,
+  `text_editor::tests::mixed_direction_paragraph_lines_open_lay_out_draw_and_round_trip`.
 - The view stays put: `text_editor::tests::rewrites_in_place_keep_the_scroll_position`,
   `tests::undo_then_redo_reveals_the_edit_site_not_the_top`.
 - Tab characters: `text_editor::tests::a_tab_is_drawn_as_wide_as_the_text_operations_count_it`.
@@ -388,3 +395,5 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #290 | Without wrapping, each tab keeps its own sideways position. Scrolling one tab sideways no longer scrolls the others (ADR-0301) | accepted |
 | #702 | Pasting, cutting, or undoing text whose brackets all have their partner in it no longer searches the whole text for brackets without one. The partner of the bracket beside the caret is looked for only when the caret or the text has changed. The marks are the same (ADR-0312) | accepted |
 | #704 | In text with single carriage returns, the editor remembers where its lines start until the next edit. So moving the caret there no longer goes through all lines. Every position stays the same (ADR-0027) | accepted |
+| #719 | A text with one endlessly long syllable of an Indic script no longer crashes the app | accepted |
+| #720 | With wrapping on, a text with 125 direction signs, one inside the other, no longer crashes the app | accepted |

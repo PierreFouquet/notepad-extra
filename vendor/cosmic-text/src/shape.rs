@@ -1174,7 +1174,11 @@ impl ShapeLine {
         // <http://www.unicode.org/reports/tr9/#L2>
 
         // Stop at the lowest *odd* level.
-        min_level = min_level.new_lowest_ge_rtl().expect("Level error");
+        // NOTEPAD-EXTRA(#720): there is none if all of the row is on the highest level that there is,
+        // and then there is nothing to turn around
+        let Ok(min_level) = min_level.new_lowest_ge_rtl() else {
+            return runs;
+        };
 
         while max_level >= min_level {
             // Look for the start of a sequence of consecutive runs of max_level or higher.

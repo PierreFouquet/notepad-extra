@@ -92,8 +92,9 @@ optional = true
 version = "0.23"
 default-features = false
 
+# NOTEPAD-EXTRA(#719): upstream eebdd01, 7051682
 [dependencies.harfrust]
-version = "0.3.1"
+version = "0.4.1"
 default-features = false
 
 [dependencies.hashbrown]
@@ -126,8 +127,9 @@ default-features = false
 [dependencies.self_cell]
 version = "1.0.1"
 
+# NOTEPAD-EXTRA(#719): upstream eebdd01
 [dependencies.skrifa]
-version = "0.37.0"
+version = "0.39.0"
 default-features = false
 
 [dependencies.smol_str]

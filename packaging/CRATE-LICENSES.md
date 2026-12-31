@@ -131,7 +131,7 @@ in `wayland-protocols-plasma` is LGPL-2.1-or-later only (ADR-0278).
 | getrandom | 0.4.4 | MIT OR Apache-2.0 |
 | glam | 0.25.0 | MIT OR Apache-2.0 |
 | half | 2.7.1 | MIT OR Apache-2.0 |
-| harfrust | 0.3.2 | MIT |
+| harfrust | 0.4.1 | MIT |
 | hashbrown | 0.17.2 | MIT OR Apache-2.0 |
 | iced | 0.14.0 | MIT |
 | iced_core | 0.14.0 | MIT |
@@ -194,7 +194,7 @@ in `wayland-protocols-plasma` is LGPL-2.1-or-later only (ADR-0278).
 | rand_xorshift | 0.5.0 | MIT OR Apache-2.0 |
 | rangemap | 1.10.0 | MIT/Apache-2.0 |
 | raw-window-handle | 0.6.2 | MIT OR Apache-2.0 OR Zlib |
-| read-fonts | 0.35.0 | MIT OR Apache-2.0 |
+| read-fonts | 0.36.0 | MIT OR Apache-2.0 |
 | read-fonts | 0.47.0 | MIT OR Apache-2.0 |
 | regex | 1.13.2 | MIT OR Apache-2.0 |
 | regex-automata | 0.4.19 | MIT OR Apache-2.0 |
@@ -220,7 +220,7 @@ in `wayland-protocols-plasma` is LGPL-2.1-or-later only (ADR-0278).
 | shlex | 2.0.1 | MIT OR Apache-2.0 |
 | simd-adler32 | 0.3.10 | MIT |
 | simdutf8 | 0.1.5 | MIT OR Apache-2.0 |
-| skrifa | 0.37.0 | MIT OR Apache-2.0 |
+| skrifa | 0.39.0 | MIT OR Apache-2.0 |
 | skrifa | 0.50.0 | MIT OR Apache-2.0 |
 | slab | 0.4.12 | MIT |
 | slotmap | 1.1.1 | Zlib |

@@ -83,8 +83,10 @@ const LONGEST_LINE: usize = 16 * 1024;
 const LONG_LINE: usize = 1024;
 
 /// While several long lines wait for their colours, new ones are shown this often, because the
-/// whole window is painted each time (ADR-0072).
+/// whole window is painted each time (ADR-0072). In a very large window, where that takes long, they
+/// are shown less often, so that it takes about a quarter of the time (ADR-0317).
 const SHOW_COLOURS: Duration = Duration::from_millis(100);
+const LONGEST_PAUSE: Duration = Duration::from_secs(2);
 
 /// What the parser reads of `line`: nothing if it is too long.
 fn readable(line: &str) -> &str {
@@ -261,6 +263,10 @@ pub struct SyntectHighlighter {
     asked: Option<Receiver<Remembered>>,
     /// When colours from the thread were shown for the last time.
     shown: Option<Instant>,
+    /// When the last frame began, and how long the slowest one since `shown` took. That is the one
+    /// that painted those colours.
+    frame: Instant,
+    slowest: Duration,
     /// The state at the start of line `coloured.end`, which gets its colours next.
     state: LineState,
     /// The lines that were coloured last, in the colours of this theme.
@@ -296,6 +302,8 @@ impl SyntectHighlighter {
             behind: None,
             asked: None,
             shown: None,
+            frame: Instant::now(),
+            slowest: Duration::ZERO,
             state,
             remembered: VecDeque::new(),
             rows: 0,
@@ -466,10 +474,16 @@ impl ViewHighlighter for SyntectHighlighter {
         mut stop: impl FnMut() -> bool,
     ) -> Reading {
         self.rows = view.len();
+        let last = std::mem::replace(&mut self.frame, Instant::now());
+        // Only while the thread is busy, one frame comes right after the other.
+        if self.asked.is_some() {
+            self.slowest = self.slowest.max(self.frame - last);
+        }
         // What is on screen comes first.
         self.look_at(view.start);
         let all = self.prepare(view.end, &line, &mut stop);
-        let show = all || self.shown.is_none_or(|at| at.elapsed() >= SHOW_COLOURS);
+        let pause = (3 * self.slowest).clamp(SHOW_COLOURS, LONGEST_PAUSE);
+        let show = all || self.shown.is_none_or(|at| at.elapsed() >= pause);
         if show
             && let Some((i, state)) = self.behind.clone()
             && (all || self.find(readable(&line(i)), &state).is_some())
@@ -477,6 +491,7 @@ impl ViewHighlighter for SyntectHighlighter {
             (self.coloured.end, self.state) = (i, state);
             self.behind = None;
             self.shown = Some(Instant::now());
+            self.slowest = Duration::ZERO;
             return Reading::Arrived;
         }
         if !all {
@@ -1156,30 +1171,40 @@ mod tests {
 
     /// Cost pin for #710. The whole window is painted each time that there are new colours, so
     /// those of several lines are shown together. But the first ones do not wait for the last.
+    /// In a window that needs long to paint them, there are more lines each time (ADR-0317).
     #[test]
     fn many_long_lines_are_painted_a_few_times() {
         let items = r#"{"a":1.5,"b":"c"},"#.repeat(200);
-        let lines = (0..Editor::ROWS).map(|i| format!("[{items}{i}]"));
-        let mut editor = Editor::new(lines.collect());
-        let mut hl = SyntectHighlighter::new(&settings("JSON"));
-        let (start, mut painted, mut last) = (Instant::now(), 0, None);
-        loop {
-            assert!(start.elapsed() < Duration::from_secs(60), "never done");
-            let before = Instant::now();
-            let reading = editor.frame(&mut hl, 0);
-            if reading == Reading::Arrived {
-                let all = hl.behind.is_none();
-                let early = last.is_some_and(|last: Instant| last.elapsed() < SHOW_COLOURS);
-                assert!(all || !early, "painted twice in {SHOW_COLOURS:?}");
-                last = Some(before);
-                painted += 1;
+        let lines: Vec<_> = (0..40).map(|i| format!("[{items}{i}]")).collect();
+        for painting in [Duration::ZERO, Duration::from_millis(60)] {
+            let pause = SHOW_COLOURS.max(3 * painting);
+            let mut editor = Editor::new(lines.clone());
+            editor.rows = lines.len();
+            let mut hl = SyntectHighlighter::new(&settings("JSON"));
+            let (start, mut painted, mut last) = (Instant::now(), 0, None);
+            let mut paints = false;
+            loop {
+                assert!(start.elapsed() < Duration::from_secs(60), "never done");
+                let before = Instant::now();
+                let reading = editor.frame(&mut hl, 0);
+                // New colours are painted in the frame after the one that brings them.
+                if std::mem::replace(&mut paints, reading == Reading::Arrived) {
+                    std::thread::sleep(painting);
+                }
+                if reading == Reading::Arrived {
+                    let all = hl.behind.is_none();
+                    let early = last.is_some_and(|last: Instant| last.elapsed() < pause);
+                    assert!(all || !early, "painted twice in {pause:?}");
+                    last = Some(before);
+                    painted += 1;
+                }
+                if reading == Reading::Done {
+                    break;
+                }
             }
-            if reading == Reading::Done {
-                break;
-            }
+            assert!(painted > 2, "no colours before the last line had them");
+            editor.check(&hl);
         }
-        assert!(painted > 1, "no colours before the last line had them");
-        editor.check(&hl);
     }
 
     /// We know of no real text that makes the parser panic, so the test asks for it.

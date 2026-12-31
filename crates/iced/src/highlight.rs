@@ -268,12 +268,13 @@ pub struct SyntectHighlighter {
     asked: Option<Receiver<Remembered>>,
     /// When colours from the thread were shown for the last time.
     shown: Option<Instant>,
-    /// When the last frame began, if another one was due right after it.
+    /// When the last frame began, if another one was due right after it, and whether it has painted
+    /// lines that got their colours in it.
     frame: Option<Instant>,
-    /// How many frames have begun since `shown`, and how long the slower of the first two took.
-    /// The second one paints those colours. A later one can seem long only because the user was in
-    /// another tab.
-    frames: usize,
+    painted: bool,
+    /// How long the slowest of the frames that did so took since `shown`. The others say nothing
+    /// about painting, and can seem long because the user was in another tab. If they leave during
+    /// one that counts, the next colours can come up to 1.3 s late.
     slowest: Duration,
     /// The state at the start of line `coloured.end`, which gets its colours next.
     state: LineState,
@@ -311,7 +312,7 @@ impl SyntectHighlighter {
             asked: None,
             shown: None,
             frame: None,
-            frames: 0,
+            painted: false,
             slowest: Duration::ZERO,
             state,
             remembered: VecDeque::new(),
@@ -492,12 +493,11 @@ impl ViewHighlighter for SyntectHighlighter {
     ) -> Reading {
         self.rows = view.len();
         let now = Instant::now();
-        self.frames += 1;
-        if let Some(last) = self.frame.replace(now)
-            && self.frames <= 2
-        {
+        let last = self.frame.replace(now);
+        if let Some(last) = last.filter(|_| self.painted) {
             self.slowest = self.slowest.max(now - last);
         }
+        self.painted = false;
         // What is on screen comes first.
         self.look_at(view.start);
         let all = self.prepare(view.end, &line, &mut stop);
@@ -510,7 +510,6 @@ impl ViewHighlighter for SyntectHighlighter {
             (self.coloured.end, self.state) = (i, state);
             self.behind = None;
             self.shown = Some(Instant::now());
-            self.frames = 0;
             self.slowest = Duration::ZERO;
             return Reading::Arrived;
         }
@@ -625,6 +624,7 @@ impl highlighter::Highlighter for SyntectHighlighter {
             states.push(self.state.clone());
         }
         self.coloured.end += 1;
+        self.painted = true;
 
         spans.into_iter()
     }
@@ -996,6 +996,12 @@ mod tests {
         /// Lets the highlighter read no more than `most` lines, and draws a frame. It waits about
         /// `most` milliseconds for a long line.
         fn frame(&mut self, hl: &mut SyntectHighlighter, most: usize) -> Reading {
+            let reading = self.read_on(hl, most);
+            self.draw(hl);
+            reading
+        }
+
+        fn read_on(&mut self, hl: &mut SyntectHighlighter, most: usize) -> Reading {
             // The widget looks at this after each layout.
             let mut known = self.on_screen().take_while(|&i| i < hl.current_line());
             if known.any(|i| self.shown[i].is_empty() && !self.lines[i].is_empty()) {
@@ -1007,13 +1013,15 @@ mod tests {
                 read > most
             };
             let line = |i: usize| Cow::Borrowed(self.lines[i].as_str());
-            let reading = hl.read_on(self.on_screen(), line, stop);
+            hl.read_on(self.on_screen(), line, stop)
+        }
+
+        fn draw(&mut self, hl: &mut SyntectHighlighter) {
             hl.look_at(self.top);
             for i in hl.current_line()..self.on_screen().end {
                 self.shown[i] = spans_of(hl, &self.lines[i]);
                 self.coloured += 1;
             }
-            reading
         }
 
         /// Draws frames until none is due.
@@ -1218,7 +1226,7 @@ mod tests {
         assert_eq!(editor.frame(&mut hl, 0), Reading::More);
         editor.top = 0;
         assert_eq!(editor.frame(&mut hl, 0), Reading::Done);
-        (hl.frames, hl.slowest) = (0, Duration::ZERO);
+        hl.slowest = Duration::ZERO;
         std::thread::sleep(Duration::from_millis(5));
         editor.frame(&mut hl, 0);
         assert_eq!(hl.slowest, Duration::ZERO);
@@ -1268,27 +1276,31 @@ mod tests {
     fn many_long_lines_are_painted_a_few_times() {
         let items = r#"{"a":1.5,"b":"c"},"#.repeat(200);
         let lines: Vec<_> = (0..40).map(|i| format!("[{items}{i}]")).collect();
-        for painting in [Duration::ZERO, Duration::from_millis(60)] {
+        let slow = Duration::from_millis(60);
+        // After a message, iced asks again before it paints, and more often with the wheel and keys.
+        for (painting, asks) in [(Duration::ZERO, 1), (slow, 1), (slow, 3)] {
             let pause = SHOW_COLOURS.max(3 * painting);
             let mut editor = Editor::new(lines.clone());
             editor.rows = lines.len();
             let mut hl = SyntectHighlighter::new(&settings("JSON"));
             let (start, mut painted, mut last) = (Instant::now(), 0, None);
-            let mut paints = false;
             loop {
                 assert!(start.elapsed() < Duration::from_secs(60), "never done");
                 let before = Instant::now();
-                let reading = editor.frame(&mut hl, 0);
-                // New colours are painted in the frame after the one that brings them.
-                if std::mem::replace(&mut paints, reading == Reading::Arrived) {
-                    std::thread::sleep(painting);
+                let reading = editor.read_on(&mut hl, 0);
+                if reading == Reading::Arrived {
+                    for _ in 0..asks {
+                        editor.read_on(&mut hl, 0);
+                    }
                 }
+                editor.draw(&mut hl);
                 if reading == Reading::Arrived {
                     let all = hl.behind.is_none();
                     let early = last.is_some_and(|last: Instant| last.elapsed() < pause);
                     assert!(all || !early, "painted twice in {pause:?}");
                     last = Some(before);
                     painted += 1;
+                    std::thread::sleep(painting);
                 }
                 if reading == Reading::Done {
                     break;

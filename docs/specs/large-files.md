@@ -186,3 +186,6 @@ that nobody sits in front of a frozen window and wonders why.
 | #305 | The question about a large file that was just opened or loaded again comes before one about something else, which waits until it is answered (ADR-0275) | accepted |
 | #260 | One part of the issue: the limits for a large file, what counts as a line and how the reason is put into words are in a file of their own, `crates/iced/src/large_file.rs`, not in `main.rs`. When the app asks and what it says do not change. The other parts of the issue come later | accepted |
 | #391 | The question about a large file with classic Mac OS line endings says `so typing in it can be slow` instead of `which are edited as one very long line`, because the app shows and counts its lines like those of any other file | accepted |
+| #162 | Opening a file lays out only the lines on screen. A file of 200,000 lines then opens in a fraction of a second and no longer needs several GB of memory (ADR-0296) | proposed |
+| #162 | The question about a large file says `Working in it may be slow.` It no longer says that opening takes a while and needs several GB. When the app asks does not change (ADR-0298) | proposed |
+| #160 | The change in cosmic-text 0.19 that puts off the layout is not taken into our copy, because iced 0.14 cannot use it. Two small changes of our own do the same (ADR-0296) | proposed |

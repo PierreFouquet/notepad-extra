@@ -23,7 +23,8 @@ line at or before the change.
   colours (ADR-0300), it is about half of that.
 - An edit colours up to 31 lines more than needed. That is less than one screen, which is 50 to 60
   lines at 1080p. A distance of 64 would halve the memory again and double this extra work. The
-  memory is already small, so the cheaper edit wins.
+  memory is already small, so the cheaper edit wins. The lines coloured last are remembered (#700), so
+  these take hardly any time while their text is the same.
 - Starting earlier than asked is safe, because iced asks the highlighter where it starts and goes on
   from there.
 - Checkpoints help only when going back. ADR-0300 says what happens after a jump far down. Each tab has

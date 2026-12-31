@@ -20,6 +20,7 @@
 
 use crate::text_editor::{Reading, ViewHighlighter};
 use std::borrow::Cow;
+use std::collections::VecDeque;
 use std::ops::Range;
 
 use iced::{Color, Font};
@@ -72,6 +73,11 @@ const CHECKPOINT_INTERVAL: usize = 32;
 const SPANS_SHRINK_ABOVE: usize = 4096;
 const SPANS_KEEP: usize = 1024;
 
+/// How many lines are remembered with their colours (#700). It has to be more than a view
+/// has rows, and the up to 31 lines above it. After each edit they are gone through in
+/// their order, and with less room each would be dropped right before its turn.
+const REMEMBERED_LINES: usize = 256;
+
 /// A line of more bytes has no colours. The parser cannot stop inside a line, so each key in a
 /// longer one would have to wait for all of it (ADR-0304).
 const LONGEST_LINE: usize = 16 * 1024;
@@ -82,10 +88,19 @@ fn readable(line: &str) -> &str {
 }
 
 /// Where the parser is at the start of a line. A theme changes nothing here (ADR-0300).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct LineState {
     parser: ParseState,
     scopes: ScopeStack,
+}
+
+/// A line that was coloured. Wherever the same text comes after the same state, it has the
+/// same colours and leads to the same state.
+struct Remembered {
+    text: String,
+    before: LineState,
+    after: LineState,
+    spans: Vec<(Range<usize>, Highlight)>,
 }
 
 /// The states of a text from line `first` on, as far as it has been read.
@@ -155,6 +170,8 @@ pub struct SyntectHighlighter {
     coloured: Range<usize>,
     /// The state at the start of line `coloured.end`, which gets its colours next.
     state: LineState,
+    /// The lines that were coloured last, in the colours of this theme.
+    remembered: VecDeque<Remembered>,
     /// The spans of the line highlighted last. Every line uses this same buffer
     /// (ADR-0174).
     spans: Vec<(Range<usize>, Highlight)>,
@@ -185,6 +202,7 @@ impl SyntectHighlighter {
             guess: None,
             coloured: 0..0,
             state,
+            remembered: VecDeque::new(),
             spans: Vec::new(),
         }
     }
@@ -199,6 +217,25 @@ impl SyntectHighlighter {
         let (start, state) = self.states().before(line);
         self.state = state.clone();
         self.coloured = start..start;
+    }
+
+    /// Reads `line`, adds its colours to `spans`, and goes to the state after it.
+    fn colour(&mut self, line: &str) {
+        // `parse_line` moves the parser past this line. The iterator below does the
+        // same for the scopes, but only if it runs to its end. After that, `state` is
+        // the one at the start of the next line.
+        let state = &mut self.state;
+        let ops = state
+            .parser
+            .parse_line(line, self.syntaxes)
+            .unwrap_or_default();
+        let mut colours = HighlightState::new(&self.inner, std::mem::take(&mut state.scopes));
+
+        self.spans.extend(
+            RangedHighlightIterator::new(&mut colours, &ops, line, &self.inner)
+                .map(|(style, _text, range)| (range, Highlight(style))),
+        );
+        state.scopes = colours.path;
     }
 }
 
@@ -269,6 +306,7 @@ impl highlighter::Highlighter for SyntectHighlighter {
         } else if new_settings.theme != self.settings.theme {
             self.settings = *new_settings;
             self.inner = SyntectInner::new(notepad_syntax::highlight_theme(new_settings.theme));
+            self.remembered.clear();
             self.start_at(self.states().first);
         }
     }
@@ -294,22 +332,27 @@ impl highlighter::Highlighter for SyntectHighlighter {
 
     fn highlight_line(&mut self, line: &str) -> Self::Iterator<'_> {
         let line = readable(line);
-        // `parse_line` moves the parser past this line. The iterator below does the
-        // same for the scopes, but only if it runs to its end. After that, `state` is
-        // the one at the start of the next line.
-        let state = &mut self.state;
-        let ops = state
-            .parser
-            .parse_line(line, self.syntaxes)
-            .unwrap_or_default();
-        let mut colours = HighlightState::new(&self.inner, std::mem::take(&mut state.scopes));
-
         self.spans.clear();
-        self.spans.extend(
-            RangedHighlightIterator::new(&mut colours, &ops, line, &self.inner)
-                .map(|(style, _text, range)| (range, Highlight(style))),
-        );
-        state.scopes = colours.path;
+        let same = |old: &Remembered| old.text == line && old.before == self.state;
+        let same = self.remembered.iter().position(same);
+        let remembered = if let Some(old) = same.and_then(|i| self.remembered.remove(i)) {
+            self.state = old.after.clone();
+            self.spans.extend_from_slice(&old.spans);
+            old
+        } else {
+            let before = self.state.clone();
+            self.colour(line);
+            Remembered {
+                text: line.to_owned(),
+                before,
+                after: self.state.clone(),
+                spans: self.spans.clone(),
+            }
+        };
+        self.remembered.push_back(remembered);
+        if self.remembered.len() > REMEMBERED_LINES {
+            self.remembered.pop_front();
+        }
         // After a very long line, give its memory back at the next ordinary one
         // (ADR-0174).
         if self.spans.capacity() > SPANS_SHRINK_ABOVE && self.spans.len() <= SPANS_KEEP {
@@ -762,6 +805,31 @@ mod tests {
         editor.check(&hl);
         assert_eq!(editor.frame(&mut hl, usize::MAX), Reading::Arrived);
         editor.check(&hl);
+    }
+
+    /// Cost pin for #700. A line that is not read again keeps its entry, so there is a new one
+    /// for each line that is.
+    #[test]
+    fn a_key_reads_one_line_again() {
+        let mut editor = Editor::new(stateful_corpus(1_000));
+        let mut hl = SyntectHighlighter::new(&settings("Rust"));
+        editor.top = 90;
+        editor.frame(&mut hl, usize::MAX);
+        let before = hl.remembered.len();
+        // One more digit in this line changes nothing after it.
+        let edited = editor.lines[92].replacen("92", "921", 1);
+        assert_ne!(edited, editor.lines[92]);
+        editor.replace(&mut hl, 92..93, vec![edited]);
+        editor.frame(&mut hl, usize::MAX);
+        editor.check(&hl);
+        assert_eq!(hl.remembered.len(), before + 1);
+
+        // A third of these lines have a number, so more than 256 are different.
+        for top in (0..1_000).step_by(10) {
+            editor.top = top;
+            editor.frame(&mut hl, usize::MAX);
+        }
+        assert_eq!(hl.remembered.len(), REMEMBERED_LINES);
     }
 
     #[derive(Debug, Clone)]

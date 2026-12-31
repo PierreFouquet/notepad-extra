@@ -83,11 +83,11 @@ drawing that is correct only after you resize the window has this problem.
 4. **A text in one of iced's own widgets can change without being redrawn properly.** `pick_list`
    centres its text vertically, but iced redraws only from the middle down. So when the language was
    detected (#32), the top halves of the old letters stayed until the pointer moved over the dropdown.
-   We cannot change iced's widget, so the shell redraws the whole window after every message except
-   pointer movements and resizes. `Shell::update` counts up `repaint_nudge`, and `Shell::app_style`
-   then changes the background colour by less than 1/255, which nobody sees (ADR-0072). Typing and
-   scrolling on Wayland need this too. A change that sends no message, such as a button lighting up under the pointer, still
-   depends on iced's rectangles.
+   We cannot change iced's widget, so the shell redraws the whole window after every message except a
+   resize. `Shell::update` counts up `repaint_nudge`, and `Shell::app_style` then changes the background
+   colour by less than 1/255, which nobody sees (ADR-0072). Typing and scrolling on Wayland need this too.
+   A change that sends no message, such as a button lighting up under the pointer, still depends on iced's
+   rectangles.
 
 5. **`fill_text` does not cut off a text at its clip rectangle.** iced redraws only what is inside that
    rectangle, but it draws the whole text, so the rest lands on what is next to it and can stay there

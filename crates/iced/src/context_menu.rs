@@ -1,6 +1,6 @@
-//! The menu that a right click on the text opens (#97 item 3, ADR-0161): Cut, Copy, Paste and
-//! Select All, and what Cut, Copy and Paste do. The arms in `dispatch` that note the pointer,
-//! open and close the menu and select all are short and stay there.
+//! The menu that a right click on the text opens (#97 item 3, ADR-0302): Cut, Copy, Paste and
+//! Select All, and what Cut, Copy and Paste do. The arms in `dispatch` that open and close the
+//! menu and select all are short and stay there.
 
 use super::{Chrome, Message, Shell, text_editor, theme};
 use crate::chrome::lifted;
@@ -8,7 +8,7 @@ use iced::widget::{column, container, scrollable};
 use iced::{Element, Fill, Length, Point, Task};
 
 impl Shell {
-    /// The right-click menu of the editor (#97 item 3, ADR-0161): a card with cut,
+    /// The right-click menu of the editor (#97 item 3, ADR-0302): a card with cut,
     /// copy, paste and select all. `anchor` is where the click was, counted from the
     /// editor's top left corner. Each button does its action and closes the menu.
     pub(super) fn context_menu_card(&self, chrome: Chrome, anchor: Point) -> Element<'_, Message> {
@@ -91,10 +91,9 @@ mod tests {
     }
 
     // ---- Editor context menu (#97 item 3) ----
-    // Opening the menu with a real mouse is not tested (ADR-0161). What its messages do
-    // is tested here: the edits in the buffer, and whether the menu is open. Reading
+    // What its messages do: the edits in the buffer, and whether the menu is open. Reading
     // and writing the clipboard are `Task`s, which never run in these tests, so no real
-    // clipboard is touched.
+    // clipboard is touched. Opening it with the mouse is in `ui_tests`.
 
     #[test]
     fn right_click_opens_the_menu_and_every_action_closes_it() {
@@ -109,7 +108,7 @@ mod tests {
             Message::ContextPaste(None),
             Message::ContextSelectAll,
         ] {
-            let _ = shell.update(Message::ContextMenuOpened);
+            let _ = shell.update(Message::ContextMenuOpened(Point::ORIGIN));
             assert!(shell.context_menu.is_some(), "right-click shows the menu");
             let _ = shell.update(action);
             assert!(shell.context_menu.is_none(), "the action closes the menu");
@@ -126,27 +125,10 @@ mod tests {
         ] {
             let _ = shell.update(Message::Edit(paste("text")));
             let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
-            let _ = shell.update(Message::ContextMenuOpened);
+            let _ = shell.update(Message::ContextMenuOpened(Point::ORIGIN));
             let _ = shell.update(action.clone());
             assert!(shell.context_menu.is_none(), "{action:?}");
         }
-    }
-
-    #[test]
-    fn right_click_opens_the_menu_at_the_tracked_cursor() {
-        // The menu opens where the pointer is. That is the position from the last
-        // `EditorCursorMoved`, not a fixed corner (#97 item 3).
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::EditorCursorMoved(Point::new(42.0, 17.0)));
-        let _ = shell.update(Message::ContextMenuOpened);
-        assert_eq!(shell.context_menu, Some(Point::new(42.0, 17.0)));
-
-        // While the menu is closed, the position goes on following the pointer. So the
-        // next time the menu opens at the newer place.
-        let _ = shell.update(Message::MenusDismissed);
-        let _ = shell.update(Message::EditorCursorMoved(Point::new(5.0, 90.0)));
-        let _ = shell.update(Message::ContextMenuOpened);
-        assert_eq!(shell.context_menu, Some(Point::new(5.0, 90.0)));
     }
 
     #[test]
@@ -155,7 +137,7 @@ mod tests {
         // has to be selected afterwards.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("pick me")));
-        let _ = shell.update(Message::ContextMenuOpened);
+        let _ = shell.update(Message::ContextMenuOpened(Point::ORIGIN));
         let _ = shell.update(Message::ContextSelectAll);
         assert_eq!(
             shell.active_editor().selection().as_deref(),
@@ -240,6 +222,28 @@ mod ui_tests {
     use iced::Vector;
     use iced_test::Simulator;
 
+    /// Its place is counted from the corner of the editor. The line numbers are part of that.
+    #[test]
+    fn a_right_click_opens_the_menu_at_the_pointer() {
+        let (mut shell, _) = Shell::new();
+        let text = Simulator::new(shell.view())
+            .find(iced_test::selector::id(keyboard::TEXT))
+            .expect("the text")
+            .bounds();
+        for (what, from_the_corner) in [
+            ("the text", Vector::new(300.0, 200.0)),
+            ("a line number", Vector::new(4.0, 12.0)),
+        ] {
+            let pointer = text.position() + from_the_corner;
+            let mut ui = Simulator::new(shell.view());
+            click_with(&mut ui, pointer, iced::mouse::Button::Right);
+            send(sent(ui), &mut shell);
+            let in_the_editor = pointer - Vector::new(text.x, text.y);
+            assert_eq!(shell.context_menu, Some(in_the_editor), "{what}");
+            let _ = shell.update(Message::MenusDismissed);
+        }
+    }
+
     /// It begins at the pointer. If there is not enough room, it ends there, and if there is
     /// not enough on that side either, it begins at the edge of the window (#230).
     #[test]
@@ -270,8 +274,7 @@ mod ui_tests {
                 .expect("the text")
                 .bounds();
             let in_the_text = Point::new(pointer.0 - text.x, pointer.1 - text.y);
-            let _ = shell.update(Message::EditorCursorMoved(in_the_text));
-            let _ = shell.update(Message::ContextMenuOpened);
+            let _ = shell.update(Message::ContextMenuOpened(in_the_text));
 
             // `find` says where the entries were before the menu was moved, in the corner of
             // the text. The menu goes on below the last one as far as above the first one.
@@ -304,7 +307,7 @@ mod ui_tests {
     #[test]
     fn each_entry_sends_its_own_message() {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::ContextMenuOpened);
+        let _ = shell.update(Message::ContextMenuOpened(Point::ORIGIN));
         for (entry, message) in [
             ("Cut", "[ContextCut]"),
             ("Copy", "[ContextCopy]"),
@@ -322,7 +325,7 @@ mod ui_tests {
     #[test]
     fn the_right_click_menu_scrolls_in_a_low_window() {
         let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::ContextMenuOpened);
+        let _ = shell.update(Message::ContextMenuOpened(Point::ORIGIN));
         // Room for about two of the four entries.
         let low = iced::Size::new(1024.0, 300.0);
         let mut ui = Simulator::with_size(iced::Settings::default(), low, shell.view());

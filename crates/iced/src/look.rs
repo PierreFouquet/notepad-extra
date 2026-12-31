@@ -314,7 +314,7 @@ fn states() -> Vec<(String, Shell)> {
         send(messages, &mut shell);
         shell
     };
-    let in_the_text = Message::EditorCursorMoved(Point::new(100.0, 50.0));
+    let menu = Message::ContextMenuOpened(Point::new(100.0, 50.0));
     let typed = || Message::Edit(paste("some text"));
     let quit = Message::Core(core::Message::QuitRequested);
     let search = |text: &str| Message::FindQueryChanged(text.into());
@@ -324,10 +324,7 @@ fn states() -> Vec<(String, Shell)> {
     let mut states = vec![
         ("new tab".to_owned(), after(vec![])),
         ("About".into(), after(vec![Message::ToggleAbout])),
-        (
-            "right-click menu".into(),
-            after(vec![in_the_text, Message::ContextMenuOpened]),
-        ),
+        ("right-click menu".into(), after(vec![menu])),
         ("files over it".into(), after(vec![Message::FilesHovered])),
         ("error".into(), failed),
         ("quitting".into(), after(vec![typed(), quit])),

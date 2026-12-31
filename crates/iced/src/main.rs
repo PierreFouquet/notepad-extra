@@ -26,7 +26,7 @@
 #![cfg_attr(not(any(debug_assertions, test)), windows_subsystem = "windows")]
 
 use iced::widget::text::Wrapping;
-use iced::widget::{Space, column, container, mouse_area, stack};
+use iced::widget::{Space, column, container, stack};
 use iced::{Element, Fill, Length, Point, Subscription, Task};
 use notepad_core as core;
 use notepad_core::io::NotSaved;
@@ -445,8 +445,7 @@ enum Message {
 
     /// The window has a new size. The tab strip needs the width to know which tabs fit
     /// and which go into the `▾` menu (#70). iced draws the window again after a resize
-    /// anyway, so [`Shell::update`] does not force a repaint for this, as for
-    /// [`Message::EditorCursorMoved`].
+    /// anyway, so [`Shell::update`] does not force a repaint for this.
     WindowResized(f32),
 
     /// Open or close the menu behind `▾ N more`, which lists the tabs that do not fit
@@ -454,14 +453,9 @@ enum Message {
     ToggleTabsMenu,
 
     // ---- Editor context menu (#97 item 3) ----
-    /// The pointer moved over the editor. The position is remembered, so that the
-    /// context menu can open there. iced has no other way to tell the shell where the
-    /// pointer is, so this comes with every movement. Handling it has to stay cheap,
-    /// and [`Shell::update`] does not force a repaint for it (see there).
-    EditorCursorMoved(Point),
-    /// Right-click on the editor: open the cut/copy/paste/select-all menu (ADR-0161) at
-    /// the last known position of the pointer.
-    ContextMenuOpened,
+    /// Right-click on the editor: open the cut/copy/paste/select-all menu at this place,
+    /// which is counted from the editor's top left corner (ADR-0302).
+    ContextMenuOpened(Point),
     /// Close the context menu or the menu behind `▾ N more`, because the user clicked
     /// beside it.
     MenusDismissed,
@@ -625,15 +619,9 @@ struct Shell {
     /// "drop to open" overlay.
     drag_hover: bool,
     /// Where the editor's context menu is open, or `None` if it is closed (#97 item 3,
-    /// ADR-0161). The place is counted from the editor's top left corner, as `on_move`
-    /// reports it, so [`Shell::view`] does not need to know where the editor is in the
-    /// window.
+    /// ADR-0302). The place is counted from the editor's top left corner, so
+    /// [`Shell::view`] does not need to know where the editor is in the window.
     context_menu: Option<Point>,
-    /// Where the pointer was last seen over the editor, counted from the editor's top
-    /// left corner. A right-click opens the menu there. iced only reports the pointer
-    /// through `mouse_area::on_move`, with every movement, so [`Shell::update`] must
-    /// not repaint for it (ADR-0072).
-    cursor_in_editor: Point,
     /// The file of the settings (#38).
     prefs_file: PrefsFile,
     /// Counted up by [`Shell::update`], and read by [`Shell::app_style`] to change the
@@ -716,7 +704,6 @@ impl Shell {
                 next_load_id: 0,
                 drag_hover: false,
                 context_menu: None,
-                cursor_in_editor: Point::ORIGIN,
                 prefs_file: PrefsFile::of_user(),
                 repaint_nudge: 0,
                 scroll_settle: 0,
@@ -747,11 +734,9 @@ impl Shell {
     /// whole window (ADR-0072), and the [`Readouts`] and the questions about unsaved
     /// changes are refreshed for that frame (#126, #448, ADR-0162).
     ///
-    /// Two messages get neither. [`Message::EditorCursorMoved`] comes with *every*
-    /// movement of the pointer over the editor and only notes where it is (#97 item 3).
-    /// [`Message::WindowResized`] only notes the width and closes an open menu, and iced
-    /// redraws the window after a resize anyway. Neither can move the caret or change a
-    /// document.
+    /// [`Message::WindowResized`] gets neither. It only notes the width and closes an open
+    /// menu, and iced redraws the window after a resize anyway. It cannot move the caret
+    /// or change a document.
     ///
     /// The scroll messages ([`Message::ScrollNudge`], [`Message::ScrollSettle`] and the
     /// widget's `Scroll` action) cannot do that either, so they do not refresh the
@@ -762,10 +747,7 @@ impl Shell {
     /// (#356). So a message may only be left out if it cannot change which tabs fit, or
     /// if it closes the list itself, as [`Message::WindowResized`] does.
     fn update(&mut self, message: Message) -> Task<Message> {
-        let changes_state = !matches!(
-            message,
-            Message::EditorCursorMoved(_) | Message::WindowResized(_)
-        );
+        let changes_state = !matches!(message, Message::WindowResized(_));
         // Scrolling has to redraw the window, but it moves no caret and changes no
         // document, so the readouts are still right. One step of the wheel is a
         // `Scroll` action, a `ScrollNudge` and three `ScrollSettle` frames. Refreshing
@@ -1007,18 +989,11 @@ impl Shell {
                 Task::none()
             }
 
-            // ---- Editor context menu (#97 item 3, ADR-0161) ----
-            // Remember where the pointer is, so that a right-click can open the menu
-            // there. This comes with every movement of the pointer, so it has to stay
-            // cheap, and `update` does not repaint for it (see there).
-            Message::EditorCursorMoved(pos) => {
-                self.cursor_in_editor = pos;
-                Task::none()
-            }
+            // ---- Editor context menu (#97 item 3, ADR-0302) ----
             // A right-click opens the menu where the pointer is. Choosing an action or
             // clicking somewhere else closes it. Only the shell knows about the menu.
-            Message::ContextMenuOpened => {
-                self.context_menu = Some(self.cursor_in_editor);
+            Message::ContextMenuOpened(at) => {
+                self.context_menu = Some(at);
                 Task::none()
             }
             Message::MenusDismissed => {
@@ -1287,6 +1262,8 @@ impl Shell {
         let editor = text_editor(self.active_editor())
             .id(keyboard::TEXT)
             .on_action(Message::Edit)
+            // Opens a cut/copy/paste/select-all menu (#97 item 3, ADR-0302).
+            .on_right_press(Message::ContextMenuOpened)
             .key_binding(keyboard::in_the_text)
             .font(fonts::resolve(&self.core.preferences().editor_font))
             .size(f32::from(self.core.preferences().font_size))
@@ -1318,13 +1295,6 @@ impl Shell {
             .style(theme::editor(t))
             .height(Fill);
 
-        // A right-click on the editor opens a cut/copy/paste/select-all menu (#97 item
-        // 3, ADR-0161). The editor widget ignores the right button, so the `mouse_area`
-        // around it can catch the click. The menu opens where the pointer is, so follow
-        // it. `update` does not repaint for this.
-        let editor = mouse_area(editor)
-            .on_right_press(Message::ContextMenuOpened)
-            .on_move(Message::EditorCursorMoved);
         // The menu that is open, if any.
         let menu = if let Some(anchor) = self.context_menu {
             Some(self.context_menu_card(chrome, anchor))
@@ -2753,9 +2723,9 @@ mod tests {
     // ---- Which messages redraw the whole window (ADR-0072) ----
 
     #[test]
-    fn messages_redraw_the_whole_window_but_a_pointer_movement_does_not() {
+    fn every_message_but_a_new_window_size_redraws_the_whole_window() {
         // Every message counts up the nudge, which makes that frame redraw the whole
-        // window. The exceptions are pointer movements and resizing (ADR-0072).
+        // window. The exception is resizing (ADR-0072).
         let (mut shell, _) = Shell::new();
         let base = shell.repaint_nudge;
 
@@ -2775,24 +2745,24 @@ mod tests {
         );
         let after_toggle = shell.repaint_nudge;
 
-        // A movement of the pointer changes nothing on screen and comes all the time,
-        // so it must *not* count (#97 item 3, ADR-0072). It cannot move the
-        // caret either, so it must not refresh the readouts (ADR-0162). To show that,
-        // the caret is moved first without the readouts knowing.
+        // iced redraws the window after a resize anyway, so it must *not* count
+        // (ADR-0072). It cannot move the caret either, so it must not refresh the
+        // readouts (ADR-0162). To show that, the caret is moved first without the
+        // readouts knowing.
         let cached = shell.status().clone();
         shell.active_editor_mut().move_to(Cursor {
             position: Position { line: 0, column: 3 },
             selection: None,
         });
-        let _ = shell.update(Message::EditorCursorMoved(Point::new(3.0, 4.0)));
+        let _ = shell.update(Message::WindowResized(640.0));
         assert_eq!(
             shell.repaint_nudge, after_toggle,
-            "a pointer movement must not redraw the whole window"
+            "a resize must not redraw the whole window a second time"
         );
         assert_eq!(
             shell.status(),
             &cached,
-            "a pointer movement must not work out the status bar again"
+            "a resize must not work out the status bar again"
         );
 
         // Choosing a language counts again, and refreshes the readouts with
@@ -3227,7 +3197,7 @@ mod tests {
     // again.
 
     #[test]
-    fn pointer_tracking_and_resizes_do_not_recompute_the_readouts() {
+    fn resizes_and_scrolling_do_not_recompute_the_readouts() {
         let mut shell = shell_with_a_rust_tab();
         let _ = shell.update(Message::Edit(paste("ab(x)\nmore")));
         // The caret is at the end of line 2, with no bracket next to it.
@@ -3241,23 +3211,16 @@ mod tests {
             selection: None,
         });
 
-        let _ = shell.update(Message::EditorCursorMoved(Point::new(3.0, 4.0)));
-        assert_eq!(
-            (shell.status().line, shell.status().column),
-            (2, 5),
-            "a pointer movement must not work out the status bar again"
-        );
-        assert!(
-            shell.active_bracket().is_none(),
-            "a pointer movement must not look for brackets again"
-        );
         let _ = shell.update(Message::WindowResized(640.0));
         assert_eq!(
             (shell.status().line, shell.status().column),
             (2, 5),
             "a change of the window's size must not work out the status bar again"
         );
-        assert!(shell.active_bracket().is_none());
+        assert!(
+            shell.active_bracket().is_none(),
+            "a change of the window's size must not look for brackets again"
+        );
         // Scrolling redraws the window but moves no caret. One step of the wheel sends
         // the `Scroll` action, a `ScrollNudge` and the `ScrollSettle` frames. None of
         // them may work out the readouts again. Otherwise each step would look for the
@@ -4126,7 +4089,10 @@ mod ui_tests {
         places.push(("a dropdown", dropdown_at(&mut ui, "Language:")));
         places.push(("the text", Point::new(400.0, 600.0)));
         drop(ui);
-        for open in [Message::ContextMenuOpened, Message::ToggleTabsMenu] {
+        for open in [
+            Message::ContextMenuOpened(Point::ORIGIN),
+            Message::ToggleTabsMenu,
+        ] {
             for &(what, place) in &places {
                 for button in [Button::Left, Button::Right] {
                     let _ = shell.update(open.clone());
@@ -4175,7 +4141,10 @@ mod ui_tests {
             "{without_a_menu:?}"
         );
         for (open, close) in [
-            (Message::ContextMenuOpened, Message::MenusDismissed),
+            (
+                Message::ContextMenuOpened(Point::ORIGIN),
+                Message::MenusDismissed,
+            ),
             (Message::ToggleTabsMenu, Message::MenusDismissed),
             (
                 Message::ToggleAbout,
@@ -4195,8 +4164,7 @@ mod ui_tests {
     fn a_click_on_an_entry_of_an_open_menu_chooses_it() {
         let mut shell = shell_with_ten_files();
         for pointer in [Point::ORIGIN, Point::new(300.0, 200.0)] {
-            let _ = shell.update(Message::EditorCursorMoved(pointer));
-            let _ = shell.update(Message::ContextMenuOpened);
+            let _ = shell.update(Message::ContextMenuOpened(pointer));
             let mut ui = simulator(shell.view());
             // `find` says where the entry was before the menu was moved to the pointer.
             let entry = ui.find("Select All").expect("the entry").bounds();
@@ -4239,7 +4207,10 @@ mod ui_tests {
     fn a_question_an_error_a_drag_or_a_resize_closes_an_open_menu() {
         let read = |result| file_read("/tmp/other.txt", result);
         let back = tempfile::NamedTempFile::new().expect("a file that is there again");
-        for open in [Message::ContextMenuOpened, Message::ToggleTabsMenu] {
+        for open in [
+            Message::ContextMenuOpened(Point::ORIGIN),
+            Message::ToggleTabsMenu,
+        ] {
             let mut shell = shell_with_ten_files();
             let unsaved = shell.tab_split().overflow[0];
             let _ = shell.update(Message::TabSelected(unsaved));
@@ -4296,7 +4267,10 @@ mod ui_tests {
         };
 
         operate(&shell, &mut focusable::focus(FindField::Find.id()));
-        for message in [Message::ContextMenuOpened, Message::MenusDismissed] {
+        for message in [
+            Message::ContextMenuOpened(Point::ORIGIN),
+            Message::MenusDismissed,
+        ] {
             let _ = shell.update(message.clone());
             let mut look = focusable::is_focused(FindField::Find.id());
             operate(&shell, &mut black_box(&mut look));
@@ -4416,7 +4390,9 @@ mod ui_tests {
                 (&|s: &mut Shell| send([Message::ToggleFind], s)) as &dyn Fn(&mut Shell),
             ),
             ("About", &|s| send([Message::ToggleAbout], s)),
-            ("menu", &|s| send([Message::ContextMenuOpened], s)),
+            ("menu", &|s| {
+                send([Message::ContextMenuOpened(Point::ORIGIN)], s)
+            }),
             ("list of tabs", &|s| {
                 send((0..20).map(|_| Message::Core(core::Message::NewTab)), s);
                 send([Message::ToggleTabsMenu], s);

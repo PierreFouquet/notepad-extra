@@ -182,8 +182,8 @@ mod ui_tests {
         ui.find("THIRD-PARTY-LICENSES.txt").expect("the tab");
     }
 
-    /// `view` runs with every movement of the mouse, so it must not unpack the licences. In
-    /// a debug build a view takes 0.6 ms and unpacking 10 ms, so both are about four times
+    /// `view` runs after every batch of messages, so it must not unpack the licences. In a
+    /// debug build a view takes 0.6 ms and unpacking 10 ms, so both are about four times
     /// away from the limit. A busy computer gets three tries.
     #[test]
     fn the_about_panel_unpacks_the_licences_only_on_the_click() {

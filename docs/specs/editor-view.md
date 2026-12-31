@@ -310,7 +310,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - Right-click menu: `context_menu::tests::right_click_opens_the_menu_and_every_action_closes_it`,
   `context_menu::tests::cut_copy_and_paste_close_the_menu_after_they_did_something_too`,
   `context_menu::ui_tests::each_entry_sends_its_own_message`,
-  `context_menu::tests::right_click_opens_the_menu_at_the_tracked_cursor`,
+  `context_menu::ui_tests::a_right_click_opens_the_menu_at_the_pointer`,
   `keyboard::tests::a_right_click_right_after_closing_the_menu_opens_it_at_the_pointer`,
   `context_menu::tests::context_select_all_selects_the_whole_buffer`,
   `context_menu::tests::context_paste_inserts_the_clipboard_through_the_core_edit_path`,
@@ -322,7 +322,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - No test: dragging the scrollbar on the right, the wheel step, and when each scrollbar appears.
 - No test: how a wrapped line is broken, and the number and the band on it.
 - No test: that the letters are drawn where the selection and the caret are.
-- The whole window is drawn again: `tests::messages_redraw_the_whole_window_but_a_pointer_movement_does_not`,
+- The whole window is drawn again: `tests::every_message_but_a_new_window_size_redraws_the_whole_window`,
   `tests::several_messages_before_a_frame_still_redraw_the_whole_window`.
 - No test: that no old line number stays on screen while the text is scrolled.
 - No test: drawing the current line, and hiding it during a selection.
@@ -330,6 +330,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - Selecting with the mouse: `text::tests::a_word_is_found_from_its_start_to_its_end`,
   `text_editor::tests::a_double_click_selects_only_the_word_it_touches`,
   `text_editor::tests::a_double_click_on_an_empty_line_selects_nothing`.
+- Moving the pointer over the text: `keyboard::tests::moving_the_pointer_over_the_text_asks_for_nothing`,
+  `text_editor::tests::moving_the_pointer_walks_no_lines`.
 - No test: the blinking of the caret.
 - First contact: `evals/editor-view.md`.
 
@@ -369,3 +371,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #139 | Changing the size of the window, or turning `Wrap` on or off, lays out only the lines on screen. So it is as quick in a very long document as in a short one (ADR-0296) | accepted |
 | #461 | With wrapping on, the scrollbar estimates the rows of lines that were not on screen yet from their length. So it is about right as soon as a file is open, and its handle no longer jumps after a change to many lines (ADR-0297) | accepted |
 | #325 | With much text selected, the app no longer goes through all selected lines after every message, such as a key or a step of the mouse. It looks only at the rows on screen, and the picture stays the same. If the selection starts above the view, an input method opens its popup at the first selected row on screen, and no longer at a place outside the text area | accepted |
+| #670 | Moving the pointer over the text no longer paints anything. The right-click menu still opens at the pointer (ADR-0302) | accepted |

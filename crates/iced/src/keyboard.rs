@@ -1448,7 +1448,10 @@ pub(crate) mod tests {
     #[test]
     fn typing_does_not_reach_the_text_while_a_menu_is_open() {
         for (open, close) in [
-            (Message::ContextMenuOpened, Message::MenusDismissed),
+            (
+                Message::ContextMenuOpened(Point::ORIGIN),
+                Message::MenusDismissed,
+            ),
             (Message::ToggleTabsMenu, Message::ToggleTabsMenu),
         ] {
             let mut app = App::start();
@@ -1463,6 +1466,18 @@ pub(crate) mod tests {
             app.types("d");
             assert_eq!(app.text(), "d", "closed again after {open:?}");
         }
+    }
+
+    /// Each message would build the window again and paint all of the text (#670).
+    #[test]
+    fn moving_the_pointer_over_the_text_asks_for_nothing() {
+        let mut app = App::start();
+        let messages = app.messages(&[moved(IN_THE_TEXT), moved(IN_THE_FIRST_LINE)]);
+        assert!(messages.is_empty(), "{messages:?}");
+        // The frame asks for one when the caret blinks next, and the movement for none.
+        let frame = app.frame();
+        let redraw = app.redraw_after(&[frame, moved(IN_THE_TEXT)]);
+        assert!(matches!(redraw, window::RedrawRequest::At(_)), "{redraw:?}");
     }
 
     /// The pointer often stays where it is after the click that closes the menu.
@@ -1662,7 +1677,7 @@ pub(crate) mod tests {
         let mut app = App::start();
         app.types("a");
         app.holds(Modifiers::COMMAND, two());
-        app.send(Message::ContextMenuOpened);
+        app.send(Message::ContextMenuOpened(Point::ORIGIN));
         app.event(two());
         app.send(Message::MenusDismissed);
         app.shortcut("f");
@@ -1793,7 +1808,7 @@ pub(crate) mod tests {
             ("the replacement field", |app| app.shortcut("h")),
             ("the line field", |app| app.shortcut("g")),
             ("the right-click menu", |app| {
-                app.send(Message::ContextMenuOpened)
+                app.send(Message::ContextMenuOpened(Point::ORIGIN))
             }),
             ("the list of tabs", |app| app.send(Message::ToggleTabsMenu)),
             ("an open list", open_list),
@@ -1878,7 +1893,7 @@ pub(crate) mod tests {
         app.clicks_at(dropdown);
         zooms(&mut app, "with a list open");
         app.clicks_at(dropdown);
-        app.send(Message::ContextMenuOpened);
+        app.send(Message::ContextMenuOpened(Point::ORIGIN));
         zooms(&mut app, "with a menu open");
         app.send(Message::MenusDismissed);
         app.shortcut("f");
@@ -1995,10 +2010,7 @@ pub(crate) mod tests {
         let messages = app.messages(&click.collect::<Vec<_>>());
         // The list is closed when the button is let go, and the text hears of that.
         assert!(
-            matches!(
-                messages[..],
-                [Message::SetLanguage(_), Message::EditorCursorMoved(_)]
-            ),
+            matches!(messages[..], [Message::SetLanguage(_)]),
             "{messages:?}"
         );
         app.carry_out(messages);
@@ -2325,7 +2337,7 @@ pub(crate) mod tests {
         assert_eq!(app.text(), "dabc");
 
         let mut app = App::start();
-        app.send(Message::ContextMenuOpened);
+        app.send(Message::ContextMenuOpened(Point::ORIGIN));
         let resized = Event::Window(window::Event::Resized(SIZE));
         app.events(&[resized, character("a")]);
         assert_eq!(app.text(), "a");
@@ -3486,7 +3498,10 @@ pub(crate) mod tests {
             ("no question", keep(&app.shell)),
             ("the find bar", Message::ToggleFind),
             ("no find bar", Message::ToggleFind),
-            ("the right-click menu", Message::ContextMenuOpened),
+            (
+                "the right-click menu",
+                Message::ContextMenuOpened(Point::ORIGIN),
+            ),
             ("no right-click menu", Message::MenusDismissed),
             ("the list of tabs", Message::ToggleTabsMenu),
             ("no list of tabs", Message::ToggleTabsMenu),

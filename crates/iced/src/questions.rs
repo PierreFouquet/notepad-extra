@@ -447,6 +447,7 @@ mod tests {
     use crate::large_file::tests::{long_line, many_lines};
     use crate::large_file::why_large;
     use crate::test_support::*;
+    use iced::Point;
     use notepad_core::DiskStatus;
     use notepad_core::io::NotSaved;
     use proptest::prelude::*;
@@ -2890,7 +2891,7 @@ mod tests {
         let id = shell.core.active_doc().id;
         let _ = shell.update(large("large.log"));
         let _ = shell.update(Message::Core(core::Message::TabClosed(id)));
-        let _ = shell.update(Message::ContextMenuOpened);
+        let _ = shell.update(Message::ContextMenuOpened(Point::ORIGIN));
         // Undo takes the changes back.
         let _ = shell.update(Message::Core(core::Message::Undo));
         assert_eq!(asked(&shell), ["open large.log"]);
@@ -2900,7 +2901,7 @@ mod tests {
         let (mut shell, [first, second]) = with_changed_files(["first.txt", "second.txt"]);
         let _ = shell.update(Message::Core(core::Message::TabClosed(first)));
         let _ = shell.update(Message::Core(core::Message::TabClosed(second)));
-        let _ = shell.update(Message::ContextMenuOpened);
+        let _ = shell.update(Message::ContextMenuOpened(Point::ORIGIN));
         let _ = shell.update(Message::Core(core::Message::Undo));
         assert_eq!(asked(&shell), ["close first.txt"]);
         assert!(shell.context_menu.is_none());

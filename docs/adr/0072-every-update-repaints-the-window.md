@@ -21,8 +21,8 @@ handles all waiting messages before it draws: with only two, a second message wo
 of the first (#412). After a scroll, three more frames are redrawn like that, because the last step of a
 scroll would otherwise leave old content on screen.
 
-Two messages are exceptions. Moving the pointer over the editor changes nothing on screen and
-happens all the time, and resizing the window redraws everything anyway.
+One message is an exception: resizing the window redraws everything anyway. Moving the pointer over
+the text sends no message (ADR-0302).
 
 ## Consequences
 

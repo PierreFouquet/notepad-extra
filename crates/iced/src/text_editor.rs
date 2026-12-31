@@ -758,6 +758,8 @@ where
     bracket: Option<BracketHighlight>,
     // NOTEPAD-EXTRA(#658)
     lone_brackets: LoneBrackets<'a>,
+    // NOTEPAD-EXTRA(#670)
+    on_right_press: Option<Box<dyn Fn(Point) -> Message + 'a>>,
 }
 
 impl<'a, Message, Theme, Renderer> TextEditor<'a, highlighter::PlainText, Message, Theme, Renderer>
@@ -792,6 +794,8 @@ where
             bracket: None,
             // NOTEPAD-EXTRA(#658)
             lone_brackets: LoneBrackets::default(),
+            // NOTEPAD-EXTRA(#670)
+            on_right_press: None,
         }
     }
 
@@ -903,6 +907,14 @@ where
     /// Sets the brackets that are marked as those without a partner, wherever the caret is.
     pub fn lone_brackets(mut self, brackets: LoneBrackets<'a>) -> Self {
         self.lone_brackets = brackets;
+        self
+    }
+
+    // NOTEPAD-EXTRA(#670)
+    /// Sets the message for a press of the right button anywhere in the widget, also on a line
+    /// number (ADR-0302). It gets the place of the pointer, counted from the top left corner.
+    pub fn on_right_press(mut self, on_right_press: impl Fn(Point) -> Message + 'a) -> Self {
+        self.on_right_press = Some(Box::new(on_right_press));
         self
     }
 
@@ -1090,6 +1102,8 @@ where
             bracket: self.bracket,
             // NOTEPAD-EXTRA(#658)
             lone_brackets: self.lone_brackets,
+            // NOTEPAD-EXTRA(#670)
+            on_right_press: self.on_right_press,
         }
     }
 
@@ -1644,6 +1658,15 @@ fn horizontal_bar(
     })
 }
 
+// NOTEPAD-EXTRA(#670)
+/// The width of the vertical scrollbar.
+const VERTICAL_BAR_WIDTH: f32 = 6.0;
+
+/// The left edge of the vertical scrollbar in a widget at `bounds`.
+fn vertical_bar_left(bounds: Rectangle) -> f32 {
+    bounds.x + bounds.width - VERTICAL_BAR_WIDTH - 1.0
+}
+
 // NOTEPAD-EXTRA(#34)
 /// The scrollbar along the right edge of `bounds`, in the padding just inside the
 /// border. `None` if the text fits.
@@ -1661,11 +1684,10 @@ fn vertical_bar(
     if content_height <= text_bounds.height + 1.0 {
         return None;
     }
-    let thickness = 6.0;
     let track = Rectangle {
-        x: bounds.x + bounds.width - thickness - 1.0,
+        x: vertical_bar_left(bounds),
         y: text_bounds.y,
-        width: thickness,
+        width: VERTICAL_BAR_WIDTH,
         height: text_bounds.height,
     };
     // NOTEPAD-EXTRA(#79)
@@ -1677,7 +1699,7 @@ fn vertical_bar(
         thumb: Rectangle {
             x: track.x,
             y: track.y + thumb.offset_along_track,
-            width: thickness,
+            width: VERTICAL_BAR_WIDTH,
             height: thumb.length,
         },
         max_offset: thumb.max_scroll,
@@ -1978,6 +2000,15 @@ where
                     shell.request_redraw_at(
                         focus.now + Duration::from_millis(millis_until_redraw as u64),
                     );
+                }
+            }
+            // NOTEPAD-EXTRA(#670)
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => {
+                if let Some(on_right_press) = &self.on_right_press
+                    && let Some(position) = cursor.position_in(layout.bounds())
+                {
+                    shell.publish(on_right_press(position));
+                    shell.capture_event();
                 }
             }
             _ => {}
@@ -2728,8 +2759,7 @@ where
             return mouse::Interaction::Grabbing;
         }
         // NOTEPAD-EXTRA(#126)
-        // Do this only for a pointer over the widget. With wrapping on, working out the
-        // bars walks every line.
+        // Do this only for a pointer over the widget.
         let bounds = layout.bounds();
         if let Some(position) = cursor.position_over(bounds) {
             let editor = &self.content.0.borrow().editor;
@@ -2740,9 +2770,14 @@ where
                 ..
             } = self.geometry(editor, renderer, bounds, state);
             // NOTEPAD-EXTRA(#34)
-            let vertical_bar = vertical_bar(bounds, text_bounds, editor.vertical_extent());
             let over = |bar: BarGeometry| bar.thumb.contains(position);
-            if horizontal_bar.is_some_and(over) || vertical_bar.is_some_and(over) {
+            // NOTEPAD-EXTRA(#670)
+            // This runs with every movement of the pointer. With wrapping on,
+            // `vertical_extent()` walks every line, so ask only where the bar can be.
+            let over_vertical_bar = position.x >= vertical_bar_left(bounds)
+                && vertical_bar(bounds, text_bounds, editor.vertical_extent()).is_some_and(over);
+            // NOTEPAD-EXTRA(#34)
+            if horizontal_bar.is_some_and(over) || over_vertical_bar {
                 return mouse::Interaction::Grab;
             }
         }
@@ -3315,24 +3350,24 @@ mod tests {
     fn every_issue_listed_here_has_a_marker() {
         let issues: std::collections::BTreeSet<u32> =
             SOURCE.lines().filter_map(marker_issue).collect();
-        // The issues with a row in VENDORED.md: the two methods that are left out (#25),
-        // the selection without focus (#33), the scrollbars (#34), line numbers, the
-        // caret's line and brackets (#41), the maths in the core (#79), speed in large
-        // documents (#126), `move_to` (#137), positions in text with a `\r` (#153), a text area
-        // without any room (#162), where the selection starts and ends (#220), where the parts
-        // of the widget are (#228), following the caret sideways (#229), the colour of the line
-        // numbers (#239), the line under a bracket without a partner (#251), cutting off the line
-        // numbers (#283), showing the caret when it has not moved (#284), the place of the bottom
-        // scrollbar (#285), a double-click on a word (#307), a click on a line number (#318), a
-        // double-click on an empty line (#322), the selected rows (#325), selected line breaks
-        // (#374), where the caret is (#381), cutting off the text (#411), room for wide digits
-        // (#427), the rows of lines that are not on screen (#461), the brackets without a partner
-        // (#658), how strong the boxes behind brackets are (#666), list numbers in Markdown
-        // (#667), how thick the line under a bracket is (#668), the licence text (#77) and these
-        // tests (#78).
+        // The issues with a row in VENDORED.md: the two methods that are left out (#25), the
+        // selection without focus (#33), the scrollbars (#34), line numbers, the caret's line and
+        // brackets (#41), the maths in the core (#79), speed in large documents (#126), `move_to`
+        // (#137), positions in text with a `\r` (#153), a text area without any room (#162), where
+        // the selection starts and ends (#220), where the parts of the widget are (#228),
+        // following the caret sideways (#229), the colour of the line numbers (#239), the line
+        // under a bracket without a partner (#251), cutting off the line numbers (#283), showing
+        // the caret when it has not moved (#284), the place of the bottom scrollbar (#285), a
+        // double-click on a word (#307), a click on a line number (#318), a double-click on an
+        // empty line (#322), the selected rows (#325), selected line breaks (#374), where the
+        // caret is (#381), cutting off the text (#411), room for wide digits (#427), the rows of
+        // lines that are not on screen (#461), the brackets without a partner (#658), how strong
+        // the boxes behind brackets are (#666), list numbers in Markdown (#667), how thick the
+        // line under a bracket is (#668), what a movement of the pointer costs (#670), the licence
+        // text (#77) and these tests (#78).
         for expected in [
             25u32, 33, 34, 41, 77, 78, 79, 126, 137, 153, 162, 220, 228, 229, 239, 251, 283, 284,
-            285, 307, 318, 322, 325, 374, 381, 411, 427, 461, 658, 666, 667, 668,
+            285, 307, 318, 322, 325, 374, 381, 411, 427, 461, 658, 666, 667, 668, 670,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -4776,6 +4811,35 @@ mod tests {
         ] {
             assert_eq!(window.pointer_at(Point::new(x, 194.0)), pointer, "at {x}");
         }
+    }
+
+    /// With wrapping on, the place of the handle of the right scrollbar depends on every line.
+    /// Only a pointer that is as far right as the bar may ask for it (#670).
+    #[test]
+    fn moving_the_pointer_walks_no_lines() {
+        let mut window = Window::new(&"a line\n".repeat(200_000));
+        window.wrapping = Wrapping::Word;
+        for (x, pointer) in [
+            (392.0, mouse::Interaction::Text),
+            (393.0, mouse::Interaction::Grab),
+        ] {
+            assert_eq!(window.pointer_at(Point::new(x, 10.0)), pointer, "at {x}");
+        }
+
+        window.run(|ui, renderer, actions| {
+            let started = Instant::now();
+            for i in 0..10_000 {
+                let position = Point::new(100.0 + (i % 200) as f32, 100.0);
+                let moved = Event::Mouse(mouse::Event::CursorMoved { position });
+                let cursor = mouse::Cursor::Available(position);
+                let _ = ui.update(&[moved], cursor, renderer, &mut clipboard::Null, actions);
+            }
+            let took = started.elapsed();
+            assert!(
+                took < Duration::from_secs(5),
+                "10,000 movements took {took:?}"
+            );
+        });
     }
 
     /// The scrollbar at the bottom leaves the letters of the last row and the border of the

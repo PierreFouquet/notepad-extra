@@ -19,7 +19,7 @@ save little here and makes dropdown menus harder.
 
 What the interface shows is worked out when it changes, and `view` only reads it. The status bar and
 the brackets are worked out once after each message that can move the caret or change a document.
-The messages that can do neither (pointer movement, resizing, scrolling) leave them alone.
+The messages that can do neither (resizing, scrolling) leave them alone.
 
 The same goes for smaller things. Each of the two themes is built once. The list of watched files is
 built again only when a tab's file changes. The names of the tabs and which of them fit are worked

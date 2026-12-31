@@ -198,11 +198,10 @@ impl Buffers {
 /// What [`crate::Shell::view`] shows that depends on the text or the caret. It is
 /// worked out **once after a message**, and `view` only reads it (#126, ADR-0162).
 ///
-/// `view` runs after every batch of messages, even when only the pointer moved over the
-/// editor. So it must not work this out itself: [`core::Document::bracket_pair`] walks from
-/// the caret to the matching bracket, which can be at the other end of the document.
-/// (The caret blinks every 500 ms. That redraws the widgets that are there, with their
-/// `draw` and `layout`, and does not run `view`.)
+/// `view` runs after every batch of messages, also after one step of the wheel. So it must
+/// not work this out itself: [`core::Document::bracket_pair`] walks from the caret to the
+/// matching bracket, which can be at the other end of the document. (The caret blinks every
+/// 500 ms. That only runs the `draw` of the widgets that are there, and not `view`.)
 ///
 /// The caret only moves in `Shell::dispatch` and in what it calls, through
 /// `Content::perform` or [`Buffers`]. The document, the active tab, the language and

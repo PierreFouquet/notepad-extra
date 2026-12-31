@@ -592,11 +592,9 @@ pub(crate) mod ui {
         shell
     }
 
-    /// What was sent, without the place of the pointer over the text.
+    /// What was sent.
     pub(crate) fn sent(ui: Simulator<'_, Message>) -> Vec<Message> {
-        ui.into_messages()
-            .filter(|message| !matches!(message, Message::EditorCursorMoved(_)))
-            .collect()
+        ui.into_messages().collect()
     }
 
     /// These `answers` of a question in the order in which the window shows them, from left

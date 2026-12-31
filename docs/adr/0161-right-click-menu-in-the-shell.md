@@ -1,6 +1,6 @@
 # ADR-0161: The right-click menu is drawn by the shell, not by the editor
 
-Status: accepted
+Status: superseded by ADR-0302
 Date: 2026-07-11
 Issue: #97
 Governs: crates/iced/src/main.rs, crates/iced/src/context_menu.rs

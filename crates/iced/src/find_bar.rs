@@ -103,7 +103,7 @@ impl Shell {
     pub(super) fn typed_into(&mut self, field: FindField, text: String) -> Task<Message> {
         let old = self.field_text(field).to_owned();
         let history = &mut self.field_history[field as usize];
-        if let Some(edit) = history.diff_as_typed(&old, &text) {
+        if let Some(edit) = history.diff_as_typed(&old, 0..old.len(), &text) {
             history.record(edit);
         }
         self.set_field(field, text)

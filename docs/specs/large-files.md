@@ -77,6 +77,8 @@ that nobody sits in front of a frozen window and wonders why.
 | 50,000 | 3 MB | about 3 s | 1.9 GB more |
 | 200,000 | 12 MB | about 11 s | 7.5 GB more |
 
+- A key takes about as long in a long file as in a short one. Only the text behind it has to move, which
+  takes up to a few milliseconds at 200,000 lines (ADR-0299).
 - In an open file, pasting, deleting or changing many lines at once takes a fraction of a second, and so
   does undoing it: about 0.1 s for 50,000 lines, and 0.4 s for 200,000. The right colours can come a little
   later ([highlighting](highlighting.md#colours)).
@@ -152,7 +154,13 @@ that nobody sits in front of a frozen window and wonders why.
   `questions::ui_tests::large_file_bar_shows_the_file_its_buttons_answer_for`,
   `questions::ui_tests::large_file_bar_offers_the_next_queued_file_after_cancel`.
 - Editing: `text_editor::tests::many_lines_go_in_and_out_at_once`,
-  `text_editor::tests::the_word_before_many_flags_is_found_quickly`.
+  `text_editor::tests::the_word_before_many_flags_is_found_quickly`,
+  `buffers::tests::an_edit_hands_over_only_the_lines_around_it`,
+  `stress::typing_at_the_end_of_a_200k_line_document_reads_only_its_line`,
+  `document::tests::the_first_letter_does_not_double_the_memory`. That the text and undo stay the same:
+  `tests::buffer_sync::the_buffer_always_holds_the_documents_text`,
+  `document::tests::incremental_splices_match_a_full_recount`,
+  `tests::a_text_with_other_lines_than_the_editor_is_put_right`.
 - Nothing is laid out in vain: `text_editor::tests::a_new_text_is_not_laid_out_before_it_has_a_size`,
   `text_editor::tests::a_text_opens_in_a_window_without_any_room`.
 - Characters that no font has: `text_editor::tests::a_long_line_that_no_font_has_opens_quickly`,

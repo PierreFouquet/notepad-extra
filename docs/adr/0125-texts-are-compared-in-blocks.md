@@ -7,9 +7,9 @@ Governs: crates/core/src/history.rs
 
 ## Context
 
-The core gets the whole text after every keystroke (ADR-0028) and compares it with the one it had,
-to find what changed (ADR-0023). On a large file this was 75 to 80 % of the core's work for a
-keystroke. The comparison went byte by byte. On 13 MB it took 6.9 ms for a change at the end and
+After an edit, the core compares the text it gets with the one it had, to find what changed (ADR-0023).
+That was the whole text on every keystroke until #161, and it still is when a paste or a text operation
+replaces everything (ADR-0299). On a large file this was 75 to 80 % of the core's work for a keystroke. The comparison went byte by byte. On 13 MB it took 6.9 ms for a change at the end and
 11.4 ms for one at the start, while comparing two whole texts for equality takes 1.1 ms.
 
 ## Decision

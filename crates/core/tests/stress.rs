@@ -608,19 +608,19 @@ fn the_cr_flag_on_a_200k_line_document_costs_nothing_per_message() {
 
 #[test]
 fn typing_into_a_200k_line_document_keeps_the_cached_totals_exact() {
-    // For each typed character the core gets the whole new text. The document must
-    // update its counts from the changed part alone (#126), and they must stay
-    // right while the typing goes on in the middle, where the start of every later
-    // line has to move. Characters and lines are counted again after each step,
-    // which is cheap. The words are slow to count, so they are only checked at the
-    // end.
+    // For each typed character, the document must update its counts from the changed
+    // part alone (#126), and they must stay right while the typing goes on in the
+    // middle, where the start of every later line has to move. Characters and lines are
+    // counted again after each step, which is cheap. The words are slow to count, so
+    // they are only checked at the end.
     let mut s = two_hundred_thousand_lines();
     let mut caret = s.active_doc().line_start(100_000); // a byte offset
     let mut text = s.active_doc().content().to_string();
     for ch in "don't 你好 😀\n".chars().cycle().take(120) {
         text.insert(caret, ch);
+        let (range, typed) = (caret..caret, ch.to_string());
+        update(&mut s, Message::PartEdited { range, text: typed });
         caret += ch.len_utf8();
-        update(&mut s, Message::Edited(text.clone()));
         let doc = s.active_doc();
         assert_eq!(doc.content(), text);
         assert_eq!(doc.char_count(), text.chars().count());
@@ -643,6 +643,31 @@ fn typing_into_a_200k_line_document_keeps_the_cached_totals_exact() {
     assert!(!doc.dirty());
     assert_eq!(doc.line_count(), 200_001);
     assert_eq!(doc.word_count(), 200_000 * 5);
+}
+
+#[test]
+fn typing_at_the_end_of_a_200k_line_document_reads_only_its_line() {
+    // The shell hands over the lines around an edit (ADR-0299), and the core must not go
+    // through the 5.4 MB before them. Already a copy of that takes about 0.12 ms in a debug
+    // build, so one for each edit would take 12 s.
+    let mut s = two_hundred_thousand_lines();
+    let end = s.active_doc().content().len();
+    let started = Instant::now();
+    let mut line = "";
+    for i in 0..100_001 {
+        // Never back to the length of the saved text, or the two would be compared.
+        let new = if i % 2 == 0 { "a" } else { "ab" };
+        let range = end..end + line.len();
+        let text = new.into();
+        update(&mut s, Message::PartEdited { range, text });
+        line = new;
+    }
+    let elapsed = started.elapsed();
+    assert_eq!(&s.active_doc().content()[end..], "a");
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "100,000 edits took {elapsed:?}: each one goes through the whole text"
+    );
 }
 
 #[test]
@@ -719,8 +744,8 @@ fn undo_and_redo_between_unsaved_states_copy_nothing() {
 
 #[test]
 fn typing_at_the_top_of_a_200k_line_document_diffs_at_memory_speed() {
-    // For each typed character the core gets the whole new text, and `diff` finds
-    // the change by comparing both texts from each end. If the change is at the
+    // `diff` finds a change by comparing both texts from each end. They can be whole
+    // documents, for example after a paste over everything. If the change is at the
     // very top, nothing is equal at the start, so the comparison from the end goes
     // through the whole document. Only that may be inside the timed part: no new
     // `String` and no moving of line starts (ADR-0158).

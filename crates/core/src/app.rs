@@ -11,6 +11,7 @@ use crate::history::Edit;
 use crate::prefs::Preferences;
 use crate::text::EndOfLine;
 use std::io::ErrorKind;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -256,7 +257,7 @@ impl State {
 }
 
 /// Everything that can happen: what the user wants (`OpenRequested`), what the
-/// shell reports (`FileLoaded`) and what the editor sends (`Edited`).
+/// shell reports (`FileLoaded`) and what the editor sends (`PartEdited`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Message {
     /// Create a fresh empty tab and focus it.
@@ -296,8 +297,13 @@ pub enum Message {
         lossy: bool,
         disk: Option<DiskMeta>,
     },
-    /// The editor's text for the active document changed.
+    /// The editor's text for the active document is this now, all of it. For what the user
+    /// does in it there is [`Message::PartEdited`], which costs less.
     Edited(String),
+    /// In the editor, the bytes `range` of the active document are now `text`. The shell
+    /// sends the lines around an edit, and the core finds what has changed in them
+    /// (ADR-0299).
+    PartEdited { range: Range<usize>, text: String },
     /// Undo the most recent edit to the active document.
     Undo,
     /// Redo the most recently undone edit to the active document.
@@ -706,12 +712,8 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             disk,
         } => opening::reloaded(state, id, content, encoding, lossy, disk),
 
-        Message::Edited(content) => {
-            // The text comes from the editor, so its buffer needs no change.
-            state.docs[state.active].commit(content);
-            resync_find_after_doc_change(state);
-            vec![]
-        }
+        Message::Edited(text) => edited(state, 0..usize::MAX, &text),
+        Message::PartEdited { range, text } => edited(state, range, &text),
 
         Message::Undo => undo_or_redo(state, Document::undo),
         Message::Redo => undo_or_redo(state, Document::redo),
@@ -836,6 +838,14 @@ fn go_to_tab(state: &mut State, index: usize) -> Vec<Effect> {
     let id = state.docs[index].id;
     closing::keep_tab_open(state, id);
     apply(state, Message::TabSelected(index))
+}
+
+/// The bytes `part` of the active document are now `text`. That comes from the editor, so its
+/// buffer needs no change.
+fn edited(state: &mut State, part: Range<usize>, text: &str) -> Vec<Effect> {
+    state.docs[state.active].commit(part, text);
+    resync_find_after_doc_change(state);
+    vec![]
 }
 
 /// Undo or Redo, whichever `step` is. The caret goes to the end of what changed
@@ -1203,6 +1213,10 @@ mod tests {
             Just(Message::SaveRequested),
             (0u64..8).prop_map(|id| Message::SaveAsRequested { id }),
             any::<String>().prop_map(Message::Edited),
+            (0usize..80, 0usize..80, any::<String>()).prop_map(|(start, end, text)| {
+                let range = start..end;
+                Message::PartEdited { range, text }
+            }),
             Just(Message::Undo),
             Just(Message::Redo),
             (0usize..6).prop_map(Message::TabSelected),
@@ -1421,6 +1435,7 @@ mod tests {
         FileLoaded,
         FileReloaded,
         Edited,
+        PartEdited,
         Undo,
         Redo,
         SaveRequested,
@@ -1513,7 +1528,7 @@ mod tests {
                 .iter()
                 .map(|d| (d.id, d.content().to_string()))
                 .collect();
-            let typed = matches!(m, Message::Edited(_));
+            let typed = matches!(m, Message::Edited(_) | Message::PartEdited { .. });
             let reloaded = match m {
                 Message::FileReloaded { id, .. } if before.iter().any(|(d, _)| *d == id) => {
                     Some(id)
@@ -1843,8 +1858,7 @@ mod tests {
     /// ends in another, or never.
     #[derive(Debug, Clone)]
     enum Rewrite {
-        /// Replace `len` bytes at `pos` with `text`. As the editor does it, the
-        /// whole new text is sent in `Message::Edited`.
+        /// Replace `len` bytes at `pos` with `text`.
         Edit {
             pos: usize,
             len: usize,
@@ -1972,8 +1986,8 @@ mod tests {
                     let cur = s.active_doc().content();
                     let lo = find::floor_boundary(cur, pos);
                     let hi = find::floor_boundary(cur, lo + len);
-                    let next = format!("{}{}{}", &cur[..lo], text, &cur[hi..]);
-                    update(&mut s, Message::Edited(next));
+                    let range = lo..hi;
+                    update(&mut s, Message::PartEdited { range, text });
                 }
                 Rewrite::Undo => {
                     update(&mut s, Message::Undo);

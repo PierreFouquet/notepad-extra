@@ -3,13 +3,13 @@
 Status: accepted
 Date: 2026-12-31
 Issue: #161
-Governs: crates/iced/src/text_editor.rs, crates/iced/src/main.rs, crates/core/src/document.rs
+Governs: crates/iced/src/buffers.rs, crates/iced/src/text_editor.rs, crates/iced/src/main.rs, crates/iced/src/saving.rs, crates/core/src/document.rs
 
 ## Context
 
 The text exists twice: in the core's `Document`, which decides (ADR-0018), and in the buffer the
-editor widget draws from. After each key press the core has to learn what changed. So far the widget
-hands over the whole text and the core compares it with its own (ADR-0028). At 20,000 lines that takes
+editor widget draws from. After each key press the core has to learn what changed. Until #161 the widget
+handed over the whole text and the core compared it with its own (ADR-0028). At 20,000 lines that took
 1 to 4 ms, and at 200,000 lines 15 to 40 ms, more than painting the window.
 
 `docs/research/shared-text.md` compares three ways, with the measurements.
@@ -27,13 +27,13 @@ The core and the editor each keep their own text.
 
 After an edit, the widget hands over the lines that the edit can have touched, with one more line on each
 side, as they were and as they are now. The core compares these and makes the change in its own text. Text
-with a `\r` is still handed over as a whole.
+with a `\r` goes the same way. Only the editor knows its lines there (ADR-0027), so their place in the text
+comes from its own list of them.
 
 A difference between the two texts must not stay unnoticed. Tests and debug builds compare them after
-every edit. The app compares the number of lines after every edit and the whole texts before every save,
-and if they differ, the core takes the editor's text, because that is what the user sees.
-
-The check before a save goes in first, and the hand-over of lines only after it.
+every edit. The app compares the number of lines after every edit, unless the text holds a `\r`, and the
+whole texts before every save. If they differ, the core takes the editor's text, because that is what the
+user sees.
 
 This takes the place of ADR-0028.
 

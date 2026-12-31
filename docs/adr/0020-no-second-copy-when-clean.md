@@ -21,10 +21,10 @@ drops it again.
 ## Consequences
 
 - A document that was only opened or just saved holds its text once.
-- Typing, replacing and text operations make no copy, because they bring a whole new text and the
-  old one can simply be kept.
-- Undo and redo change the text in place. When one of them leaves a clean document, the text is
-  copied first, about 1.2 ms at 12 MB. This happens once each time the saved state is left.
+- Replacing and text operations make no copy, because they bring a whole new text and the old one can
+  simply be kept.
+- Typing, undo and redo change the text in place (ADR-0299). When one of them leaves a clean document, the
+  text is copied first, about 1.2 ms at 12 MB. This happens once each time the saved state is left.
 - The text put aside keeps its unused memory too. Converting from another encoding can reserve about
   three times what the text needs, so a load trims the text to its size first.
 - A clean document can no longer prove by itself that it is clean. The tests keep the saved text

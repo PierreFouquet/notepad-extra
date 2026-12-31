@@ -57,8 +57,8 @@ What has to be taken care of:
   on the screen. So there have to be checks. Tests and debug builds compare both texts after every edit.
   The app compares the number of lines after every edit, which costs nothing, and the whole texts before
   every save. If they differ, the core takes the editor's text.
-- **Text with a `\r`** goes the old way. The core does not know the editor's lines there (ADR-0027), and
-  finding the place takes a walk through all lines anyway.
+- **Text with a `\r`** has other lines in the editor than in the core (ADR-0027). So the place of the touched
+  lines has to come from the editor's own list of them.
 - **Undo steps** stay the same (ADR-0024), because the core still finds the change with the same
   comparison. Only where several places give the same text, such as a line pasted above an equal one, the
   place can be another one. It is then nearer to the caret.

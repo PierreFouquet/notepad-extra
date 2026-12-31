@@ -765,6 +765,13 @@ impl Shell {
             self.repaint_nudge = self.repaint_nudge.wrapping_add(1);
         }
         if moves_caret_or_text {
+            // The part of `check_texts_before` that costs nothing: if the two texts ever
+            // have a different number of lines, the core takes the one that the user sees
+            // (ADR-0299). With a `\r`, the lines themselves can differ (ADR-0027).
+            let doc = self.core.active_doc();
+            if !doc.has_cr() && doc.line_count() != self.active_editor().line_count() {
+                let _ = self.take_shown_text(); // has no effect of its own
+            }
             self.refresh_readouts();
             self.refresh_questions();
             // Once all tabs fit, the list of the others has nothing to show. If it stayed
@@ -875,15 +882,20 @@ impl Shell {
                 if !matches!(action, text_editor::Action::Scroll { .. }) {
                     self.search_selected.remove(&self.core.active_doc().id);
                 }
-                self.active_editor_mut().perform(action);
-                if is_edit {
-                    // A real edit closes the error banner, and the status bar (Ln/Col,
-                    // …) is back (#97 item 7, ADR-0166).
-                    self.error = None;
-                    self.take_shown_text()
-                } else {
-                    Task::none()
+                if !is_edit {
+                    self.active_editor_mut().perform(action);
+                    return Task::none();
                 }
+                // A real edit closes the error banner, and the status bar (Ln/Col, …) is
+                // back (#97 item 7, ADR-0166).
+                self.error = None;
+                let edit = self.buffers.edit(self.core.active_doc(), action);
+                let task = self.apply_core(edit);
+                debug_assert!(
+                    self.active_editor().holds(self.core.active_doc().content()),
+                    "the core has made another edit than the editor (ADR-0299)"
+                );
+                task
             }
 
             // A file that was picked and one that was dropped go the same way: to its tab
@@ -2362,7 +2374,11 @@ mod tests {
 
         #[derive(Debug, Clone)]
         enum Op {
+            /// A paste. What comes from an input method is one too.
             Type(String),
+            /// A single key.
+            Key(char),
+            Scroll(i32),
             Move(text_editor::Motion),
             Select(text_editor::Motion),
             SelectWord,
@@ -2408,6 +2424,10 @@ mod tests {
             let query = "[ab]{1,2}|\n|\r|\r\n";
             prop_oneof![
                 text.prop_map(Op::Type),
+                // The editor takes no control character but a tab and a line break.
+                prop::sample::select(vec!['a', '(', ' ', '\t', 'é', 'ש', '\n', '\r', '\u{7}'])
+                    .prop_map(Op::Key),
+                (-9i32..9).prop_map(Op::Scroll),
                 motion().prop_map(Op::Move),
                 motion().prop_map(Op::Select),
                 Just(Op::SelectWord),
@@ -2451,6 +2471,10 @@ mod tests {
         fn run(shell: &mut Shell, op: Op) {
             let messages = match op {
                 Op::Type(s) => vec![Message::Edit(paste_exactly(&s))],
+                Op::Key(c) => vec![Message::Edit(text_editor::Action::Edit(
+                    text_editor::Edit::Insert(c),
+                ))],
+                Op::Scroll(lines) => vec![Message::Edit(text_editor::Action::Scroll { lines })],
                 Op::Move(m) => vec![Message::Edit(text_editor::Action::Move(m))],
                 Op::Select(m) => vec![Message::Edit(text_editor::Action::Select(m))],
                 Op::SelectWord => vec![Message::Edit(text_editor::Action::SelectWord)],
@@ -2684,6 +2708,19 @@ mod tests {
         assert_eq!(shell.core.docs[0].content(), "one");
         assert_eq!(shell.buffers.get(id).text(), "one");
         assert_eq!(shell.active_editor().text(), "two");
+    }
+
+    #[test]
+    fn a_text_with_other_lines_than_the_editor_is_put_right() {
+        // Only a mistake of ours can make the two differ, so the test does it past the shell
+        // (ADR-0299).
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::Edit(paste("one")));
+        shell.active_editor_mut().perform(paste("\ntwo"));
+        let up = text_editor::Action::Move(text_editor::Motion::Up);
+        let _ = shell.update(Message::Edit(up));
+        assert_eq!(shell.core.active_doc().content(), "one\ntwo");
+        assert_eq!(line_numbers(&shell), (1, 4, 2));
     }
 
     #[test]

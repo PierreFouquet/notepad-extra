@@ -40,7 +40,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0025](0025-undo-puts-the-caret-at-the-change.md) | Undo puts the caret at the change | accepted |
 | [0026](0026-splice-core-rewrites.md) | Core rewrites are spliced into the editor's existing buffer | superseded by ADR-0252 |
 | [0027](0027-text-with-cr-uses-the-editors-lines.md) | Text holding a `\r` is measured by the editor's own lines | accepted |
-| [0028](0028-editor-hands-over-whole-text.md) | The editor hands the core its whole text, not deltas | accepted |
+| [0028](0028-editor-hands-over-whole-text.md) | The editor hands the core its whole text, not deltas | superseded by ADR-0299 |
 | [0029](0029-text-operations-act-on-selection-or-all.md) | Text operations act on the selection, or on everything without one | accepted |
 | [0030](0030-linear-time-regex.md) | Search uses the linear-time regex crate | accepted |
 | [0031](0031-backreferences-opt-in.md) | Backreferences and lookaround come only as an opt-in | accepted |

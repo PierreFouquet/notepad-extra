@@ -95,6 +95,33 @@ impl Buffers {
         self.0.get(&id).expect("an open tab has an editor buffer")
     }
 
+    /// Do `action`, an edit of the user, in the buffer of `doc`. Returns the message with
+    /// which the core makes it in the document too: the lines that the edit can have
+    /// touched, with one more on each side, as they are now (ADR-0299).
+    pub(crate) fn edit(
+        &mut self,
+        doc: &core::Document,
+        action: text_editor::Action,
+    ) -> core::Message {
+        let content = self.get_mut(doc.id);
+        let Cursor {
+            position,
+            selection,
+        } = content.cursor();
+        let other = selection.unwrap_or(position).line;
+        // An edit changes the selected lines, and Backspace and Delete also the line before
+        // and behind the caret. Whatever it does, the line break behind the last of them
+        // stays as it is. So that one is left out, and the lines are found again from the end.
+        let first = position.line.min(other).saturating_sub(1);
+        let end = (position.line.max(other) + 2).min(content.line_count());
+        let behind = content.line_count() - end;
+        let at = |line, column| doc_offset(doc, content, Position { line, column });
+        let range = at(first, 0)..at(end - 1, usize::MAX);
+        content.perform(action);
+        let text = content.text_of(first..content.line_count() - behind);
+        core::Message::PartEdited { range, text }
+    }
+
     /// Make the edit that the core has made to `doc` (undo, redo, replace, a text
     /// operation) in its buffer too (#137, ADR-0252). The caret is then at the end of
     /// what was inserted, until [`Buffers::reveal`] says where it goes.
@@ -619,6 +646,41 @@ pub(crate) mod tests {
         );
         splice_buffer(&mut content, start, removed_end, inserted);
         assert_eq!(content.text(), "a\rb");
+    }
+
+    /// The lines that an edit touched, and one more on each side. That is all that the core
+    /// gets and compares, however long the text is (ADR-0299).
+    #[test]
+    fn an_edit_hands_over_only_the_lines_around_it() {
+        use text_editor::Edit;
+        let place = |line, column| Position { line, column };
+        let paste = |text: &str| Edit::Paste(Arc::new(text.into()));
+        // Each line starts at twice its number.
+        let all = "0\n1\n2\n3\n4\n5";
+        for (caret, selection, edit, range, text) in [
+            (place(3, 0), None, Edit::Backspace, 4..9, "23\n4"),
+            (place(3, 1), None, Edit::Delete, 4..9, "2\n34"),
+            (place(3, 1), None, Edit::Insert('x'), 4..9, "2\n3x\n4"),
+            (place(3, 1), None, paste("x\ny"), 4..9, "2\n3x\ny\n4"),
+            (place(1, 0), Some(place(3, 1)), Edit::Delete, 0..9, "0\n\n4"),
+            (place(3, 1), Some(place(1, 0)), Edit::Delete, 0..9, "0\n\n4"),
+            (place(0, 0), None, Edit::Enter, 0..3, "\n0\n1"),
+            (place(5, 1), None, Edit::Enter, 8..11, "4\n5\n"),
+        ] {
+            let mut state = core::State::default();
+            let _ = core::update(&mut state, core::Message::Edited(all.into()));
+            let mut buffers = Buffers::default();
+            buffers.sync(&state.docs);
+            let doc = state.active_doc();
+            buffers.get_mut(doc.id).move_to(Cursor {
+                position: caret,
+                selection,
+            });
+            let shown = format!("{edit:?} at {caret:?}");
+            let sent = buffers.edit(doc, text_editor::Action::Edit(edit));
+            let text = text.into();
+            assert_eq!(sent, core::Message::PartEdited { range, text }, "{shown}");
+        }
     }
 
     /// To list where the editor's lines start, all of them are gone through after each edit. So

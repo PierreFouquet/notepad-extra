@@ -2,11 +2,12 @@
 //! finds it by comparing two versions, and [`History`] keeps a limited number of
 //! them.
 //!
-//! The shell sends the whole new text with [`crate::Message::Edited`]. The core
-//! compares it with the old one and stores only the part that changed (ADR-0023).
+//! The shell sends the lines around an edit with [`crate::Message::PartEdited`]. The core
+//! compares them with the old ones and stores only the part that changed (ADR-0023).
 //! Undo and redo return the [`Edit`] to apply to the text.
 
 use std::collections::VecDeque;
+use std::ops::Range;
 
 /// One replacement in one place: the bytes `content[at..at + removed.len()]` become
 /// `inserted`. Every change has this shape: [`diff`] gives one place for the whole
@@ -43,9 +44,9 @@ impl Edit {
 /// splits a character, even when two different ones share some of their bytes.
 /// It costs O(length of the texts).
 pub fn diff(old: &str, new: &str) -> Option<Edit> {
-    // This reads the whole document on every keystroke, so `common_prefix` and
-    // `common_suffix` compare it in blocks (ADR-0125). Do not add an `old == new`
-    // before them: `shared_start` already finds that out.
+    // The texts can be a whole document, for example after a paste over everything. So
+    // `common_prefix` and `common_suffix` compare them in blocks (ADR-0125). Do not add an
+    // `old == new` before them: `shared_start` already finds that out.
     let (ob, nb) = (old.as_bytes(), new.as_bytes());
     let p = shared_start(old, new);
     if p == ob.len() && p == nb.len() {
@@ -178,14 +179,17 @@ impl History {
     }
 
     /// Like the function [`diff`], for an edit that [`History::record`] gets next.
-    /// `old` is the text after the newest step.
+    /// `old` is the text after the newest step, and `new` is what stands there now instead
+    /// of its bytes `part`.
     ///
     /// If a letter is typed right before the same letter, the texts do not tell which of
     /// the two is new, and `diff` takes the last one. So the newest step or this edit can
     /// be too far to the right. If they meet further left, they are moved there, and all
     /// the letters of a word join one step (#426).
-    pub fn diff_as_typed(&mut self, old: &str, new: &str) -> Option<Edit> {
-        let mut edit = diff(old, new)?;
+    pub fn diff_as_typed(&mut self, old: &str, part: Range<usize>, new: &str) -> Option<Edit> {
+        let start = part.start;
+        let mut edit = diff(&old[part], new)?;
+        edit.at += start;
         // Only typing is moved: Undo of anything else goes to where it was made
         // (ADR-0025).
         if self.coalescible
@@ -639,7 +643,7 @@ mod tests {
     /// Change the text the way the core does: compare, record, and keep the new
     /// text.
     fn type_into(h: &mut History, content: &mut String, new: &str) {
-        if let Some(edit) = h.diff_as_typed(content, new) {
+        if let Some(edit) = h.diff_as_typed(content, 0..content.len(), new) {
             h.record(edit);
             *content = new.to_string();
         }

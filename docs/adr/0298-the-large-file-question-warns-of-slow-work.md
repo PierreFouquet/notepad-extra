@@ -12,8 +12,8 @@ more, and says what opening will cost: a while, and up to several GB of memory (
 lines on screen are laid out (ADR-0296), a file with many lines opens in a fraction of a second and needs
 little memory, so that sentence would be wrong.
 
-Some work in such a file still takes time. Every key hands over the whole text (ADR-0028), an open find bar
-searches all of it again, and a line of 500 KB is laid out as a whole after each change to it.
+Some work in such a file still takes time. An open find bar searches the whole text again after every key,
+and a line of 500 KB is laid out as a whole after each change to it.
 
 The limits could go up, or go away for many short lines. Nobody has measured yet where they should be then.
 

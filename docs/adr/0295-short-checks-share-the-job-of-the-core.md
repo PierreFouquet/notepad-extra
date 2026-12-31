@@ -1,0 +1,46 @@
+# ADR-0295: Short checks share the job of the core
+
+Status: proposed
+Date: 2026-12-31
+Issue: #693
+Governs: .github/workflows/native-ci.yml
+
+## Context
+
+`native-ci.yml` starts 12 jobs for every push to a pull request or to `main`. Three of them usually take
+less than half a minute: the licences and dependencies, the docs, and the test of the script that
+restarts jobs. Each still needs a machine, and a place among the jobs that GitHub runs for us at the same
+time.
+
+As in ADR-0294, the maintainer wants fewer jobs with the same checks.
+
+Not taken:
+
+- One job for these three, beside the one for the core. The list on a pull request would then still tell
+  a problem with a licence from a failed test. But it is one job more, and it would install the same Rust
+  a second time.
+- Coverage and the fuzz targets in the same job too. They take two and four minutes, so we would wait
+  longer to hear about a failed test, and fuzzing needs another Rust.
+
+## Decision
+
+The three become steps of the job `core`, which is then called "core, licences and docs".
+
+- A check that fails does not stop the others. The job is red at the end, and its page shows which steps
+  failed.
+- Each check is stopped after 10 minutes and then counts as failed. In 36 runs, the longest took 64
+  seconds. The job keeps its limit of 45 minutes.
+- The checks that do not need Rust run before it is installed, so a slow download does not hold them up.
+- A new check that takes seconds, and needs no other system, becomes a step here and not a job.
+
+## Consequences
+
+- 9 jobs instead of 12. By the times of those runs, the job takes about a minute and a half instead of a
+  minute and a quarter. The fuzz targets still take longer.
+- The list of checks on a pull request only says that this job failed. To see which check it was, you
+  have to open it.
+- "Re-run failed jobs" repeats every check in the job.
+- If Rust cannot be installed, every check that needs it fails as well. The first red step is the cause.
+- A check without the condition or the time limit would go unnoticed until another one fails or hangs. So
+  a test looks for both in every check of this job.
+- If the job ever takes longer than the fuzz targets, it is time to split it again.

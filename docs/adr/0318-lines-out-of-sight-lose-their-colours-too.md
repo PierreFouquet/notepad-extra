@@ -1,6 +1,6 @@
 # ADR-0318: Lines out of sight lose their colours, too
 
-Status: proposed
+Status: accepted
 Date: 2026-12-31
 Issue: #721
 Governs: vendor/cosmic-text, crates/iced/src/highlight.rs, crates/iced/src/text_editor.rs

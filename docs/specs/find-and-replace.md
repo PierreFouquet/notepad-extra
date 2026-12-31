@@ -242,6 +242,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - The buttons, and Enter in each field: `ui_tests::each_button_and_list_sends_the_message_for_its_command`,
   `find_bar::ui_tests::enter_in_a_field_does_what_the_field_is_for`.
 - No test: F3 with the bar closed searches for the last search text.
+- No test: that `Replace` does not build a new text. It counts the matches in the whole text anyway, so the
+  time does not show it.
 - No test: the wording of the count, and the selected match being drawn while the cursor is in the
   find bar.
 - First contact: `evals/find-and-replace.md`.

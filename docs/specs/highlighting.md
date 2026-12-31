@@ -129,6 +129,7 @@ name, and the user can choose another one.
   `each_of_our_languages_has_its_colours`, `a_private_key_has_its_colours`,
   `a_file_path_has_a_colour_in_both_themes`, `a_very_long_line_of_jump_hosts_is_quick`,
   `a_long_key_is_quick`, `a_command_behind_many_blanks_has_its_colour`,
+  `many_blanks_behind_the_name_of_a_command_are_quick`,
   `the_bash_rules_find_the_same_as_those_of_two_face`,
   `the_numbered_parts_of_a_pattern_have_their_colours`,
   `a_line_that_is_not_finished_changes_no_colours_after_it`.
@@ -173,6 +174,7 @@ name, and the user can choose another one.
 - A file that takes the place of the untouched `Untitled` tab:
   `app::language_and_encoding::tests::a_language_chosen_in_the_untouched_tab_is_dropped_when_a_file_takes_its_place`.
 - No test: words are never bold or italic.
+- No test: the system has no thread for the long lines, and they stay without colours.
 - First contact: `evals/highlighting.md`.
 
 ## Changes

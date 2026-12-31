@@ -983,17 +983,28 @@ index ff654b1..a492e56 100644
                  shaping,
              );
 diff --git a/src/shape_run_cache.rs b/src/shape_run_cache.rs
-index 2e1ffc7..cd5d057 100644
+index 2e1ffc7..5772a14 100644
 --- a/src/shape_run_cache.rs
 +++ b/src/shape_run_cache.rs
-@@ -1,5 +1,6 @@
+@@ -1,8 +1,16 @@
  #[cfg(not(feature = "std"))]
  use alloc::{string::String, vec::Vec};
 +use core::mem::size_of;
  use core::ops::Range;
  
- use crate::{AttrsOwned, HashMap, ShapeGlyph};
-@@ -10,16 +11,42 @@ pub struct ShapeRunKey {
+-use crate::{AttrsOwned, HashMap, ShapeGlyph};
++use crate::{AttrsOwned, ShapeGlyph};
++
++// NOTEPAD-EXTRA(#436): `crate::HashMap` has no random seed. A text could be made of words that all
++// have the same hash, and each would be compared with all others
++#[cfg(not(feature = "std"))]
++use crate::HashMap;
++#[cfg(feature = "std")]
++use std::collections::HashMap;
+ 
+ /// Key for caching shape runs.
+ #[derive(Clone, Debug, Hash, PartialEq, Eq)]
+@@ -10,16 +18,42 @@ pub struct ShapeRunKey {
      pub text: String,
      pub default_attrs: AttrsOwned,
      pub attrs_spans: Vec<(Range<usize>, AttrsOwned)>,
@@ -1036,7 +1047,7 @@ index 2e1ffc7..cd5d057 100644
      /// Get cache item, updating age if found
      pub fn get(&mut self, key: &ShapeRunKey) -> Option<&Vec<ShapeGlyph>> {
          self.cache.get_mut(key).map(|(age, glyphs)| {
-@@ -28,8 +55,22 @@ impl ShapeRunCache {
+@@ -28,8 +62,22 @@ impl ShapeRunCache {
          })
      }
  
@@ -1060,7 +1071,7 @@ index 2e1ffc7..cd5d057 100644
          self.cache.insert(key, (self.age, glyphs));
      }
  
-@@ -37,6 +78,11 @@ impl ShapeRunCache {
+@@ -37,6 +85,11 @@ impl ShapeRunCache {
      pub fn trim(&mut self, keep_ages: u64) {
          self.cache
              .retain(|_key, (age, _glyphs)| *age + keep_ages >= self.age);

@@ -135,13 +135,15 @@ The fourth one is about speed. Each layout went through all lines above the view
 - **Words that only a font far down the list has (#436).** If the font of the text lacks a letter, the others are tried one
   after the other until one has it, and that again for each word. In Japanese nearly each letter is a word of its
   own. cosmic-text has a memory for shaped words, the feature `shape-run-cache`, but it is switched off. The copy
-  switches it on (ADR-0308) and cures three faults:
+  switches it on (ADR-0308) and cures four faults:
   - The direction of a word was not part of the key. A `<` from an English text would have looked the wrong way in
     a Hebrew one.
   - Nothing was ever forgotten unless somebody called `trim`, and iced does not. Now `insert` counts the bytes. If
     there is no room for a word in 64 MB, all others are forgotten first. A word that is too large even alone is not
     kept.
   - A font that was loaded later was not noticed. Now `FontSystem::db_mut` empties the memory.
+  - Its table had no random seed. A text can be made of words that all have the same hash, and then each is compared
+    with all others: a file of 430 KB took 47 s to open. Now it is the table of the standard library, with its seed.
 
   How wide a tab is, the order of the letters in a Hebrew line, and where each letter starts are all worked out
   after the memory, on a copy.
@@ -152,7 +154,7 @@ changed (ADR-0296). The other eight are neither in 0.19.0 nor on the main branch
 on 2026-12-31). Two of them are known there, and both were open on that day:
 
 - [#568](https://github.com/pop-os/cosmic-text/issues/568) reports the direction in the memory for words, the first of
-  the three faults of #436.
+  the four faults of #436.
 - [#570](https://github.com/pop-os/cosmic-text/pull/570) stops Page Up and Page Down at the ends of the text, which is
   a part of #499.
 

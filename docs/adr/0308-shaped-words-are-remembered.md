@@ -39,5 +39,6 @@ letters.
 - On a computer without the usual Japanese font, a page of Japanese then takes 1 ms instead of 870. The price is
   highest in a text where no word comes twice: 54 MB more, and the first layout takes a little longer.
 - What is remembered must look the same as what is shaped anew. A test compares the two with random texts.
-- One of the three faults, the direction, is known to the authors of cosmic-text (their #568). The other two can be
-  reported. If they cure them, our changes go.
+- One of the four faults, the direction, is known to the authors of cosmic-text (their #568). The other three can be
+  reported: nothing is forgotten, a font that is loaded later is not noticed, and the table has no random seed, so
+  a text can be made whose words are all compared with each other. If they cure them, our changes go.

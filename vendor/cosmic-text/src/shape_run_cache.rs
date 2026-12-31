@@ -3,7 +3,14 @@ use alloc::{string::String, vec::Vec};
 use core::mem::size_of;
 use core::ops::Range;
 
-use crate::{AttrsOwned, HashMap, ShapeGlyph};
+use crate::{AttrsOwned, ShapeGlyph};
+
+// NOTEPAD-EXTRA(#436): `crate::HashMap` has no random seed. A text could be made of words that all
+// have the same hash, and each would be compared with all others
+#[cfg(not(feature = "std"))]
+use crate::HashMap;
+#[cfg(feature = "std")]
+use std::collections::HashMap;
 
 /// Key for caching shape runs.
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]

@@ -8117,6 +8117,53 @@ mod tests {
             assert_eq!(bracket_in("a < b"), left);
         }
 
+        fn key(text: &str) -> ShapeRunKey {
+            ShapeRunKey {
+                text: text.into(),
+                default_attrs: AttrsOwned::new(&APP),
+                attrs_spans: Vec::new(),
+                rtl: false,
+            }
+        }
+
+        /// Cost pin. `FxHasher`, which cosmic-text uses for its other tables, has no random seed.
+        /// With it, all of these words have the same hash, and each is compared with all others. That
+        /// takes more than 50 times as long.
+        #[test]
+        fn words_that_are_made_to_have_the_same_hash_are_found_quickly() {
+            // What `FxHasher` does with eight bytes, and what the second eight of a word have to
+            // be to give the same result behind any first eight.
+            let step = |hash: u64, bytes: [u8; 8]| {
+                let mixed = hash.rotate_left(5) ^ u64::from_ne_bytes(bytes);
+                mixed.wrapping_mul(0x517c_c1b7_2722_0a95)
+            };
+            let same = step(0, *b"00000000").rotate_left(5) ^ u64::from_ne_bytes(*b"00000000");
+            let words = (0..u32::MAX).filter_map(|i| {
+                let first = format!("{i:08}");
+                let bytes = first.as_bytes().try_into().unwrap();
+                let second = (step(0, bytes).rotate_left(5) ^ same).to_ne_bytes();
+                let second = str::from_utf8(&second)
+                    .ok()
+                    .filter(|text| text.is_ascii())?;
+                Some(first + second)
+            });
+            let made: Vec<String> = words.take(10_000).collect();
+            let ordinary: Vec<String> = (0..10_000).map(|i| format!("{i:016}")).collect();
+            let [ordinary, made] = [ordinary, made].map(|words| {
+                let started = Instant::now();
+                let mut memory = ShapeRunCache::default();
+                for word in &words {
+                    memory.insert(key(word), Vec::new());
+                }
+                assert!(words.iter().all(|word| memory.get(&key(word)).is_some()));
+                started.elapsed()
+            });
+            assert!(
+                made < 10 * ordinary,
+                "{made:?}, and {ordinary:?} for others"
+            );
+        }
+
         /// What is remembered cannot grow for ever (ADR-0308). A word that has no room even alone
         /// does not push out the others.
         #[test]
@@ -8128,12 +8175,6 @@ mod tests {
             // Each word needs a little more than its glyphs, so there is no room for four of these.
             let glyphs = vec![glyph; ShapeRunCache::MAX_BYTES / 4 / size_of::<ShapeGlyph>()];
             let quarter = glyphs.as_slice();
-            let key = |text: &str| ShapeRunKey {
-                text: text.into(),
-                default_attrs: AttrsOwned::new(&APP),
-                attrs_spans: Vec::new(),
-                rtl: false,
-            };
             let mut memory = ShapeRunCache::default();
             let mut kept_after = |word: &str, glyphs: &[ShapeGlyph]| {
                 memory.insert(key(word), glyphs.to_vec());

@@ -97,7 +97,7 @@ fn load_prompt(pending: &PendingLoad, loses_edits: bool, waiting: usize) -> Stri
         );
     };
     let edits = if loses_edits {
-        " Your unsaved edits will be lost."
+        " Loading it again will lose your unsaved edits."
     } else {
         ""
     };
@@ -971,7 +971,9 @@ mod tests {
         assert_eq!(load_prompt(&pending, false, 0), base);
         assert_eq!(
             load_prompt(&pending, true, 1),
-            format!("{base} Your unsaved edits will be lost. 1 more large file is waiting.")
+            format!(
+                "{base} Loading it again will lose your unsaved edits. 1 more large file is waiting."
+            )
         );
     }
 

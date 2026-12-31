@@ -36,7 +36,7 @@ so that nobody wonders why the window reacts late.
 - The answers are `Open anyway` and `Cancel`. They are beside the text if there is room, and below it
   if not.
 - When an open file is read again, the first answer is `Load anyway`. If the tab has unsaved edits, it also says
-  `Your unsaved edits will be lost.`, and that answer is red.
+  `Loading it again will lose your unsaved edits.`, and that answer is red.
 - While the question is shown there is no tab for a new file, and an open one keeps its text. The
   rest of the app can be used.
 

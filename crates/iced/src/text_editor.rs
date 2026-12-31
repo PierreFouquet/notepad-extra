@@ -1826,10 +1826,10 @@ where
         //
         // NOTEPAD-EXTRA(#126)
         // Without wrapping, do not make the width smaller again. Whenever the size
-        // changes, cosmic-text lays out every line of the document again. With the same
-        // size, `update` does nothing. The exception is right-to-left text, in the last
-        // branch below: cosmic-text puts it at the right edge, so with too much width it
-        // would lie out of sight, with no scrollbar to reach it (ADR-0071).
+        // changes, cosmic-text forgets the layout of all lines, and those on screen are laid
+        // out again. With the same size, `update` does nothing. The exception is right-to-left
+        // text, in the last branch below: cosmic-text puts it at the right edge, so with too
+        // much width it would lie out of sight, with no scrollbar to reach it (ADR-0071).
         let bounds_width = if self.wrapping == Wrapping::None {
             viewport.width.max(internal.editor.bounds().width)
         } else {
@@ -1849,8 +1849,8 @@ where
 
         // NOTEPAD-EXTRA(#284)
         // cosmic-text scrolls up or down to the caret only after it has moved. How many rows a
-        // line has is known only once it is laid out, and until then it counts as one. The first
-        // time brings the caret's line on screen, and the second time its row.
+        // line has is known only once it is laid out, and until then it is estimated (ADR-0297).
+        // The first time brings the caret's line on screen, and the second time its row.
         if internal.show_caret {
             for _ in 0..2 {
                 let lines = internal.editor.rows_to_caret();
@@ -3850,13 +3850,8 @@ mod tests {
     // --- Large files in the widget (#80) ---
     //
     // The stress tests of the core and of the highlighter do not reach the widget's own
-    // editor, which lays out every line when a text is opened. The tests here do that
-    // with many lines, and `single_enormous_line_opens_edits_and_stays_one_line` with
-    // one very long line.
-    //
-    // The texts are much smaller than in the core's tests. Opening takes time for every
-    // line (ADR-0048), and a debug build needs about 0.3 ms per line, so a million lines
-    // would take minutes here. Making it faster: #162.
+    // editor. The tests here do that with many lines, and
+    // `single_enormous_line_opens_edits_and_stays_one_line` with one very long line.
 
     /// A text of 8,000 lines can be opened, scrolled, edited at its end, selected and
     /// copied, and the widget gives back exactly that text.
@@ -4083,7 +4078,10 @@ mod tests {
     /// debug build (#162).
     #[test]
     fn two_hundred_thousand_lines_open_quickly() {
-        let text = "line of the fixture, with about sixty bytes of text in it...\n".repeat(200_000);
+        // Each line has a word of its own, which is not remembered from another one (ADR-0308).
+        let lines =
+            (0..200_000).map(|i| format!("line {i} of the fixture, with some more text in it\n"));
+        let text: String = lines.collect();
         let started = Instant::now();
         let mut window = Window::new(&text);
         window.next_frame(false);

@@ -125,7 +125,9 @@ to its authors yet. All five changes also fit there.
   height. `Buffer::new_empty` starts without a height, and that counts as endlessly high. iced puts the text in
   before it gives the buffer a size, so every line was laid out, and once more when the font came. Now a new
   buffer has the height 0 until it gets a size. All texts of iced but the one of the editor set a size first.
-  Code that never sets one sees nothing. It has to call `set_size` with `None`.
+  Until then nothing is laid out, not even the first line. iced sets the font, the size of the letters, and the
+  wrapping before the size of the view, so a very long line was laid out several times for nothing.
+  Code that never sets a size sees nothing. It has to call `set_size` with `None`.
 - **All lines when the size changes (#139).** `relayout` laid out each line that had a layout. All three functions
   that call it lay out the lines on screen right after, so it is enough to forget the old layout.
 
@@ -170,9 +172,10 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). In word
 - **`src/buffer.rs`** has the commits `83e8bd2` and `5651c2d`, unchanged: `shape_until_scroll` starts by bringing
   the scroll position back to the last line (#284), and goes on from there (#162). Our own changes are that
   `Motion::PreviousWord` goes through the words forwards (#321), that `Buffer::new_empty` sets `tab_width` to 4
-  instead of 8 (#470) and `height_opt` to 0 instead of `None` (#162), that `relayout` only forgets (#139), the
-  function `rows_of` with the field `width_per_byte` (#461), and `layout_cursor`, `Motion::LayoutCursor`,
-  `Motion::Up`, `Motion::Down` and `Motion::Vertical` (#499).
+  instead of 8 (#470) and `height_opt` to 0 instead of `None` (#162), that `shape_until_scroll` does nothing before
+  there is a size (#162), that `relayout` only forgets (#139), the function `rows_of` with the field
+  `width_per_byte` (#461), and `layout_cursor`, `Motion::LayoutCursor`, `Motion::Up`, `Motion::Down` and
+  `Motion::Vertical` (#499).
 - **`Cargo.toml`** is the published one without the sections `[[test]]`, `[[bench]]`,
   `[dev-dependencies.*]` and `[profile.test]`. They are only for building cosmic-text on its own, and
   name files that are not copied here. A `NOTEPAD-EXTRA(#149)` comment at the top says so.

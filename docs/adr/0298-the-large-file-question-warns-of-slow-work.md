@@ -31,4 +31,4 @@ This takes the place of ADR-0048.
 
 - The question is still true, but for a file with many short lines there is less reason to ask. Whether the
   limits can go up gets its own issue, with measurements.
-- The limit for one very long line stays useful, because such a line is as slow as before.
+- The limit for one very long line stays useful, because such a line is still slow.

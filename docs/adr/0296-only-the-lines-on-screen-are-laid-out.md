@@ -21,8 +21,9 @@ not known there, two more copies of the text, and another way to split it into l
 
 ## Decision
 
-In our copy of cosmic-text, a new buffer has the height 0 instead of none. A new size, or turning wrapping
-on or off, only forgets the layout of the lines, and those on screen are laid out right after.
+In our copy of cosmic-text, a new buffer has the height 0 instead of none, and nothing in it is laid out before
+it gets a size. A new size, or turning wrapping on or off, only forgets the layout of the lines, and those on
+screen are laid out right after.
 
 Change #483 is not taken over. Change #490, which starts at the view and not at the first line, is.
 
@@ -32,9 +33,11 @@ Change #483 is not taken over. Change #490, which starts at the view and not at 
   lines, opening took about 0.1 s and 65 MB.
 - A line that was on screen stays laid out and needs about 24 KB. Nobody pages through enough lines for
   that to matter. If somebody does, cosmic-text can forget lines that are out of sight (`prune`).
-- A line is always laid out as a whole, so one very long line is as slow as before.
+- A line is always laid out as a whole, so one very long line is still slow. It opens faster than before, because
+  it is no longer laid out for nothing before the text has a size.
 - With wrapping on, nobody knows how high the whole text is (ADR-0297).
 - The app still asks before it opens a very large file, at the same limits. What the question says changes
   (ADR-0298).
-- Code that uses a cosmic-text buffer on its own has to give it a size, or it sees nothing.
+- Code that uses a cosmic-text buffer on its own has to give it a size, or it sees nothing. iced does not pass on
+  a size of 0 by 0, so the widget asks for a width of at least 1 px.
 - Both changes go when iced uses cosmic-text 0.19 or newer, which does the same by itself.

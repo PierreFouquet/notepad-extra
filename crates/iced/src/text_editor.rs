@@ -1813,7 +1813,10 @@ where
         let gutter = self.gutter_width(&internal.editor, renderer);
         let viewport = {
             let v = limits.shrink(self.padding).max();
-            Size::new((v.width - gutter).max(0.0), v.height)
+            // NOTEPAD-EXTRA(#162)
+            // At least 1 px wide. iced keeps a size of 0 x 0 to itself, and `highlight` panics
+            // in a text that has no size, because nothing is laid out there (ADR-0296).
+            Size::new((v.width - gutter).max(1.0), v.height)
         };
 
         // NOTEPAD-EXTRA(#34)
@@ -3315,20 +3318,21 @@ mod tests {
         // The issues with a row in VENDORED.md: the two methods that are left out (#25),
         // the selection without focus (#33), the scrollbars (#34), line numbers, the
         // caret's line and brackets (#41), the maths in the core (#79), speed in large
-        // documents (#126), `move_to` (#137), positions in text with a `\r` (#153), where
-        // the selection starts and ends (#220), where the parts of the widget are (#228),
-        // following the caret sideways (#229), the colour of the line numbers (#239), the line
-        // under a bracket without a partner (#251), cutting off the line numbers (#283), showing
-        // the caret when it has not moved (#284), the place of the bottom scrollbar (#285), a
-        // double-click on a word (#307), a click on a line number (#318), a double-click on an
-        // empty line (#322), the selected rows (#325), selected line breaks (#374), where the
-        // caret is (#381), cutting off the text (#411), room for wide digits (#427), the rows of
-        // lines that are not on screen (#461), the brackets without a partner (#658), how strong
-        // the boxes behind brackets are (#666), list numbers in Markdown (#667), how thick the
-        // line under a bracket is (#668), the licence text (#77) and these tests (#78).
+        // documents (#126), `move_to` (#137), positions in text with a `\r` (#153), a text area
+        // without any room (#162), where the selection starts and ends (#220), where the parts
+        // of the widget are (#228), following the caret sideways (#229), the colour of the line
+        // numbers (#239), the line under a bracket without a partner (#251), cutting off the line
+        // numbers (#283), showing the caret when it has not moved (#284), the place of the bottom
+        // scrollbar (#285), a double-click on a word (#307), a click on a line number (#318), a
+        // double-click on an empty line (#322), the selected rows (#325), selected line breaks
+        // (#374), where the caret is (#381), cutting off the text (#411), room for wide digits
+        // (#427), the rows of lines that are not on screen (#461), the brackets without a partner
+        // (#658), how strong the boxes behind brackets are (#666), list numbers in Markdown
+        // (#667), how thick the line under a bracket is (#668), the licence text (#77) and these
+        // tests (#78).
         for expected in [
-            25u32, 33, 34, 41, 77, 78, 79, 126, 137, 153, 220, 228, 229, 239, 251, 283, 284, 285,
-            307, 318, 322, 325, 374, 381, 411, 427, 461, 658, 666, 667, 668,
+            25u32, 33, 34, 41, 77, 78, 79, 126, 137, 153, 162, 220, 228, 229, 239, 251, 283, 284,
+            285, 307, 318, 322, 325, 374, 381, 411, 427, 461, 658, 666, 667, 668,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -3933,6 +3937,43 @@ mod tests {
         }
     }
 
+    /// Nothing is laid out before the text has a size (#162). iced sets the font, the size of the
+    /// letters and the wrapping first, and each of them would lay out the first line in vain.
+    #[test]
+    fn a_new_text_is_not_laid_out_before_it_has_a_size() {
+        use iced_graphics::text::cosmic_text::{Attrs, Buffer, Metrics, Shaping, Wrap};
+        let mut fonts = only_own_fonts();
+        let mut buffer = Buffer::new_empty(Metrics::new(1.0, 1.0));
+        buffer.set_text(
+            &mut fonts,
+            "some words",
+            &Attrs::new(),
+            Shaping::Advanced,
+            None,
+        );
+        buffer.set_metrics(&mut fonts, Metrics::new(16.0, 20.0));
+        buffer.set_wrap(&mut fonts, Wrap::None);
+        assert!(buffer.lines[0].shape_opt().is_none());
+        // Also in a window that shows nothing, because `highlight` asks for the first line.
+        buffer.set_size(&mut fonts, Some(400.0), Some(0.0));
+        assert!(buffer.lines[0].layout_opt().is_some());
+    }
+
+    /// A text can be opened while the window has no room for it at all, and is there as soon as
+    /// it has (#162).
+    #[test]
+    fn a_text_opens_in_a_window_without_any_room() {
+        for wrapping in [Wrapping::None, Wrapping::Word] {
+            let mut window = Window::new("some words\nin two lines");
+            window.wrapping = wrapping;
+            (window.width, window.height) = (0.0, 0.0);
+            window.next_frame(true);
+            (window.width, window.height) = (400.0, 200.0);
+            window.next_frame(true);
+            assert_eq!(laid_out_lines(&window), 2, "{wrapping:?}");
+        }
+    }
+
     /// Changing the size of the window lays out only the lines on screen, also if all of them
     /// were on screen before (#139).
     #[test]
@@ -4120,6 +4161,8 @@ mod tests {
         use iced_graphics::text::cosmic_text::{Attrs, Buffer, Family, Metrics, Shaping};
         let mut fonts = only_own_fonts();
         let mut buffer = Buffer::new(&mut fonts, Metrics::new(16.0, 20.0));
+        // Without this, nothing is laid out (ADR-0296).
+        buffer.set_size(&mut fonts, None, None);
         let attrs = Attrs::new().family(Family::Name("DejaVu Sans Mono"));
         let zeros = "\0".repeat(40_000);
         let started = Instant::now();
@@ -7254,7 +7297,7 @@ mod tests {
 
         fn glyphs(fonts: &mut FontSystem, text: &str, attrs: &Attrs) -> Glyphs {
             let mut buffer = Buffer::new(fonts, Metrics::new(16.0, 20.0));
-            // Without this, the height is 0 (ADR-0296).
+            // Without this, nothing is laid out (ADR-0296).
             buffer.set_size(fonts, None, None);
             buffer.set_text(fonts, text, attrs, Shaping::Advanced, None);
             buffer.shape_until_scroll(fonts, false);

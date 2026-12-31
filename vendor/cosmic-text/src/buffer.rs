@@ -411,6 +411,12 @@ impl Buffer {
     /// Shape lines until scroll
     #[allow(clippy::missing_panics_doc)]
     pub fn shape_until_scroll(&mut self, font_system: &mut FontSystem, prune: bool) {
+        // NOTEPAD-EXTRA(#162): no size was set yet. The font, the text size and the wrapping can
+        // still change too, and each time a long line would be laid out for nothing
+        if self.size() == (None, Some(0.0)) {
+            return;
+        }
+
         let metrics = self.metrics;
 
         // NOTEPAD-EXTRA(#284): upstream 83e8bd2

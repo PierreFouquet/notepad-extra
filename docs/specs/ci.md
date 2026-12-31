@@ -53,6 +53,9 @@ cover.
   `packaging-deps.sh` pass, and `scripts/planning-docs.sh` finds no problem.
 - `license-audit.sh` and `packaging-deps.sh` stop if `Cargo.lock` is out of date.
 
+The checks that take seconds and need no other system share the job "core, licences and docs". One that
+fails, or is stopped after 10 minutes, does not stop the others, and the job is red at the end (ADR-0295).
+
 ### The weekly look at the supported systems
 
 - A review date or an end of support is reported from 13 days before it, and for as long as it
@@ -88,6 +91,8 @@ cover.
 ## Acceptance
 
 - The checks on every PR: `.github/workflows/native-ci.yml`, `.github/workflows/audit.yml`.
+- A check that fails or hangs does not stop the others in its job:
+  `a_short_check_that_fails_or_hangs_does_not_stop_the_others`.
 - Coverage: `scripts/coverage.sh`.
 - Licences and lists: `scripts/license-audit.sh --check`, `scripts/packaging-deps.sh --check`, and
   their `--self-test`.

@@ -91,7 +91,7 @@ fails, or is stopped after 10 minutes, does not stop the others, and the job is 
 ## Acceptance
 
 - The checks on every PR: `.github/workflows/native-ci.yml`, `.github/workflows/audit.yml`.
-- A check that fails or hangs does not stop the others in its job:
+- A short check that fails or hangs does not stop the others:
   `a_short_check_that_fails_or_hangs_does_not_stop_the_others`.
 - Coverage: `scripts/coverage.sh`.
 - Licences and lists: `scripts/license-audit.sh --check`, `scripts/packaging-deps.sh --check`, and

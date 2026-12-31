@@ -392,8 +392,8 @@ fn a_workflow_that_runs_on_pull_requests_has_no_schedule() {
 }
 
 /// The short checks share a job, and GitHub skips the steps after one that failed unless they
-/// say otherwise (#693, ADR-0295). The steps that install Rust count too: without them, the
-/// checks after them would fail for no reason of their own.
+/// say otherwise (#693, ADR-0295). The steps that prepare Rust count too: if one was
+/// skipped, the checks after it would use the older Rust that the machine comes with.
 #[test]
 fn a_short_check_that_fails_or_hangs_does_not_stop_the_others() {
     let file = repository().join(".github/workflows/native-ci.yml");

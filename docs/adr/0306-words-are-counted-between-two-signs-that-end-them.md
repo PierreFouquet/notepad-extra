@@ -25,5 +25,5 @@ it from there.
 - The number stays exact. A random test cuts texts at each of these signs and compares.
 - In ordinary text, a key counts the word it is in, however long the line is.
 - A very long line without any of these signs is still counted as a whole, for example one with only
-  digits and commas, or Chinese without a space. Files with such lines ask before they open (ADR-0048).
+  digits and commas, or Chinese without a space. Files with such lines ask before they open (ADR-0298).
 - If `unicode-segmentation` follows a new version of the rules, that test shows whether a sign has changed.

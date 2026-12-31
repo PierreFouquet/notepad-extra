@@ -36,8 +36,7 @@ Change #483 is not taken over. Change #490, which starts at the view and not at 
 - A line is always laid out as a whole, so one very long line is still slow. It opens faster than before, because
   it is no longer laid out for nothing before the text has a size.
 - With wrapping on, nobody knows how high the whole text is (ADR-0297).
-- The app still asks before it opens a very large file, at the same limits. What the question says changes
-  (ADR-0298).
+- The app still asks before it opens a very large file, but at higher limits and in other words (ADR-0298).
 - Code that uses a cosmic-text buffer on its own has to give it a size, or it sees nothing. iced does not pass on
   a size of 0 by 0, so the widget asks for a width of at least 1 px.
 - Both changes go when iced uses cosmic-text 0.19 or newer, which does the same by itself.

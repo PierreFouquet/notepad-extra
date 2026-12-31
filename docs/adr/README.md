@@ -60,7 +60,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0045](0045-watch-folders-not-files.md) | Folders are watched, not single files | accepted |
 | [0046](0046-polling-stands-in-for-the-watcher.md) | Polling stands in where the system's file watcher cannot | accepted |
 | [0047](0047-command-line-files.md) | Files on the command line load in order, before the window shows | accepted |
-| [0048](0048-large-files-ask.md) | Very large files ask before they open | accepted |
+| [0048](0048-large-files-ask.md) | Very large files ask before they open | superseded by ADR-0298 |
 | [0049](0049-preferences-code-is-in-the-core.md) | Preferences are read and written by the core's pure code | accepted |
 | [0050](0050-damaged-preferences-use-defaults.md) | Damaged or older preferences load with defaults | accepted |
 | [0051](0051-an-unsaved-preference-never-interrupts.md) | A preference that cannot be saved never interrupts editing | accepted |
@@ -291,7 +291,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0295](0295-short-checks-share-the-job-of-the-core.md) | Short checks share the job of the core | accepted |
 | [0296](0296-only-the-lines-on-screen-are-laid-out.md) | Only the lines on screen are laid out | accepted |
 | [0297](0297-rows-that-were-not-on-screen-are-estimated.md) | The rows of lines that were not on screen are estimated | accepted |
-| [0298](0298-the-large-file-question-warns-of-slow-work.md) | Very large files still ask, and the question warns that working in them may be slow | proposed |
+| [0298](0298-the-large-file-question-warns-of-slow-work.md) | Files of 500,000 lines or 32 MiB ask first, and the question warns that work may be slow | accepted |
 | [0299](0299-an-edit-hands-over-only-the-lines-it-touched.md) | The editor keeps its own text and hands over only the lines that an edit touched | accepted |
 | [0300](0300-after-a-long-jump-the-colours-are-a-guess-at-first.md) | After a long jump the colours are a guess at first | accepted |
 | [0301](0301-what-the-editor-knows-of-a-text-belongs-to-its-tab.md) | What the editor knows of a text belongs to its tab | accepted |

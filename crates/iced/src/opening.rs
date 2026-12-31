@@ -123,7 +123,7 @@ impl Shell {
     /// Take in the text of a file that was read. Every file comes through here (#236).
     /// It goes to the core, for a new tab or in place of the text of
     /// [`FileToRead::tab`], and the editor buffer it belongs to is built. If the file is
-    /// large (#102, ADR-0048), or if "Reopen as…" would lose unsaved changes (#212), this
+    /// large (#102, ADR-0298), or if "Reopen as…" would lose unsaved changes (#212), this
     /// only asks, unless the user has already `agreed`.
     pub(super) fn load_file(
         &mut self,

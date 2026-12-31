@@ -116,7 +116,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - The question comes after the file has been read, so on a slow drive it takes that long to appear. It can
   be answered after half a second, so a double click in the list does not answer it (ADR-0273).
 - `Load anyway` reads the file once more and replaces the text of the tab that the question names,
-  even if another tab is selected. The window does not react until the file is read (ADR-0048).
+  even if another tab is selected. The window does not react until the file is read (ADR-0298).
   `Cancel` changes nothing.
 - If the reopening is refused, it does not ask, because nothing is lost.
 - If the file is very large, it asks too; see [large files](large-files.md). That question also says

@@ -9,7 +9,7 @@ Governs: crates/iced/src/highlight.rs
 
 syntect 5.3 colours a line in one go and cannot be stopped inside it. A very long line, as in minified
 code, holds up the window for as long as it takes, and with each key in it once more. The app asks before it
-opens a file with a line of 500 KB (ADR-0048), but a line of 400 KB is slow too.
+opens a file with a line of 500 KB (ADR-0298), but a line of 400 KB is slow too.
 
 `bat` leaves out lines of more than 16 KB, and VS Code those of more than 20,000 characters.
 

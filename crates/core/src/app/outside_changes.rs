@@ -230,7 +230,7 @@ mod tests {
             })]
         );
         // Until the shell answers, which may take an answer of the user first
-        // (ADR-0048), the text and the reported change stay.
+        // (ADR-0298), the text and the reported change stay.
         assert_eq!(s.active_doc().content(), "old");
         assert_eq!(s.active_doc().disk_status, DiskStatus::Modified(meta(2, 3)));
         // The shell sends back the new text and the new fingerprint.

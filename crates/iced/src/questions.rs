@@ -82,8 +82,8 @@ pub(super) fn loses_edits(core: &core::State, file: &FileToRead) -> bool {
 }
 
 /// What the bar for a waiting file says. If the file is not large, that is only what a
-/// yes loses (#212). For a large one (#102, ADR-0048) it is what is large about it and
-/// what opening it costs. `loses_edits` says whether a yes throws away unsaved edits, and
+/// yes loses (#212). For a large one (#102, ADR-0298) it is what is large about it and
+/// what that means. `loses_edits` says whether a yes throws away unsaved edits, and
 /// `waiting` is the number of large files that come after this one.
 fn load_prompt(pending: &PendingLoad, loses_edits: bool, waiting: usize) -> String {
     let path = &pending.file.path;
@@ -96,11 +96,6 @@ fn load_prompt(pending: &PendingLoad, loses_edits: bool, waiting: usize) -> Stri
             "\u{201c}{name}\u{201d} has unsaved edits. Loading it again will lose them."
         );
     };
-    let cost = if pending.file.tab.is_none() {
-        "Opening it may take a while and, for the largest files, use several GB of memory."
-    } else {
-        "Loading it again may take a while and, for the largest files, use several GB of memory."
-    };
     let edits = if loses_edits {
         " Your unsaved edits will be lost."
     } else {
@@ -111,7 +106,7 @@ fn load_prompt(pending: &PendingLoad, loses_edits: bool, waiting: usize) -> Stri
         1 => " 1 more large file is waiting.".to_string(),
         n => format!(" {n} more large files are waiting."),
     };
-    format!("\u{201c}{name}\u{201d} {reason}. {cost}{edits}{queue}")
+    format!("\u{201c}{name}\u{201d} {reason}. Working in it may be slow.{edits}{queue}")
 }
 
 impl Shell {
@@ -139,7 +134,7 @@ impl Shell {
     }
 
     /// Load the file that the answer was meant for, if it still waits. The others keep
-    /// their turn. The file is read here and not in the background (ADR-0048).
+    /// their turn. The file is read here and not in the background (ADR-0298).
     pub(super) fn load_answered(&mut self, id: u64) -> Task<Message> {
         match self.take_load(id) {
             Some(p) => {
@@ -235,7 +230,7 @@ impl Shell {
         }
     }
 
-    /// Take out the question about loading the file with this `id` (#148, ADR-0048).
+    /// Take out the question about loading the file with this `id` (#148, ADR-0298).
     pub(super) fn take_load(&mut self, id: u64) -> Option<PendingLoad> {
         match self.take_question(|q| matches!(q, Question::Load(load) if load.id == id))? {
             Question::Load(load) => Some(load),
@@ -612,28 +607,24 @@ mod tests {
     }
 
     // ---- Opening large files (#102) ----
-    // These test that the app asks first (ADR-0048). They must never let a huge text
-    // reach the editor: shaping about 200,000 lines takes about 65 s in a debug build
-    // (#102), and 50,000 lines a quarter of that. So loading is tested with one long
-    // line, which is shaped quickly, and asking with many lines that are only counted.
+    // These test that the app asks first (ADR-0298).
 
     #[test]
     fn opening_a_many_line_file_asks_before_loading() {
         let (mut shell, _) = Shell::new();
         // The lines are short, so only the limit for the *number of lines* is reached:
-        // 100 KB is far below the limit for the size, and no line is near the one for a
+        // 1 MB is far below the limit for the size, and no line is near the one for a
         // single line.
         let big = many_lines();
         let _ = shell.update(file_read("/tmp/huge.log", read_as(big)));
-        // The file waits for the answer. Nothing is loaded or shaped.
+        // The file waits for the answer. Nothing is loaded.
         let pending = *shell
             .asks_to_load()
             .first()
             .expect("a file with many lines is asked about");
         assert_eq!(
             load_prompt(pending, false, 0),
-            "\u{201c}huge.log\u{201d} has 50000 lines (0.1 MiB). Opening it may take a while \
-             and, for the largest files, use several GB of memory."
+            "\u{201c}huge.log\u{201d} has 500000 lines (1.0 MiB). Working in it may be slow."
         );
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.active_editor().text().trim_end(), "");
@@ -642,11 +633,10 @@ mod tests {
 
     #[test]
     fn opening_a_many_megabyte_file_asks_before_loading() {
-        // Fewer lines than the limit and none of them long, but 10 MB in total, so only
-        // the limit for the *size* is reached. More text costs more to shape: 200,000
-        // lines of 60 bytes took 7.5 GB of memory (#126).
+        // Fewer lines than the limit and none of them long, but 41 MB in total, so only
+        // the limit for the *size* is reached.
         let (mut shell, _) = Shell::new();
-        let wide = format!("{}\n", "a".repeat(255)).repeat(40_000);
+        let wide = format!("{}\n", "a".repeat(255)).repeat(160_000);
         let _ = shell.update(file_read("/tmp/wide.csv", read_as(wide)));
         let pending = *shell
             .asks_to_load()
@@ -654,8 +644,7 @@ mod tests {
             .expect("a file of many megabytes is asked about");
         assert_eq!(
             load_prompt(pending, false, 0),
-            "\u{201c}wide.csv\u{201d} is 9.8 MiB. Opening it may take a while and, for the \
-             largest files, use several GB of memory."
+            "\u{201c}wide.csv\u{201d} is 39.1 MiB. Working in it may be slow."
         );
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.active_editor().text().trim_end(), "");
@@ -676,8 +665,7 @@ mod tests {
             .expect("a file with one very long line is asked about");
         assert_eq!(
             load_prompt(pending, false, 0),
-            "\u{201c}oneline.txt\u{201d} has a very long line. Opening it may take a while \
-             and, for the largest files, use several GB of memory."
+            "\u{201c}oneline.txt\u{201d} has a very long line. Working in it may be slow."
         );
         assert_eq!(shell.active_editor().text().trim_end(), "");
         let _ = shell.view(); // the bar can be built, here with a long line
@@ -885,12 +873,11 @@ mod tests {
 
     #[test]
     fn a_cr_only_file_reports_its_real_line_count() {
-        // A file from classic Mac OS: 600 KB in lines of 12 bytes that end in a lone
-        // `\r`. For `str::lines` that is one line of 600 KB, but the editor shows
-        // 50,000 short ones. So the prompt must not say "has a very long line" (#148).
+        // A file from classic Mac OS: 6 MB in lines of 12 bytes that end in a lone `\r`.
+        // For `str::lines` that is one line of 6 MB, but the editor shows 500,000 short
+        // ones. So the prompt must not say "has a very long line" (#148).
         let (mut shell, _) = Shell::new();
-        let mac = "abcdefghijk\r".repeat(50_000);
-        assert_eq!(mac.len(), 600_000);
+        let mac = "abcdefghijk\r".repeat(500_000);
         let _ = shell.update(file_read("/tmp/mac.txt", read_as(mac)));
         let pending = *shell
             .asks_to_load()
@@ -898,34 +885,20 @@ mod tests {
             .expect("the app asks before it opens the file");
         assert_eq!(
             load_prompt(pending, false, 0),
-            "\u{201c}mac.txt\u{201d} has 50000 lines (0.6 MiB) and uses classic Mac OS (CR) \
-             line endings, so typing in it can be slow. Opening it may take a while and, for \
-             the largest files, use several GB of memory."
+            "\u{201c}mac.txt\u{201d} has 500000 lines (5.7 MiB). Working in it may be slow."
         );
     }
 
     #[test]
-    fn a_cr_joined_long_line_is_still_asked_about_and_says_why() {
-        // There are fewer lines than the limit, and the size is below its limit too.
-        // But the core ends a line only at `\n`, so for it this is one line of 540 KB,
-        // and every key press would count the words in all of it again
-        // (`Document::splice`). So the limit for a long line still has to be reached.
-        // The prompt names the cause, and not "a very long line" that the user cannot
-        // see (#148).
+    fn a_cr_only_file_below_the_limits_opens_without_asking() {
+        // 540 KB in 45,000 lines that end in a lone `\r`. For the core, which ends a line
+        // only at `\n`, that is one very long line, but a key in it is as fast as in any
+        // other file (#703, #704).
         let (mut shell, _) = Shell::new();
         let mac = "abcdefghijk\r".repeat(45_000);
-        let _ = shell.update(file_read("/tmp/mac.txt", read_as(mac)));
-        let pending = *shell
-            .asks_to_load()
-            .first()
-            .expect("the app asks before it opens the file");
-        assert_eq!(
-            load_prompt(pending, false, 0),
-            "\u{201c}mac.txt\u{201d} uses classic Mac OS (CR) line endings, so typing in it can \
-             be slow. Opening it may take a while and, for the largest files, use several GB \
-             of memory."
-        );
-        let _ = shell.view(); // the bar can be built, here with the CR text
+        let _ = shell.update(file_read("/tmp/mac.txt", read_as(mac.clone())));
+        assert!(shell.asks_to_load().is_empty());
+        assert_eq!(shell.core.active_doc().content(), mac);
     }
 
     #[test]
@@ -965,8 +938,8 @@ mod tests {
                 hash: 0,
             },
         };
-        let base = "\u{201c}huge.log\u{201d} has 50000 lines (0.1 MiB). Opening it may take a \
-                    while and, for the largest files, use several GB of memory.";
+        let base =
+            "\u{201c}huge.log\u{201d} has 500000 lines (1.0 MiB). Working in it may be slow.";
         assert_eq!(load_prompt(&pending, false, 0), base);
         assert_eq!(
             load_prompt(&pending, false, 1),
@@ -993,35 +966,12 @@ mod tests {
                 hash: 0,
             },
         };
-        let base = "\u{201c}huge.log\u{201d} has 50000 lines (0.1 MiB). Loading it again may \
-                    take a while and, for the largest files, use several GB of memory.";
+        let base =
+            "\u{201c}huge.log\u{201d} has 500000 lines (1.0 MiB). Working in it may be slow.";
         assert_eq!(load_prompt(&pending, false, 0), base);
         assert_eq!(
             load_prompt(&pending, true, 1),
             format!("{base} Your unsaved edits will be lost. 1 more large file is waiting.")
-        );
-    }
-
-    #[test]
-    fn a_cr_joined_file_over_the_size_limit_still_warns_about_the_long_line() {
-        // 42,000 lines of 200 bytes that end in a lone `\r`: below the limit for the
-        // lines, over the one for the size, and a single line of 8 MB for the core. The
-        // prompt begins with the size, but it also has to name the line endings,
-        // because they are what makes every key press slow.
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(file_read(
-            "/tmp/mac.txt",
-            read_as(format!("{}\r", "a".repeat(199)).repeat(42_000)),
-        ));
-        let pending = *shell
-            .asks_to_load()
-            .first()
-            .expect("the app asks before it opens the file");
-        assert_eq!(
-            load_prompt(pending, false, 0),
-            "\u{201c}mac.txt\u{201d} is 8.0 MiB and uses classic Mac OS (CR) line endings, so \
-             typing in it can be slow. Opening it may take a while and, for the largest \
-             files, use several GB of memory."
         );
     }
 
@@ -3443,7 +3393,7 @@ mod ui_tests {
 
     #[test]
     fn large_file_bar_cancel_button_loads_nothing() {
-        // A file with exactly as many lines as the limit (50,000) makes the bar appear.
+        // A file with exactly as many lines as the limit makes the bar appear.
         // The user cancels, so the text is never shaped and the test stays fast,
         // although the limit and the Cancel button are the real ones.
         let (mut shell, _) = Shell::new();
@@ -3474,9 +3424,8 @@ mod ui_tests {
 
     #[test]
     fn large_file_bar_open_anyway_button_loads_the_file() {
-        // A single huge line is over a limit too, the one for its length. Unlike 50,000
-        // lines, it is shaped quickly. So a real click on Open anyway can load the file
-        // here, which would take many seconds with 50,000 lines in a debug build.
+        // A real click on Open anyway loads the file. It has a single huge line, which is
+        // over the limit for its length.
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("oneline.txt");
         let long = long_line("a");

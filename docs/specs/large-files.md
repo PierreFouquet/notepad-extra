@@ -3,19 +3,21 @@
 Status: accepted
 Issue: #157, #80, #102, #126, #148, #260
 
-A very large file takes long to open and needs a lot of memory. The app says so and asks first, so
-that nobody sits in front of a frozen window and wonders why.
+Work in a very large file can be slow, and it can take a moment to open. The app says so and asks first,
+so that nobody wonders why the window reacts late.
 
 ## Contract
 
 ### When it asks
 
-- The app asks before it opens a file that has at least one of these (ADR-0048):
-  - 50,000 lines or more;
-  - 8 MiB of text or more, which is 8,388,608 bytes;
+- The app asks before it opens a file that has at least one of these (ADR-0298):
+  - 500,000 lines or more;
+  - 32 MiB of text or more, which is 33,554,432 bytes;
   - a single line of 500,000 bytes or more.
 - A Windows line ending, a Unix one and that of the classic Mac OS each end one line. An empty line
   at the very end is not counted here, although the editor and the status bar do count it.
+- The line endings themselves are no reason to ask. A file with those of the classic Mac OS is as fast as any
+  other.
 - It asks in the same way for a file that was picked, dropped or named on the command line, and for
   an open file that is read again with `Reload` or `Reopen as…`. If a file is opened that is already
   open, the app goes to its tab and does not ask; see [tabs](tabs.md).
@@ -26,18 +28,14 @@ that nobody sits in front of a frozen window and wonders why.
 
 ### What it says
 
-- The question names the file and the reason, and goes on
-  `Opening it may take a while and, for the largest files, use several GB of memory.`
-- The reason is one of these:
-  - `“name” has 60000 lines (0.3 MiB).`
-  - `“name” is 9.5 MiB.`
+- The question names the file and the reason, and goes on `Working in it may be slow.`
+- The reason is the first of these that is true:
+  - `“name” has 600000 lines (3.9 MiB).`
+  - `“name” is 40.2 MiB.`
   - `“name” has a very long line.`
-  - `“name” uses classic Mac OS (CR) line endings, so typing in it can be slow.` This one is also
-    added to the first two with `and` when both are true.
 - The answers are `Open anyway` and `Cancel`. They are beside the text if there is room, and below it
   if not.
-- When an open file is read again, it says `Loading it again` instead of `Opening it`, and the first
-  answer is `Load anyway`. If the tab has unsaved edits, it also says
+- When an open file is read again, the first answer is `Load anyway`. If the tab has unsaved edits, it also says
   `Your unsaved edits will be lost.`, and that answer is red.
 - While the question is shown there is no tab for a new file, and an open one keeps its text. The
   rest of the app can be used.
@@ -46,7 +44,7 @@ that nobody sits in front of a frozen window and wonders why.
 
 - `Open anyway` opens the file like any other.
 - `Load anyway` replaces the text of the tab that asked for it, even if another tab is selected.
-- Both read the file when they are pressed (ADR-0048). If it changed while the question waited, the
+- Both read the file when they are pressed (ADR-0298). If it changed while the question waited, the
   tab gets the new text. A change after it has loaded is noticed as usual. The question keeps the
   numbers it came with, and the app does not ask again if the file has grown.
 - If the file was deleted by then or cannot be read, the error is shown and no tab opens. An open
@@ -69,13 +67,15 @@ that nobody sits in front of a frozen window and wonders why.
 ### What to expect
 
 - While a file is being prepared for the screen, the window does not react. After a yes, that starts
-  with reading it. Measured, with lines of about 60 bytes:
+  with reading it. Only the lines on screen are laid out (ADR-0296), so it is short. Measured on a fast
+  computer, with lines of about 65 bytes:
 
 | Lines | Size | Time | Memory |
 | --- | --- | --- | --- |
-| 20,000 | 1.2 MB | about 1 s | 750 MB more |
-| 50,000 | 3 MB | about 3 s | 1.9 GB more |
-| 200,000 | 12 MB | about 11 s | 7.5 GB more |
+| 20,000 | 1.3 MB | 0.06 s | 12 MB more |
+| 50,000 | 3 MB | 0.1 s | 24 MB more |
+| 200,000 | 12 MB | 0.3 s | 84 MB more |
+| 1,000,000 | 66 MB | 1.6 s | 403 MB more |
 
 - A key takes about as long in a long file as in a short one. Only the text behind it has to move, which
   takes up to a few milliseconds at 200,000 lines (ADR-0299).
@@ -93,7 +93,8 @@ that nobody sits in front of a frozen window and wonders why.
   starts over (ADR-0308).
 - The same goes for a letter that a font draws as one with its accent, with a second mark on it that no font has.
   All fonts are tried for each new word with it, which takes about 2 ms with 576 fonts.
-- A very long line is laid out as a whole after each key, so typing in it is slower than in other lines.
+- A very long line is laid out as a whole after each key, so typing in it is slower than in other lines: 0.2 to
+  0.3 s for each key at 500 KB, and less than 0.1 s at 100 KB.
 
 ### Known problems
 
@@ -102,15 +103,12 @@ that nobody sits in front of a frozen window and wonders why.
   error.
 - #323: `Load anyway` while the tab is still being saved to the same file can read a file that is
   only half written. The tab then counts as unsaved, but the next save writes that half.
-- #139: without line wrapping, changing the size of the window is slow: about half a second for each
-  step at 200,000 lines.
-- #162: the time and memory that opening needs are being looked into.
 
 ## Out of scope
 
 - Opening only a part of a file, or opening it without highlighting.
 - Asking when a large text is pasted.
-- Changing the limits.
+- Changing the limits in the app.
 
 ## Acceptance
 
@@ -121,11 +119,10 @@ that nobody sits in front of a frozen window and wonders why.
   `large_file::tests::each_limit_is_reached_at_its_number_and_not_one_before`,
   `questions::tests::an_ordinary_file_opens_without_asking`,
   `large_file::tests::line_endings_count_the_lines_the_editor_shows`,
+  `large_file::tests::a_lone_cr_ends_a_long_line`,
+  `questions::tests::a_cr_only_file_below_the_limits_opens_without_asking`,
   `questions::tests::reading_an_open_file_again_asks_first_if_it_is_large`.
 - What it says: `questions::tests::a_cr_only_file_reports_its_real_line_count`,
-  `questions::tests::a_cr_joined_long_line_is_still_asked_about_and_says_why`,
-  `questions::tests::a_cr_joined_file_over_the_size_limit_still_warns_about_the_long_line`,
-  `large_file::tests::only_lone_crs_that_make_the_long_line_change_the_wording`,
   `questions::tests::the_prompt_says_how_many_more_large_files_are_waiting`,
   `questions::tests::the_prompt_fits_a_file_that_is_already_open`,
   `questions::ui_tests::the_question_about_another_tab_warns_about_its_edits_and_hides_no_announcement`.
@@ -203,7 +200,8 @@ that nobody sits in front of a frozen window and wonders why.
 | #391 | The question about a large file with classic Mac OS line endings says `so typing in it can be slow` instead of `which are edited as one very long line`, because the app shows and counts its lines like those of any other file | accepted |
 | #162 | Opening a file lays out only the lines on screen. A file of 200,000 lines then opens in a fraction of a second and no longer needs several GB of memory (ADR-0296) | accepted |
 | #162 | A file with one very long line opens faster, because the line is no longer laid out once for nothing (ADR-0296) | accepted |
-| #162 | The question about a large file says `Working in it may be slow.` It no longer says that opening takes a while and needs several GB. When the app asks does not change (ADR-0298) | proposed |
+| #162 | The app asks from 500,000 lines or 32 MiB, and no longer from 50,000 lines or 8 MiB. A single line of 500,000 bytes still asks. The question says `Working in it may be slow.`, and no longer that opening takes a while and needs several GB (ADR-0298) | accepted |
+| #162 | The line endings of the classic Mac OS are no reason to ask any more, and the question no longer says that typing is slow with them, because it is not (ADR-0298) | accepted |
 | #160 | The change in cosmic-text 0.19 that puts off the layout is not taken into our copy, because iced 0.14 cannot use it. Two small changes of our own do the same (ADR-0296) | accepted |
 | #436 | A letter that the chosen font lacks is looked for in the other fonts once, and not each time it comes. So a Japanese text scrolls and takes keys quickly, also on a computer without the usual Japanese font (ADR-0308) | accepted |
 | #161 | A survey compares three ways to get an edit from the editor to the core, with measurements. The text stays in both places (ADR-0299) | accepted |

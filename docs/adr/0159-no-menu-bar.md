@@ -27,5 +27,5 @@ have a shortcut. Drawing a menu bar was planned at first and then dropped for th
 - If users miss a menu bar, #39 can be opened again. It would then be one drawn by the app. `MenuBar`
   from the crate `iced_aw` is the first thing to try, because iced has no menu bar of its own. Version
   0.14.1 still lacks two things that we need: it works with the mouse only, so not even Escape closes
-  a menu, and a click beside an open menu also reaches what is below it (#291). It brings three new
-  crates, which ADR-0096 allows only if they cannot be avoided.
+  a menu, and a right-click beside an open menu does not close it (#292). With only its `menu`
+  feature, it brings three new crates, which ADR-0096 allows only if they cannot be avoided.

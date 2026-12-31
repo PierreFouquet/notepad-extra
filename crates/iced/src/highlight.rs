@@ -106,17 +106,20 @@ struct LineState {
     scopes: ScopeStack,
 }
 
+/// A part of a line and its colour.
+type Span = (Range<usize>, Highlight);
+
 /// A line that was coloured. Wherever the same text comes after the same state, it has the
 /// same colours and leads to the same state.
 struct Remembered {
     text: String,
     before: LineState,
     after: LineState,
-    spans: Box<[(Range<usize>, Highlight)]>,
+    spans: Box<[Span]>,
 }
 
 /// The colour of all of `line` while it has no others. It is that of ordinary text.
-fn plain(theme: &SyntectInner<'_>, line: &str) -> (Range<usize>, Highlight) {
+fn plain(theme: &SyntectInner<'_>, line: &str) -> Span {
     (0..line.len(), Highlight(theme.get_default()))
 }
 
@@ -312,7 +315,7 @@ impl SyntectHighlighter {
     /// What a long line shows until the thread is done with it: the colours of the remembered line
     /// that is most like it, moved along with their letters, and the state after that one. There
     /// are none if less than half of the line is the same (ADR-0311).
-    fn old_colours(&self, line: &str) -> Option<(Vec<(Range<usize>, Highlight)>, LineState)> {
+    fn old_colours(&self, line: &str) -> Option<(Vec<Span>, LineState)> {
         let enough = line.len().div_ceil(2);
         let long = self.remembered.iter().filter(|r| r.text.len() >= enough);
         let like = long.map(|old| {
@@ -502,7 +505,7 @@ impl ViewHighlighter for SyntectHighlighter {
 impl highlighter::Highlighter for SyntectHighlighter {
     type Settings = Settings;
     type Highlight = Highlight;
-    type Iterator<'a> = std::vec::IntoIter<(Range<usize>, Highlight)>;
+    type Iterator<'a> = std::vec::IntoIter<Span>;
 
     fn new(settings: &Self::Settings) -> Self {
         Self::build(settings)

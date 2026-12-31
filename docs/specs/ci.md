@@ -53,6 +53,11 @@ cover.
   `packaging-deps.sh` pass, and `scripts/planning-docs.sh` finds no problem.
 - `license-audit.sh` and `packaging-deps.sh` stop if `Cargo.lock` is out of date.
 
+The checks of the core, the licences and dependencies, the docs, and the restart script share the job "core,
+licences, and docs". One that fails, or is stopped after 10 minutes, does not stop the others, and the job is
+red at the end. There is one exception: if cargo hangs in a build or a download, the later steps that need it
+wait too (ADR-0295).
+
 ### The weekly look at the supported systems
 
 - A review date or an end of support is reported from 13 days before it, and for as long as it
@@ -88,6 +93,8 @@ cover.
 ## Acceptance
 
 - The checks on every PR: `.github/workflows/native-ci.yml`, `.github/workflows/audit.yml`.
+- A short check that fails or hangs does not stop the others:
+  `a_short_check_that_fails_or_hangs_does_not_stop_the_others`.
 - Coverage: `scripts/coverage.sh`.
 - Licences and lists: `scripts/license-audit.sh --check`, `scripts/packaging-deps.sh --check`, and
   their `--self-test`.
@@ -124,3 +131,4 @@ cover.
 | #559 | An `apt-get update` or download on a runner that gets no answer is stopped after a few minutes and tried again, up to three times. The same day the maintainer set the two long limits, for the download on a runner and the install in a container, to 20 minutes ("Perhaps 20 mins would work better?") | accepted |
 | #617 | A job that froze on a Mac may be started again without asking, once for a run, and the PR says so | accepted |
 | #296 | The names of the jobs and steps, and the reason that `restart-unstarted-jobs.sh` gives for leaving a run as it is, say in plain words what happens. The jobs do the same as before. No test: only GitHub shows the names | accepted |
+| #693 | The same checks of `native-ci.yml` take 9 jobs instead of 12. The checks of the licences and dependencies, of the docs, and of the restart script join the job of the core, which is then called "core, licences, and docs". When a check in it fails, the others still run, and the job is red at the end. Each is stopped after 10 minutes. `AGENTS.md` and `vendor/cosmic-text/VENDORED.md` name the job where they now say "the licence job" (ADR-0295) | accepted |

@@ -9,7 +9,7 @@
 | Windows 11 24H2 or later | `.msi` (installer) or `.exe` (portable, no install) |
 | macOS 15 (Sequoia) or later | `.dmg` |
 
-Take the file for your processor: `x86_64`, `amd64` or `x64` for Intel and AMD, `aarch64` or `arm64` for ARM, including Apple silicon.
+Take the file for your processor: `x86_64`, `amd64`, or `x64` for Intel and AMD, `aarch64` or `arm64` for ARM, including Apple silicon.
 
 **First start.** The builds are not signed with a paid Microsoft or Apple certificate, so Windows and macOS ask once for each download:
 
@@ -19,7 +19,7 @@ Take the file for your processor: `x86_64`, `amd64` or `x64` for Intel and AMD, 
 On Linux:
 
 - **AppImage:** unpack the `.tar.gz` and open the AppImage inside.
-- **Bazzite, Silverblue and other read-only Fedora systems:** use the AppImage, because the `.rpm` does not install there the way it does on Fedora.
+- **Bazzite, Silverblue, and other read-only Fedora systems:** use the AppImage, because the `.rpm` does not install there the way it does on Fedora.
 
 You don't need `source-of-appimage-runtime-….tar` to use the app. It holds the source of the small program that starts the AppImage, because the licence of one of its parts, libfuse, asks for that.
 

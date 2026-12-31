@@ -542,7 +542,7 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   `vendor/` is excluded from the workspace, so our fmt / clippy / test gates do
   not run over it. `scripts/vendored-crates.sh` stands in for the `Cargo.lock`
   checksum and for `cargo audit`, which a copy does not get (CI runs `check` in the
-  licence job and `audit` in `.github/actions/audit`). Today: `vendor/cosmic-text` (ADR-0263, ADR-0266).
+  `core` job of `native-ci.yml` and `audit` in `.github/actions/audit`). Today: `vendor/cosmic-text` (ADR-0263, ADR-0266).
 - **Vendored widget.** Every divergence from upstream iced is marked
   `// NOTEPAD-EXTRA(#NN)`, with nothing after it. `scripts/editor-marks.sh`
   compares the copy with iced's file and fails if a block of lines that differs

@@ -115,8 +115,8 @@ license-file = ["../../LICENSE", "0"]
 copyright = "Pierre Fouquet\nComment: The licences of what is built into the program are in THIRD-PARTY-LICENSES.txt, next to this file."
 extended-description = """\
 Notepad Extra is a small, fast, fully offline text and code editor for Windows, \
-macOS and Linux, inspired by Notepad++. It offers tabbed editing, syntax \
-highlighting for 200+ languages, find/replace/go-to-line, word wrap, editor zoom \
+macOS, and Linux, inspired by Notepad++. It offers tabbed editing, syntax \
+highlighting for 200+ languages, find/replace/go-to-line, word wrap, editor zoom, \
 and light/dark themes, and preserves each file's original line endings on save.\
 """
 # `$auto` stands for the libraries the program is linked to (libc6, which brings

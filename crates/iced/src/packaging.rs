@@ -391,6 +391,48 @@ fn a_workflow_that_runs_on_pull_requests_has_no_schedule() {
     assert!(scheduled > 0, "no weekly workflow was looked at");
 }
 
+/// The short checks share a job, and GitHub skips the steps after one that failed unless they
+/// say otherwise (#693, ADR-0295). The steps that prepare Rust count too: if one was
+/// skipped, the checks after it would use the older Rust that the machine comes with.
+#[test]
+fn a_short_check_that_fails_or_hangs_does_not_stop_the_others() {
+    let file = repository().join(".github/workflows/native-ci.yml");
+    let yaml = without_comments(&std::fs::read_to_string(file).unwrap());
+    let job: String = yaml
+        .lines()
+        .skip_while(|line| *line != "  core:")
+        .skip(1)
+        .take_while(|line| line.is_empty() || line.starts_with("   "))
+        .flat_map(|line| [line, "\n"])
+        .collect();
+    assert!(
+        !job.contains("continue-on-error"),
+        "a check that fails has to make the job red"
+    );
+    let mut steps = job.split("\n      - ").skip(1);
+    let checkout = steps.next().expect("the core job has no steps");
+    assert!(
+        checkout.starts_with("uses: actions/checkout@"),
+        "{checkout}"
+    );
+    let mut looked_at = 0;
+    for step in steps {
+        looked_at += 1;
+        // The first line of a step stands behind the dash and can be one of the two.
+        let step = format!("        {step}");
+        for line in [
+            "        if: ${{ !cancelled() }}",
+            "        timeout-minutes: 10",
+        ] {
+            assert!(
+                step.lines().any(|found| found == line),
+                "this step lacks the line {line:?}:\n{step}"
+            );
+        }
+    }
+    assert!(looked_at > 1, "the core job has no checks");
+}
+
 /// The AppImage holds libfuse, so whoever downloads one from GitHub has to find its source
 /// there too (#572, ADR-0279).
 #[test]

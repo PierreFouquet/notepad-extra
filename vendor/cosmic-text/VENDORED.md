@@ -162,8 +162,8 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). In word
 `bash scripts/vendored-crates.sh check` downloads cosmic-text 0.15.0 from crates.io and checks it
 against the sha256 in `upstream.toml`, which is the checksum that `Cargo.lock` held before the patch.
 Then it applies `notepad-extra.patch` and compares the result with this directory, file by file. CI
-runs it in the licence job. It fails if somebody edits a file here without changing the patch, or if
-the patch no longer applies.
+runs it in the `core` job of `native-ci.yml`. It fails if somebody edits a file here without changing
+the patch, or if the patch no longer applies.
 
 To change the copy, edit the files. Then make the patch again with
 `git diff --no-index --no-prefix a b`. `a` holds the files of the release that we copied, and `b` this

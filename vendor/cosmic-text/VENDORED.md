@@ -228,7 +228,7 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). In word
   the function `rows_of` with the field
   `width_per_byte` (#461), and `layout_cursor`, `Motion::LayoutCursor`, `Motion::Up`, `Motion::Down` and
   `Motion::Vertical` (#499).
-- **`src/buffer_line.rs`** has the function `forget_shaping` (#162).
+- **`src/buffer_line.rs`** has the function `forget` (#162, #721).
 - **`Cargo.toml`** is the published one without the sections `[[test]]`, `[[bench]]`,
   `[dev-dependencies.*]` and `[profile.test]`. They are only for building cosmic-text on its own, and
   name files that are not copied here. A `NOTEPAD-EXTRA(#149)` comment at the top says so. The feature

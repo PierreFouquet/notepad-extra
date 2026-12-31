@@ -13,8 +13,12 @@ resolver = "2"
 # columns (#470). Without the fixes, some lines crash the text widgets (#149) or freeze them
 # (#284, #294, #321, #469). Why a patched copy: ADR-0098, ADR-0263, ADR-0266. What it changes and
 # when to drop it: vendor/cosmic-text/VENDORED.md.
+#
+# iced_tiny_skia 0.14.1 paints the window. Why a copy: ADR-0309. What it changes and when to
+# drop it: vendor/iced_tiny_skia/VENDORED.md.
 [patch.crates-io]
 cosmic-text = { path = "vendor/cosmic-text" }
+iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
 
 # The version of the app. Every crate takes it from here with `version.workspace = true`,
 # and so does every package (#43, ADR-0179).

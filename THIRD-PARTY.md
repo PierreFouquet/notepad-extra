@@ -49,6 +49,18 @@ takes the notice of iced from the end of this file.
   when the copy can go.
 - **With the GPL:** both licences allow the code to be part of a GPL-3 program.
 
+### `vendor/iced_tiny_skia/`: the painter of iced
+
+- **From:** the crate `iced_tiny_skia` of [iced](https://github.com/iced-rs/iced), **0.14.1** as published on
+  crates.io (`0ecf606` in its repository). `[patch.crates-io]` in the root `Cargo.toml` makes the workspace use
+  this copy.
+- **Licence:** MIT, Copyright 2019 Héctor Ramón, Iced contributors. The package has no licence file, so
+  the text is in our `VENDORED.md` in the folder, and below.
+- **Our changes:** they are marked `// NOTEPAD-EXTRA(#NN)`, and `vendor/iced_tiny_skia/notepad-extra.patch` has
+  the exact difference. CI compares the copy with the release plus that patch.
+  [vendor/iced_tiny_skia/VENDORED.md](vendor/iced_tiny_skia/VENDORED.md) says more, and when the copy can go.
+- **With the GPL:** MIT code may be part of a GPL program.
+
 ### `crates/syntax/syntaxes/racket/`: the language Racket
 
 - **From:** [sublime-racket](https://github.com/17451k/sublime-racket), the file

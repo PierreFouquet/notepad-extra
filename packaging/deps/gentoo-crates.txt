@@ -111,7 +111,6 @@ iced_renderer@0.14.0
 iced_runtime@0.14.0
 iced_selector@0.14.0
 iced_test@0.14.0
-iced_tiny_skia@0.14.1
 iced_widget@0.14.2
 iced_winit@0.14.1
 indexmap@2.15.0

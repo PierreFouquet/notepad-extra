@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2026-12-31
 Issue: #707, #708
-Governs: vendor, Cargo.toml
+Governs: vendor/iced_tiny_skia, Cargo.toml
 
 ## Context
 

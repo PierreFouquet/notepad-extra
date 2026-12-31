@@ -23,7 +23,9 @@ code is designed), [`docs/testing.md`](docs/testing.md) (test standard),
 [`docs/native-rendering.md`](docs/native-rendering.md) (drawing traps in the
 render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
 `text_editor` widget), [`vendor/cosmic-text/VENDORED.md`](vendor/cosmic-text/VENDORED.md)
-(the patched cosmic-text crate), [`.github/pull_request_template.md`](.github/pull_request_template.md)
+(the patched cosmic-text crate),
+[`vendor/iced_tiny_skia/VENDORED.md`](vendor/iced_tiny_skia/VENDORED.md) (iced's painter,
+patched), [`.github/pull_request_template.md`](.github/pull_request_template.md)
 (what a PR must declare).
 
 ## 1. Non-negotiables
@@ -532,7 +534,8 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   the graph allows (ADR-0214). When that release still has a bug that hits us and
   upstream has a fix, apply upstream's commit to a copy under `vendor/<crate>/`,
   substituted with `[patch.crates-io]` in the root `Cargo.toml` (ADR-0098). For
-  cosmic-text, a small fix of our own may go in too, ready to be offered to them (ADR-0263).
+  cosmic-text, a small fix of our own may go in too, ready to be offered to them (ADR-0263),
+  and for iced's painter as well, although nobody there would take it any more (ADR-0309).
   Each copy carries:
   - a `VENDORED.md` naming the upstream commit, explaining each fix of our own, and
     giving the condition for deleting the copy;
@@ -543,7 +546,8 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   `vendor/` is excluded from the workspace, so our fmt / clippy / test gates do
   not run over it. `scripts/vendored-crates.sh` stands in for the `Cargo.lock`
   checksum and for `cargo audit`, which a copy does not get (CI runs `check` in the
-  `core` job of `native-ci.yml` and `audit` in `.github/actions/audit`). Today: `vendor/cosmic-text` (ADR-0263, ADR-0266).
+  `core` job of `native-ci.yml` and `audit` in `.github/actions/audit`). Today: `vendor/cosmic-text` (ADR-0263,
+  ADR-0266) and `vendor/iced_tiny_skia` (ADR-0309).
 - **Vendored widget.** Every divergence from upstream iced is marked
   `// NOTEPAD-EXTRA(#NN)`, with nothing after it. `scripts/editor-marks.sh`
   compares the copy with iced's file and fails if a block of lines that differs

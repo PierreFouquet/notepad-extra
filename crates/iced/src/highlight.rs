@@ -16,7 +16,7 @@
 //! frames after that, until it knows the right ones (ADR-0300).
 //!
 //! A long line gets its colours in a thread, and is shown without them until they are there
-//! (ADR-0310).
+//! (ADR-0310), or after an edit with the old ones (ADR-0311).
 //!
 //! It sets colours only, no bold or italic (ADR-0173). The colours follow the app's
 //! light or dark theme (#36).
@@ -31,6 +31,7 @@ use std::time::{Duration, Instant};
 
 use iced::{Color, Font};
 use iced_core::text::highlighter::{self, Format};
+use notepad_core as core;
 use notepad_syntax::ThemeMode;
 
 use syntect::highlighting::{
@@ -230,9 +231,9 @@ pub struct SyntectHighlighter {
     /// The lines that have their colours. It ends past the last known state only if one of them
     /// is `behind`.
     coloured: Range<usize>,
-    /// The first of the coloured lines that has no colours yet, because the thread is not done
-    /// with it, and the state at its start. The lines after it have theirs as if it was not
-    /// there.
+    /// The first of the coloured lines that the thread is not done with, and the state at its
+    /// start. It has no colours yet, or those from before an edit (ADR-0311), and the lines after
+    /// it have theirs as if it was not there, or as before the edit.
     behind: Option<(usize, LineState)>,
     /// Where the thread sends its answer. It gets only one line at a time, so no line has to
     /// wait for several that have changed since.
@@ -297,6 +298,36 @@ impl SyntectHighlighter {
     fn find(&self, line: &str, before: &LineState) -> Option<usize> {
         let same = |old: &Remembered| old.text == line && old.before == *before;
         self.remembered.iter().position(same)
+    }
+
+    /// What a long line shows until the thread is done with it: the colours of the remembered line
+    /// that is most like it, moved along with their letters, and the state after that one. There
+    /// are none if less than half of the line is the same (ADR-0311).
+    fn old_colours(&self, line: &str) -> Option<(Vec<(Range<usize>, Highlight)>, LineState)> {
+        let enough = line.len().div_ceil(2);
+        let long = self.remembered.iter().filter(|r| r.text.len() >= enough);
+        let like = long.map(|old| {
+            // The start and the end of the part that differs, and where that end is now.
+            let changed = core::diff(&old.text, line).map_or((0, 0, 0), |edit| {
+                let (start, end) = (edit.at, edit.at + edit.removed.len());
+                (start, end, start + edit.inserted.len())
+            });
+            (old.text.len() - (changed.1 - changed.0), old, changed)
+        });
+        let (same, old, (start, end, end_now)) = like.max_by_key(|(same, ..)| *same)?;
+        if same < enough {
+            return None;
+        }
+        let moved = |place: usize| {
+            if place < start {
+                place
+            } else {
+                place.max(end) - end + end_now
+            }
+        };
+        let spans = old.spans.iter();
+        let spans = spans.map(|(range, colour)| (moved(range.start)..moved(range.end), *colour));
+        Some((spans.collect(), old.after.clone()))
     }
 
     fn remember(&mut self, line: Remembered) {
@@ -510,8 +541,14 @@ impl highlighter::Highlighter for SyntectHighlighter {
             self.state = coloured.after.clone();
             self.spans.extend_from_slice(&coloured.spans);
             self.remember(coloured);
-        } else if self.behind.is_none() {
-            self.behind = Some((self.coloured.end, self.state.clone()));
+        } else {
+            if self.behind.is_none() {
+                self.behind = Some((self.coloured.end, self.state.clone()));
+            }
+            if let Some((spans, after)) = self.old_colours(line) {
+                self.spans.extend(spans);
+                self.state = after;
+            }
         }
         // After a very long line, give its memory back at the next ordinary one
         // (ADR-0174).
@@ -1108,6 +1145,100 @@ mod tests {
         editor.check(&hl);
         assert_eq!(editor.shown[2], fresh[2]);
         assert!(editor.shown[1].len() > 1_000);
+    }
+
+    /// The line opens a comment, and the lines after it stay in its colour too.
+    #[test]
+    fn an_edited_long_line_keeps_its_colours_until_the_new_ones_are_there() {
+        let line = slow_line("/*");
+        let mut hl = SyntectHighlighter::new(&settings("TypeScript"));
+        let mut editor = Editor::new(vec![line.clone(), "let x = 1;".to_string()]);
+        editor.finish(&mut hl);
+        let before = editor.shown.clone();
+        assert!(before[0].len() > 1_000);
+
+        // Two keys, one after the other, in the name of the first function.
+        for typed in ["g", "gh"] {
+            let new = line.replacen("function f", &format!("function f{typed}"), 1);
+            editor.replace(&mut hl, 0..1, vec![new.clone()]);
+            assert_eq!(editor.frame(&mut hl, 0), Reading::More);
+            assert_eq!(
+                colours(&new[10 + typed.len()..], &editor.shown[0], 10 + typed.len()),
+                colours(&line[10..], &before[0], 10),
+            );
+            let name = colours(&new[9..10 + typed.len()], &editor.shown[0], 9);
+            assert_eq!(
+                name,
+                vec![name[0]; 1 + typed.len()],
+                "one colour for the name"
+            );
+            assert_eq!(editor.shown[1], before[1]);
+        }
+        editor.finish(&mut hl);
+        editor.check(&hl);
+    }
+
+    /// The colour of each letter of `part`, which begins at byte `at` of its line.
+    fn colours(part: &str, spans: &Spans, at: usize) -> Vec<Option<Style>> {
+        let colour = |i: usize| spans.iter().find(|(r, _)| r.contains(&i)).map(|(_, s)| *s);
+        part.char_indices().map(|(i, _)| colour(at + i)).collect()
+    }
+
+    /// The highlighter knows `known` and then shows `line`, before the thread has seen it.
+    fn shown_after(known: &[&str], line: &str) -> Spans {
+        let mut hl = SyntectHighlighter::new(&settings("Rust"));
+        for old in known {
+            hl.remember(colour(&hl.inner, old.to_string(), hl.state.clone()));
+        }
+        spans_of(&mut hl, line)
+    }
+
+    #[test]
+    fn a_long_line_takes_the_colours_of_the_line_that_is_most_like_it() {
+        let line = |name: &str| format!("let {name} = \"{}\"; // {name}", "é".repeat(LONG_LINE));
+        let (one, two) = (line("one"), line("two"));
+        let expected = colours(&two, &shown_after(&[&two], &two), 0);
+        assert!(expected.iter().all(Option::is_some));
+        let now = two.replace(" = ", "2 = ");
+        for known in [[&*one, &two], [&two, &one]] {
+            let mut shown = colours(&now, &shown_after(&known, &now), 0);
+            assert_eq!(shown.remove(7), expected[6], "the new letter");
+            assert_eq!(shown, expected);
+        }
+        // Less than half of it is the same.
+        let other = one.clone() + &"x".repeat(one.len() + 1);
+        assert!(shown_after(&[&one], &other).is_empty());
+    }
+
+    proptest! {
+        /// Each letter outside the changed part keeps its colour, and the new ones have that of
+        /// the letter before them. No colour begins or ends inside a letter.
+        #[test]
+        fn old_colours_move_with_their_letters(
+            at in 0usize..1_400,
+            removed in 0usize..100,
+            inserted in "[a-c\"/* éè😀🎉]{0,12}",
+        ) {
+            let old = "let é = \"😀\"; f(b); ".repeat(70);
+            let mut new: Vec<char> = old.chars().collect();
+            let at = at.min(new.len());
+            new.splice(at..(at + removed).min(new.len()), inserted.chars());
+            let new: String = new.into_iter().collect();
+            let before = colours(&old, &shown_after(&[&old], &old), 0);
+
+            let shown = shown_after(&[&old], &new);
+            for (range, _) in &shown {
+                prop_assert!(new.get(range.clone()).is_some(), "{range:?}");
+            }
+            let mut expected = before;
+            if let Some(edit) = core::diff(&old, &new) {
+                let start = old[..edit.at].chars().count();
+                let end = start + edit.removed.chars().count();
+                let colour = start.checked_sub(1).and_then(|i| expected[i]);
+                expected.splice(start..end, edit.inserted.chars().map(|_| colour));
+            }
+            prop_assert_eq!(colours(&new, &shown, 0), expected);
+        }
     }
 
     /// The theme changes while the thread has the line, so its answer has the colours of the old

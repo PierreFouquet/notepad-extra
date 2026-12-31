@@ -77,8 +77,10 @@ name, and the user can choose another one.
 - Text that is not valid in its language is still shown and coloured as far as it goes. It is never
   an error.
 - A line of more than 1 KB shows its text at once. If its colours take longer than a moment, they follow, and
-  the app reacts to keys all the time. While the user types in such a line, it can lose its colours for up to
-  about a second, and the lines after it can have wrong ones (ADR-0310).
+  the app reacts to keys all the time (ADR-0310).
+- While the user types in such a line, it keeps its old colours for up to about a second, until the new ones are
+  there. A new letter has the colour of the one before it. So the line and those after it can have wrong colours
+  for that time (ADR-0311).
 - A line of more than 16 KB has no colours (ADR-0304).
 
 ### Known problems
@@ -162,6 +164,9 @@ name, and the user can choose another one.
   `highlight::tests::many_long_lines_are_painted_a_few_times`,
   `highlight::tests::the_window_does_not_wait_for_long_lines`,
   `highlight::tests::a_long_line_gets_its_colours_later`,
+  `highlight::tests::an_edited_long_line_keeps_its_colours_until_the_new_ones_are_there`,
+  `highlight::tests::a_long_line_takes_the_colours_of_the_line_that_is_most_like_it`,
+  `highlight::tests::old_colours_move_with_their_letters`,
   `highlight::tests::a_long_line_has_the_colours_of_the_theme`.
 - Two tabs: `highlight::in_the_window::two_tabs_of_one_language_do_not_share_their_colours`,
   `highlight::in_the_window::a_tab_goes_on_reading_where_it_was`.
@@ -185,5 +190,6 @@ name, and the user can choose another one.
 | #663 | A line of Bash with many spaces in a row gets its colours quickly, and a command behind more than about 1,000 of them gets the right ones too (ADR-0303) | accepted |
 | #699 | A line of more than 16 KB has no colours, so that typing in it does not wait for them (ADR-0304) | accepted |
 | #710 | The window no longer waits for the colours of a line of more than 1 KB, as in minified code or a log. The text is there at once, and the colours follow (ADR-0310) | accepted |
+| #710 | While the user types in a line of more than 1 KB, it keeps its old colours until the new ones are there, and no longer turns black with each key (ADR-0311) | accepted |
 | #700 | After a key, only the lines whose colours can have changed are read again, and no longer all from there to the end of the view | accepted |
 | #144 | If a text changes twice before the window is drawn again, the colours follow both changes | accepted |

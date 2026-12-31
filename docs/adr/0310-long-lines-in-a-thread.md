@@ -32,9 +32,9 @@ colours are painted at most every 0.1 s, because the whole window is painted for
 
 ## Consequences
 
-- When you type in such a line, its colours go away until the thread is done, at worst after twice the time
-  above, because it finishes the text before the last key first. Prose and JSON of up to about 8 KB are
-  ready within the 8 ms and never lose theirs.
+- When you type in such a line, the new colours are there when the thread is done, at worst after twice the time
+  above, because it finishes the text before the last key first. Until then, the line keeps the old ones
+  (ADR-0311). Prose and JSON of up to about 8 KB are ready within the 8 ms.
 - Lines below it can have the wrong colours for that moment, for example if it opens a comment.
 - The answer holds the text and the state that it is about. So one that comes too late cannot colour
   another text.

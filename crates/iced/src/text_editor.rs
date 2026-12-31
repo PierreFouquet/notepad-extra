@@ -109,6 +109,11 @@ pub use text::editor::{Action, Cursor, Edit, Line, LineEnding, Motion, Position,
 /// it. Right at the edge, the vertical scrollbar would cover it.
 const CARET_MARGIN: f32 = 6.0;
 
+// NOTEPAD-EXTRA(#381)
+/// The width of the caret. On the right of a letter in right-to-left text it is drawn inside
+/// the letter, or it would be outside the text area at the start of a line.
+const CARET_WIDTH: f32 = 1.0;
+
 // NOTEPAD-EXTRA(#34)
 /// Creates a new [`TextEditor`] with the given [`Content`], like
 /// `iced::widget::text_editor`. It is here so that our copy of the widget is used in
@@ -359,7 +364,7 @@ impl ScrollOffset for iced_graphics::text::Editor {
                 // places. Because of rounding, the last of 12,000 is about 9 px further right.
                 let end = last.filter(|_| !run.rtl);
                 let end = end.map_or(0.0, |last| last.x + last.w);
-                return end.max(run.line_w) + 1.0;
+                return end.max(run.line_w) + CARET_WIDTH;
             }
             let blank = last.filter(|last| run.text[last.start..last.end].trim().is_empty());
             run.line_w - blank.map_or(0.0, |blank| blank.w)
@@ -634,10 +639,6 @@ fn caret_row(editor: &iced_graphics::text::Editor, rows: &[LayoutLine]) -> usize
 /// where the next character begins, so before a letter that is read from right to left it is
 /// on the letter's right. If that character is in the next row, it is behind the one before.
 fn caret_x(glyphs: &[LayoutGlyph], rtl: bool, column: usize, line_end: usize) -> f32 {
-    /// The width of the caret. On the right of a letter it is drawn inside the letter, or it
-    /// would be outside the text area at the start of a line.
-    const CARET_WIDTH: f32 = 1.0;
-
     let (Some(first), Some(last)) = (glyphs.first(), glyphs.last()) else {
         return 0.0;
     };
@@ -1094,7 +1095,7 @@ where
         // Scrolls from `offset` just far enough to show `x`.
         let show = |offset: f32, x: f32| {
             offset
-                .max(x + CARET_MARGIN - text_bounds.width)
+                .max(x + CARET_WIDTH + CARET_MARGIN - text_bounds.width)
                 .min(x - CARET_MARGIN)
         };
         let mut offset = text_bounds.x - text_origin.x;
@@ -5907,6 +5908,36 @@ mod tests {
             window.wrapping = Wrapping::None;
             let (caret, _) = window.caret_and_text();
             assert!(in_view(caret), "unwrapped: the caret is at {caret}");
+        }
+    }
+
+    /// At the far right, the text is at the same place whether the caret or the scrollbar
+    /// brought it there. It was 1 px off, so a page could look shifted when you came back to
+    /// it (#162).
+    #[test]
+    fn the_caret_and_the_scrollbar_go_equally_far_to_the_right() {
+        for (line, right_end) in [
+            ("word ".repeat(400), Motion::End),
+            ("\u{5e9}\u{5dc}\u{5d5}\u{5dd} ".repeat(400), Motion::Home),
+        ] {
+            let mut window = Window::new(&format!("{line}\nshort"));
+            window.scroll_sideways(1_000.0);
+            window.next_frame(false);
+            let offset = |window: &Window| window.content.0.borrow().horizontal_offset;
+            let dragged = offset(&window);
+
+            window.content.perform(Action::Move(Motion::DocumentEnd));
+            window.next_frame(false);
+            assert!(offset(&window) < 100.0, "the caret is in the short line");
+            for motion in [Motion::DocumentStart, right_end] {
+                window.content.perform(Action::Move(motion));
+                window.next_frame(false);
+            }
+            let followed = offset(&window);
+            assert!(
+                (followed - dragged).abs() < 0.1,
+                "{right_end:?}: {followed} with the caret, {dragged} with the scrollbar"
+            );
         }
     }
 

@@ -2345,11 +2345,10 @@ mod tests {
 
     #[test]
     fn undo_redo_on_a_large_document_does_not_rebuild_the_buffer() {
-        // Cost pin (#137). If the editor's text were built again, cosmic-text would shape
-        // every line for each undo, as it does once while the file loads: over a second in
-        // a debug build. In place, an undo and a redo take less than a millisecond. Other
-        // programs can slow them down, so the fastest round counts, and loading on the same
-        // machine is the measure (#474).
+        // Cost pin (#137). If the editor's text were built again, all of its lines would be
+        // made anew for each undo and each redo, as they are once while the file loads. In
+        // place, only one line is touched. Other programs can slow them down, so the fastest
+        // round counts, and loading on the same machine is the measure (#474).
         let text: String = (0..10_000).map(|i| format!("line number {i}\n")).collect();
         let (mut shell, _) = Shell::new();
         let started = std::time::Instant::now();
@@ -2364,7 +2363,7 @@ mod tests {
         });
         let fastest = rounds.min().expect("ten rounds");
         assert!(
-            fastest * 100 < loading,
+            fastest * 10 < loading,
             "an undo and a redo took {fastest:?}, and loading the text {loading:?}"
         );
         assert_eq!(

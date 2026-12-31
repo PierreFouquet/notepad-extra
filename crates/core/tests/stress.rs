@@ -649,8 +649,8 @@ fn typing_into_a_200k_line_document_keeps_the_cached_totals_exact() {
 #[test]
 fn typing_at_the_end_of_a_200k_line_document_reads_only_its_line() {
     // The shell hands over the lines around an edit (ADR-0299), and the core must not go
-    // through the 5.4 MB before them. Already a copy of that takes about 0.12 ms in a debug
-    // build, so one for each edit would take 12 s.
+    // through the 5.4 MB before them. Already a copy of the text for each edit would take over
+    // half a minute, even in a release build.
     let mut s = two_hundred_thousand_lines();
     let end = s.active_doc().content().len();
     let started = Instant::now();
@@ -662,13 +662,14 @@ fn typing_at_the_end_of_a_200k_line_document_reads_only_its_line() {
         let text = new.into();
         update(&mut s, Message::PartEdited { range, text });
         line = new;
+        // Looked at after each edit, because all of them could take minutes.
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "{i} edits took {elapsed:?}: each one goes through the whole text"
+        );
     }
-    let elapsed = started.elapsed();
     assert_eq!(&s.active_doc().content()[end..], "a");
-    assert!(
-        elapsed < Duration::from_secs(5),
-        "100,000 edits took {elapsed:?}: each one goes through the whole text"
-    );
 }
 
 #[test]

@@ -929,6 +929,7 @@ mod tests {
         let encoding = FileEncoding::default();
         d.load("(abc)".into(), EndOfLine::Lf, encoding, false, None);
         assert_eq!(partner(&d, 1), Some(4));
+        d.assert_derived_data_matches_recount();
     }
 
     /// In Plain Text no bracket is marked, and in any other language all are, also if the
@@ -1186,6 +1187,9 @@ mod tests {
         let memory = d.content.as_ptr();
         assert!(d.commit(0..0, "y").is_some());
         assert_eq!(d.content.as_ptr(), memory);
+        // Once that is full, it is the same again.
+        assert!(d.commit(0..0, &"y".repeat(SPARE_ROOM)).is_some());
+        assert!(d.content.capacity() <= d.content.len() + SPARE_ROOM);
     }
 
     #[test]

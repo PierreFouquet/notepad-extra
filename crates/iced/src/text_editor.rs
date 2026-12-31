@@ -341,7 +341,9 @@ impl ScrollOffset for iced_graphics::text::Editor {
     // NOTEPAD-EXTRA(#710)
     fn coloured_lines(&self) -> ops::Range<usize> {
         let buffer = self.buffer();
-        let mut rows = (self.bounds().height / buffer.metrics().line_height).ceil() as usize;
+        let rows = (self.bounds().height / buffer.metrics().line_height).ceil() as usize;
+        // iced colours the first line even if there is no room for any.
+        let mut rows = rows.max(1);
         let first = buffer.scroll().line;
         let on_screen = buffer.lines.iter().skip(first).take_while(|line| {
             let fits = rows > 0;
@@ -4350,6 +4352,9 @@ mod tests {
             window.wrapping = wrapping;
             (window.width, window.height) = (0.0, 0.0);
             window.next_frame(true);
+            // iced colours the first line all the same (#710).
+            let coloured = window.content.0.borrow().editor.coloured_lines();
+            assert_eq!(coloured, 0..1, "{wrapping:?}");
             (window.width, window.height) = (400.0, 200.0);
             window.next_frame(true);
             assert_eq!(window.content.lines_laid_out(), 2, "{wrapping:?}");

@@ -2,7 +2,7 @@
 
 Status: accepted
 Date: 2026-12-26
-Issue: #469, #321, #294, #284, #499, #486, #436
+Issue: #469, #321, #294, #284, #499, #486, #436, #719, #720
 Governs: vendor/cosmic-text, Cargo.toml
 
 ## Context
@@ -54,3 +54,5 @@ its authors, and with our own fixes for #469, #321, #284, #499, #486, and #436
 - The copy of iced's painter is an exception: it has two fixes of our own (ADR-0309).
 - The copy also has a change by the authors and two of our own that keep cosmic-text from laying out more than the
   lines on screen (ADR-0296). Another one of ours gives back the memory of lines that are out of sight (ADR-0314).
+- Two texts that crashed the app are cured in it too: one by two commits of the authors, which take a newer
+  harfrust (#719), and one by a small fix of our own (#720).

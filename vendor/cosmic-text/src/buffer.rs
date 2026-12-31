@@ -526,7 +526,8 @@ impl Buffer {
         for run in self.layout_runs() {
             if let (Some(first), Some(last)) = (run.glyphs.first(), run.glyphs.last()) {
                 width += run.line_w;
-                bytes += last.end.max(first.end) - first.start.min(last.start);
+                // In some Tamil words, a glyph ends before it starts (#486)
+                bytes += last.end.max(first.end).saturating_sub(first.start.min(last.start));
             }
         }
         if bytes > 0 {

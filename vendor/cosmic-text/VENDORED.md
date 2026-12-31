@@ -138,6 +138,10 @@ Only the numbers in `Cargo.toml` change. skrifa, which reads the fonts for both,
   the text. The `prune` of `shape_until_scroll` does not help: it keeps the memory of each line for its next layout. Now the buffer
   counts the bytes that it lays out. After 256 KB, `shape_until_scroll` lets all lines that are not on
   screen give their memory back (ADR-0314).
+- **One row more than fits (#162).** `shape_until_scroll` adds up the heights of the rows until the view is full,
+  but iced divides the height of the view by that of a row. Because of rounding, iced can count one row more, and
+  then it panics, because that row is not laid out. With the rows of the app, this happened at every 91st height
+  of the view. Now half a row more than the view counts as full.
 
 - **Words that only a font far down the list has (#436).** If the font of the text lacks a letter, the others are tried one
   after the other until one has it, and that again for each word. In Japanese nearly each letter is a word of its
@@ -160,9 +164,9 @@ Only the numbers in `Cargo.toml` change. skrifa, which reads the fonts for both,
   left, and it panicked if there was none. If all of the row is on level 126, there is none, but then there is also
   nothing to turn around.
 
-Its authors have solved only one of these ten by themselves: since their change #483, which is in 0.19.0, a new
+Its authors have solved only one of these eleven by themselves: since their change #483, which is in 0.19.0, a new
 size lays out only the lines on screen (#139). iced 0.14 cannot use that, because the functions it calls have
-changed (ADR-0296). The other nine are neither in 0.19.0 nor on the main branch (`f9a7e68`, still the newest commit
+changed (ADR-0296). The other ten are neither in 0.19.0 nor on the main branch (`f9a7e68`, still the newest commit
 on 2026-12-31). Two of them are known there, and both were open on that day:
 
 - [#568](https://github.com/pop-os/cosmic-text/issues/568) reports the direction in the memory for words, the first of
@@ -215,7 +219,7 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). In word
   the scroll position back to the last line (#284), and goes on from there (#162). Our own changes are that
   `Motion::PreviousWord` goes through the words forwards (#321), that `Buffer::new_empty` sets `tab_width` to 4
   instead of 8 (#470) and `height_opt` to 0 instead of `None` (#162), that `shape_until_scroll` does nothing before
-  there is a size (#162), that `relayout` only forgets (#139), that lines out of sight are forgotten, with the field `laid_out` (#162),
+  there is a size (#162), that `relayout` only forgets (#139), that lines out of sight are forgotten, with the field `laid_out` (#162), that half a row more is laid out (`enough`, #162),
   the function `rows_of` with the field
   `width_per_byte` (#461), and `layout_cursor`, `Motion::LayoutCursor`, `Motion::Up`, `Motion::Down` and
   `Motion::Vertical` (#499).
@@ -269,7 +273,7 @@ The top-level `THIRD-PARTY.md` lists this copy, for people who check the licence
 
 Delete `vendor/cosmic-text` and the `[patch.crates-io]` entry as soon as the iced we use depends on a
 cosmic-text release with `1e0074c`, `2b4c6be`, `83e8bd2`, `5651c2d`, `7051682`, and #483, and with fixes for #469, #321,
-#284, #499, #486, #436, and #720, gives a text its size before it lays it out and forgets lines out of sight (#162), and lets the app choose how wide a tab
+#284, #499, #486, #436, and #720, gives a text its size before it lays it out and forgets lines out of sight (#162), lays out as many rows as iced asks for (#162), and lets the app choose how wide a tab
 is. iced's main branch still lays out a new text without a size (2026-12-31). Something else then has to switch on
 `shape-run-cache`, for example a line for cosmic-text in `crates/iced/Cargo.toml`. The estimate of `rows_of` has to
 move into the app, and a long scroll has to count in the same way. Then regenerate `Cargo.lock` and run

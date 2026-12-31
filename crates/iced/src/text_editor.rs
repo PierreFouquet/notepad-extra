@@ -6417,14 +6417,15 @@ mod tests {
             renderer: &mut iced::Renderer,
             canvas: &mut Canvas,
             size: Size<u32>,
+            scale: f32,
             background: Color,
         ) -> Vec<Rectangle> {
             use iced_core::renderer::Headless;
             let mut memory = vec![0_u32; (size.width * size.height) as usize];
-            let viewport = iced_graphics::Viewport::with_physical_size(size, 1.0);
+            let viewport = iced_graphics::Viewport::with_physical_size(size, scale);
             let painted =
                 compositor::paint(renderer, canvas, &mut memory, 0, &viewport, background);
-            let whole = renderer.screenshot(size, 1.0, background);
+            let whole = renderer.screenshot(size, scale, background);
             let pixels = memory.iter().map(|pixel| pixel.to_be_bytes());
             let picture = pixels.flat_map(|[a, r, g, b]| [r, g, b, a]);
             // Two of 255 are nothing but rounding.
@@ -6457,7 +6458,7 @@ mod tests {
                     let _ = ui.update(&[due], cursor, renderer, &mut clipboard::Null, actions);
                     let style = renderer::Style::default();
                     ui.draw(renderer, &iced::Theme::Light, &style, cursor);
-                    paint_on_a_mac(renderer, &mut canvas, size, Color::WHITE)
+                    paint_on_a_mac(renderer, &mut canvas, size, 1.0, Color::WHITE)
                 });
                 assert_eq!(first, [Rectangle::with_size(Size::new(400.0, 200.0))]);
                 assert!(!second.is_empty(), "the caret does not blink");
@@ -6499,7 +6500,7 @@ mod tests {
                         let _ = ui.update(&[due], cursor, renderer, &mut clipboard::Null, actions);
                         let style = renderer::Style::default();
                         ui.draw(renderer, &iced::Theme::Light, &style, cursor);
-                        paint_on_a_mac(renderer, &mut canvas, size, Color::WHITE)
+                        paint_on_a_mac(renderer, &mut canvas, size, 1.0, Color::WHITE)
                     });
                     assert!(!painted.is_empty(), "step {step}: the caret is out of view");
                 });
@@ -6517,6 +6518,7 @@ mod tests {
             /// size of the window.
             #[test]
             fn any_frame_looks_as_if_all_of_it_was_painted(
+                scale in prop::sample::select(vec![1.0_f32, 2.0]),
                 frames in prop::collection::vec(
                     (
                         prop::sample::select(SIZES.to_vec()),
@@ -6540,7 +6542,7 @@ mod tests {
                     if last_size.replace(size) != Some(size) {
                         canvas.resize(size.width, size.height);
                     }
-                    let [width, height] = [size.width, size.height].map(|side| side as f32);
+                    let [width, height] = [size.width, size.height].map(|side| side as f32 / scale);
                     renderer.reset(Rectangle::with_size(Size::new(width, height)));
                     for ((x, y), (width, height), colour) in boxes {
                         let place = Point::new(x.into(), y.into());
@@ -6548,9 +6550,9 @@ mod tests {
                         let quad = renderer::Quad { bounds, ..Default::default() };
                         renderer.fill_quad(quad, colour);
                     }
-                    paint_on_a_mac(&mut renderer, &mut canvas, size, background);
+                    paint_on_a_mac(&mut renderer, &mut canvas, size, scale, background);
                     // Without a change, nothing is painted, but the picture is still there.
-                    let again = paint_on_a_mac(&mut renderer, &mut canvas, size, background);
+                    let again = paint_on_a_mac(&mut renderer, &mut canvas, size, scale, background);
                     prop_assert!(again.is_empty(), "{:?}", again);
                 }
             }
@@ -8354,6 +8356,14 @@ mod tests {
                 .iter()
                 .map(|(_, _, place, ..)| (place.start, place.end));
             assert_eq!(places.collect::<Vec<_>>(), [(3, 0), (0, 12), (0, 12)]);
+
+            // In a narrow view, that part has a row of its own.
+            let mut fonts = with_only(icons());
+            let mut buffer = Buffer::new(&mut fonts, Metrics::new(16.0, 20.0));
+            buffer.set_size(&mut fonts, Some(20.0), Some(100.0));
+            buffer.set_text(&mut fonts, word, &ICONS, Shaping::Advanced, None);
+            buffer.shape_until_scroll(&mut fonts, false);
+            assert_eq!(buffer.layout_runs().count(), 3);
         }
 
         /// The parts of a text, some of them in red, and its font. `None` loads another font.

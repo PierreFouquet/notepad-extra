@@ -90,7 +90,7 @@ index e1edbd2..9c1fdd6 100644
 -[profile.test]
 -opt-level = 1
 diff --git a/src/buffer.rs b/src/buffer.rs
-index 369f861..bc8f828 100644
+index 369f861..8da9fd6 100644
 --- a/src/buffer.rs
 +++ b/src/buffer.rs
 @@ -205,6 +205,11 @@ impl fmt::Display for Metrics {
@@ -239,7 +239,7 @@ index 369f861..bc8f828 100644
                  let mut layout_height = 0.0;
                  let layout = self
                      .line_layout(font_system, line_i)
-@@ -485,6 +520,30 @@ impl Buffer {
+@@ -485,6 +520,31 @@ impl Buffer {
          if old_scroll != self.scroll {
              self.redraw = true;
          }
@@ -249,7 +249,8 @@ index 369f861..bc8f828 100644
 +        for run in self.layout_runs() {
 +            if let (Some(first), Some(last)) = (run.glyphs.first(), run.glyphs.last()) {
 +                width += run.line_w;
-+                bytes += last.end.max(first.end) - first.start.min(last.start);
++                // In some Tamil words, a glyph ends before it starts (#486)
++                bytes += last.end.max(first.end).saturating_sub(first.start.min(last.start));
 +            }
 +        }
 +        if bytes > 0 {
@@ -270,7 +271,7 @@ index 369f861..bc8f828 100644
      }
  
      /// Convert a [`Cursor`] to a [`LayoutCursor`]
-@@ -493,30 +552,47 @@ impl Buffer {
+@@ -493,30 +553,47 @@ impl Buffer {
          font_system: &mut FontSystem,
          cursor: Cursor,
      ) -> Option<LayoutCursor> {
@@ -334,7 +335,7 @@ index 369f861..bc8f828 100644
      }
  
      /// Shape the provided line index and return the result
-@@ -536,6 +612,10 @@ impl Buffer {
+@@ -536,6 +613,10 @@ impl Buffer {
          line_i: usize,
      ) -> Option<&[LayoutLine]> {
          let line = self.lines.get_mut(line_i)?;
@@ -345,7 +346,7 @@ index 369f861..bc8f828 100644
          Some(line.layout(
              font_system,
              self.metrics.font_size,
-@@ -659,6 +739,20 @@ impl Buffer {
+@@ -659,6 +740,20 @@ impl Buffer {
          }
      }
  
@@ -366,7 +367,7 @@ index 369f861..bc8f828 100644
      /// Get the current scroll location
      pub const fn scroll(&self) -> Scroll {
          self.scroll
-@@ -993,6 +1087,8 @@ impl Buffer {
+@@ -993,6 +1088,8 @@ impl Buffer {
      ) -> Option<(Cursor, Option<i32>)> {
          match motion {
              Motion::LayoutCursor(layout_cursor) => {
@@ -375,7 +376,7 @@ index 369f861..bc8f828 100644
                  let layout = self.line_layout(font_system, layout_cursor.line)?;
  
                  let layout_line = match layout.get(layout_cursor.layout) {
-@@ -1005,16 +1101,17 @@ impl Buffer {
+@@ -1005,16 +1102,17 @@ impl Buffer {
                      },
                  };
  
@@ -403,7 +404,7 @@ index 369f861..bc8f828 100644
  
                  if cursor.line != layout_cursor.line
                      || cursor.index != new_index
-@@ -1114,6 +1211,9 @@ impl Buffer {
+@@ -1114,6 +1212,9 @@ impl Buffer {
                  } else if layout_cursor.line > 0 {
                      layout_cursor.line -= 1;
                      layout_cursor.layout = usize::MAX;
@@ -413,7 +414,7 @@ index 369f861..bc8f828 100644
                  }
  
                  if let Some(cursor_x) = cursor_x_opt {
-@@ -1143,6 +1243,9 @@ impl Buffer {
+@@ -1143,6 +1244,9 @@ impl Buffer {
                  } else if layout_cursor.line + 1 < self.lines.len() {
                      layout_cursor.line += 1;
                      layout_cursor.layout = 0;
@@ -423,7 +424,7 @@ index 369f861..bc8f828 100644
                  }
  
                  if let Some(cursor_x) = cursor_x_opt {
-@@ -1227,18 +1330,28 @@ impl Buffer {
+@@ -1227,18 +1331,28 @@ impl Buffer {
                  match lines.cmp(&0) {
                      cmp::Ordering::Less => {
                          for _ in 0..-lines {
@@ -452,7 +453,7 @@ index 369f861..bc8f828 100644
                          }
                      }
                      cmp::Ordering::Equal => {}
-@@ -1250,9 +1363,10 @@ impl Buffer {
+@@ -1250,9 +1364,10 @@ impl Buffer {
                      cursor.index = line
                          .text()
                          .unicode_word_indices()

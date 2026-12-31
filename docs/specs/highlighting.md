@@ -76,6 +76,7 @@ name, and the user can choose another one.
   at once.
 - Text that is not valid in its language is still shown and coloured as far as it goes. It is never
   an error.
+- A line of more than 16 KB has no colours (ADR-0304).
 
 ### Known problems
 
@@ -145,7 +146,8 @@ name, and the user can choose another one.
   `highlight::tests::resuming_after_an_edit_matches_a_fresh_run_of_the_edited_buffer`,
   `highlight::tests::resuming_from_a_checkpoint_reproduces_a_fresh_run_for_every_line`,
   `highlight::tests::malformed_input_does_not_panic`,
-  `highlight::tests::huge_input_highlights_without_panic`.
+  `highlight::tests::huge_input_highlights_without_panic`,
+  `highlight::tests::a_very_long_line_has_no_colours`.
 - A new theme: `highlight::tests::a_new_theme_starts_at_the_view`.
 - After a jump: `highlight::tests::a_jump_colours_what_is_on_screen_and_then_reads_on`,
   `highlight::tests::an_edit_above_a_guess_starts_it_again`,
@@ -171,3 +173,4 @@ name, and the user can choose another one.
 | #138 | A new theme colours only the lines on screen again, and no longer the whole text above them (ADR-0300) | accepted |
 | #138 | A jump far down, such as Ctrl+End in a long file, no longer waits until all lines in between are coloured. The lines on screen get their colours at once. If those depend on something further up, such as an open comment, they can be wrong at first, and the app puts them right as soon as it has read the text in between (ADR-0300) | accepted |
 | #663 | A line of Bash with many spaces in a row gets its colours quickly, and a command behind more than about 1,000 of them gets the right ones too (ADR-0303) | accepted |
+| #699 | A line of more than 16 KB has no colours, so that typing in it does not wait for them (ADR-0304) | accepted |

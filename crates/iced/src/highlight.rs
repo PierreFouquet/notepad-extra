@@ -72,6 +72,15 @@ const CHECKPOINT_INTERVAL: usize = 32;
 const SPANS_SHRINK_ABOVE: usize = 4096;
 const SPANS_KEEP: usize = 1024;
 
+/// A line of more bytes has no colours. The parser cannot stop inside a line, so each key in a
+/// longer one would have to wait for all of it (ADR-0304).
+const LONGEST_LINE: usize = 16 * 1024;
+
+/// What the parser reads of `line`: nothing if it is too long.
+fn readable(line: &str) -> &str {
+    if line.len() > LONGEST_LINE { "" } else { line }
+}
+
 /// Where the parser is at the start of a line. A theme changes nothing here (ADR-0300).
 #[derive(Debug, Clone)]
 struct LineState {
@@ -229,7 +238,7 @@ impl ViewHighlighter for SyntectHighlighter {
             }
             let mut state = self.exact.state.clone();
             let text = line(self.exact.line);
-            let ops = state.parser.parse_line(&text, self.syntaxes);
+            let ops = state.parser.parse_line(readable(&text), self.syntaxes);
             for (_, op) in ops.unwrap_or_default() {
                 // It fails only if the language takes away more scopes than there are.
                 let _ = state.scopes.apply(&op);
@@ -284,6 +293,7 @@ impl highlighter::Highlighter for SyntectHighlighter {
     }
 
     fn highlight_line(&mut self, line: &str) -> Self::Iterator<'_> {
+        let line = readable(line);
         // `parse_line` moves the parser past this line. The iterator below does the
         // same for the scopes, but only if it runs to its end. After that, `state` is
         // the one at the start of the next line.
@@ -896,10 +906,34 @@ mod tests {
         }
         // One state per interval is kept, not one per line (#126).
         assert_eq!(hl.exact.checkpoints.len(), 15_000 / CHECKPOINT_INTERVAL + 1);
-        // One very long line.
+        // The longest line that has colours.
         let mut hl = SyntectHighlighter::new(&settings("Rust"));
-        let long = "a+".repeat(40_000);
-        let _ = hl.highlight_line(&long).count();
+        let long = "a+".repeat(LONGEST_LINE / 2);
+        assert!(hl.highlight_line(&long).count() > 1);
+    }
+
+    /// A line that is too long has no colours, and those after it have the same as after an empty
+    /// one, also when the highlighter only reads it (ADR-0304).
+    #[test]
+    fn a_very_long_line_has_no_colours() {
+        let code = || "let x = 1;".to_string();
+        let comment = |bytes: usize| format!("/*{}", "x".repeat(bytes - 2));
+        let mut lines = vec![code(), comment(LONGEST_LINE + 1), code()];
+        let shown = fresh_run(&lines);
+        assert!(shown[1].iter().all(|(range, _)| range.is_empty()));
+        assert_eq!(shown[2], shown[0]);
+
+        lines.resize_with(100, code);
+        let mut editor = Editor::new(lines.clone());
+        let mut hl = SyntectHighlighter::new(&settings("Rust"));
+        editor.top = 80;
+        editor.frame(&mut hl, usize::MAX);
+        editor.check(&hl);
+        assert_eq!(editor.shown[80], shown[0]);
+
+        // One byte less, and it opens a comment.
+        lines[1] = comment(LONGEST_LINE);
+        assert_ne!(fresh_run(&lines[..3])[2], shown[0]);
     }
 
     /// Control characters and unfinished code do not make the parser panic.

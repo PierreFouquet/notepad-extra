@@ -219,11 +219,38 @@ fn top_line(editor: &impl ScrollOffset) -> usize {
 /// between the last one that was coloured and the view (ADR-0300).
 pub trait ViewHighlighter: text::Highlighter {
     /// The next frame shows the text from line `top` on. After this, `current_line` may be any
-    /// line up to `top`, or the one after those that have their colours.
+    /// line up to `top`, or the one after those that have their colours. If the highlighter does
+    /// not know enough of the text above for the right colours, it may guess.
     fn look_at(&mut self, _top: usize) {}
+
+    /// Reads more of the text above line `top`, until it knows enough for the right colours there
+    /// or `stop` says so. `line` gives the text of a line. This runs before each frame, and the
+    /// view may have moved since the last [`ViewHighlighter::look_at`].
+    fn read_on<'a>(
+        &mut self,
+        _top: usize,
+        _line: impl Fn(usize) -> Cow<'a, str>,
+        _stop: impl FnMut() -> bool,
+    ) -> Reading {
+        Reading::Done
+    }
 }
 
 impl ViewHighlighter for highlighter::PlainText {}
+
+/// What came out of [`ViewHighlighter::read_on`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reading {
+    /// It was told to stop before the end.
+    More,
+    /// The highlighter has just learned enough. The frame before showed a guess.
+    Arrived,
+    /// There was no guess on screen, and there is none now.
+    Done,
+}
+
+/// For how long the highlighter may read on in each frame, half a frame at 60 Hz (ADR-0300).
+const READ_ON: Duration = Duration::from_millis(8);
 
 // NOTEPAD-EXTRA(#126)
 /// What the vertical scrollbar needs to know (#34), from
@@ -2033,6 +2060,22 @@ where
                 // NOTEPAD-EXTRA(#229)
                 self.follow_caret(renderer, layout.bounds());
 
+                // NOTEPAD-EXTRA(#138)
+                let start = Instant::now();
+                let editor = &self.content.0.borrow().editor;
+                let line = |i| editor.line(i).map(|line| line.text).unwrap_or_default();
+                let highlighter = self.highlighter.unwrap_or(&state.highlighter);
+                let reading = highlighter
+                    .borrow_mut()
+                    .read_on(top_line(editor), line, || start.elapsed() >= READ_ON);
+                match reading {
+                    Reading::More => shell.request_redraw(),
+                    // Any message makes the app draw the whole window again, which it has to
+                    // when colours change (ADR-0072). This one does nothing else.
+                    Reading::Arrived => shell.publish(on_edit(Action::Scroll { lines: 0 })),
+                    Reading::Done => {}
+                }
+
                 if let Some(focus) = &mut state.focus
                     && focus.is_window_focused
                 {
@@ -3324,6 +3367,18 @@ mod tests {
                 .collect()
         }
 
+        /// The text as it was handed to the renderer. It cannot be upgraded any more once the
+        /// editor has changed something, and then the renderer paints the whole text again.
+        pub(crate) fn drawn_text(&self) -> iced_graphics::text::editor::Weak {
+            self.0.borrow().editor.downgrade()
+        }
+
+        pub(crate) fn lines_laid_out(&self) -> usize {
+            let internal = self.0.borrow();
+            let lines = internal.editor.buffer().lines.iter();
+            lines.filter(|line| line.layout_opt().is_some()).count()
+        }
+
         /// The lines of which every pixel is on screen, if none is wrapped.
         pub(crate) fn lines_on_screen(&self) -> std::ops::Range<usize> {
             let editor = &self.0.borrow().editor;
@@ -4034,9 +4089,7 @@ mod tests {
 
     /// How many lines of the text are laid out.
     fn laid_out_lines(window: &Window) -> usize {
-        let editor = &window.content.0.borrow().editor;
-        let lines = editor.buffer().lines.iter();
-        lines.filter(|line| line.layout_opt().is_some()).count()
+        window.content.lines_laid_out()
     }
 
     /// Opening a text lays out only the lines on screen (#162).

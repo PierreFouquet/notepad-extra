@@ -67,6 +67,9 @@ name, and the user can choose another one.
 - Colours change as the user types. If an edit changes the meaning of what follows, such as the
   start of a long comment, the lines after it change colour as well.
 - Every tab is coloured from its own first line, whatever the other tabs hold (ADR-0301).
+- After a jump over many lines that were not shown yet, the lines on screen have colours at once. They can
+  be wrong at first, for example inside a long comment that began further up. The app reads the text in
+  between while the user goes on working, and then puts them right (ADR-0300).
 - Only the colour differs between words. Nothing is drawn bold or italic.
 - `Plain Text` has one colour.
 - The light and the dark theme each have their own set of colours. Changing the theme changes them
@@ -78,8 +81,6 @@ name, and the user can choose another one.
 
 - #515: on Linux, some Japanese and Chinese names that are not UTF-8 are cut off in the middle of a
   letter, and the file gets no language.
-- #138: a jump over many lines that were not shown yet, such as to the end of a very long file,
-  waits for all of them. At 200,000 lines of Rust that is about 40 seconds.
 - #663: a line of Bash with hundreds of spaces in a row takes long to colour, 0.5 s for 1,000 of them.
 
 ## Out of scope
@@ -146,7 +147,12 @@ name, and the user can choose another one.
   `highlight::tests::malformed_input_does_not_panic`,
   `highlight::tests::huge_input_highlights_without_panic`.
 - A new theme: `highlight::tests::a_new_theme_starts_at_the_view`.
-- Two tabs: `highlight::in_the_window::two_tabs_of_one_language_do_not_share_their_colours`.
+- After a jump: `highlight::tests::a_jump_colours_what_is_on_screen_and_then_reads_on`,
+  `highlight::tests::an_edit_above_a_guess_starts_it_again`,
+  `highlight::tests::random_steps_end_in_the_colours_of_a_new_highlighter`,
+  `highlight::in_the_window::a_jump_shows_a_guess_and_paints_again_only_when_it_is_right`.
+- Two tabs: `highlight::in_the_window::two_tabs_of_one_language_do_not_share_their_colours`,
+  `highlight::in_the_window::a_tab_goes_on_reading_where_it_was`.
 - A file that takes the place of the untouched `Untitled` tab:
   `app::language_and_encoding::tests::a_language_chosen_in_the_untouched_tab_is_dropped_when_a_file_takes_its_place`.
 - No test: words are never bold or italic.
@@ -163,3 +169,4 @@ name, and the user can choose another one.
 | #661 | `config` in a folder called `.ssh` opens as `SSH Config`. So do `.conf` files in a folder called `ssh_config.d`, and those in `sshd_config.d` open as `SSHD Config` instead of `nginx`. This also works for a file that is named on the command line without its folder. Private keys (`id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519` and the like, `ssh_host_rsa_key` and the like) and files that end in `.crt`, `.cer`, `.cert` or `.asc` open as `Private Encrypted Mail (PEM) Key`, as `.pem` files do. All other names keep their language (ADR-0288) | accepted |
 | #144 | Each tab has its own colours. An open comment in one tab no longer colours the text of another one in the same language, and a long file keeps its colours after a change of tab (ADR-0301) | accepted |
 | #138 | A new theme colours only the lines on screen again, and no longer the whole text above them (ADR-0300) | accepted |
+| #138 | A jump far down, such as Ctrl+End in a long file, no longer waits until all lines in between are coloured. The lines on screen get their colours at once. If those depend on something further up, such as an open comment, they can be wrong at first, and the app puts them right as soon as it has read the text in between (ADR-0300) | accepted |

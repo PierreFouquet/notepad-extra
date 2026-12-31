@@ -38,8 +38,10 @@ drawn in the widget's `draw`. `iced_core` and `iced_graphics` are pinned to the 
 uses, because the types would not match otherwise. Two of iced's methods, `highlight` and `class`, are
 in the copy but never compiled (ADR-0069).
 
-Syntax highlighting (#32) needs no change to the widget. Our highlighter in `highlight.rs` is passed to
-`highlight_with`. The languages come from `notepad-syntax` (ADR-0063), which must stay free of
+For syntax highlighting (#32), our highlighter in `highlight.rs` is passed to `highlight_with`, and
+`highlighter` hands over the one of the tab (ADR-0301). Before each frame the widget lets it read on, so that
+the colours after a jump become right (`ViewHighlighter::read_on`, ADR-0300). Those frames must not touch
+the editor. Whatever changes it, even in a way that nobody sees, makes iced paint the whole text again. The languages come from `notepad-syntax` (ADR-0063), which must stay free of
 oniguruma, a C library (ADR-0062). `scripts/no-c-code.sh` fails if it comes
 back.
 

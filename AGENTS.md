@@ -280,7 +280,7 @@ n is the length of the document.
 | Typing: `Message::Edit` → `Content::text()` → `core::Message::Edited` → `Document::commit` | on every keystroke | O(n) cannot be avoided, because the widget hands over the whole text (ADR-0028). But it may only be work as cheap as copying memory: one `text()`, one `diff` that compares both texts in blocks from the start and from the end (ADR-0125), and then updates in O(edit + touched lines + line starts and brackets without a partner after the edit). Moving those line starts copies 1.6 MB per keystroke at the top of 200,000 lines. Never count the words of the whole text or look at each of its characters. The one exception is an edit with a bracket in it: it goes through the text once, to find the brackets without a partner (ADR-0289). |
 | Undo, redo, replace, text operations: `Effect::ApplyEdit` → `Buffers::apply` | per command | O(n), again as cheap as copying memory, for the change in the core. The same edit is then made in the editor's buffer, where cosmic-text lays out only the touched lines. The caret and the view stay where they are, unless the command shows its result (#137, ADR-0252). The place is found through the line index in O(log n). If the document or the removed text holds a `\r`, it is found through the editor's own lines, O(lines) (#153). The exception for brackets above holds here too. |
 | Loading, reloading, saving | once per file | O(n), in one pass and with as few copies as possible. `encoding::decode_owned` does not copy UTF-8. `EndOfLine::normalize` leaves LF text alone and shortens CRLF text in place. The fingerprint is made before decoding. A save in `Shift_JIS`, `GBK` or another encoding for Chinese, Japanese or Korean decodes the bytes once more to compare the text (#288, ADR-0036). A text in `GBK` that needs GB 18030 is encoded twice, and looking for a character of `Shift_JIS`, `EUC-JP` or `Big5` that the library never writes takes 1 to 4 ms (#425, ADR-0243). If a file is neither UTF-8 nor has a BOM, its encoding is guessed from 1 MB of it, 0.1 to 0.2 s (#377, ADR-0259). No copy of the text is kept as the saved text (#140, ADR-0020). Right before it writes, a save looks at the file once, about 0.01 ms, and reads it only if its time or size is not the expected one (ADR-0271). When a save is done, the text it wrote comes back and is compared with the document, about 1.5 ms at 12 MB, and it is kept only if the two differ (#163). The loaded text gives back the memory it does not need, about 0.2 ms at 12 MB, or the first edit would keep it. The brackets without a partner are looked for in one more pass, which takes as long as after an edit with a bracket (ADR-0289). |
-| Highlighting | for each visible line after an edit or a scroll | Starts at the nearest checkpoint (ADR-0067). Memory is O(lines / 32) for each tab (ADR-0301). One exception is listed below: #138. |
+| Highlighting | for each visible line after an edit or a scroll | Starts at the nearest checkpoint (ADR-0067). After a jump it colours what is on screen with a guess, and reads on for up to 8 ms in each frame until it knows the right colours (ADR-0300). Memory is O(lines / 32) for each tab (ADR-0301). |
 
 ### Invariants and the tests that pin them
 
@@ -313,6 +313,7 @@ n is the length of the document.
 | Without wrapping, `layout()` never makes the editor narrower than it is. Only while right-to-left text is on screen does it go back to the visible width (ADR-0071). | `text_editor.rs` | `without_wrapping_the_editor_does_not_get_narrower_and_wrapping_restores_its_width`, `right_to_left_text_on_screen_brings_back_the_visible_width_without_wrapping` |
 | The highlighter keeps its state every 32 lines (`CHECKPOINT_INTERVAL`). `change_line(k)` goes on from the nearest one, and the colours are the same as from the top. | `highlight.rs` | `resuming_from_a_checkpoint_reproduces_a_fresh_run_for_every_line`, `resuming_after_an_edit_matches_a_fresh_run_of_the_edited_buffer`, `checkpoints_are_one_per_interval` |
 | The kept states hold no colours. After a new theme, only the lines on screen and up to 31 above them get theirs again (ADR-0300). | `highlight.rs` | `a_new_theme_starts_at_the_view`, `highlight::in_the_window::two_tabs_of_one_language_do_not_share_their_colours` |
+| A jump colours only the lines on screen and up to 31 above them, once for the guess and once for the right colours. While the highlighter reads on, nothing is painted. Colours that are no guess are those of a new highlighter (ADR-0300). | `highlight.rs`, `text_editor.rs` | `a_jump_colours_what_is_on_screen_and_then_reads_on` (counts the lines), `a_jump_shows_a_guess_and_paints_again_only_when_it_is_right` (counts the frames that change the text), `random_steps_end_in_the_colours_of_a_new_highlighter` |
 | Loading copies as little as possible. `EndOfLine::normalize` returns LF text in the same memory, `decode_owned` does the same for UTF-8, and `Document::load` gives back what it does not need, so that the first edit does not keep it (#140). | `text.rs`, `encoding.rs`, `document.rs` | `normalize_returns_an_lf_buffer_untouched_without_copying`, `owned_decode_of_valid_utf8_reuses_the_buffer`, `owned_and_borrowed_decoders_agree`, `a_load_gives_back_spare_memory_that_the_first_edit_would_keep` |
 | The encoding of a file is guessed from its first 1 MB of words that are not only ASCII, and from more only if the rest does not fit. Half a letter at the end does not count against `GBK` and the like (ADR-0267). Leaving out the words of ASCII does not change the guess, unless the file has an escape character (#377, ADR-0259). | `encoding.rs` | `owned_and_borrowed_decoders_agree` (random words, against the guess from all bytes), `reference_oracles_agree_with_the_decoders_on_every_branch`, `a_text_is_recognised_in_every_encoding_and_a_long_one_too`, `a_sign_before_the_letters_does_not_decide_the_encoding`, `a_guess_that_does_not_fit_the_rest_of_the_file_is_not_taken`, `a_guess_that_does_not_fit_is_made_again_from_twice_as_much`, `a_large_log_that_is_cut_off_is_recognised_by_its_first_part`. Cost pin: `stress::the_guess_for_a_large_file_looks_only_at_its_first_part` (8 MB in under twelve times the time for 256 KB, in which all of it is looked at; a guess from all 8 MB takes about 26 times as long) |
 | The find bar's `3 / 10` takes one pass (`count_and_ordinal`), and replacing all matches writes straight into the new text. | `find.rs` | `count_and_ordinal_matches_the_two_pass_form`, `replace_all_matches_a_per_match_splice` |
@@ -347,8 +348,10 @@ avoided. None is a bug to fix in passing. A change to one of them is a separate 
   twice (`rows_to_caret`, #284). With 200,000 lines in between, one count takes 0.5 to 1.1 ms and the whole
   key 2 to 8 ms. Right after a new theme, language or font, only the lines are laid out that are on screen in
   the end. That takes as long as for a key that moves the caret there: with paragraphs of 500 to 5,000 letters
-  in a view of 47 rows 7 to 66 ms. No other frame does this. Highlighting the lines down to there comes on top
-  (#138).
+  in a view of 47 rows 7 to 66 ms. No other frame does this.
+- After a jump, the highlighter reads all lines up to the view, for 8 ms in each frame (ADR-0300). That
+  is almost as much work as colouring them, but the window reacts. A frame can take longer by the time for one
+  line, because a line cannot be interrupted.
 - `Document::splice` counts the words of the whole touched line again: 72 ms per keystroke in a single line
   of 12 MB. The question before opening a file with such a line limits this (`LARGE_FILE_LINE_BYTES`,
   500 KB; ADR-0048).
@@ -384,12 +387,9 @@ avoided. None is a bug to fix in passing. A change to one of them is a separate 
 
 ### Known exceptions (tracked)
 
-These break a budget above today. Each has an issue with measurements and an idea for a fix. Do not fix one
-in passing without the numbers its issue asks for, and do not add another without opening an issue.
-
-- #138: the highlighter can only go forward from what it has seen. Jumping far down (Ctrl+End, go to line,
-  a new language while scrolled down) highlights every line in between in one frame, about 40 s
-  for 200,000 lines of Rust.
+What breaks a budget above is listed here, each with an issue that has measurements and an idea for a fix. Do
+not fix one in passing without the numbers its issue asks for, and do not add another without opening an issue.
+At the moment there is none.
 
 ### Adding a cache or a fast path
 

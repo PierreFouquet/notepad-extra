@@ -39,6 +39,7 @@ Close the other editor and start the app.
    `notepad-extra .ssh/config`.
 8. Open two long files in the same language, each with a few hundred lines. Go to the end of the first
    one, change to the second one and scroll down.
+9. Open a source file with some thousand lines, and go to its end right away.
 
 ## Expected
 
@@ -53,3 +54,5 @@ Close the other editor and start the app.
 7. In the first one, the words `Host`, `User` and `Port` have a colour, and the window says `SSH Config`.
    The copy has one colour, and the window says `Plain Text`.
 8. Both files are coloured from top to bottom.
+9. The end is shown at once and has colours. Some of them may change a moment later. The app reacts to keys
+   and the mouse all the time.

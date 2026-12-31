@@ -9,12 +9,17 @@
 //! through the text line by line and keeps its state at every
 //! `CHECKPOINT_INTERVAL`th line. After an edit it goes on from the last kept state at
 //! or before the changed line (ADR-0067). The kept states hold no colours, so after a
-//! change of theme only the lines on screen get theirs again (ADR-0300).
+//! change of theme only the lines on screen get theirs again.
+//!
+//! After a jump far down, the state there is not known yet. The lines on screen then get
+//! their colours as if the text began with them, and the highlighter reads on in the
+//! frames after that, until it knows the right ones (ADR-0300).
 //!
 //! It sets colours only, no bold or italic (ADR-0173). The colours follow the app's
 //! light or dark theme (#36).
 
-use crate::text_editor::ViewHighlighter;
+use crate::text_editor::{Reading, ViewHighlighter};
+use std::borrow::Cow;
 use std::ops::Range;
 
 use iced::{Color, Font};
@@ -74,10 +79,12 @@ struct LineState {
     scopes: ScopeStack,
 }
 
-/// The states of a text, as far as it has been read.
+/// The states of a text from line `first` on, as far as it has been read.
 struct States {
-    /// `checkpoints[k]` is the state at the start of line `k * CHECKPOINT_INTERVAL`
-    /// (#126). There is one for every such line up to `line`, line 0 included, so the
+    /// A multiple of `CHECKPOINT_INTERVAL`.
+    first: usize,
+    /// `checkpoints[k]` is the state at the start of line `first + k * CHECKPOINT_INTERVAL`
+    /// (#126). There is one for every such line up to `line`, `first` included, so the
     /// list is never empty.
     checkpoints: Vec<LineState>,
     /// The next line to read, and the state at its start.
@@ -86,10 +93,11 @@ struct States {
 }
 
 impl States {
-    fn new(state: LineState) -> Self {
+    fn new(first: usize, state: LineState) -> Self {
         Self {
+            first,
             checkpoints: vec![state.clone()],
-            line: 0,
+            line: first,
             state,
         }
     }
@@ -103,19 +111,21 @@ impl States {
         self.state = state;
     }
 
-    /// The last checkpoint at or before `line`, and the line it belongs to.
+    /// The last checkpoint at or before `line`, and the line it belongs to. `line` must not
+    /// be before `first`.
     fn before(&self, line: usize) -> (usize, &LineState) {
-        let k = (line / CHECKPOINT_INTERVAL).min(self.checkpoints.len() - 1);
-        (k * CHECKPOINT_INTERVAL, &self.checkpoints[k])
+        let k = ((line - self.first) / CHECKPOINT_INTERVAL).min(self.checkpoints.len() - 1);
+        (self.first + k * CHECKPOINT_INTERVAL, &self.checkpoints[k])
     }
 
-    /// The text has changed from `line` on, which can be past the last line that was read.
+    /// The text has changed from `line` on. That must not be before `first`, but it can be
+    /// past the last line that was read.
     fn go_back(&mut self, line: usize) {
         if line < self.line {
-            let k = line / CHECKPOINT_INTERVAL;
+            let k = (line - self.first) / CHECKPOINT_INTERVAL;
             self.checkpoints.truncate(k + 1);
             self.state = self.checkpoints[k].clone();
-            self.line = k * CHECKPOINT_INTERVAL;
+            self.line = self.first + k * CHECKPOINT_INTERVAL;
         }
     }
 }
@@ -127,8 +137,12 @@ pub struct SyntectHighlighter {
     settings: Settings,
     syntaxes: &'static SyntaxSet,
     inner: SyntectInner<'static>,
+    /// The right states, from line 0 on.
     exact: States,
-    /// The lines that have their colours. It never ends past `exact.line`.
+    /// While the view is further down than those: states that begin near the view, as if
+    /// the text did (ADR-0300). The lines on screen then have their colours from here.
+    guess: Option<States>,
+    /// The lines that have their colours. It never ends past the last known state.
     coloured: Range<usize>,
     /// The state at the start of line `coloured.end`, which gets its colours next.
     state: LineState,
@@ -158,26 +172,75 @@ impl SyntectHighlighter {
             settings: *settings,
             syntaxes,
             inner: SyntectInner::new(theme),
-            exact: States::new(state.clone()),
+            exact: States::new(0, state.clone()),
+            guess: None,
             coloured: 0..0,
             state,
             spans: Vec::new(),
         }
     }
 
+    /// The states that the colours on screen come from.
+    fn states(&self) -> &States {
+        self.guess.as_ref().unwrap_or(&self.exact)
+    }
+
     /// Colour the lines again from the last checkpoint at or before `line`.
     fn start_at(&mut self, line: usize) {
-        let (start, state) = self.exact.before(line);
+        let (start, state) = self.states().before(line);
         self.state = state.clone();
         self.coloured = start..start;
     }
 }
 
+/// The last line at or before `line` that can have a checkpoint.
+fn checkpoint_line(line: usize) -> usize {
+    line - line % CHECKPOINT_INTERVAL
+}
+
 impl ViewHighlighter for SyntectHighlighter {
     fn look_at(&mut self, top: usize) {
-        if !(self.coloured.start..=self.coloured.end).contains(&top) {
+        let start = checkpoint_line(top);
+        let other_states = if start <= self.exact.line {
+            self.guess.take().is_some()
+        } else {
+            let guess = self.guess.as_ref();
+            let fits = guess.is_some_and(|guess| (guess.first..=guess.line).contains(&start));
+            if !fits {
+                let beginning = self.exact.checkpoints[0].clone();
+                self.guess = Some(States::new(start, beginning));
+            }
+            !fits
+        };
+        if other_states || !(self.coloured.start..=self.coloured.end).contains(&top) {
             self.start_at(top);
         }
+    }
+
+    fn read_on<'a>(
+        &mut self,
+        top: usize,
+        line: impl Fn(usize) -> Cow<'a, str>,
+        mut stop: impl FnMut() -> bool,
+    ) -> Reading {
+        while self.exact.line < checkpoint_line(top) {
+            if stop() {
+                return Reading::More;
+            }
+            let mut state = self.exact.state.clone();
+            let text = line(self.exact.line);
+            let ops = state.parser.parse_line(&text, self.syntaxes);
+            for (_, op) in ops.unwrap_or_default() {
+                // It fails only if the language takes away more scopes than there are.
+                let _ = state.scopes.apply(&op);
+            }
+            self.exact.push(state);
+        }
+        if self.guess.take().is_none() {
+            return Reading::Done;
+        }
+        self.start_at(top);
+        Reading::Arrived
     }
 }
 
@@ -197,7 +260,7 @@ impl highlighter::Highlighter for SyntectHighlighter {
         } else if new_settings.theme != self.settings.theme {
             self.settings = *new_settings;
             self.inner = SyntectInner::new(notepad_syntax::highlight_theme(new_settings.theme));
-            self.start_at(0);
+            self.start_at(self.states().first);
         }
     }
 
@@ -210,7 +273,12 @@ impl highlighter::Highlighter for SyntectHighlighter {
         // If `line` has not been read yet, nothing we keep depends on it. The same goes
         // for a number past the end of the text.
         self.exact.go_back(line);
-        if self.coloured.end > self.exact.line {
+        // Above the guess, lines may have come or gone, and it would begin elsewhere.
+        self.guess.take_if(|guess| line < guess.first);
+        if let Some(guess) = &mut self.guess {
+            guess.go_back(line);
+        }
+        if self.coloured.end > self.states().line {
             self.start_at(line);
         }
     }
@@ -238,8 +306,9 @@ impl highlighter::Highlighter for SyntectHighlighter {
             self.spans.shrink_to(SPANS_KEEP);
         }
 
-        if self.coloured.end == self.exact.line {
-            self.exact.push(self.state.clone());
+        let states = self.guess.as_mut().unwrap_or(&mut self.exact);
+        if self.coloured.end == states.line {
+            states.push(self.state.clone());
         }
         self.coloured.end += 1;
 
@@ -255,6 +324,7 @@ impl highlighter::Highlighter for SyntectHighlighter {
 mod tests {
     use super::*;
     use iced_core::text::highlighter::Highlighter as _;
+    use proptest::prelude::*;
 
     fn settings(syntax: &'static str) -> Settings {
         Settings {
@@ -439,8 +509,7 @@ mod tests {
             theme: ThemeMode::Dark,
             ..settings("Rust")
         };
-        let mut fresh = SyntectHighlighter::new(&dark);
-        let fresh: Vec<_> = lines.iter().map(|l| spans_of(&mut fresh, l)).collect();
+        let fresh = fresh_run_with(&dark, &lines);
 
         let mut hl = SyntectHighlighter::new(&settings("Rust"));
         for l in &lines {
@@ -486,7 +555,11 @@ mod tests {
 
     /// The spans of every line, from a new highlighter that starts at the top.
     fn fresh_run(lines: &[String]) -> Vec<Spans> {
-        let mut hl = SyntectHighlighter::new(&settings("Rust"));
+        fresh_run_with(&settings("Rust"), lines)
+    }
+
+    fn fresh_run_with(settings: &Settings, lines: &[String]) -> Vec<Spans> {
+        let mut hl = SyntectHighlighter::new(settings);
         lines.iter().map(|l| spans_of(&mut hl, l)).collect()
     }
 
@@ -569,6 +642,193 @@ mod tests {
                     "restored buffer, line {i}, after change_line({k})"
                 );
             }
+        }
+    }
+
+    // --- After a jump (#138) ---
+
+    /// What iced does with the highlighter, without a window.
+    struct Editor {
+        lines: Vec<String>,
+        /// The colours of each line, or none if it was never on screen.
+        shown: Vec<Spans>,
+        top: usize,
+        /// How many lines got colours, those above the view too.
+        coloured: usize,
+    }
+
+    impl Editor {
+        const ROWS: usize = 12;
+
+        fn new(lines: Vec<String>) -> Self {
+            Self {
+                shown: vec![Vec::new(); lines.len()],
+                lines,
+                top: 0,
+                coloured: 0,
+            }
+        }
+
+        fn on_screen(&self) -> Range<usize> {
+            self.top..(self.top + Self::ROWS).min(self.lines.len())
+        }
+
+        /// Puts `new` in the place of `old`, as after an edit.
+        fn replace(&mut self, hl: &mut SyntectHighlighter, old: Range<usize>, new: Vec<String>) {
+            hl.change_line(old.start);
+            self.shown.splice(old.clone(), vec![Vec::new(); new.len()]);
+            self.lines.splice(old, new);
+        }
+
+        /// Lets the highlighter read no more than `most` lines, and draws a frame.
+        fn frame(&mut self, hl: &mut SyntectHighlighter, most: usize) -> Reading {
+            let mut read = 0;
+            let stop = || {
+                read += 1;
+                read > most
+            };
+            let line = |i: usize| Cow::Borrowed(self.lines[i].as_str());
+            let reading = hl.read_on(self.top, line, stop);
+            hl.look_at(self.top);
+            for i in hl.current_line()..self.on_screen().end {
+                self.shown[i] = spans_of(hl, &self.lines[i]);
+                self.coloured += 1;
+            }
+            reading
+        }
+
+        /// The lines on screen have the right colours, or those of a text that begins with
+        /// the guess.
+        fn check(&self, hl: &SyntectHighlighter) {
+            let view = self.on_screen();
+            let first = hl.states().first;
+            let expected = fresh_run_with(&hl.settings, &self.lines[first..view.end]);
+            for i in view {
+                assert_eq!(self.shown[i], expected[i - first], "line {i}, from {first}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_jump_colours_what_is_on_screen_and_then_reads_on() {
+        let mut lines = vec!["/* open".to_string()];
+        lines.resize(1_100, "let x = 1;".to_string());
+        let fresh = fresh_run(&lines);
+        let mut editor = Editor::new(lines);
+        let mut hl = SyntectHighlighter::new(&settings("Rust"));
+        assert_eq!(editor.frame(&mut hl, 0), Reading::Done);
+        assert_eq!(hl.exact.line, Editor::ROWS);
+
+        editor.top = 1_000;
+        editor.coloured = 0;
+        assert_eq!(editor.frame(&mut hl, 0), Reading::More);
+        editor.check(&hl);
+        assert_ne!(
+            editor.shown[1_000], fresh[1_000],
+            "this guess has to be wrong"
+        );
+        // It reads as much as it may, and colours nothing for that.
+        assert_eq!(editor.frame(&mut hl, 5), Reading::More);
+        assert_eq!(hl.exact.line, Editor::ROWS + 5);
+        let once = Editor::ROWS + CHECKPOINT_INTERVAL;
+        assert!(editor.coloured < once, "{} lines", editor.coloured);
+
+        assert_eq!(editor.frame(&mut hl, usize::MAX), Reading::Arrived);
+        assert_eq!(editor.shown[1_000], fresh[1_000]);
+        editor.check(&hl);
+        assert_eq!(editor.frame(&mut hl, usize::MAX), Reading::Done);
+        assert!(editor.coloured < 2 * once, "{} lines", editor.coloured);
+    }
+
+    /// Lines that go above the view bring others into it, and they need colours too.
+    #[test]
+    fn an_edit_above_a_guess_starts_it_again() {
+        let mut editor = Editor::new(stateful_corpus(500));
+        let mut hl = SyntectHighlighter::new(&settings("Rust"));
+        editor.top = 400;
+        assert_eq!(editor.frame(&mut hl, 0), Reading::More);
+        editor.replace(&mut hl, 200..207, Vec::new());
+        assert_eq!(editor.frame(&mut hl, 0), Reading::More);
+        editor.check(&hl);
+        assert_eq!(editor.frame(&mut hl, usize::MAX), Reading::Arrived);
+        editor.check(&hl);
+    }
+
+    #[derive(Debug, Clone)]
+    enum Step {
+        GoTo(usize),
+        Scroll(isize),
+        Edit(usize, usize, Vec<&'static str>),
+        Theme,
+        Language,
+        /// iced takes all colours away and says that line 0 has changed.
+        Font,
+    }
+
+    fn step() -> impl Strategy<Value = Step> {
+        let line = prop::sample::select(vec![
+            "/* open",
+            "*/ let x = 1;",
+            "let s = \"open",
+            "fn f() {}",
+            "}",
+            "",
+        ]);
+        let lines = prop::collection::vec(line, 0..30);
+        prop_oneof![
+            3 => (0usize..200).prop_map(Step::GoTo),
+            2 => (-40isize..20).prop_map(Step::Scroll),
+            4 => (0usize..200, 0usize..30, lines).prop_map(|(at, n, new)| Step::Edit(at, n, new)),
+            1 => Just(Step::Theme),
+            1 => Just(Step::Language),
+            1 => Just(Step::Font),
+        ]
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(16))]
+        /// Invalidation pin for what the highlighter keeps (#126, #138). After each step the
+        /// colours on screen are those of a new highlighter, also while it only guesses, and
+        /// they are no guess any more once it has read on for as long as it wants.
+        #[test]
+        fn random_steps_end_in_the_colours_of_a_new_highlighter(
+            steps in prop::collection::vec(
+                (step(), prop::sample::select(vec![0usize, 7, 60, 1_000])),
+                1..30,
+            ),
+        ) {
+            let mut now = settings("Rust");
+            let mut hl = SyntectHighlighter::new(&now);
+            let mut editor = Editor::new(stateful_corpus(200));
+            for (step, most) in steps {
+                let last = editor.lines.len() - 1;
+                match step {
+                    Step::GoTo(line) => editor.top = line,
+                    Step::Scroll(lines) => editor.top = editor.top.saturating_add_signed(lines),
+                    Step::Edit(at, n, new) => {
+                        // The last line stays, because no text is without one.
+                        let at = at.min(last);
+                        let new = new.into_iter().map(String::from).collect();
+                        editor.replace(&mut hl, at..(at + n).min(last), new);
+                    }
+                    Step::Theme if now.theme == ThemeMode::Light => now.theme = ThemeMode::Dark,
+                    Step::Theme => now.theme = ThemeMode::Light,
+                    Step::Language if now.syntax == "Rust" => now.syntax = "C",
+                    Step::Language => now.syntax = "Rust",
+                    Step::Font => {
+                        editor.shown.fill(Vec::new());
+                        hl.change_line(0);
+                    }
+                }
+                editor.top = editor.top.min(editor.lines.len() - 1);
+                hl.update(&now);
+                let reading = editor.frame(&mut hl, most);
+                prop_assert_eq!(reading == Reading::More, hl.guess.is_some());
+                editor.check(&hl);
+            }
+            editor.frame(&mut hl, usize::MAX);
+            prop_assert!(hl.guess.is_none());
+            editor.check(&hl);
         }
     }
 
@@ -657,10 +917,11 @@ mod in_the_window {
     //! The colours that the editor of the app has, one frame after the other.
     use super::*;
     use crate::test_support::open_file;
-    use crate::text_editor::Action;
+    use crate::text_editor::{Action, Motion};
     use crate::{Message, Shell, core};
+    use iced::window::RedrawRequest;
     use iced_core::text::highlighter::Highlighter as _;
-    use iced_test::runtime::{UserInterface, user_interface::Cache};
+    use iced_test::runtime::user_interface::{Cache, State, UserInterface};
 
     /// The app in a window, whose state is kept from one frame to the next.
     struct Window {
@@ -681,38 +942,64 @@ mod in_the_window {
         /// Opens a file in a tab of its own, and draws it.
         fn open(&mut self, path: &str, text: &str) {
             open_file(&mut self.shell, path, text);
-            self.frame();
+            self.draw(usize::MAX);
         }
 
         fn send(&mut self, message: Message) {
             let _ = self.shell.update(message);
-            self.frame();
+            self.draw(usize::MAX);
         }
 
-        fn frame(&mut self) {
-            let mut messages = Vec::new();
-            let mut ui = UserInterface::build(
-                self.shell.view(),
-                iced::Size::new(1000.0, 800.0),
-                std::mem::take(&mut self.cache),
-                &mut self.renderer,
-            );
-            let now = std::time::Instant::now();
-            let redraw = iced::Event::Window(iced::window::Event::RedrawRequested(now));
-            let cursor = iced::mouse::Cursor::Unavailable;
-            let _ = ui.update(
-                &[redraw],
-                cursor,
-                &mut self.renderer,
-                &mut iced::advanced::clipboard::Null,
-                &mut messages,
-            );
-            let style = iced::advanced::renderer::Style::default();
-            ui.draw(&mut self.renderer, &self.shell.theme(), &style, cursor);
-            self.cache = ui.into_cache();
-            for message in messages {
-                let _ = self.shell.update(message);
+        /// Draws frames until none is due at once, but no more than `most`. As in iced, the
+        /// widgets are built again only after a message. Returns how many frames changed the
+        /// colours of the text, because iced paints all of it in those.
+        fn draw(&mut self, most: usize) -> usize {
+            let (mut frames, mut painted, mut due) = (0, 0, true);
+            while due && frames < most {
+                let mut messages = Vec::new();
+                let mut ui = UserInterface::build(
+                    self.shell.view(),
+                    iced::Size::new(1000.0, 800.0),
+                    std::mem::take(&mut self.cache),
+                    &mut self.renderer,
+                );
+                while due && frames < most && messages.is_empty() {
+                    frames += 1;
+                    let text = self.shell.active_editor().drawn_text();
+                    let now = std::time::Instant::now();
+                    let redraw = iced::Event::Window(iced::window::Event::RedrawRequested(now));
+                    let cursor = iced::mouse::Cursor::Unavailable;
+                    let (state, _) = ui.update(
+                        &[redraw],
+                        cursor,
+                        &mut self.renderer,
+                        &mut iced::advanced::clipboard::Null,
+                        &mut messages,
+                    );
+                    due = matches!(
+                        state,
+                        State::Updated {
+                            redraw_request: RedrawRequest::NextFrame,
+                            ..
+                        }
+                    );
+                    let style = iced::advanced::renderer::Style::default();
+                    ui.draw(&mut self.renderer, &self.shell.theme(), &style, cursor);
+                    painted += usize::from(text.upgrade().is_none());
+                }
+                self.cache = ui.into_cache();
+                for message in messages {
+                    let _ = self.shell.update(message);
+                    due = true;
+                }
             }
+            painted
+        }
+
+        /// How many lines of the active tab have been read.
+        fn lines_read(&self) -> usize {
+            let id = self.shell.core.active_doc().id;
+            self.shell.buffers.highlighter(id).borrow().exact.line
         }
 
         /// The lines on screen that do not have the colours of a highlighter that starts at
@@ -782,5 +1069,57 @@ mod in_the_window {
         window.check("a new theme");
         window.send(Message::Edit(Action::Scroll { lines: -60 }));
         window.check("code above it, which had the colours of the old theme");
+    }
+
+    /// Opens a long text that ends inside a comment, and goes to its end. Without the text
+    /// above it, the comment looks like code.
+    fn open_a_jump(window: &mut Window) {
+        let code = "fn f(x: &str) -> Option<u32> { return Some(x.len()); }\n".repeat(1_000);
+        let comment = "let x = 1;\n".repeat(100);
+        window.open("/tmp/long.rs", &format!("{code}/*\n{comment}"));
+        let end = Message::Edit(Action::Move(Motion::DocumentEnd));
+        let _ = window.shell.update(end);
+    }
+
+    /// The lines on screen have colours at once, as a guess. While the app reads on, nothing
+    /// is painted. When it knows the right colours, the whole window is drawn again, once
+    /// (#138, ADR-0072).
+    #[test]
+    fn a_jump_shows_a_guess_and_paints_again_only_when_it_is_right() {
+        let mut window = Window::new();
+        open_a_jump(&mut window);
+        window.draw(1);
+        let last = window.shell.active_editor().lines_on_screen().end - 2;
+        assert!(!window.shell.active_editor().colours(last).is_empty());
+        assert!(
+            window.wrong_lines().contains(&last),
+            "this guess has to be wrong"
+        );
+
+        let nudge = window.shell.repaint_nudge;
+        assert_eq!(window.draw(usize::MAX), 1, "frames that painted the text");
+        assert_eq!(window.shell.repaint_nudge, nudge.wrapping_add(1));
+        window.check("after reading on");
+        // Colours need no layout of the lines that nobody saw (#162).
+        let laid_out = window.shell.active_editor().lines_laid_out();
+        assert!(laid_out < 200, "{laid_out} lines are laid out");
+    }
+
+    /// What was read of a text stays known while another tab is shown (#144).
+    #[test]
+    fn a_tab_goes_on_reading_where_it_was() {
+        let mut window = Window::new();
+        window.open("/tmp/other.rs", "fn main() {}\n");
+        open_a_jump(&mut window);
+        window.draw(3);
+        let read = window.lines_read();
+        window.send(Message::Core(core::Message::TabSelected(0)));
+        window.check("the other tab");
+        let _ = window
+            .shell
+            .update(Message::Core(core::Message::TabSelected(1)));
+        assert_eq!(window.lines_read(), read);
+        window.draw(usize::MAX);
+        window.check("the first tab");
     }
 }

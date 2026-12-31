@@ -1,6 +1,6 @@
 # ADR-0295: Short checks share the job of the core
 
-Status: proposed
+Status: accepted
 Date: 2026-12-31
 Issue: #693
 Governs: .github/workflows/native-ci.yml

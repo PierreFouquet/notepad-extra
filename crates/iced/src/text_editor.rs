@@ -4239,6 +4239,21 @@ mod tests {
         use super::*;
         use proptest::prelude::*;
 
+        /// In a view that is exactly some rows high, the sum of their heights can be a little more
+        /// than the view, and the view divided by one of them too. Then iced asks for one row more.
+        #[test]
+        fn are_laid_out_in_a_view_of_any_height() {
+            for text_size in [12.0, 14.0, 16.0] {
+                let mut window = Window::new(&"some words\n".repeat(300));
+                window.text_size = text_size;
+                for height in 200..1_100 {
+                    window.height = height as f32;
+                    window.next_frame(true);
+                    window.content.assert_rows_on_screen_are_laid_out();
+                }
+            }
+        }
+
         proptest! {
             // Laying out this much takes a while in a debug build.
             #![proptest_config(ProptestConfig::with_cases(4))]
@@ -4251,9 +4266,11 @@ mod tests {
                 ),
                 steps in prop::collection::vec((0..6, 1..40), 40),
                 wraps in any::<bool>(),
+                text_size in 8..30,
             ) {
                 let lines = words.iter().map(|&n| "words ".repeat(n) + "\n");
                 let mut window = Window::new(&lines.collect::<String>());
+                window.text_size = text_size as f32;
                 if wraps {
                     window.wrapping = Wrapping::Word;
                 }

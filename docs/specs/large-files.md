@@ -171,7 +171,8 @@ window reacts late.
   `text_editor::tests::a_text_opens_in_a_window_without_any_room`.
 - Lines out of sight: `text_editor::tests::paging_through_a_text_does_not_keep_all_lines_laid_out`,
   `text_editor::tests::paging_past_empty_lines_keeps_all_rows_on_screen_laid_out`,
-  `text_editor::tests::rows_on_screen::stay_laid_out_after_random_steps`.
+  `text_editor::tests::rows_on_screen::stay_laid_out_after_random_steps`,
+  `text_editor::tests::rows_on_screen::are_laid_out_in_a_view_of_any_height`.
 - Characters that no font has: `text_editor::tests::a_long_line_that_no_font_has_opens_quickly`,
   `text_editor::tests::characters_from_another_font_stay_in_their_place`,
   `text_editor::tests::without_a_font::a_line_of_words_that_no_font_has_opens_quickly`,

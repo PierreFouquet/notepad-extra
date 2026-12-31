@@ -477,8 +477,11 @@ impl Buffer {
                 }
             }
             let mut total_height = 0.0;
+            // NOTEPAD-EXTRA(#162): iced divides the height by that of a row. Because of rounding, that
+            // can be one row more than here, and iced panics if it is not laid out
+            let enough = scroll_end + metrics.line_height / 2.0;
             for line_i in self.scroll.line..self.lines.len() {
-                if total_height > scroll_end {
+                if total_height > enough {
                     if prune {
                         self.lines[line_i].reset_shaping();
                         continue;

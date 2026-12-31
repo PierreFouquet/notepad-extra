@@ -460,4 +460,4 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #295 | `Save As` starts in the folder of the file, with its name filled in. If the folder is gone, only the name is filled in, and if the name is not valid UTF-8, it stays empty. For an `Untitled` tab nothing changes | accepted |
 | #295 | `Save As` also leaves the folder out if it may not be opened, if its name is not valid UTF-8, or if its drive does not answer within a second. If `Save` would ask before it overwrites the file, only the folder is filled in and the name stays empty (ADR-0293) | accepted |
 | #147 | A save no longer copies the text. The app and the save share it until the next edit. The file gets the text of the moment you saved, as before (ADR-0307) | accepted |
-| #147 | If a tab is closed with `Don’t Save` while it is being saved, and the save breaks off, its text comes back in a new tab (ADR-0274) | accepted |
+| #147 | If a tab was closed with `Don’t Save` while a save was running, its text also comes back if the thread that writes breaks off or cannot start (ADR-0274) | accepted |

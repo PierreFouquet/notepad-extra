@@ -134,7 +134,7 @@ Only the numbers in `Cargo.toml` change. skrifa, which reads the fonts for both,
   Code that never sets a size sees nothing. It has to call `set_size` with `None`.
 - **All lines when the size changes (#139).** `relayout` laid out each line that had a layout. All three functions
   that call it lay out the lines on screen right after, so it is enough to forget the old layout.
-- **All lines that were on screen once (#162, #721).** They stayed laid out, and that needs 200 to 370 times the memory of
+- **All lines that were on screen once (#162, #721).** They stayed laid out, and that needs many times the memory of
   the text. The `prune` of `shape_until_scroll` does not help: it keeps the memory of each line for its next layout. Now the buffer
   counts the bytes that it lays out. After 256 KB, `shape_until_scroll` lets all lines that are not on
   screen give their memory back (ADR-0314). Their colours go too, which are attribute spans, and all of such a line

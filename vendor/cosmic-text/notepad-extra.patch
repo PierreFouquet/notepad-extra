@@ -90,7 +90,7 @@ index e1edbd2..9c1fdd6 100644
 -[profile.test]
 -opt-level = 1
 diff --git a/src/buffer.rs b/src/buffer.rs
-index 369f861..048484b 100644
+index 369f861..694c944 100644
 --- a/src/buffer.rs
 +++ b/src/buffer.rs
 @@ -205,6 +205,11 @@ impl fmt::Display for Metrics {
@@ -99,7 +99,7 @@ index 369f861..048484b 100644
  
 +// NOTEPAD-EXTRA(#162)
 +/// Once lines with this many bytes of text have been laid out, those that are not on screen are
-+/// forgotten. A laid out line takes more than 200 times the memory of its text
++/// forgotten. A laid out line takes many times the memory of its text
 +const LAID_OUT_BYTES: usize = 256 * 1024;
 +
  /// A buffer of text that is shaped and laid out

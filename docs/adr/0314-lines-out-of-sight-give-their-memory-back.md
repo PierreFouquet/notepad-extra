@@ -7,10 +7,11 @@ Governs: vendor/cosmic-text
 
 ## Context
 
-A line that is laid out needs 200 to 370 times the memory of its text. Since only the lines on screen are laid out
-(ADR-0296), opening a file is cheap, but each line that was on screen once stayed laid out. We thought that nobody
-would page through enough lines for that to matter. Holding Page Down for 40 seconds in a log took 1 GB, and 42
-pages of a file with 4 KB of JSON in each line took 1.5 GB. Nothing gave it back as long as the file was open.
+A line that is laid out needs 200 to 500 times the memory of its text, the most if each letter is a word of its
+own, as in `a a a`. Since only the lines on screen are laid out (ADR-0296), opening a file is cheap, but each line
+that was on screen once stayed laid out. We thought that nobody would page through enough lines for that to matter.
+Holding Page Down for 40 seconds in a log took 1 GB, and 42 pages of a file with 4 KB of JSON in each line took 1.5
+GB. Nothing gave it back as long as the file was open.
 
 Not taken:
 
@@ -29,9 +30,9 @@ This narrows ADR-0296, where those lines stayed laid out.
 
 - In the log above, the same pages now end at 274 MB instead of 1,033, and in the JSON at 449 MB instead of 1,500.
   Up to 64 MB of that are the words that are remembered for all texts (ADR-0308).
-- The laid out lines of one tab need at most about 95 MB, and those on screen on top of that.
-- What still grows are the colours, because iced keeps them with the line: about 3 KB for a line of a log, and up to
-  70 times the text in JSON. All of a log with 200,000 lines would take about 0.6 GB.
+- The laid out lines of one tab need at most about 130 MB, and those on screen on top of that.
+- What still grows are the colours, because iced keeps them with the line: about 3 KB for a line of a log, and about
+  100 times the text in JSON. For all of a log with 200,000 lines that is about 0.7 GB.
 - A line that was forgotten is laid out again when it comes back into view, as if it was new. The words in it are mostly
   still remembered.
 - With wrapping on, the scrollbar estimates the rows of a forgotten line, as it does for one that was never on screen

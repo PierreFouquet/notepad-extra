@@ -10,7 +10,7 @@ const LARGE_FILE_BYTES: usize = 32 * 1024 * 1024;
 /// each edit in it.
 const LARGE_FILE_LINE_BYTES: usize = 500_000;
 /// Lines of more bytes than this are counted together, because all of those on screen are laid
-/// out at once and each needs more than 200 times its size in memory (ADR-0315).
+/// out at once and each needs many times its size in memory (ADR-0314, ADR-0315).
 const LONG_LINE_BYTES: usize = 100_000;
 /// The limit for the size of all these lines together.
 const LARGE_FILE_LONG_LINES_BYTES: usize = 4 * 1024 * 1024;

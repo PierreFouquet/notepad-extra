@@ -4208,8 +4208,8 @@ mod tests {
         }
     }
 
-    /// A line that is laid out takes more than 200 times the memory of its text. So once 256 KB
-    /// of text were laid out, the lines that are not on screen give theirs back (ADR-0314).
+    /// A line that is laid out takes many times the memory of its text. So once 256 KB of text
+    /// were laid out, the lines that are not on screen give theirs back (ADR-0314).
     #[test]
     fn paging_through_a_text_does_not_keep_all_lines_laid_out() {
         let words = "words ".repeat(80);

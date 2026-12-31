@@ -376,8 +376,8 @@ avoided. None is a bug to fix in passing. A change to one of them is a separate 
   1.5 ms at 12 MB (ADR-0019).
 - The first edit, undo, or redo away from a saved state copies the text: about 1.2 ms at 12 MB (ADR-0307). So does the
   first one during a save.
-- A line that is laid out needs 200 to 370 times the memory of its text. The lines out of sight give it back after
-  each 256 KB of text that was laid out (ADR-0314), and that of their colours too (ADR-0318).
+- A line that is laid out needs many times the memory of its text (ADR-0314). The lines out of sight give it back
+  after each 256 KB of text that was laid out, and that of their colours too (ADR-0318).
 - A line is always laid out as a whole. After a key in a very long one, only the changed word is shaped, but the
   direction, the places where the line can break, and the place of each letter are worked out for all of it
   (ADR-0308).

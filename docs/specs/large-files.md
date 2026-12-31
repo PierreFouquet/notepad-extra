@@ -101,8 +101,9 @@ window reacts late.
 - One case stays slow: a letter that a font draws as one with its accent, and that has a second mark that no font
   has. All fonts are tried for each new word with it, which takes about 2 ms with 576 fonts.
 - A very long line is laid out as a whole after each key, so typing in it is slower than in other lines: 0.2 to
-  0.3 s for each key at 500 KB, and less than 0.1 s at 100 KB. It also needs about 240 times its size in memory:
-  1.3 GB for a line of 5 MB. All lines on screen need that at once, so the app also asks if there are many of them.
+  0.3 s for each key at 500 KB, and less than 0.1 s at 100 KB. It also needs many times its size in memory
+  (ADR-0314): 1.3 GB for a line of 5 MB. All lines on screen need that at once, so the app also asks if there are
+  many of them.
 
 ### Known problems
 

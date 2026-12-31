@@ -207,7 +207,7 @@ impl fmt::Display for Metrics {
 
 // NOTEPAD-EXTRA(#162)
 /// Once lines with this many bytes of text have been laid out, those that are not on screen are
-/// forgotten. A laid out line takes more than 200 times the memory of its text
+/// forgotten. A laid out line takes many times the memory of its text
 const LAID_OUT_BYTES: usize = 256 * 1024;
 
 /// A buffer of text that is shaped and laid out

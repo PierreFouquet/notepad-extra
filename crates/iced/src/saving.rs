@@ -26,10 +26,18 @@ impl Shell {
     /// tab or the app if it finds nothing to ask about.
     pub(super) fn check_texts_before(&mut self, message: &core::Message) {
         let checked = match message {
-            // A file that is opened takes the place of a new tab that is still empty.
-            core::Message::SaveRequested | core::Message::FileLoaded { .. } => {
-                Some(self.core.active_doc().id)
+            // The app or a tab may have waited only for this, and closes now.
+            core::Message::FileSaved { .. }
+            | core::Message::TabClosed(_)
+            | core::Message::TabCloseDiscard(_)
+                if self.core.closing_waits_for_save() =>
+            {
+                None
             }
+            // What is opened takes the place of a new tab that is still empty.
+            core::Message::SaveRequested
+            | core::Message::FileLoaded { .. }
+            | core::Message::LicencesOpened(_) => Some(self.core.active_doc().id),
             core::Message::SavePathChosen { id, .. }
             | core::Message::OverwriteConfirmed { id, .. }
             | core::Message::TabCloseSave(id)
@@ -37,12 +45,6 @@ impl Shell {
             core::Message::QuitSaveAll
             | core::Message::QuitRequested
             | core::Message::QuitDiscardAll { .. } => None, // all of them
-            // The app or a tab may have waited only for this, and closes now.
-            core::Message::FileSaved { .. } | core::Message::TabCloseDiscard(_)
-                if self.core.closing_waits_for_save() =>
-            {
-                None
-            }
             _ => return,
         };
         let differs = |doc: &core::Document| {
@@ -1311,6 +1313,31 @@ mod tests {
             };
             assert!(asks, "quits: {quits}, only shown: {only_shown}");
         }
+    }
+
+    #[test]
+    fn opening_the_licences_keeps_a_new_tab_in_which_only_the_editor_shows_text() {
+        let (mut shell, _) = Shell::new();
+        let new = shell.core.active_doc().id;
+        shell.buffers.get_mut(new).perform(paste("shown"));
+        let _ = shell.update(Message::Core(core::Message::LicencesOpened("MIT".into())));
+        assert_eq!(shell.core.docs[0].content(), "shown");
+    }
+
+    #[test]
+    fn closing_the_tab_that_quitting_waits_for_asks_about_what_only_the_editor_shows() {
+        let (mut shell, _path, _dir) = open_a_real_file();
+        let first = shell.core.active_doc().id;
+        let _ = shell.update(Message::Core(core::Message::NewTab));
+        let second = shell.core.active_doc().id;
+        let _ = shell.update(Message::Edit(paste("note")));
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
+        let _ = shell.update(answer(&shell, Answer::Yes)); // asks where to save it
+        let _ = shell.update(Message::Core(core::Message::Undo));
+        shell.buffers.get_mut(first).perform(paste("shown, "));
+        let close = Message::Core(core::Message::TabClosed(second));
+        assert!(!update_and_finish(&mut shell, close), "the app has ended");
+        assert_eq!(shell.asks_to_quit(), Some(vec![first]));
     }
 
     #[test]

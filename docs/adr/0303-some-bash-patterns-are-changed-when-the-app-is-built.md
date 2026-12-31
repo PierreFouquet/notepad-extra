@@ -23,8 +23,8 @@ as before, because what has to come after the blanks is never a blank itself.
 
 ## Consequences
 
-- There is no copy of the Bash rules to look after. The build stops if a new `two-face` has none of these
-  patterns any more.
+- There is no copy of the Bash rules to look after. The build stops if one of the three beginnings
+  is no longer found in a new `two-face`.
 - A test compares what both versions find in thousands of short lines.
 - Other languages have such patterns too. 1,000 blanks in a row take 0.4 to 0.8 s in SystemVerilog, Less, Sass,
   and SCSS, and up to 0.13 s in any other, but 100 take no more than 25 ms. They stay as they are, because

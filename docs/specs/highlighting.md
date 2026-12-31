@@ -175,7 +175,7 @@ name, and the user can choose another one.
 - A file that takes the place of the untouched `Untitled` tab:
   `app::language_and_encoding::tests::a_language_chosen_in_the_untouched_tab_is_dropped_when_a_file_takes_its_place`.
 - No test: words are never bold or italic.
-- No test: the system has no thread for the long lines, and they stay without colours.
+- No test: the system has no thread for the long lines. The window then works out their colours itself.
 - First contact: `evals/highlighting.md`.
 
 ## Changes

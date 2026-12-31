@@ -132,7 +132,7 @@ The fourth one is about speed. Each layout went through all lines above the view
   counts the bytes that it lays out. After 256 KB, `shape_until_scroll` lets all lines that are not on
   screen give their memory back (ADR-0314).
 
-- **Words that only a late font has (#436).** If the font of the text lacks a letter, the others are tried one
+- **Words that only a font far down the list has (#436).** If the font of the text lacks a letter, the others are tried one
   after the other until one has it, and that again for each word. In Japanese nearly each letter is a word of its
   own. cosmic-text has a memory for shaped words, the feature `shape-run-cache`, but it is switched off. The copy
   switches it on (ADR-0308) and cures three faults:

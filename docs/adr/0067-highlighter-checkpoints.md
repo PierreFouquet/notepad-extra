@@ -19,8 +19,8 @@ line at or before the change.
 
 ## Consequences
 
-- The same file now takes 16 MB, and going back for the same edit takes 1 ms. Since the states hold no
-  colours (ADR-0300), it is about half of that.
+- The same file now takes 16 MB, or about half of that since the states hold no colours (ADR-0300). Going
+  back for the same edit takes 1 ms.
 - An edit colours up to 31 lines more than needed. That is less than one screen, which is 50 to 60
   lines at 1080p. A distance of 64 would halve the memory again and double this extra work. The
   memory is already small, so the cheaper edit wins. The lines coloured last are remembered (#700), so

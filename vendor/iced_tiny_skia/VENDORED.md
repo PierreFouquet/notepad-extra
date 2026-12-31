@@ -79,7 +79,7 @@ details. A distribution that builds with its own packages of the crates, such as
 
 ## When to drop it
 
-iced has replaced this painter on its main branch by a new one, `vello_cpu` (seen on 2026-12-31). So the copy
+iced has replaced this painter on its main branch with a new one, `vello_cpu` (seen on 2026-12-31). So the copy
 goes when we take an iced release without `iced_tiny_skia`:
 
 - Delete the folder, its line under `[patch.crates-io]`, and `iced_tiny_skia` and `tiny-skia` under

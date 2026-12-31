@@ -250,7 +250,7 @@ pub enum Reading {
 }
 
 /// For how long the highlighter may read on in each frame, half a frame at 60 Hz (ADR-0300).
-/// It also waits no longer for its thread (ADR-0310).
+/// It waits for its thread for at most as long (ADR-0310).
 const READ_ON: Duration = Duration::from_millis(8);
 
 // NOTEPAD-EXTRA(#126)
@@ -7216,7 +7216,7 @@ mod tests {
         {
             iced = rows;
         }
-        // Rounding decides whether a row is on screen of which less than this is.
+        // If less than this of a row is on screen, rounding decides whether it counts.
         for rows in [&mut ours, &mut iced] {
             rows.retain(|row| row.y + row.height > 0.01 && row.y < view - 0.01);
         }

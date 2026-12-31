@@ -551,7 +551,7 @@ impl Document {
     ///   and all later ones move by the difference in length;
     /// * brackets without a partner: the later ones move too. Only if the removed or the
     ///   new text has a bracket whose partner is not in it, the whole text is searched again
-    ///   (ADR-0289);
+    ///   (ADR-0312);
     /// * words: those between the nearest two signs that end every word are counted before
     ///   and after ([`ends_a_word`], ADR-0306);
     /// * unsaved or not: worked out again, see [`Document::refresh_dirty`].

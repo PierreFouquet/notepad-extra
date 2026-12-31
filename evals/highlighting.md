@@ -39,7 +39,7 @@ Close the other editor and start the app.
    `notepad-extra .ssh/config`.
 8. Open two long files in the same language, each with a few hundred lines. Go to the end of the first
    one, change to the second one and scroll down.
-9. Open a source file with some thousand lines, and go to its end right away.
+9. Open a source file with a few thousand lines, and go to its end right away.
 10. Open a minified file, such as a `.min.js`, or a log with a long JSON object in each line. Type a few letters
     in the middle of a long line.
 

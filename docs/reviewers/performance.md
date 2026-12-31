@@ -1,6 +1,6 @@
 # Performance
 
-`view` runs after every key press and every step of the mouse wheel, and `draw` and `layout` run twice
+`view` and `layout` run after every key press and every step of the mouse wheel, and `draw` runs twice
 a second even when nobody touches the app. Something that is fast once can still be too slow here.
 Give a number and the size of the file with every finding, and read AGENTS.md §8 first, so that you
 do not suggest what was already ruled out.

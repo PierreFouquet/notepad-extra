@@ -29,9 +29,10 @@ Change #483 is not taken over. Change #490, which starts at the view and not at 
 
 ## Consequences
 
-- Opening a file and changing the size of the window cost what is on screen. In a measurement with 200,000
-  lines, opening took about 0.1 s and 65 MB.
-- A line of 65 bytes that is laid out needs about 24 KB. When a line that was on screen gives that back: ADR-0314.
+- Opening a file and changing the size of the window cost what is on screen. With 200,000 lines, opening takes
+  about 0.3 s and 84 MB (`docs/specs/large-files.md`).
+- A line of 65 bytes that is laid out needs about 24 KB. ADR-0314 says when a line that is out of sight gives that
+  back.
 - A line is always laid out as a whole, so one very long line is still slow. It opens faster than before, because
   it is no longer laid out for nothing before the text has a size.
 - With wrapping on, nobody knows how high the whole text is (ADR-0297).

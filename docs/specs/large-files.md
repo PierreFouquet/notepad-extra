@@ -82,8 +82,9 @@ window reacts late.
 - The memory grows with what was on screen, because each line keeps its colours: by about 3 KB for a line of a log,
   and by up to 70 times the text in JSON. So all of a log with 200,000 lines takes about 0.6 GB
   more (ADR-0314).
-- A key takes about as long in a long file as in a short one. Only the text behind it has to move, which
-  takes up to a few milliseconds at 200,000 lines (ADR-0299).
+- Below the limits, a key takes about as long as in a short file. Only the text behind it has to move, which
+  takes up to a few milliseconds at 200,000 lines (ADR-0299). At 5,000,000 lines a key takes about 0.1 s
+  (ADR-0298).
 - In an open file, pasting, deleting or changing many lines at once takes a fraction of a second, and so
   does undoing it: about 0.1 s for 50,000 lines, and 0.4 s for 200,000. The right colours can come a little
   later ([highlighting](highlighting.md#colours)).
@@ -96,8 +97,8 @@ window reacts late.
   after the other when its word is laid out for the first time. After that the word is as fast as any other, until
   a font is loaded, another font or colour is picked, or there have been so many different words that the app
   starts over (ADR-0308).
-- The same goes for a letter that a font draws as one with its accent, with a second mark on it that no font has.
-  All fonts are tried for each new word with it, which takes about 2 ms with 576 fonts.
+- One case stays slow: a letter that a font draws as one with its accent, and that has a second mark that no font
+  has. All fonts are tried for each new word with it, which takes about 2 ms with 576 fonts.
 - A very long line is laid out as a whole after each key, so typing in it is slower than in other lines: 0.2 to
   0.3 s for each key at 500 KB, and less than 0.1 s at 100 KB. It also needs about 240 times its size in memory:
   1.3 GB for a line of 5 MB. All lines on screen need that at once, so the app also asks if there are many of them.

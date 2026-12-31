@@ -28,4 +28,4 @@ document keeps count of its `\r`s, so asking which case applies costs nothing.
 - Text with a `\r` is slower: about 2 ms at 200,000 lines after each edit. The editor walks its lines once
   then, and remembers where they start until the next edit (#704). Such text is rare.
 - The status bar and Go to Line take their numbers from the editor's lines as well (ADR-0223).
-- A single text shared by the core and the editor would make this unnecessary (#161).
+- A single text for the core and the editor would make this unnecessary. ADR-0299 says why there are two.

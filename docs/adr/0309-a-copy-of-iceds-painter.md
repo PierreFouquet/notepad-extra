@@ -20,7 +20,7 @@ A copy should carry a fix by the authors if there is one (ADR-0098). Here none f
 
 - softbuffer keeps its memory on a Mac since March 2026 (`cadb780`), but only on its main branch. The change
   is long, has unsafe code, and builds on others that iced 0.14 cannot use.
-- iced has replaced this painter on its main branch by a new one, `vello_cpu`. That one still paints all
+- iced has replaced this painter on its main branch with a new one, `vello_cpu`. That one still paints all
   letters, and on a Mac it needs the new softbuffer.
 
 Not taken:

@@ -53,4 +53,4 @@ its authors, and with our own fixes for #469, #321, #284, #499, #486, and #436
   a tab is drawn (ADR-0266), and how many rows a line takes that is not on screen (ADR-0297).
 - The copy of iced's painter is an exception: it has two fixes of our own (ADR-0309).
 - The copy also has a change by the authors and two of our own that keep cosmic-text from laying out more than the
-  lines on screen (ADR-0296).
+  lines on screen (ADR-0296). Another one of ours gives back the memory of lines that are out of sight (ADR-0314).

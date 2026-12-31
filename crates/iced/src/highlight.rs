@@ -75,11 +75,11 @@ fn convert_color(c: syntect::highlighting::Color) -> Color {
 /// lines again, up to `CHECKPOINT_INTERVAL - 1` too many. Why 32: ADR-0067.
 const CHECKPOINT_INTERVAL: usize = 32;
 
-/// A line of more bytes has no colours. The parser cannot stop inside a line, so each key in a
-/// longer one would have to wait for all of it (ADR-0304).
+/// A line with more bytes than this has no colours. The parser cannot stop inside a line, so the
+/// thread would work on each key in a longer one for up to several seconds (ADR-0304).
 const LONGEST_LINE: usize = 16 * 1024;
 
-/// A line of more bytes gets its colours in the thread (ADR-0310).
+/// A line with more bytes than this gets its colours in the thread (ADR-0310).
 const LONG_LINE: usize = 1024;
 
 /// While several long lines wait for their colours, new ones are shown this often, because the
@@ -1054,8 +1054,9 @@ mod tests {
         assert_eq!(hl.remembered.len(), 2 * needed);
     }
 
-    /// The first line that the view needs is still known when the last one is. If not, a view of
-    /// more than 225 lines painted the window again and again, and never came to rest.
+    /// The first line that the view needs is still known when the last one is. When only 256 lines
+    /// were kept, a view of more than 225 painted the window again and again, and never came to
+    /// rest.
     #[test]
     fn a_tall_view_comes_to_rest() {
         let mut lines: Vec<_> = (0..500).map(|i| format!("let x{i} = {i};")).collect();
@@ -1136,7 +1137,7 @@ mod tests {
         editor.check(&hl);
     }
 
-    /// No real text is known for which it does.
+    /// We know of no real text that makes the parser panic, so the test asks for it.
     #[test]
     fn a_panic_of_the_parser_in_a_long_line_costs_only_its_colours() {
         let bad = format!("let x = 1;{PANIC}{}", " ".repeat(LONG_LINE));

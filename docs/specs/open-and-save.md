@@ -29,7 +29,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 - `Save`, or Ctrl+S, writes the active tab to its file, even when nothing was changed.
 - The file gets the text that is on the screen. The app holds each text twice, once to work with and once
   to draw it. Right before a save it compares the two, and if they ever differ, the one on the screen
-  counts (ADR-0299).
+  counts. It does the same before a tab or the app closes (ADR-0299).
 - An `Untitled` tab has no file, so `Save` shows the system's file picker first.
 - `Save As`, or Ctrl+Shift+S, always shows the file picker. Afterwards the tab belongs to the new
   file: its name, and the language that goes with its name and folder.
@@ -222,6 +222,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `opening::tests::a_failed_read_shows_an_error_without_touching_docs`.
 - Saving: `app::saving::tests::save_without_path_asks_for_one_then_writes`,
   `saving::tests::a_save_writes_what_the_editor_shows`,
+  `saving::tests::closing_asks_about_what_only_the_editor_shows`,
   `app::saving::tests::save_as_asks_for_a_path_for_the_named_tab_even_when_titled`,
   `saving::tests::the_save_dialog_starts_at_the_file_of_the_tab_it_is_for`,
   `saving::tests::the_save_dialog_does_not_name_a_file_that_the_user_may_want_to_keep`,

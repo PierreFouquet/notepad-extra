@@ -25,4 +25,5 @@ within the block that differs, and single bytes only at the end.
   block that differs.
 - The old byte by byte version stays in the tests, and the new one must agree with it on random
   texts and at every block border.
-- A core that is told what changed would not need this search at all (#161).
+- If the core were told exactly what changed, it would not need this search at all. ADR-0299 says why it is not
+  told.

@@ -4,6 +4,8 @@ Date: 2026-12-31
 Issue: #161
 Decision: ADR-0299
 
+This was written before #161 was done. "Today" and "as it is" mean the app before that.
+
 The text of each tab exists twice: in the core's `Document`, which decides what is saved, and in the
 buffer that the editor widget draws from. After each key the widget hands over its whole text, and the
 core compares it with its own to find out what changed. This survey asks whether that should change.

@@ -48,4 +48,4 @@ notice them:
   This can happen without an operation too, but far less often (#357).
 - A search with a regular expression ends lines at `\r` too (ADR-0134).
 - The question before a large file is opened counts lines in the same way (ADR-0298).
-- A single text shared by the core and the editor would make this simpler (#161).
+- A single text for the core and the editor would make this simpler. ADR-0299 says why there are two.

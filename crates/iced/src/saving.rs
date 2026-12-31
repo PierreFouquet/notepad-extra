@@ -18,22 +18,24 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 impl Shell {
-    /// Whatever `message` makes the core save is the text that the editor shows. The two are
-    /// always the same. If they ever were not, the core takes the editor's, because that is
-    /// what the user sees (ADR-0299).
+    /// Whatever `message` makes the core save or close is the text that the editor shows. The
+    /// two are always the same. If they ever were not, the core takes the editor's, because
+    /// that is what the user sees (ADR-0299).
     ///
-    /// Each message that makes the core save has to be named here.
+    /// Each message that makes the core save has to be named here, and each one that closes a
+    /// tab or the app if nothing is unsaved.
     pub(super) fn check_texts_before(&mut self, message: &core::Message) {
-        let saved = match message {
+        let checked = match message {
             core::Message::SaveRequested => Some(self.core.active_doc().id),
             core::Message::SavePathChosen { id, .. }
             | core::Message::OverwriteConfirmed { id, .. }
-            | core::Message::TabCloseSave(id) => Some(*id),
-            core::Message::QuitSaveAll => None, // all of them
+            | core::Message::TabCloseSave(id)
+            | core::Message::TabClosed(id) => Some(*id),
+            core::Message::QuitSaveAll | core::Message::QuitRequested => None, // all of them
             _ => return,
         };
         let differs = |doc: &core::Document| {
-            saved.is_none_or(|id| id == doc.id) && !self.buffers.get(doc.id).holds(doc.content())
+            checked.is_none_or(|id| id == doc.id) && !self.buffers.get(doc.id).holds(doc.content())
         };
         let docs = self.core.docs.iter().enumerate();
         let wrong: Vec<usize> = docs.filter(|(_, d)| differs(d)).map(|(i, _)| i).collect();
@@ -1237,6 +1239,25 @@ mod tests {
             );
             assert_eq!(shell.core.active_doc().id, active, "{name}");
         }
+    }
+
+    #[test]
+    fn closing_asks_about_what_only_the_editor_shows() {
+        // As above, only a mistake of ours can make the two texts differ.
+        let (mut shell, _path, _dir) = open_a_real_file();
+        let id = shell.core.active_doc().id;
+        let _ = shell.update(Message::Core(core::Message::NewTab));
+        shell.buffers.get_mut(id).perform(paste("shown, "));
+        let _ = shell.update(Message::Core(core::Message::TabClosed(id)));
+        assert_eq!(shell.asks_to_close(), Some(id));
+
+        let (mut shell, _path, _dir) = open_a_real_file();
+        let id = shell.core.active_doc().id;
+        let _ = shell.update(Message::Core(core::Message::NewTab));
+        shell.buffers.get_mut(id).perform(paste("shown, "));
+        let quit = Message::Core(core::Message::QuitRequested);
+        assert!(!update_and_finish(&mut shell, quit), "the app has ended");
+        assert_eq!(shell.asks_to_quit(), Some(vec![id]));
     }
 
     #[test]

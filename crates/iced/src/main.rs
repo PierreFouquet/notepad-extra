@@ -1170,6 +1170,11 @@ impl Shell {
             Effect::ApplyEdit { id, edit } => {
                 if let Some(doc) = self.core.docs.iter().find(|d| d.id == id) {
                     self.buffers.apply(doc, edit);
+                    // `update` would put this right, and no test would notice (ADR-0299).
+                    debug_assert!(
+                        doc.has_cr() || self.buffers.get(id).line_count() == doc.line_count(),
+                        "the editor has made another edit than the core"
+                    );
                 }
                 Task::none()
             }

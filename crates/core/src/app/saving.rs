@@ -329,7 +329,7 @@ pub(super) fn overwrite_confirmed(
 /// What has to happen to save document `id`: [`write`] it, ask for a path if it has
 /// none, or ask first if the save would lose something that is in the file. "Save",
 /// closing a tab and quitting all start here, so none of them does that without a
-/// question.
+/// question. The shell names each message that leads here in `Shell::check_texts_before`.
 pub(super) fn save(state: &mut State, id: TabId) -> Option<Effect> {
     closing::take_back_discard_all(state);
     let doc = state.docs.iter().find(|d| d.id == id)?;

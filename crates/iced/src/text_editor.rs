@@ -166,9 +166,6 @@ pub trait ScrollOffset {
     /// With `row`, only the row at that y counts. Like the caret's y, it is counted from the
     /// top of the view.
     fn visible_width(&self, row: Option<f32>) -> f32;
-    // NOTEPAD-EXTRA(#420)
-    /// How wide the rows on screen are.
-    fn widest_row(&self) -> f32;
     // NOTEPAD-EXTRA(#126)
     /// Whether right-to-left text is on screen (#126). cosmic-text puts it at the right
     /// edge of the width it was given, so `layout` must then not leave that width larger
@@ -355,10 +352,15 @@ impl ScrollOffset for iced_graphics::text::Editor {
         let buffer = self.buffer();
         let wraps = buffer.wrap() != Wrap::None;
         let width = |run: LayoutRun<'_>| {
-            if !wraps {
-                return row_width(&run) + 1.0;
-            }
             let last = run.glyphs.last();
+            // NOTEPAD-EXTRA(#420)
+            if !wraps {
+                // cosmic-text adds up the words for `line_w`, but the letters one by one for their
+                // places. Because of rounding, the last of 12,000 is about 9 px further right.
+                let end = last.filter(|_| !run.rtl);
+                let end = end.map_or(0.0, |last| last.x + last.w);
+                return end.max(run.line_w) + 1.0;
+            }
             let blank = last.filter(|last| run.text[last.start..last.end].trim().is_empty());
             run.line_w - blank.map_or(0.0, |blank| blank.w)
         };
@@ -367,12 +369,6 @@ impl ScrollOffset for iced_graphics::text::Editor {
         };
         let runs = buffer.layout_runs().filter(counts);
         runs.map(width).fold(0.0, f32::max)
-    }
-
-    // NOTEPAD-EXTRA(#420)
-    fn widest_row(&self) -> f32 {
-        let widths = self.buffer().layout_runs().map(|run| row_width(&run));
-        widths.fold(0.0, f32::max)
     }
 
     // NOTEPAD-EXTRA(#126)
@@ -545,14 +541,6 @@ impl ScrollOffset for iced_graphics::text::Editor {
             })
         })
     }
-}
-
-// NOTEPAD-EXTRA(#420)
-/// How wide a row is. cosmic-text adds up the words for `line_w`, but the letters one by one for
-/// their places. Because of rounding, the last of 12,000 is about 9 px further right than that.
-fn row_width(run: &LayoutRun<'_>) -> f32 {
-    let last = run.glyphs.last().filter(|_| !run.rtl);
-    last.map_or(0.0, |last| last.x + last.w).max(run.line_w)
 }
 
 // NOTEPAD-EXTRA(#381)
@@ -2037,7 +2025,7 @@ where
         // NOTEPAD-EXTRA(#34)
         if self.wrapping == Wrapping::None {
             // NOTEPAD-EXTRA(#420)
-            let content_width = internal.editor.widest_row();
+            let content_width = internal.editor.visible_width(None);
             // NOTEPAD-EXTRA(#126)
             let visible_extent = viewport.width.max(content_width);
             if content_width > bounds_width {
@@ -6436,7 +6424,8 @@ mod tests {
         fn a_blink_at_the_end_of_a_long_line_paints_the_letters_too() {
             crate::fonts::load_bundled();
             let font = iced::Font::with_name(crate::fonts::BUNDLED_FAMILY);
-            let mut window = Window::new(&"word and more ".repeat(860));
+            // A blank at the end would not show that the last letter is cut off.
+            let mut window = Window::new("word and more ".repeat(860).trim_end());
             window.renderer = iced::Renderer::new(font, Pixels(14.0));
             window.text_size = 14.0;
             let in_the_text = Point::new(100.0, 15.0);

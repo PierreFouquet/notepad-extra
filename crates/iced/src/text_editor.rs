@@ -4423,19 +4423,14 @@ mod tests {
     #[test]
     fn a_layout_far_down_looks_only_at_the_lines_on_screen() {
         let view = Size::new(400.0, 200.0);
-        let mut content = content_of(&"x\n".repeat(200_000));
-        lay_out_in(&mut content, view, Wrapping::None);
-        content.perform(Action::Move(Motion::DocumentEnd));
-        lay_out_in(&mut content, view, Wrapping::None);
-        let started = Instant::now();
-        for _ in 0..10_000 {
+        let [short, long] = [200, 200_000].map(|lines| {
+            let mut content = content_of(&"x\n".repeat(lines));
             lay_out_in(&mut content, view, Wrapping::None);
-        }
-        let took = started.elapsed();
-        assert!(
-            took < Duration::from_secs(5),
-            "10,000 layouts took {took:?}"
-        );
+            content.perform(Action::Move(Motion::DocumentEnd));
+            lay_out_in(&mut content, view, Wrapping::None);
+            fastest(|| lay_out_in(&mut content, view, Wrapping::None))
+        });
+        assert!(long < 5 * short, "{long:?}, and {short:?} in a short text");
     }
 
     /// Opening 200,000 lines takes a moment. Laying all of them out took over a minute in a
@@ -6660,6 +6655,17 @@ mod tests {
         content
     }
 
+    /// How long `step` takes. All tests of the window share the fonts, so a step that needs them
+    /// may have to wait for another test. The fastest of 200 did not.
+    fn fastest(mut step: impl FnMut()) -> Duration {
+        let times = (0..200).map(|_| {
+            let started = Instant::now();
+            step();
+            started.elapsed()
+        });
+        times.min().expect("there are 200 of them")
+    }
+
     /// Lays out the text for a view of this size.
     fn lay_out_in(content: &mut Content<iced::Renderer>, view: Size, wrapping: Wrapping) {
         content.0.get_mut().editor.update(
@@ -7498,22 +7504,19 @@ mod tests {
     /// no row makes iced forget its list, as each message does.
     #[test]
     fn the_selected_rows_cost_nothing_with_everything_selected() {
-        let mut content = content_of(&"some words\n".repeat(20_000));
-        content.perform(Action::SelectAll);
-        lay_out_in(&mut content, Size::new(400.0, 200.0), Wrapping::None);
-        let started = Instant::now();
-        for _ in 0..5_000 {
-            content.perform(Action::Scroll { lines: 0 });
-            let internal = content.0.borrow();
-            let ends = internal.selection_bounds().expect("everything is selected");
-            let rows = internal.editor.selected_rows(ends).count();
-            assert!((1..20).contains(&rows), "{rows} rows on screen");
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < Duration::from_secs(5),
-            "5,000 messages took {elapsed:?}: the selected rows are looked for in the whole text"
-        );
+        let [short, long] = [200, 20_000].map(|lines| {
+            let mut content = content_of(&"some words\n".repeat(lines));
+            content.perform(Action::SelectAll);
+            lay_out_in(&mut content, Size::new(400.0, 200.0), Wrapping::None);
+            fastest(|| {
+                content.perform(Action::Scroll { lines: 0 });
+                let internal = content.0.borrow();
+                let ends = internal.selection_bounds().expect("everything is selected");
+                let rows = internal.editor.selected_rows(ends).count();
+                assert!((1..20).contains(&rows), "{rows} rows on screen");
+            })
+        });
+        assert!(long < 5 * short, "{long:?}, and {short:?} in a short text");
     }
 
     /// Where the selection starts and ends in a long line that is not wrapped is looked up, and
@@ -7662,23 +7665,16 @@ mod tests {
     /// release build.
     #[test]
     fn the_lines_are_walked_once_until_the_next_edit() {
-        let mut content = lay_out_at(300.0, Wrapping::None, &"a\r".repeat(200_000));
-        let end = Position {
-            line: 200_000,
-            column: 0,
-        };
-        let started = Instant::now();
-        for step in 0..10_000 {
-            content.perform(Action::Move(Motion::Right));
-            assert_eq!(content.offset_of(end), 400_000);
-            assert_eq!(content.position_of(400_000), (end, 0));
-            // Looked at after each step, because all of them could take many minutes.
-            let elapsed = started.elapsed();
-            assert!(
-                elapsed < Duration::from_secs(5),
-                "{step} steps took {elapsed:?}"
-            );
-        }
+        let [short, long] = [200, 200_000].map(|line| {
+            let mut content = lay_out_at(300.0, Wrapping::None, &"a\r".repeat(line));
+            let end = Position { line, column: 0 };
+            fastest(|| {
+                content.perform(Action::Move(Motion::Right));
+                assert_eq!(content.offset_of(end), 2 * line);
+                assert_eq!(content.position_of(2 * line), (end, 0));
+            })
+        });
+        assert!(long < 5 * short, "{long:?}, and {short:?} in a short text");
     }
 
     /// `text()` gives the same as iced's own version, `upstream` here, which is slower. It

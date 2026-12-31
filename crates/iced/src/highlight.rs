@@ -268,9 +268,12 @@ pub struct SyntectHighlighter {
     asked: Option<Receiver<Remembered>>,
     /// When colours from the thread were shown for the last time.
     shown: Option<Instant>,
-    /// When the last frame began, if another one was due right after it, and how long the slowest
-    /// of those since `shown` took. That is the one that painted those colours.
+    /// When the last frame began, if another one was due right after it.
     frame: Option<Instant>,
+    /// How many frames have begun since `shown`, and how long the slower of the first two took.
+    /// The second one paints those colours. A later one can seem long only because the user was in
+    /// another tab.
+    frames: usize,
     slowest: Duration,
     /// The state at the start of line `coloured.end`, which gets its colours next.
     state: LineState,
@@ -308,6 +311,7 @@ impl SyntectHighlighter {
             asked: None,
             shown: None,
             frame: None,
+            frames: 0,
             slowest: Duration::ZERO,
             state,
             remembered: VecDeque::new(),
@@ -488,7 +492,10 @@ impl ViewHighlighter for SyntectHighlighter {
     ) -> Reading {
         self.rows = view.len();
         let now = Instant::now();
-        if let Some(last) = self.frame.replace(now) {
+        self.frames += 1;
+        if let Some(last) = self.frame.replace(now)
+            && self.frames <= 2
+        {
             self.slowest = self.slowest.max(now - last);
         }
         // What is on screen comes first.
@@ -503,6 +510,7 @@ impl ViewHighlighter for SyntectHighlighter {
             (self.coloured.end, self.state) = (i, state);
             self.behind = None;
             self.shown = Some(Instant::now());
+            self.frames = 0;
             self.slowest = Duration::ZERO;
             return Reading::Arrived;
         }
@@ -1210,10 +1218,24 @@ mod tests {
         assert_eq!(editor.frame(&mut hl, 0), Reading::More);
         editor.top = 0;
         assert_eq!(editor.frame(&mut hl, 0), Reading::Done);
-        hl.slowest = Duration::ZERO;
+        (hl.frames, hl.slowest) = (0, Duration::ZERO);
         std::thread::sleep(Duration::from_millis(5));
         editor.frame(&mut hl, 0);
         assert_eq!(hl.slowest, Duration::ZERO);
+    }
+
+    /// Nor does it depend on how long the user was in another tab while a long line had to wait.
+    #[test]
+    fn the_time_in_another_tab_is_no_slow_frame() {
+        let mut editor = Editor::new(vec![slow_line("")]);
+        let mut hl = SyntectHighlighter::new(&settings("TypeScript"));
+        for _ in 0..3 {
+            assert_eq!(editor.frame(&mut hl, 0), Reading::More);
+        }
+        let slowest = hl.slowest;
+        std::thread::sleep(Duration::from_millis(50));
+        editor.frame(&mut hl, 0);
+        assert!(hl.slowest <= slowest, "{:?}", hl.slowest);
     }
 
     /// Cost pin for #710.

@@ -73,6 +73,12 @@ pub struct Replacement {
     pub edit: Edit,
 }
 
+/// Whether each match of `pattern` is surely within one line and depends on nothing outside
+/// it. Then the matches of a text are those of its lines, added up (ADR-0305).
+pub(crate) fn in_one_line(pattern: &str, options: SearchOptions) -> bool {
+    !options.regex && !pattern.contains('\n')
+}
+
 /// A limit on the compiled pattern, so that one like `a{999999}{999999}` is refused
 /// instead of eating the memory (ADR-0032).
 const COMPILE_SIZE_LIMIT: usize = 1 << 20; // 1 MiB

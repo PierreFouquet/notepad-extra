@@ -6,7 +6,6 @@
 //! needs a window, so tests can drive all of it (ADR-0004).
 
 use crate::encoding::{Decode, FileEncoding};
-use crate::find::Match;
 use crate::history::Edit;
 use crate::prefs::Preferences;
 use crate::text::EndOfLine;
@@ -846,8 +845,10 @@ fn go_to_tab(state: &mut State, index: usize) -> Vec<Effect> {
 /// The bytes `part` of the active document are now `text`. That comes from the editor, so its
 /// buffer needs no change.
 fn edited(state: &mut State, part: Range<usize>, text: &str) -> Vec<Effect> {
-    state.docs[state.active].commit(part, text);
-    resync_find_after_doc_change(state);
+    match state.docs[state.active].commit(part, text) {
+        Some(edit) => find_bar::recount_after(state, &edit),
+        None => resync_find_after_doc_change(state),
+    }
     vec![]
 }
 
@@ -858,7 +859,8 @@ fn undo_or_redo(state: &mut State, step: fn(&mut Document) -> Option<Edit>) -> V
         return vec![];
     };
     let caret = edit.at + edit.inserted.len();
-    after_rewrite(state, Some(edit), None, (caret, caret))
+    find_bar::recount_after(state, &edit);
+    after_rewrite(state, Some(edit), (caret, caret))
 }
 
 /// Make `edit` in the active document, for `All` or a text operation, or nothing if it is
@@ -867,20 +869,14 @@ fn rewrite(state: &mut State, edit: Option<Edit>, reveal: (usize, usize)) -> Vec
     if let Some(edit) = &edit {
         state.docs[state.active].commit_rewrite(edit.clone());
     }
-    after_rewrite(state, edit, None, reveal)
+    find_bar::recount(state, None);
+    after_rewrite(state, edit, reveal)
 }
 
-/// Everything that follows a change that the core has made to the text of the active
-/// document by `edit`: count the matches again, with `highlight` as the current one,
-/// let the shell make the same edit in the editor's buffer (#137), and then select
-/// `reveal`. All offsets are in the new text.
-fn after_rewrite(
-    state: &mut State,
-    edit: Option<Edit>,
-    highlight: Option<Match>,
-    (start, end): (usize, usize),
-) -> Vec<Effect> {
-    find_bar::recount(state, highlight);
+/// What the shell has to do after the core has made `edit` in the active document: make the
+/// same edit in the editor's buffer (#137), and then select `reveal`, whose offsets are in the
+/// new text.
+fn after_rewrite(state: &State, edit: Option<Edit>, (start, end): (usize, usize)) -> Vec<Effect> {
     let id = state.active_doc().id;
     let mut fx = Vec::from_iter(edit.map(|edit| Effect::ApplyEdit { id, edit }));
     fx.push(Effect::RevealRange { start, end });
@@ -1612,7 +1608,12 @@ mod tests {
         prop_oneof![
             4 => arb_message(),
             1 => r"[a-c \r\n]{0,12}".prop_map(Message::Edited),
+            2 => (0usize..16, 0usize..16, r"[a-c \r\n]{0,6}").prop_map(|(start, end, text)| {
+                let range = start..end;
+                Message::PartEdited { range, text }
+            }),
             1 => "[a-c]{1,2}".prop_map(Message::FindQueryChanged),
+            1 => "[a-c]\n[a-c]?".prop_map(Message::FindQueryChanged),
             1 => "[a-c]{0,3}".prop_map(Message::ReplaceTextChanged),
             1 => Just(Message::FindOpened),
         ]

@@ -294,6 +294,15 @@ impl Document {
         (line, offset - self.line_starts[line])
     }
 
+    /// The lines from the one with byte `from` to the one with byte `to`, without the `\n` at
+    /// their end, and where they start. Both must be in the text. O(log lines).
+    pub(crate) fn lines_with(&self, from: usize, to: usize) -> (usize, &str) {
+        let start = self.line_starts[self.line_of(from)];
+        let next = self.line_starts.get(self.line_of(to) + 1);
+        let end = next.map_or(self.content.len(), |next| next - 1);
+        (start, &self.content[start..end])
+    }
+
     /// Whether the document is unsaved, which the tab shows as "•". So it is if the text
     /// differs from the saved one, or another encoding was chosen and the file is
     /// not converted yet. Changing the text back clears that (ADR-0019), but not while the
@@ -497,18 +506,15 @@ impl Document {
 
     /// Put `new` in the place of the bytes `part` of the text. It comes from the editor, so
     /// if it only adds more of the same typing, that joins the last undo step (ADR-0024).
-    /// Returns `false`, and records nothing, if the text is the same. `part` may hold any
-    /// numbers: each is moved to a character boundary in the text.
-    pub(crate) fn commit(&mut self, part: Range<usize>, new: &str) -> bool {
+    /// Returns the [`Edit`] that this has made, or `None` if the text is the same. `part` may
+    /// hold any numbers: each is moved to a character boundary in the text.
+    pub(crate) fn commit(&mut self, part: Range<usize>, new: &str) -> Option<Edit> {
         let start = find::floor_boundary(&self.content, part.start);
         let end = find::floor_boundary(&self.content, part.end).max(start);
-        let edit = self.history.diff_as_typed(&self.content, start..end, new);
-        let Some(edit) = edit else {
-            return false;
-        };
+        let edit = self.history.diff_as_typed(&self.content, start..end, new)?;
         self.splice(&edit);
-        self.history.record(edit);
-        true
+        self.history.record(edit.clone());
+        Some(edit)
     }
 
     /// Like [`Document::commit`], for a change the core makes itself: replace next,
@@ -781,7 +787,7 @@ mod tests {
 
     /// The editor's text is now `text`.
     fn commit(d: &mut Document, text: &str) -> bool {
-        d.commit(0..usize::MAX, text)
+        d.commit(0..usize::MAX, text).is_some()
     }
 
     /// The saved text, if the document differs from it.
@@ -1174,11 +1180,11 @@ mod tests {
         let line = "one line of the text\n";
         let mut d = doc(&line.repeat(50_000));
         let len = d.content.len();
-        assert!(d.commit(len..len, "x"));
+        assert!(d.commit(len..len, "x").is_some());
         assert!(d.content.capacity() <= len + 1 + SPARE_ROOM);
         // The next letters go into that room.
         let memory = d.content.as_ptr();
-        assert!(d.commit(0..0, "y"));
+        assert!(d.commit(0..0, "y").is_some());
         assert_eq!(d.content.as_ptr(), memory);
     }
 
@@ -1188,7 +1194,7 @@ mod tests {
         let mut d = doc("aé");
         // 2 is inside the é.
         for (start, end, new, text) in [(2, 99, "é!", "aé!"), (3, 1, "-", "aé-!")] {
-            assert!(d.commit(start..end, new));
+            assert!(d.commit(start..end, new).is_some());
             assert_eq!(d.content(), text);
             d.assert_derived_data_matches_recount();
         }
@@ -1392,7 +1398,8 @@ mod tests {
                 let first = d.line_start(d.line_col_of(lo).0.saturating_sub(1));
                 let last = d.offset_at(d.line_col_of(hi).0 + 1, usize::MAX);
                 let lines = format!("{}{insert}{}", &text[first..lo], &text[hi..last]);
-                prop_assert_eq!(d.commit(first..last, &lines), commit(&mut whole, &next));
+                let changed = d.commit(first..last, &lines).is_some();
+                prop_assert_eq!(changed, commit(&mut whole, &next));
                 prop_assert_eq!(d.content(), next);
                 prop_assert_eq!(d.next_steps(), whole.next_steps());
                 d.assert_derived_data_matches_recount();

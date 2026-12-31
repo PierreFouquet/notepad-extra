@@ -671,6 +671,29 @@ fn typing_at_the_end_of_a_200k_line_document_reads_only_its_line() {
 }
 
 #[test]
+fn typing_with_the_find_bar_open_searches_only_the_touched_line() {
+    // The number of matches in the find bar follows from the lines that an edit touches
+    // (ADR-0305). A search of the whole text takes 19.6 ms at 12 MB in a release build, and
+    // longer in a debug build.
+    let mut s = two_hundred_thousand_lines();
+    update(&mut s, Message::FindOpened);
+    update(&mut s, Message::FindQueryChanged("lorem".into()));
+    let started = Instant::now();
+    for key in 1..=1_000 {
+        let end = s.active_doc().content().len();
+        let (range, text) = (end..end, "lorem ".into());
+        update(&mut s, Message::PartEdited { range, text });
+        assert_eq!(s.find.count, 200_000 + key);
+        // Looked at after each key, because all of them could take a minute.
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "{key} keys took {elapsed:?}: each one searches the whole text (#701)"
+        );
+    }
+}
+
+#[test]
 fn an_edit_in_a_very_long_line_counts_only_the_words_around_it() {
     // Undo and redo of one letter at the end of a single line of 5.4 MB. Only the word it
     // is in is counted again (ADR-0306). Counting all words of the line took 72 ms for each

@@ -298,6 +298,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0302](0302-the-editor-says-where-it-was-right-clicked.md) | The editor says where it was right-clicked, and the shell draws the menu | accepted |
 | [0303](0303-some-bash-patterns-are-changed-when-the-app-is-built.md) | Some Bash patterns are changed when the app is built | accepted |
 | [0304](0304-a-line-of-more-than-16-kb-has-no-colours.md) | A line of more than 16 KB has no colours | accepted |
+| [0305](0305-the-number-of-matches-follows-from-the-touched-lines.md) | The number of matches follows from the touched lines | accepted |
 | [0306](0306-words-are-counted-between-two-signs-that-end-them.md) | Words are counted again only between two signs that end every word | accepted |
 | [0307](0307-a-text-is-shared-until-it-changes.md) | A text is shared until it changes | accepted |
 | [0308](0308-shaped-words-are-remembered.md) | The app remembers how each word is drawn | accepted |

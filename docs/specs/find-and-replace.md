@@ -168,6 +168,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `app::find_bar::tests::no_match_clears_current_and_navigation_is_empty`,
   `app::find_bar::tests::clearing_the_query_clears_the_count_and_the_error`, `find::tests::empty_pattern_is_a_named_error`,
   `app::find_bar::tests::an_edit_counts_the_matches_again_while_the_bar_is_open`,
+  `app::tests::the_find_bar_is_right_after_any_message`,
   `app::find_bar::tests::switching_tabs_makes_find_search_the_new_document`,
   `app::find_bar::tests::a_new_document_makes_find_search_its_text`,
   `app::find_bar::tests::a_reload_and_a_closed_tab_make_find_search_the_text_that_is_there_then`,
@@ -271,3 +272,4 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 | #616 | What the app does with the bar for find, replace and go to line is in a file of its own, `crates/iced/src/find_bar.rs`, with its tests (ADR-0280). The app does the same as before. The tests move with the code. Three are new and two check more, because no test noticed if a key for a field did nothing right after the bar was closed, if the text after the last `Replace` counted as selected by the user, if a button or Enter in a field did something else, or if the bar did not say what is wrong with a regular expression | accepted |
 | #475 | In a regular expression, an empty match between the `\n` and the `\r` of a `\n\r` that is one line ending is left out, by `Next`, `Prev`, the count, `Replace` and `All`. So `^$` finds no empty line there | accepted |
 | #535 | `Replace` changes the text in place and no longer builds a new one. The result, the undo step, and the selected match are the same (ADR-0307) | accepted |
+| #701 | While the find bar is open, a key in the text counts the matches only in the lines it touched, unless `.*` is on. The number is the same as before, and typing in a very long text no longer waits for a search of all of it (ADR-0305) | accepted |

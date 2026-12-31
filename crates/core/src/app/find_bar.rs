@@ -6,7 +6,7 @@
 use super::Message;
 use super::{Effect, State, after_rewrite, rewrite};
 use crate::find::{self, Match, Matcher, SearchError, SearchOptions};
-use crate::history;
+use crate::history::{self, Edit};
 
 /// Which search option a [`Message::FindOptionToggled`] switches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -181,6 +181,24 @@ pub(super) fn resync_find_after_doc_change(state: &mut State) {
     recount(state, None);
 }
 
+/// Like [`resync_find_after_doc_change`], after `edit` was made in the active document. If a
+/// match cannot reach over a line break, only the lines that the edit touched are searched, as
+/// they were before and as they are now (ADR-0305).
+pub(super) fn recount_after(state: &mut State, edit: &Edit) {
+    let find = &mut state.find;
+    let in_one_line = find.open && find::in_one_line(&find.query, find.options);
+    let Some(matcher) = in_one_line.then(|| compile_query(find)).flatten() else {
+        return resync_find_after_doc_change(state);
+    };
+    let end = edit.at + edit.inserted.len();
+    let (start, lines) = state.docs[state.active].lines_with(edit.at, end);
+    let (before, behind) = (&lines[..edit.at - start], &lines[end - start..]);
+    let old_lines = [before, &edit.removed, behind].concat();
+    let count_in = |text: &str| matcher.matches(text).count();
+    let count = state.find.count + count_in(lines) - count_in(&old_lines);
+    state.find.set_readout(count, None, 0);
+}
+
 /// Make `highlight` the current match and, while the bar is open, count the matches
 /// again.
 pub(super) fn recount(state: &mut State, highlight: Option<Match>) {
@@ -284,7 +302,8 @@ pub(super) fn replace_current(state: &mut State, selection: (usize, usize)) -> V
     let next = next.or_else(|| matcher.find_from(content, 0));
     // Reveal the next match, or the new replacement if there is none.
     let reveal = next.unwrap_or(rep.range);
-    after_rewrite(state, edit, next, (reveal.start, reveal.end))
+    recount(state, next);
+    after_rewrite(state, edit, (reveal.start, reveal.end))
 }
 
 /// Replace every match, as one undo step. `replace_all` goes through the text once,

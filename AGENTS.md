@@ -347,8 +347,10 @@ avoided. None is a bug to fix in passing. A change to one of them is a separate 
   of `(`, and 24 ms instead of 18 with ten of them in each line.
 - Without wrapping, every frame goes through all letters of a line that has a bracket without a partner, also
   if the bracket is out of sight (ADR-0289): 1.3 to 1.9 ms in a line of 500 KB, and 0.2 ms in one of 100 KB.
-- With wrapping **on**, `vertical_extent` goes through all lines once per frame: 0.78 ms at 200,000 lines
-  (ADR-0176). With wrapping off it is O(1).
+- With wrapping **on**, `vertical_extent` goes through all lines once per frame: about 2 ms at 200,000 lines, and
+  4.6 ms at 499,999 (ADR-0176, ADR-0297). With wrapping off it is O(1).
+- A new size of the window goes through all lines once, to forget how they were laid out: about 1 ms at 200,000
+  lines, and 2 to 3 ms at 499,999 (ADR-0296).
 - After a key or a command that has to show the caret, `layout` counts the rows from the view to it, once or
   twice (`rows_to_caret`, #284). With 200,000 lines in between, one count takes 0.5 to 1.1 ms and the whole
   key 2 to 8 ms. Right after a new theme, language or font, only the lines are laid out that are on screen in
@@ -358,6 +360,8 @@ avoided. None is a bug to fix in passing. A change to one of them is a separate 
   is almost as much work as colouring them, but the window reacts. A frame can take longer by the time for one
   line of up to 1 KB, because a line cannot be interrupted: up to 35 ms in TypeScript. After a jump to the end of
   a log with 500,000 lines (27 MB), one processor is busy for about 25 s.
+- The lines on screen of up to 1 KB each are coloured in one go. If all of them are nearly that long, that takes
+  0.05 to 0.24 s in a minified JavaScript library, and 1 to 2 s in the slowest TypeScript that we could make up.
 - In a very long line without any sign that ends a word, such as one with only digits and commas,
   `Document::splice` counts all of it again (ADR-0306): 72 ms per keystroke at 12 MB. The question before
   opening a file with such a line limits this (`LARGE_FILE_LINE_BYTES`, 500 KB; ADR-0298).

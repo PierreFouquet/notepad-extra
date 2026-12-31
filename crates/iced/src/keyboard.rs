@@ -598,7 +598,7 @@ pub(crate) mod tests {
     use iced::keyboard::{Event as KeyEvent, Key, Modifiers};
     use iced::mouse::{Button, Cursor, Event::ButtonPressed, Event::ButtonReleased};
     use iced::mouse::{Event::CursorLeft, Event::CursorMoved};
-    use iced::{Color, Event, Font, Pixels, Point, Settings, Size, Theme, Vector};
+    use iced::{Color, Event, Font, Pixels, Point, Settings, Size, Vector};
     use iced::{touch, window};
     use iced_test::futures::futures::{FutureExt, StreamExt, executor::block_on};
     use iced_test::runtime::user_interface::{Cache, State, UserInterface};
@@ -788,42 +788,52 @@ pub(crate) mod tests {
             self.now += time;
         }
 
-        /// 100 pixels in a row from `place` on, once no widget asks for the next frame any more.
-        pub(crate) fn pixels_at(&mut self, place: Point) -> Vec<u8> {
-            loop {
-                let frame = self.frame();
+        /// Draws frames until no widget asks for the next one any more, but no more than `most`.
+        /// As in iced, the widgets are built again only after a message. Returns how many frames
+        /// changed the colours of the text, because iced paints all of it in those.
+        pub(crate) fn paints(&mut self, most: usize) -> usize {
+            let (mut frames, mut painted, mut due) = (0, 0, true);
+            while due && frames < most {
+                let mut messages = Vec::new();
                 let mut ui = UserInterface::build(
                     self.shell.view(),
                     SIZE,
                     std::mem::take(&mut self.cache),
                     &mut self.renderer,
                 );
-                let mut messages = Vec::new();
-                let (state, _) = ui.update(
-                    &[frame],
-                    self.cursor,
-                    &mut self.renderer,
-                    &mut self.clipboard,
-                    &mut messages,
-                );
-                let style = Style {
-                    text_color: Color::BLACK,
-                };
-                ui.draw(&mut self.renderer, &Theme::Light, &style, self.cursor);
+                while due && frames < most && messages.is_empty() {
+                    frames += 1;
+                    self.now += Duration::from_millis(10);
+                    let text = self.shell.active_editor().drawn_text();
+                    let (state, _) = ui.update(
+                        &[Event::Window(window::Event::RedrawRequested(self.now))],
+                        self.cursor,
+                        &mut self.renderer,
+                        &mut self.clipboard,
+                        &mut messages,
+                    );
+                    due = match state {
+                        State::Updated { redraw_request, .. } => {
+                            redraw_request == window::RedrawRequest::NextFrame
+                        }
+                        State::Outdated => true,
+                    };
+                    let (theme, style) = (self.shell.theme(), Style::default());
+                    ui.draw(&mut self.renderer, &theme, &style, self.cursor);
+                    painted += usize::from(text.upgrade().is_none());
+                }
                 self.cache = ui.into_cache();
                 if !messages.is_empty() {
                     self.carry_out(messages);
-                    continue;
-                }
-                match state {
-                    State::Updated { redraw_request, .. }
-                        if redraw_request != window::RedrawRequest::NextFrame =>
-                    {
-                        break;
-                    }
-                    _ => {}
+                    due = true;
                 }
             }
+            painted
+        }
+
+        /// 100 pixels in a row from `place` on, once no widget asks for the next frame any more.
+        pub(crate) fn pixels_at(&mut self, place: Point) -> Vec<u8> {
+            self.paints(usize::MAX);
             let size = Size::new(SIZE.width as u32, SIZE.height as u32);
             let picture = self.renderer.screenshot(size, 1.0, Color::WHITE);
             let at = 4 * (place.y as usize * size.width as usize + place.x as usize);

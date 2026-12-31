@@ -1456,84 +1456,22 @@ mod tests {
 mod in_the_window {
     //! The colours that the editor of the app has, one frame after the other.
     use super::*;
+    use crate::keyboard::tests::App;
     use crate::test_support::open_file;
     use crate::text_editor::{Action, Cursor, Edit, Motion, Position};
-    use crate::{Message, Shell, core};
-    use iced::window::RedrawRequest;
+    use crate::{Message, core};
     use iced_core::text::highlighter::Highlighter as _;
-    use iced_test::runtime::user_interface::{Cache, State, UserInterface};
 
-    /// The app in a window, whose state is kept from one frame to the next.
-    struct Window {
-        shell: Shell,
-        cache: Cache,
-        renderer: iced::Renderer,
-    }
-
-    impl Window {
-        fn new() -> Self {
-            Self {
-                shell: Shell::new().0,
-                cache: Cache::default(),
-                renderer: iced::Renderer::new(Font::DEFAULT, iced::Pixels(16.0)),
-            }
-        }
-
+    impl App {
         /// Opens a file in a tab of its own, and draws it.
         fn open(&mut self, path: &str, text: &str) {
             open_file(&mut self.shell, path, text);
-            self.draw(usize::MAX);
+            self.paints(usize::MAX);
         }
 
-        fn send(&mut self, message: Message) {
-            let _ = self.shell.update(message);
-            self.draw(usize::MAX);
-        }
-
-        /// Draws frames until none is due at once, but no more than `most`. As in iced, the
-        /// widgets are built again only after a message. Returns how many frames changed the
-        /// colours of the text, because iced paints all of it in those.
-        fn draw(&mut self, most: usize) -> usize {
-            let (mut frames, mut painted, mut due) = (0, 0, true);
-            while due && frames < most {
-                let mut messages = Vec::new();
-                let mut ui = UserInterface::build(
-                    self.shell.view(),
-                    iced::Size::new(1000.0, 800.0),
-                    std::mem::take(&mut self.cache),
-                    &mut self.renderer,
-                );
-                while due && frames < most && messages.is_empty() {
-                    frames += 1;
-                    let text = self.shell.active_editor().drawn_text();
-                    let now = std::time::Instant::now();
-                    let redraw = iced::Event::Window(iced::window::Event::RedrawRequested(now));
-                    let cursor = iced::mouse::Cursor::Unavailable;
-                    let (state, _) = ui.update(
-                        &[redraw],
-                        cursor,
-                        &mut self.renderer,
-                        &mut iced::advanced::clipboard::Null,
-                        &mut messages,
-                    );
-                    due = matches!(
-                        state,
-                        State::Updated {
-                            redraw_request: RedrawRequest::NextFrame,
-                            ..
-                        }
-                    );
-                    let style = iced::advanced::renderer::Style::default();
-                    ui.draw(&mut self.renderer, &self.shell.theme(), &style, cursor);
-                    painted += usize::from(text.upgrade().is_none());
-                }
-                self.cache = ui.into_cache();
-                for message in messages {
-                    let _ = self.shell.update(message);
-                    due = true;
-                }
-            }
-            painted
+        fn shows(&mut self, message: Message) {
+            self.carry_out(vec![message]);
+            self.paints(usize::MAX);
         }
 
         /// How many lines of the active tab have been read.
@@ -1597,19 +1535,19 @@ mod in_the_window {
     /// language (#144).
     #[test]
     fn two_tabs_of_one_language_do_not_share_their_colours() {
-        let mut window = Window::new();
+        let mut window = App::start();
         window.open("/tmp/code.rs", &"let x = 1;\n".repeat(200));
         window.open("/tmp/comment.rs", &format!("/*\n{}", "text\n".repeat(200)));
         window.check("the comment");
 
-        window.send(Message::Core(core::Message::TabSelected(0)));
+        window.shows(Message::Core(core::Message::TabSelected(0)));
         window.check("the code");
-        window.send(Message::Edit(Action::Scroll { lines: 100 }));
+        window.shows(Message::Edit(Action::Scroll { lines: 100 }));
         assert!(window.shell.active_editor().lines_on_screen().start > 90);
         window.check("code that was not on screen yet");
-        window.send(Message::Core(core::Message::ToggleTheme));
+        window.shows(Message::Core(core::Message::ToggleTheme));
         window.check("a new theme");
-        window.send(Message::Edit(Action::Scroll { lines: -60 }));
+        window.shows(Message::Edit(Action::Scroll { lines: -60 }));
         window.check("code above it, which had the colours of the old theme");
     }
 
@@ -1617,10 +1555,10 @@ mod in_the_window {
     /// two of them used to keep their old colours (#144).
     #[test]
     fn two_edits_before_a_frame_are_both_coloured() {
-        let mut window = Window::new();
+        let mut window = App::start();
         window.open("/tmp/code.rs", &"let x = 1;\n".repeat(200));
-        window.send(Message::Edit(Action::Scroll { lines: 45 }));
-        let paste_at = |window: &mut Window, line, text: &str| {
+        window.shows(Message::Edit(Action::Scroll { lines: 45 }));
+        let paste_at = |window: &mut App, line, text: &str| {
             let position = Position { line, column: 0 };
             window.shell.active_editor_mut().move_to(Cursor {
                 position,
@@ -1632,21 +1570,21 @@ mod in_the_window {
         // The second edit is behind the state that is kept for line 64.
         paste_at(&mut window, 50, "/*");
         paste_at(&mut window, 70, "y");
-        window.draw(usize::MAX);
+        window.paints(usize::MAX);
         assert!(window.shell.active_editor().lines_on_screen().contains(&55));
         window.check("after both edits");
 
         // The next colours come from that state, so it must know about the first edit.
-        window.send(Message::Edit(Action::Scroll { lines: 25 }));
+        window.shows(Message::Edit(Action::Scroll { lines: 25 }));
         assert!(window.shell.active_editor().lines_on_screen().start > 64);
         paste_at(&mut window, 75, "z");
-        window.draw(usize::MAX);
+        window.paints(usize::MAX);
         window.check("after an edit further down");
     }
 
     /// Opens a long text that ends inside a comment, and goes to its end. Without the text
     /// above it, the comment looks like code.
-    fn open_a_jump(window: &mut Window) {
+    fn open_a_jump(window: &mut App) {
         let code = "fn f(x: &str) -> Option<u32> { return Some(x.len()); }\n".repeat(1_000);
         let comment = "let x = 1;\n".repeat(100);
         window.open("/tmp/long.rs", &format!("{code}/*\n{comment}"));
@@ -1659,9 +1597,9 @@ mod in_the_window {
     /// (#138, ADR-0072).
     #[test]
     fn a_jump_shows_a_guess_and_paints_again_only_when_it_is_right() {
-        let mut window = Window::new();
+        let mut window = App::start();
         open_a_jump(&mut window);
-        window.draw(1);
+        window.paints(1);
         let last = window.shell.active_editor().lines_on_screen().end - 2;
         assert!(!window.shell.active_editor().colours(last).is_empty());
         assert!(
@@ -1670,7 +1608,7 @@ mod in_the_window {
         );
 
         let nudge = window.shell.repaint_nudge;
-        assert_eq!(window.draw(usize::MAX), 1, "frames that painted the text");
+        assert_eq!(window.paints(usize::MAX), 1, "frames that painted the text");
         assert_eq!(window.shell.repaint_nudge, nudge.wrapping_add(1));
         window.check("after reading on");
         // Colours need no layout of the lines that nobody saw (#162).
@@ -1682,7 +1620,7 @@ mod in_the_window {
     /// window is drawn again, and after that no frame is due any more.
     #[test]
     fn a_long_line_is_on_screen_before_its_colours() {
-        let mut window = Window::new();
+        let mut window = App::start();
         let code = "function f(a,b){if(a>0){return b[a]+`x${a}`}else{c.push(b[1])}}";
         let line = code.repeat(LONGEST_LINE / code.len());
         open_file(
@@ -1690,14 +1628,14 @@ mod in_the_window {
             "/tmp/long.ts",
             &format!("{line}/*\nlet x;\n"),
         );
-        window.draw(1);
+        window.paints(1);
         let editor = window.shell.active_editor();
         assert_eq!(editor.lines_on_screen(), 0..3);
         assert!(editor.colours(0).is_empty());
         assert_eq!(window.wrong_lines(), [0, 1]);
 
         let nudge = window.shell.repaint_nudge;
-        assert_eq!(window.draw(usize::MAX), 1, "frames that painted the text");
+        assert_eq!(window.paints(usize::MAX), 1, "frames that painted the text");
         assert_eq!(window.shell.repaint_nudge, nudge.wrapping_add(1));
         window.check("after the thread was done");
     }
@@ -1705,18 +1643,18 @@ mod in_the_window {
     /// What was read of a text stays known while another tab is shown (#144).
     #[test]
     fn a_tab_goes_on_reading_where_it_was() {
-        let mut window = Window::new();
+        let mut window = App::start();
         window.open("/tmp/other.rs", "fn main() {}\n");
         open_a_jump(&mut window);
-        window.draw(3);
+        window.paints(3);
         let read = window.lines_read();
-        window.send(Message::Core(core::Message::TabSelected(0)));
+        window.shows(Message::Core(core::Message::TabSelected(0)));
         window.check("the other tab");
         let _ = window
             .shell
             .update(Message::Core(core::Message::TabSelected(1)));
         assert_eq!(window.lines_read(), read);
-        window.draw(usize::MAX);
+        window.paints(usize::MAX);
         window.check("the first tab");
     }
 }

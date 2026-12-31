@@ -2087,8 +2087,8 @@ mod tests {
         /// `dirty()` must agree with this test's own record of the saved text (#140).
         /// The random texts are made of brackets, newlines, apostrophes, Chinese
         /// characters, emoji, flags, joiners, combining marks and a lone CR, so that
-        /// counting the words line by line is tested at every awkward boundary of
-        /// UAX #29.
+        /// counting only the words around an edit is tested at every awkward boundary
+        /// of UAX #29.
         #[test]
         fn cached_totals_match_a_recount_after_every_rewrite_path(
             steps in prop::collection::vec(arb_rewrite(), 0..40),

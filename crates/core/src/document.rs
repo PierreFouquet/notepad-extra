@@ -536,12 +536,11 @@ impl Document {
     ///   and all later ones move by the difference in length;
     /// * brackets without a partner: the later ones move too. Only if there is a bracket
     ///   in the removed or the new text, the whole text is searched again (ADR-0289);
-    /// * words: the touched lines are counted before and after. That is enough,
-    ///   because no word contains a line break (UAX #29, rules WB3, WB3a and WB3b):
-    ///   the words of a text are the words of its lines added up;
+    /// * words: those between the nearest two signs that end every word are counted before
+    ///   and after ([`ends_a_word`], ADR-0306);
     /// * unsaved or not: worked out again, see [`Document::refresh_dirty`].
     ///
-    /// The cost depends on the edit, the lines it touches, and the number of lines and of
+    /// The cost depends on the edit, the words around it, and the number of lines and of
     /// brackets without a partner after it, not on the length of the text, with three
     /// exceptions: an undo or redo that leaves the saved text copies the text once, an edit
     /// that makes the text as long as the saved one compares the two, and an edit with a
@@ -549,14 +548,16 @@ impl Document {
     fn splice(&mut self, edit: &Edit, rewrite: Rewrite) {
         let at = edit.at;
         let removed_end = at + edit.removed.len();
-        // `lo` is the first line that starts after `at`, so the edit begins in line
-        // `lo - 1`, which stays. `hi` is the first line that starts after the
-        // removed text. The lines `lo..hi` start inside the removed text and go
-        // with it.
+        // `lo` is the first line that starts after `at`, and `hi` the first one that
+        // starts after the removed text. The lines `lo..hi` start inside the removed
+        // text and go with it.
         let lo = self.line_starts.partition_point(|&s| s <= at);
         let hi = self.line_starts.partition_point(|&s| s <= removed_end);
-        let span_start = self.line_starts[lo - 1];
-        let old_words = words(&self.content[span_start..line_end(&self.content, removed_end)]);
+        let (before, behind) = (&self.content[..at], &self.content[removed_end..]);
+        let from = before.bytes().rposition(ends_a_word).unwrap_or(0);
+        let up_to = behind.bytes().position(ends_a_word);
+        let up_to = up_to.unwrap_or(behind.len());
+        let old_words = words(&self.content[from..removed_end + up_to]);
         let removed_chars = edit.removed.chars().count();
         let inserted_chars = edit.inserted.chars().count();
         let removed_crs = crs(&edit.removed);
@@ -574,7 +575,7 @@ impl Document {
         }
 
         let inserted_end = at + edit.inserted.len();
-        let new_words = words(&self.content[span_start..line_end(&self.content, inserted_end)]);
+        let new_words = words(&self.content[from..inserted_end + up_to]);
 
         let tail = self.line_starts.len() - hi; // line starts after the edit
         self.line_starts.splice(
@@ -665,6 +666,12 @@ fn words(text: &str) -> usize {
     text.unicode_words().count()
 }
 
+/// Whether every word ends right before `byte`, whatever is around it (ADR-0306). The
+/// signs left out here can join two parts, as in `don't`, `3.14`, and `a_b`.
+fn ends_a_word(byte: u8) -> bool {
+    byte.is_ascii() && !byte.is_ascii_alphanumeric() && !b"'\"._:,;".contains(&byte)
+}
+
 /// Number of `\r` in `text` (#153). A load searches the whole text, an edit only
 /// the part it changes.
 fn crs(text: &str) -> usize {
@@ -681,23 +688,17 @@ fn line_starts(text: &str) -> Vec<usize> {
     starts
 }
 
-/// The end of the line that holds byte `from`: the next `\n`, or the end of the
-/// text.
-fn line_end(text: &str, from: usize) -> usize {
-    text[from..].find('\n').map_or(text.len(), |i| from + i)
-}
-
 /// Random texts for the tests here and in `app.rs` (#126).
 #[cfg(test)]
 pub(crate) mod strategies {
     use proptest::prelude::*;
 
     /// Characters that make finding words hard (UAX #29) when an edit cuts next to
-    /// them (#126): letters and digits, the apostrophe, colon, comma and period
-    /// that can stand inside a word, letters of several bytes, Chinese characters,
-    /// an emoji, two letters that make a flag together, a joiner without width, a
-    /// separate accent, a lone `\r`, and `\n`. And brackets, for the list of those that
-    /// have no partner (#658).
+    /// them (#126): letters and digits, the signs of ASCII that can stand inside a word,
+    /// others that end one, a Hebrew letter, which a quote can follow, letters of several
+    /// bytes, Chinese characters, an emoji, two letters that make a flag together, a joiner
+    /// without width, a separate accent, a vowel sign that counts as a letter, a lone `\r`,
+    /// and `\n`. And brackets, for the list of those that have no partner (#658).
     pub(crate) fn seam_char() -> impl Strategy<Value = char> {
         prop_oneof![
             Just('a'),
@@ -710,7 +711,12 @@ pub(crate) mod strategies {
             Just(','),
             Just('.'),
             Just('_'),
+            Just(';'),
+            Just('"'),
+            Just('-'),
+            Just('\t'),
             Just('é'),
+            Just('א'),
             Just('你'),
             Just('好'),
             Just('😀'),
@@ -718,6 +724,7 @@ pub(crate) mod strategies {
             Just('\u{1F1F7}'),
             Just('\u{200D}'),
             Just('\u{0301}'),
+            Just('\u{0902}'),
             Just('\r'),
             Just('('),
             Just(')'),
@@ -1267,6 +1274,20 @@ mod tests {
             // Huge numbers are fine and do not panic.
             prop_assert_eq!(d.offset_at(usize::MAX, usize::MAX), text.len());
             prop_assert_eq!(d.line_col_of(usize::MAX), find::line_col_of(&text, usize::MAX));
+        }
+
+        /// The words of a text are those before any sign that ends a word, and those from it
+        /// on, added up (ADR-0306).
+        #[test]
+        fn words_add_up_across_every_sign_that_ends_them(
+            before in seam_text(8),
+            behind in seam_text(8),
+        ) {
+            for sign in (0..=u8::MAX).filter(|&byte| ends_a_word(byte)) {
+                let behind = format!("{}{behind}", char::from(sign));
+                let text = format!("{before}{behind}");
+                prop_assert_eq!(words(&text), words(&before) + words(&behind), "{:?}", text);
+            }
         }
 
         /// Random edits through `commit`, then undo and redo of all of them. After

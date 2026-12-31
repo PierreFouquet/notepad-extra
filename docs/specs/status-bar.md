@@ -82,7 +82,8 @@ file is stored. An error is shown there too.
 - Always up to date: `tests::readouts_follow_caret_moves_edits_and_undo`,
   `tests::readouts_follow_a_tab_switch`, `tests::readouts_follow_a_find_reveal`,
   `tests::readouts_follow_language_and_encoding_changes`, `status_bar::tests::status_follows_go_to_line`.
-- Fast in a large document: `status_and_dirty_on_a_200k_line_document_cost_nothing_per_message`.
+- Fast in a large document: `status_and_dirty_on_a_200k_line_document_cost_nothing_per_message`,
+  `an_edit_in_a_very_long_line_counts_only_the_words_around_it`.
 - Language, line ending and encoding: `status::tests::eol_encoding_and_language_pass_through`,
   `status_bar::tests::status_reflects_language_eol_and_encoding_after_load`,
   `opening::tests::opening_utf16_le_bom_bytes_decodes_and_status_names_the_encoding`,
@@ -106,3 +107,4 @@ file is stored. An error is shown there too.
 | #155 | In text with single carriage returns, the status bar and `Go to line:` count the lines that the editor shows | accepted |
 | #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). That is so for the `×` of an error too | accepted |
 | #616 | The row at the bottom of the window is in a file of its own, `crates/iced/src/status_bar.rs`, with its tests (ADR-0280). The app does the same as before. The tests move with the code. Three are new, because no test noticed if the row did not wrap in a narrow window (ADR-0056), if it did not show how much is selected, or if it showed one value in the place of another | accepted |
+| #703 | An edit in a very long line counts only the words around it again, and no longer the whole line. The number of words is the same (ADR-0306) | accepted |

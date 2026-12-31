@@ -646,6 +646,32 @@ fn typing_into_a_200k_line_document_keeps_the_cached_totals_exact() {
 }
 
 #[test]
+fn an_edit_in_a_very_long_line_counts_only_the_words_around_it() {
+    // Undo and redo of one letter at the end of a single line of 5.4 MB. Only the word it
+    // is in is counted again (ADR-0306). Counting all words of the line took 72 ms for each
+    // key at 12 MB in a release build, and far more in a debug build.
+    let mut s = State::default();
+    let line = "lorem ipsum dolor sit amet ".repeat(200_000);
+    update(&mut s, file_loaded("/tmp/line.txt", line.clone()));
+    // Neither text is as long as the saved one, so the two are never compared with it. A
+    // deletion does not join the typing before it, so it is a step of its own.
+    update(&mut s, Message::Edited(format!("{line}xy")));
+    update(&mut s, Message::Edited(format!("{line}x")));
+    let started = Instant::now();
+    for step in 0..1_000 {
+        update(&mut s, Message::Undo);
+        update(&mut s, Message::Redo);
+        assert_eq!(s.active_doc().word_count(), 200_000 * 5 + 1);
+        // Looked at after each step, because all of them could take many minutes.
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "{step} steps took {elapsed:?}: the words of the whole line are counted (#703)"
+        );
+    }
+}
+
+#[test]
 fn undo_and_redo_between_unsaved_states_copy_nothing() {
     // Undo and redo change the text in place. When one of them leaves the saved
     // state, the old text is copied once, to be kept as the saved text (#140).

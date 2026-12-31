@@ -13,7 +13,8 @@ window reacts late.
 - The app asks before it opens a file that has at least one of these (ADR-0298):
   - 500,000 lines or more;
   - 32 MiB of text or more, which is 33,554,432 bytes;
-  - a single line of 500,000 bytes or more.
+  - a single line of 500,000 bytes or more;
+  - lines of more than 100,000 bytes that are 4 MiB or more together, which is 4,194,304 bytes (ADR-0315).
 - A Windows line ending, a Unix one and that of the classic Mac OS each end one line. An empty line
   at the very end is not counted here, although the editor and the status bar do count it.
 - The line endings themselves are no reason to ask. A file with those of the classic Mac OS is as fast as any
@@ -21,7 +22,7 @@ window reacts late.
 - It asks in the same way for a file that was picked, dropped or named on the command line, and for
   an open file that is read again with `Reload` or `Reopen as…`. If a file is opened that is already
   open, the app goes to its tab and does not ask; see [tabs](tabs.md).
-- A file below all three limits opens without asking.
+- A file below all of these limits opens without asking.
 - A file that waits to be opened is not asked about again, even if it is opened by another path,
   such as a link. A question about loading an open file again does not count. A file that has changed
   in between and is opened by another path is asked about again.
@@ -33,6 +34,7 @@ window reacts late.
   - `“name” has 600000 lines (3.9 MiB).`
   - `“name” is 40.2 MiB.`
   - `“name” has a very long line.`
+  - `“name” has many very long lines.`
 - The answers are `Open anyway` and `Cancel`. They are beside the text if there is room, and below it
   if not.
 - When an open file is read again, the first answer is `Load anyway`. If the tab has unsaved edits, it also says
@@ -98,7 +100,7 @@ window reacts late.
   All fonts are tried for each new word with it, which takes about 2 ms with 576 fonts.
 - A very long line is laid out as a whole after each key, so typing in it is slower than in other lines: 0.2 to
   0.3 s for each key at 500 KB, and less than 0.1 s at 100 KB. It also needs about 240 times its size in memory:
-  1.3 GB for a line of 5 MB.
+  1.3 GB for a line of 5 MB. All lines on screen need that at once, so the app also asks if there are many of them.
 
 ### Known problems
 
@@ -121,6 +123,7 @@ window reacts late.
   `questions::tests::opening_one_enormous_line_asks_before_loading`,
   `large_file::tests::a_file_just_under_every_limit_opens_without_asking`,
   `large_file::tests::each_limit_is_reached_at_its_number_and_not_one_before`,
+  `large_file::tests::many_very_long_lines_are_a_reason_to_ask`,
   `questions::tests::an_ordinary_file_opens_without_asking`,
   `large_file::tests::line_endings_count_the_lines_the_editor_shows`,
   `large_file::tests::a_lone_cr_ends_a_long_line`,
@@ -206,6 +209,7 @@ window reacts late.
 | #162 | A file with one very long line opens faster, because the line is no longer laid out once for nothing (ADR-0296) | accepted |
 | #162 | The app asks from 500,000 lines or 32 MiB, and no longer from 50,000 lines or 8 MiB. A single line of 500,000 bytes still asks. The question says `Working in it may be slow.`, and no longer that opening takes a while and needs several GB (ADR-0298) | accepted |
 | #162 | The line endings of the classic Mac OS are no reason to ask any more, and the question no longer says that typing is slow with them, because it is not (ADR-0298) | accepted |
+| #162 | The app also asks before it opens a file whose lines of more than 100,000 bytes are 4 MiB or more together, because all lines on screen need more than 200 times their size in memory at once. The question says `has many very long lines` (ADR-0315) | accepted |
 | #160 | The change in cosmic-text 0.19 that puts off the layout is not taken into our copy, because iced 0.14 cannot use it. Two small changes of our own do the same (ADR-0296) | accepted |
 | #436 | A letter that the chosen font lacks is looked for in the other fonts once, and not each time it comes. So a Japanese text scrolls and takes keys quickly, also on a computer without the usual Japanese font (ADR-0308) | accepted |
 | #161 | A survey compares three ways to get an edit from the editor to the core, with measurements. The text stays in both places (ADR-0299) | accepted |

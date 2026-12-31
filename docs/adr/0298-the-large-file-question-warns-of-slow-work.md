@@ -41,8 +41,8 @@ This takes the place of ADR-0048.
 - The question no longer says how much memory a file needs. With ordinary lines, it is at the limits less than what
   20,000 lines needed before. A line far above the limit still needs about 240 times its size, as before: 1.3 GB
   for 5 MB.
-- A file with many lines just below the limit opens without a question and needs much more: 1.3 GB with 10 lines of
-  499,000 bytes, and 4.4 GB with 60 of them, of which 29 were on screen.
+- Many lines just below the limit need much more: 1.3 GB with 10 lines of 499,000 bytes, and 4.4 GB with 60 of them, of
+  which 29 were on screen. The app asks about such a file too (ADR-0315).
 - A file of several million lines still holds up the window for some seconds while it opens.
 - Several large files at once wait in a queue, and the question says how many are left. Each answer belongs to
   the file it was shown for (ADR-0273).

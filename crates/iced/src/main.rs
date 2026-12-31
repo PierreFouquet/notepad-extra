@@ -1292,6 +1292,7 @@ impl Shell {
                 },
                 highlight::to_format,
             )
+            .highlighter(self.buffers.highlighter(self.core.active_doc().id))
             .style(theme::editor(t))
             .height(Fill);
 

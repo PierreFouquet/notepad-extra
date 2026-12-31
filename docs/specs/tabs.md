@@ -42,7 +42,8 @@ belongs to its file, so switching away and back changes nothing.
 ### Switching
 
 - Clicking a tab switches to it.
-- Each tab keeps its own text, caret, selection, scroll position and undo history (ADR-0041).
+- Each tab keeps its own text, caret, selection, undo history, and scroll position, also sideways
+  (ADR-0041, ADR-0301).
 - Each tab keeps its own language, encoding and line ending.
 - Zoom, line wrapping, line numbers, fonts and the theme are the same for all tabs.
 - The find bar stays open. Its count follows the tab that is now active, and no match is selected
@@ -85,9 +86,6 @@ belongs to its file, so switching away and back changes nothing.
   error.
 - #515: on Linux, some Japanese and Chinese names that are not UTF-8 are cut off in the middle of a
   letter, and the file gets no language.
-- #144: two tabs with the same language share the state of the highlighting, so an open comment in
-  one can colour the text of the other.
-- #290: without wrapping, scrolling one tab sideways scrolls the others too.
 
 ## Out of scope
 
@@ -126,6 +124,7 @@ belongs to its file, so switching away and back changes nothing.
   `opening::tests::boot_opens_cli_files_one_tab_each_and_focuses_the_last`.
 - What a tab keeps: `tests::switching_tabs_swaps_the_editor_buffer`,
   `tests::switching_tabs_restores_the_caret`,
+  `text_editor::tests::each_text_keeps_how_far_it_is_scrolled_sideways`,
   `app::language_and_encoding::tests::language_override_is_per_tab_and_restored_on_switch`,
   `app::find_bar::tests::switching_tabs_makes_find_search_the_new_document`.
 - Closing: `tab_bar::ui_tests::clicking_the_close_button_in_a_tab_closes_a_clean_tab`,

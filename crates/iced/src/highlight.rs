@@ -72,9 +72,11 @@ struct LineState {
     highlight: HighlightState,
 }
 
-/// The editor's [`Highlighter`](highlighter::Highlighter). It uses the languages and
-/// themes that the whole program shares, so making one loads nothing.
+/// The editor's [`Highlighter`](highlighter::Highlighter). Each tab has its own
+/// (ADR-0301). It uses the languages and themes that the whole program shares, so making
+/// one loads nothing.
 pub struct SyntectHighlighter {
+    settings: Settings,
     syntaxes: &'static SyntaxSet,
     inner: SyntectInner<'static>,
     /// `checkpoints[k]` is the state at the start of line `k * CHECKPOINT_INTERVAL`
@@ -110,6 +112,7 @@ impl SyntectHighlighter {
         };
 
         Self {
+            settings: *settings,
             syntaxes,
             inner,
             checkpoints: vec![initial.clone()],
@@ -129,8 +132,11 @@ impl highlighter::Highlighter for SyntectHighlighter {
         Self::build(settings)
     }
 
+    /// The widget calls this in every layout, so the usual case is that nothing is new.
     fn update(&mut self, new_settings: &Self::Settings) {
-        *self = Self::build(new_settings);
+        if self.settings != *new_settings {
+            *self = Self::build(new_settings);
+        }
     }
 
     fn change_line(&mut self, line: usize) {
@@ -503,6 +509,9 @@ mod tests {
         hl.change_line(CHECKPOINT_INTERVAL + 1);
         assert_eq!(hl.current_line(), CHECKPOINT_INTERVAL);
         assert_eq!(hl.checkpoints.len(), 2);
+        // The widget hands over the settings in every layout, mostly the same ones.
+        hl.update(&settings("Rust"));
+        assert_eq!(hl.current_line(), CHECKPOINT_INTERVAL);
         // New settings start again at the top.
         hl.update(&settings("TOML"));
         assert_eq!(hl.current_line(), 0);
@@ -559,5 +568,134 @@ mod tests {
         for line in ["\u{0}\u{1}\u{2}", "```", "\"unterminated", "🙂🙂🙂", ""] {
             let _ = hl.highlight_line(line).count();
         }
+    }
+}
+
+#[cfg(test)]
+mod in_the_window {
+    //! The colours that the editor of the app has, one frame after the other.
+    use super::*;
+    use crate::test_support::open_file;
+    use crate::text_editor::Action;
+    use crate::{Message, Shell, core};
+    use iced_core::text::highlighter::Highlighter as _;
+    use iced_test::runtime::{UserInterface, user_interface::Cache};
+
+    /// The app in a window, whose state is kept from one frame to the next.
+    struct Window {
+        shell: Shell,
+        cache: Cache,
+        renderer: iced::Renderer,
+    }
+
+    impl Window {
+        fn new() -> Self {
+            Self {
+                shell: Shell::new().0,
+                cache: Cache::default(),
+                renderer: iced::Renderer::new(Font::DEFAULT, iced::Pixels(16.0)),
+            }
+        }
+
+        /// Opens a file in a tab of its own, and draws it.
+        fn open(&mut self, path: &str, text: &str) {
+            open_file(&mut self.shell, path, text);
+            self.frame();
+        }
+
+        fn send(&mut self, message: Message) {
+            let _ = self.shell.update(message);
+            self.frame();
+        }
+
+        fn frame(&mut self) {
+            let mut messages = Vec::new();
+            let mut ui = UserInterface::build(
+                self.shell.view(),
+                iced::Size::new(1000.0, 800.0),
+                std::mem::take(&mut self.cache),
+                &mut self.renderer,
+            );
+            let now = std::time::Instant::now();
+            let redraw = iced::Event::Window(iced::window::Event::RedrawRequested(now));
+            let cursor = iced::mouse::Cursor::Unavailable;
+            let _ = ui.update(
+                &[redraw],
+                cursor,
+                &mut self.renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            let style = iced::advanced::renderer::Style::default();
+            ui.draw(&mut self.renderer, &self.shell.theme(), &style, cursor);
+            self.cache = ui.into_cache();
+            for message in messages {
+                let _ = self.shell.update(message);
+            }
+        }
+
+        /// The lines on screen that do not have the colours of a highlighter that starts at
+        /// the top of the text.
+        fn wrong_lines(&self) -> Vec<usize> {
+            let doc = self.shell.core.active_doc();
+            let mut from_the_top = SyntectHighlighter::new(&Settings {
+                syntax: doc.language(),
+                theme: self.shell.core.preferences().theme,
+            });
+            let editor = self.shell.active_editor();
+            let on_screen = editor.lines_on_screen();
+            let mut wrong = Vec::new();
+            let lines = doc.content().split('\n').enumerate();
+            for (i, line) in lines.take(on_screen.end) {
+                let spans = from_the_top.highlight_line(line);
+                let expected = letters(line, spans.map(|(range, h)| (range, rgba(h))));
+                if on_screen.contains(&i) && letters(line, editor.colours(i)) != expected {
+                    wrong.push(i);
+                }
+            }
+            wrong
+        }
+
+        fn check(&self, what: &str) {
+            let wrong = self.wrong_lines();
+            assert!(wrong.is_empty(), "{what}: {wrong:?} have wrong colours");
+        }
+    }
+
+    fn rgba(highlight: Highlight) -> [u8; 4] {
+        let format = to_format(&highlight, &iced::Theme::Light);
+        format.color.expect("every piece has a colour").into_rgba8()
+    }
+
+    /// The colour of each character of `line` that is not a blank.
+    fn letters(
+        line: &str,
+        spans: impl IntoIterator<Item = (Range<usize>, [u8; 4])>,
+    ) -> Vec<(usize, [u8; 4])> {
+        let mut letters = Vec::new();
+        for (range, colour) in spans {
+            let start = range.start;
+            let shown = line[range]
+                .char_indices()
+                .filter(|(_, c)| !c.is_whitespace());
+            letters.extend(shown.map(|(i, _)| (start + i, colour)));
+        }
+        letters
+    }
+
+    /// An open comment in one tab used to colour the code in another one of the same
+    /// language (#144).
+    #[test]
+    fn two_tabs_of_one_language_do_not_share_their_colours() {
+        let mut window = Window::new();
+        window.open("/tmp/code.rs", &"let x = 1;\n".repeat(200));
+        window.open("/tmp/comment.rs", &format!("/*\n{}", "text\n".repeat(200)));
+        window.check("the comment");
+
+        window.send(Message::Core(core::Message::TabSelected(0)));
+        window.check("the code");
+        window.send(Message::Edit(Action::Scroll { lines: 100 }));
+        assert!(window.shell.active_editor().lines_on_screen().start > 90);
+        window.check("code that was not on screen yet");
     }
 }

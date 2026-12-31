@@ -1,6 +1,7 @@
 //! The editor buffers, one for each tab: a [`text_editor::Content`] stored by [`TabId`]
-//! (#94, ADR-0041). The shell speaks of places in a document's text as byte offsets.
-//! Where that is in the editor is only known here.
+//! (#94, ADR-0041), with the highlighter for its text (ADR-0301). The shell speaks of
+//! places in a document's text as byte offsets. Where that is in the editor is only known
+//! here.
 //!
 //! The editor also ends a line at a `\r`, and the core does not (ADR-0027). So in text
 //! with one, a place is found through the buffer's own lines.
@@ -9,9 +10,32 @@
 //! where the core says (#137, ADR-0252).
 
 use crate::core::{self, TabId};
+use crate::highlight::{Settings, SyntectHighlighter};
 use crate::text_editor::{self, BracketHighlight, Cursor, LoneBrackets, Position};
+use iced_core::text::Highlighter as _;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+
+/// What the editor holds of one tab.
+struct Buffer {
+    content: text_editor::Content,
+    highlighter: RefCell<SyntectHighlighter>,
+}
+
+impl Buffer {
+    fn new(doc: &core::Document) -> Self {
+        // The editor gives the highlighter the settings of each frame, so any theme will do.
+        let settings = Settings {
+            syntax: doc.language(),
+            theme: Default::default(),
+        };
+        Self {
+            content: text_editor::Content::with_text(doc.content()),
+            highlighter: RefCell::new(SyntectHighlighter::new(&settings)),
+        }
+    }
+}
 
 /// The buffer of each tab. It also holds that tab's caret and scroll position.
 ///
@@ -19,7 +43,7 @@ use std::sync::Arc;
 /// text from just before the edit that is being made. [`Buffers::load`] does not: it is
 /// there for a buffer that holds another text.
 #[derive(Default)]
-pub(crate) struct Buffers(HashMap<TabId, text_editor::Content>);
+pub(crate) struct Buffers(HashMap<TabId, Buffer>);
 
 impl Buffers {
     /// Give each of `docs` a buffer, and drop those of other tabs. A tab that has one
@@ -37,9 +61,7 @@ impl Buffers {
         let live: HashSet<TabId> = docs.iter().map(|d| d.id).collect();
         self.0.retain(|id, _| live.contains(id));
         for doc in docs {
-            self.0
-                .entry(doc.id)
-                .or_insert_with(|| text_editor::Content::with_text(doc.content()));
+            self.0.entry(doc.id).or_insert_with(|| Buffer::new(doc));
         }
         true
     }
@@ -50,20 +72,27 @@ impl Buffers {
         // The old buffer goes before the new one is made. A buffer is the largest thing in
         // the app, and two of a large file may not fit into memory.
         self.0.remove(&doc.id);
-        let content = text_editor::Content::with_text(doc.content());
-        self.0.insert(doc.id, content);
+        self.0.insert(doc.id, Buffer::new(doc));
     }
 
     /// The buffer of tab `id`, to be drawn or asked about. There has to be one.
     pub(crate) fn get(&self, id: TabId) -> &text_editor::Content {
-        self.0.get(&id).expect("an open tab has an editor buffer")
+        &self.buffer(id).content
     }
 
     /// The same buffer, for what the user does in it.
     pub(crate) fn get_mut(&mut self, id: TabId) -> &mut text_editor::Content {
-        self.0
-            .get_mut(&id)
-            .expect("an open tab has an editor buffer")
+        let buffer = self.0.get_mut(&id);
+        &mut buffer.expect("an open tab has an editor buffer").content
+    }
+
+    /// The highlighter for the text of tab `id`.
+    pub(crate) fn highlighter(&self, id: TabId) -> &RefCell<SyntectHighlighter> {
+        &self.buffer(id).highlighter
+    }
+
+    fn buffer(&self, id: TabId) -> &Buffer {
+        self.0.get(&id).expect("an open tab has an editor buffer")
     }
 
     /// Make the edit that the core has made to `doc` (undo, redo, replace, a text
@@ -485,12 +514,16 @@ pub(crate) mod tests {
             ids.sort_unstable();
             ids
         };
+        let with_text = |text| Buffer {
+            content: content_of(text),
+            ..Buffer::new(&state.docs[0])
+        };
         let mut buffers = Buffers::default();
         buffers.sync(&state.docs);
         assert_eq!(ids(&buffers), vec![first, second]);
 
         // A buffer without a document is removed.
-        buffers.0.insert(u64::MAX, content_of("ghost"));
+        buffers.0.insert(u64::MAX, with_text("ghost"));
         assert!(buffers.sync(&state.docs));
         assert_eq!(
             ids(&buffers),
@@ -510,7 +543,7 @@ pub(crate) mod tests {
         // As many buffers as documents, but one belongs to no document and one is
         // missing. Comparing only the numbers would not notice that.
         buffers.0.remove(&first);
-        buffers.0.insert(u64::MAX, content_of("stray"));
+        buffers.0.insert(u64::MAX, with_text("stray"));
         assert!(buffers.sync(&state.docs));
         assert_eq!(
             ids(&buffers),

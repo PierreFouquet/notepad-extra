@@ -121,8 +121,8 @@ drawing that is correct only after you resize the window has this problem.
   `content_height`.
 - The editor scrolls up and down by whole lines (`Action::Scroll`), so dragging the scrollbar has to be
   turned into a number of lines.
-- Scrolling sideways is ours. The renderer ignores the sideways position of cosmic-text, so the widget
-  keeps its own `horizontal_offset`. It follows the caret only when the caret has moved, so that you can
+- Scrolling sideways is ours. The renderer ignores the sideways position of cosmic-text, so each
+  `Content` has its own `horizontal_offset` (ADR-0301). The view follows the caret only when the caret has moved, so that you can
   drag the scrollbar away from it (ADR-0175), or when a key or a command asks for it with
   `Content::show_caret` (#284). After a click or a drag it does not, or the text would move
   away under the pointer (#229).
@@ -158,8 +158,8 @@ The shell takes two things from it: the colours of the interface (`theme.rs`, AD
 for code. Those are InspiredGitHub in the light theme and Monokai Extended in the dark one, with a few
 faint colours made stronger (ADR-0284).
 
-When the theme changes, the widget sees that the highlighter's `Settings` are different and highlights
-the text again from the top.
+When the theme changes, the highlighter sees that its `Settings` are different, and highlights the text
+again from the top.
 
 The button in the toolbar names the theme it switches to (ADR-0167). The built-in font has no 🌙, so the
 button shows ☾.
@@ -175,8 +175,7 @@ the width of the toolbar to wrap in, and long lines run out of the window (#34).
 
 iced finds the state of a widget by its place among its neighbours. So whatever comes and goes needs a
 place even while it is not shown: an empty `column` for the questions, an empty `Space` for the find
-bar. Otherwise the editor moves up by one place and forgets that it has the keyboard, how far it is
-scrolled sideways, and the highlighting (ADR-0226).
+bar. Otherwise the editor moves up by one place and forgets that it has the keyboard (ADR-0226).
 
 ## Looking at a change without a display
 

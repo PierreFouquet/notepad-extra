@@ -26,4 +26,4 @@ line at or before the change.
 - Starting earlier than asked is safe, because iced asks the highlighter where it starts and goes on
   from there.
 - Checkpoints help only when going back. A jump far down still has to go through every line in
-  between (#138), and tabs of the same language still share one state (#144).
+  between (#138). Each tab has its own checkpoints (ADR-0301).

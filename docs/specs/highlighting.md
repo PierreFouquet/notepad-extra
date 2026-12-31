@@ -66,8 +66,7 @@ name, and the user can choose another one.
 
 - Colours change as the user types. If an edit changes the meaning of what follows, such as the
   start of a long comment, the lines after it change colour as well.
-- Every tab is coloured from its own first line, whatever the other tabs hold (not yet, see #144
-  below).
+- Every tab is coloured from its own first line, whatever the other tabs hold (ADR-0301).
 - Only the colour differs between words. Nothing is drawn bold or italic.
 - `Plain Text` has one colour.
 - The light and the dark theme each have their own set of colours. Changing the theme changes them
@@ -77,9 +76,6 @@ name, and the user can choose another one.
 
 ### Known problems
 
-- #144: two tabs of the same language share their state, so an open comment in one can colour the
-  other. A long file can even have no colours below its first part after a change of tab, and a click
-  into the text does not always bring them back.
 - #515: on Linux, some Japanese and Chinese names that are not UTF-8 are cut off in the middle of a
   letter, and the file gets no language.
 - #138: a jump over many lines that were not shown yet, such as to the end of a very long file,
@@ -149,6 +145,7 @@ name, and the user can choose another one.
   `highlight::tests::resuming_from_a_checkpoint_reproduces_a_fresh_run_for_every_line`,
   `highlight::tests::malformed_input_does_not_panic`,
   `highlight::tests::huge_input_highlights_without_panic`.
+- Two tabs: `highlight::in_the_window::two_tabs_of_one_language_do_not_share_their_colours`.
 - A file that takes the place of the untouched `Untitled` tab:
   `app::language_and_encoding::tests::a_language_chosen_in_the_untouched_tab_is_dropped_when_a_file_takes_its_place`.
 - No test: words are never bold or italic.
@@ -163,3 +160,4 @@ name, and the user can choose another one.
 | #251 | The `Language:` dropdown says `Rust (detected)` if the app worked the language out, and `Rust` if the user chose it; `Plain Text` the same way. The list keeps its names, and choosing the detected language turns it into a chosen one | accepted |
 | #659 | Files that end in `.j2`, `.jinja` or `.jinja2` open as `HTML (Twig)`, and `Jinja2` and `HTML (Jinja2)` are gone. Racket and the SSH files get the newer versions of their languages. `.rktl` and `.rktd` open as Racket, `.pub` as `Public Key`, and `.pem` as `Private Encrypted Mail (PEM) Key`, which replaces `Private Key`. `SSH Common` and `SSH Crypto` are no longer in the list, because no file is written in them. All other languages stay in it (ADR-0285, ADR-0286) | accepted |
 | #661 | `config` in a folder called `.ssh` opens as `SSH Config`. So do `.conf` files in a folder called `ssh_config.d`, and those in `sshd_config.d` open as `SSHD Config` instead of `nginx`. This also works for a file that is named on the command line without its folder. Private keys (`id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519` and the like, `ssh_host_rsa_key` and the like) and files that end in `.crt`, `.cer`, `.cert` or `.asc` open as `Private Encrypted Mail (PEM) Key`, as `.pem` files do. All other names keep their language (ADR-0288) | accepted |
+| #144 | Each tab has its own colours. An open comment in one tab no longer colours the text of another one in the same language, and a long file keeps its colours after a change of tab (ADR-0301) | accepted |

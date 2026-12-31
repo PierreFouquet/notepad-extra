@@ -129,7 +129,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   goes for a Hebrew or Arabic word in an English line. At the end of a wrapped row it is behind the last
   character.
 - Up and Down go to the row above or below. With none there, the caret stays where it is.
-- Each tab keeps its own caret, selection and scroll position (ADR-0041).
+- Each tab keeps its own caret, selection, and scroll position, also sideways (ADR-0041, ADR-0301).
 
 ### Right-click menu
 
@@ -153,7 +153,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #453: without wrapping, the start of Hebrew and Arabic lines goes out of view when scrolling down
   brings a wider line into view. When making the window higher does that, the text can also jump back to
   the caret.
-- #290: without wrapping, scrolling one tab sideways scrolls the others too.
 - #312: the right-click menu and the list of tabs stay open while you type, and what you type is lost.
 - #351: on a touch screen, a tap into the text may not put the caret there.
 - #676: on Linux with Wayland, the Arabic key for `لا` types both letters once. While it is held down, it
@@ -212,7 +211,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::any_actions_between_two_frames_leave_a_view_that_can_show_the_caret`,
   `find_bar::tests::find_next_scrolls_back_to_the_only_match`,
   `text_editor::tests::with_wrapping_on_only_a_word_wider_than_the_window_moves_the_text`,
-  `text_editor::tests::the_mouse_does_not_move_the_text_sideways`.
+  `text_editor::tests::the_mouse_does_not_move_the_text_sideways`,
+  `text_editor::tests::each_text_keeps_how_far_it_is_scrolled_sideways`.
 - After the lines on screen were deleted:
   `text_editor::tests::scrolling_far_right_after_the_lines_on_screen_are_gone_shows_what_is_left`,
   `text_editor::tests::delete_in_a_window_without_room_for_text_shows_what_is_left_when_there_is_room`.
@@ -379,3 +379,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #420 | A blink of the caret paints only the caret again, in the text and in the fields of the find bar. On a Mac the whole window is still painted each time | accepted |
 | #707 | On a Mac, a blink of the caret paints only the caret again, as on the other systems. After a key or any other message the whole window is still painted, on every system (ADR-0309) | accepted |
 | #708 | Letters far outside the part of the window that is painted are left out. So with a very long line and no wrapping, a blink of the caret, a key, or a step of scrolling no longer waits until all letters of the line are painted. The picture stays the same (ADR-0309) | accepted |
+| #290 | Without wrapping, each tab keeps its own sideways position. Scrolling one tab sideways no longer scrolls the others (ADR-0301) | accepted |

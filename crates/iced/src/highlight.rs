@@ -312,6 +312,13 @@ impl SyntectHighlighter {
         self.remembered.iter().position(same)
     }
 
+    /// Takes such a line out. Every caller remembers it again. That puts it behind the others, or
+    /// it could be dropped before its next turn.
+    fn take(&mut self, line: &str, before: &LineState) -> Option<Remembered> {
+        let known = self.find(line, before)?;
+        self.remembered.remove(known)
+    }
+
     /// What a long line shows until the thread is done with it: the colours of the remembered line
     /// that is most like it, moved along with their letters, and the state after that one. There
     /// are none if less than half of the line is the same (ADR-0311).
@@ -403,20 +410,16 @@ impl SyntectHighlighter {
         while (i..end).any(|i| is_long(&line(i))) {
             let text = line(i);
             let text = readable(&text);
-            if let Some(known) = self.find(text, &state) {
-                state = self.remembered[known].after.clone();
-            } else {
-                let coloured = if is_long(text) {
-                    self.ask(text, &state, &mut stop)
-                } else {
-                    Some(colour(&self.inner, text.to_owned(), state.clone()))
-                };
-                let Some(coloured) = coloured else {
-                    return false;
-                };
-                state = coloured.after.clone();
-                self.remember(coloured);
-            }
+            let coloured = match self.take(text, &state) {
+                None if is_long(text) => self.ask(text, &state, &mut stop),
+                None => Some(colour(&self.inner, text.to_owned(), state.clone())),
+                known => known,
+            };
+            let Some(coloured) = coloured else {
+                return false;
+            };
+            state = coloured.after.clone();
+            self.remember(coloured);
             i += 1;
         }
         true
@@ -547,11 +550,9 @@ impl highlighter::Highlighter for SyntectHighlighter {
         let plain = plain(&self.inner, line);
         let too_long = is_too_long(line);
         let line = readable(line);
-        let known = self.find(line, &self.state);
-        let coloured = match known.and_then(|i| self.remembered.remove(i)) {
-            None if !is_long(line) => {
-                Some(colour(&self.inner, line.to_owned(), self.state.clone()))
-            }
+        let state = self.state.clone();
+        let coloured = match self.take(line, &state) {
+            None if !is_long(line) => Some(colour(&self.inner, line.to_owned(), state)),
             known => known,
         };
         let (spans, after) = if let Some(coloured) = coloured {
@@ -1078,6 +1079,26 @@ mod tests {
         editor.replace(&mut hl, top..top + 1, vec!["let y = 1;".to_owned()]);
         editor.frame(&mut hl, usize::MAX);
         assert_eq!(hl.remembered.len(), before + 1);
+    }
+
+    /// The lines on screen are all known, but among others that came later. Those that are missing
+    /// must not push them out in the same frame, or some would have wrong colours until the next.
+    #[test]
+    fn a_known_line_is_not_dropped_before_its_turn() {
+        let mut lines: Vec<_> = (0..300).map(|i| format!("let x{i} = {i};")).collect();
+        // Line 0 opens a comment and line 19 ends it. Both are long.
+        lines[0] = format!("/*{}", "9".repeat(LONG_LINE));
+        lines[19] = format!("*/ let y = [{}];", "1, ".repeat(LONG_LINE / 3 + 1));
+        let mut editor = Editor::new(lines);
+        let mut hl = SyntectHighlighter::new(&settings("Rust"));
+        for top in [0, 32, 44, 56, 68, 80, 92] {
+            editor.top = top;
+            editor.finish(&mut hl);
+        }
+        editor.top = 8;
+        assert_eq!(editor.frame(&mut hl, usize::MAX), Reading::Done);
+        assert!(hl.behind.is_none(), "line 0 was dropped");
+        editor.check(&hl);
     }
 
     /// A long line of TypeScript, which takes the thread some tenths of a second.

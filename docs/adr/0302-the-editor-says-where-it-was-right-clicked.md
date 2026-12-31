@@ -27,6 +27,8 @@ Our copy of the editor (ADR-0068) sends a message when it is right-clicked, with
 its top left corner. Nothing is sent while the pointer only moves. The shell still draws the menu, a
 small card with Cut, Copy, Paste, and Select All.
 
+This takes the place of ADR-0161.
+
 ## Consequences
 
 - Moving the pointer over the text costs neither a message nor a frame.

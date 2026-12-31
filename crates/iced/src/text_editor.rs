@@ -276,7 +276,7 @@ impl ScrollOffset for iced_graphics::text::Editor {
         //
         // Without wrapping, every line is one row, even an empty one, so there is
         // nothing to count (#126). The buffer's own `wrap()` is asked, because changing
-        // it lays out all lines again at once, so it always fits them.
+        // it takes the layout from all lines at once, so it always fits them.
         //
         // With wrapping, one pass over the lines gives both numbers. Why the total is
         // not kept: ADR-0176.
@@ -1622,7 +1622,7 @@ where
     }
 }
 
-// NOTEPAD-EXTRA(#126)
+// NOTEPAD-EXTRA(#161)
 /// What [`Content::text_of`] is made of: each line, and what stands between it and the next.
 fn pieces(
     editor: &impl text::Editor,
@@ -4618,7 +4618,7 @@ mod tests {
 
     /// Without wrapping, the editor's width only grows. It stays as wide as the longest
     /// line seen so far, even when that line is no longer on screen. Otherwise
-    /// cosmic-text would lay out the whole document again on every layout. Turning
+    /// cosmic-text would lay out the lines on screen twice on every layout. Turning
     /// wrapping on gives the editor the width of the window again.
     #[test]
     fn without_wrapping_the_editor_does_not_get_narrower_and_wrapping_restores_its_width() {

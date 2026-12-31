@@ -236,6 +236,7 @@ impl Clone for Buffer {
             wrap: self.wrap,
             monospace_width: self.monospace_width,
             tab_width: self.tab_width,
+            // NOTEPAD-EXTRA(#461)
             width_per_byte: self.width_per_byte,
         }
     }
@@ -295,7 +296,7 @@ impl Buffer {
         }
     }
 
-    fn relayout(&mut self) {
+    fn relayout(&mut self, _font_system: &mut FontSystem) {
         #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
         let instant = std::time::Instant::now();
 
@@ -613,7 +614,7 @@ impl Buffer {
     pub fn set_wrap(&mut self, font_system: &mut FontSystem, wrap: Wrap) {
         if wrap != self.wrap {
             self.wrap = wrap;
-            self.relayout();
+            self.relayout(font_system);
             self.shape_until_scroll(font_system, false);
         }
     }
@@ -631,7 +632,7 @@ impl Buffer {
     ) {
         if monospace_width != self.monospace_width {
             self.monospace_width = monospace_width;
-            self.relayout();
+            self.relayout(font_system);
             self.shape_until_scroll(font_system, false);
         }
     }
@@ -698,7 +699,7 @@ impl Buffer {
             self.metrics = metrics;
             self.width_opt = clamped_width_opt;
             self.height_opt = clamped_height_opt;
-            self.relayout();
+            self.relayout(font_system);
             self.shape_until_scroll(font_system, false);
         }
     }

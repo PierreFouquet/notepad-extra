@@ -7277,8 +7277,10 @@ mod tests {
 
     mod without_a_font {
         use super::*;
-        use iced_graphics::text::cosmic_text::{Attrs, Buffer, Fallback, Family, FontSystem};
-        use iced_graphics::text::cosmic_text::{Metrics, PlatformFallback};
+        use iced_graphics::text::cosmic_text::{Attrs, AttrsList, AttrsOwned, Buffer, Color};
+        use iced_graphics::text::cosmic_text::{Fallback, Family, FontSystem, Metrics};
+        use iced_graphics::text::cosmic_text::{PlatformFallback, ShapeGlyph, ShapeLine};
+        use iced_graphics::text::cosmic_text::{ShapeRunCache, ShapeRunKey};
         use iced_graphics::text::cosmic_text::{Shaping, Stretch, Style, fontdb};
         use proptest::prelude::*;
         use std::sync::Arc;
@@ -7287,8 +7289,8 @@ mod tests {
         const RARE: &str = "\u{31350}";
         const UNKNOWN: &str = "\u{378}";
 
-        /// Each glyph with its font and its place.
-        type Glyphs = Vec<(fontdb::ID, u16, std::ops::Range<usize>, u32)>;
+        /// Each glyph with its font, its place and its colour.
+        type Glyphs = Vec<(fontdb::ID, u16, std::ops::Range<usize>, u32, Option<Color>)>;
 
         /// The font for icons has no letters, so they have to come from the other fonts. Only
         /// fonts of the same style and stretch are tried, and the one that is asked for.
@@ -7296,14 +7298,26 @@ mod tests {
         const APP: Attrs = Attrs::new().family(Family::Name(crate::fonts::BUNDLED_FAMILY));
 
         fn glyphs(fonts: &mut FontSystem, text: &str, attrs: &Attrs) -> Glyphs {
+            glyphs_of(fonts, [(text, attrs.clone())], attrs)
+        }
+
+        /// The same for a line whose parts have different colours.
+        fn glyphs_of<'a>(
+            fonts: &mut FontSystem,
+            parts: impl IntoIterator<Item = (&'a str, Attrs<'a>)>,
+            attrs: &Attrs,
+        ) -> Glyphs {
             let mut buffer = Buffer::new(fonts, Metrics::new(16.0, 20.0));
             // Without this, nothing is laid out (ADR-0296).
             buffer.set_size(fonts, None, None);
-            buffer.set_text(fonts, text, attrs, Shaping::Advanced, None);
+            buffer.set_rich_text(fonts, parts, attrs, Shaping::Advanced, None);
             buffer.shape_until_scroll(fonts, false);
             let rows = buffer.layout_runs();
             rows.flat_map(|row| row.glyphs)
-                .map(|g| (g.font_id, g.glyph_id, g.start..g.end, g.x.to_bits()))
+                .map(|g| {
+                    let place = g.start..g.end;
+                    (g.font_id, g.glyph_id, place, g.x.to_bits(), g.color_opt)
+                })
                 .collect()
         }
 
@@ -7313,15 +7327,20 @@ mod tests {
             glyphs.iter().filter(|(_, glyph, ..)| *glyph == 0).count()
         }
 
-        /// Only one of the fonts that iced brings, also under the name of a font that is tried
-        /// before most others.
-        fn only(family: &str) -> fontdb::Database {
+        /// The file of one of the fonts that iced brings.
+        fn file_of(family: &str) -> Vec<u8> {
             let mut fonts = iced_graphics::text::font_system().write().unwrap();
             let all = fonts.raw().db();
             let face = all.faces().find(|face| face.families[0].0 == family);
             let data = all.with_face_data(face.unwrap().id, |data, _| data.to_vec());
+            data.unwrap()
+        }
+
+        /// Only one of the fonts that iced brings, also under the name of a font that is tried
+        /// before most others.
+        fn only(family: &str) -> fontdb::Database {
             let mut only = fontdb::Database::new();
-            only.load_font_data(data.unwrap());
+            only.load_font_data(file_of(family));
             let mut face = only.faces().next().unwrap().clone();
             face.families[0].0 = PlatformFallback.common_fallback()[0].into();
             only.push_face_info(face);
@@ -7358,11 +7377,97 @@ mod tests {
                 let missing = boxes(&mut fonts, &text, &ICONS);
                 assert!(missing >= 9, "a font has some of them: {missing} boxes");
                 let started = Instant::now();
-                boxes(&mut fonts, &text.repeat(100), &ICONS);
+                // Shaped words are remembered with this number, so each round shapes all of
+                // them again (ADR-0308).
+                for round in 1..=100 {
+                    boxes(&mut fonts, &text, &ICONS.metadata(round));
+                }
                 started.elapsed()
             };
             let (one, many) = (time_with(1), time_with(200));
             assert!(many < one * 10, "{one:?} with 1 font, {many:?} with 200");
+        }
+
+        /// If only the last font has a letter, all others are tried before it, but only once and
+        /// not for each word (#436). On a computer without the usual Japanese font it was so for
+        /// nearly every letter of a Japanese text.
+        #[test]
+        fn a_letter_that_only_the_last_font_has_is_looked_for_once() {
+            const ICON: &str = "\u{e800}";
+            let last = file_of(crate::fonts::SYMBOL_FAMILY);
+            let face = Arc::new(crate::fonts::BUNDLED_FONT_FACES[0]);
+            let time_with = |fonts_before: usize| {
+                let mut fonts = fontdb::Database::new();
+                for _ in 0..fonts_before {
+                    fonts.load_font_source(fontdb::Source::Binary(face.clone()));
+                }
+                fonts.load_font_data(last.clone());
+                let mut fonts = with_only(fonts);
+                // Only here are they all tried.
+                assert_eq!(boxes(&mut fonts, ICON, &APP), 0);
+                let started = Instant::now();
+                boxes(&mut fonts, &format!("{ICON} ").repeat(5_000), &APP);
+                started.elapsed()
+            };
+            let (one, many) = (time_with(1), time_with(200));
+            assert!(
+                many < one * 10,
+                "{one:?} behind 1 font, {many:?} behind 200"
+            );
+        }
+
+        /// In Hebrew a `<` is drawn as a `>`, also if the same one was in an English text before,
+        /// and the other way round (#436).
+        #[test]
+        fn a_bracket_is_mirrored_even_if_it_was_shaped_the_other_way_before() {
+            let mut fonts = only_own_fonts();
+            let mut bracket_in = |text: &str| {
+                let at = text.find(['<', '>']).unwrap();
+                let glyphs = glyphs(&mut fonts, text, &APP);
+                let bracket = glyphs.iter().find(|(_, _, place, ..)| place.start == at);
+                bracket.unwrap().1
+            };
+            let (left, right) = (bracket_in("a < b"), bracket_in("a > b"));
+            assert_ne!(left, right);
+            assert_eq!(bracket_in(&format!("{HEB} < {HEB}")), right);
+            assert_eq!(bracket_in(&format!("{HEB} > {HEB}")), left);
+            assert_eq!(bracket_in("a < b"), left);
+        }
+
+        /// What is remembered cannot grow for ever (ADR-0308). A word that has no room even alone
+        /// does not push out the others.
+        #[test]
+        fn the_memory_for_words_starts_over_when_it_is_full() {
+            let mut fonts = only_own_fonts();
+            let attrs = AttrsList::new(&APP);
+            let line = ShapeLine::new(&mut fonts, "a", &attrs, Shaping::Advanced, 4);
+            let glyph = line.spans[0].words[0].glyphs[0].clone();
+            // Each word needs a little more than its glyphs, so there is no room for four of these.
+            let glyphs = vec![glyph; ShapeRunCache::MAX_BYTES / 4 / size_of::<ShapeGlyph>()];
+            let quarter = glyphs.as_slice();
+            let key = |text: &str| ShapeRunKey {
+                text: text.into(),
+                default_attrs: AttrsOwned::new(&APP),
+                attrs_spans: Vec::new(),
+                rtl: false,
+            };
+            let mut memory = ShapeRunCache::default();
+            let mut kept_after = |word: &str, glyphs: &[ShapeGlyph]| {
+                memory.insert(key(word), glyphs.to_vec());
+                ["a", "b", "c", "d"].map(|word| memory.get(&key(word)).is_some())
+            };
+            let too_long = "e".repeat(ShapeRunCache::MAX_BYTES);
+            for (word, glyphs, kept) in [
+                ("a", quarter, [true, false, false, false]),
+                ("b", quarter, [true, true, false, false]),
+                ("c", quarter, [true, true, true, false]),
+                (too_long.as_str(), &quarter[..0], [true, true, true, false]),
+                ("d", quarter, [false, false, false, true]),
+                ("a", quarter, [true, false, false, true]),
+            ] {
+                let first = &word[..1];
+                assert_eq!(kept_after(word, glyphs), kept, "after {first}");
+            }
         }
 
         /// A character that is found in one place can be missing in another: before its font is
@@ -7459,21 +7564,31 @@ mod tests {
             let glyphs = glyphs(&mut with_only(icons()), word, &ICONS);
             let places = glyphs
                 .iter()
-                .map(|(_, _, place, _)| (place.start, place.end));
+                .map(|(_, _, place, ..)| (place.start, place.end));
             assert_eq!(places.collect::<Vec<_>>(), [(3, 0), (0, 12), (0, 12)]);
         }
 
-        /// A text and its font, or `None` to load another font.
-        fn step() -> impl Strategy<Value = Option<(String, Attrs<'static>)>> {
+        /// The parts of a text, some of them in red, and its font. `None` loads another font.
+        type Step = Option<(Vec<(&'static str, Attrs<'static>)>, Attrs<'static>)>;
+
+        fn step() -> impl Strategy<Value = Step> {
             let parts = vec![
-                "a", "-", " ", RARE, UNKNOWN, "\u{301}", "\u{1e52}", "\u{634}", "\u{29f5}",
-                "\u{e800}", "\u{e33}",
+                "a", "-", " ", "\t", "<", RARE, UNKNOWN, "\u{301}", "\u{1e52}", "\u{634}",
+                "\u{5e9}", "\u{202e}", "\u{29f5}", "\u{e800}", "\u{e33}",
             ];
-            let text = prop::collection::vec(prop::sample::select(parts), 1..5);
+            let parts = (prop::sample::select(parts), prop::bool::ANY);
+            let text = prop::collection::vec(parts, 1..6);
             let families = prop::sample::select(vec![ICONS, APP]);
             let styles = prop::sample::select(vec![Style::Normal, Style::Italic, Style::Oblique]);
-            let text = (text, families, styles)
-                .prop_map(|(text, attrs, style)| Some((text.concat(), attrs.style(style))));
+            let text = (text, families, styles).prop_map(|(text, attrs, style)| {
+                let attrs = attrs.style(style);
+                let red = attrs.clone().color(Color::rgb(255, 0, 0));
+                let parts = text.into_iter().map(|(part, is_red)| {
+                    let attrs = if is_red { &red } else { &attrs };
+                    (part, attrs.clone())
+                });
+                Some((parts.collect::<Vec<_>>(), attrs))
+            });
             prop_oneof![1 => Just(None), 6 => text]
         }
 
@@ -7489,7 +7604,7 @@ mod tests {
                 let mut faces = crate::fonts::BUNDLED_FONT_FACES.iter().rev();
                 used.db_mut().load_font_data(faces.next().unwrap().to_vec());
                 for step in steps {
-                    let Some((text, attrs)) = step else {
+                    let Some((parts, attrs)) = step else {
                         if let Some(face) = faces.next() {
                             used.db_mut().load_font_data(face.to_vec());
                         }
@@ -7497,9 +7612,9 @@ mod tests {
                     };
                     let mut fresh = with_only(used.db().clone());
                     prop_assert_eq!(
-                        glyphs(&mut used, &text, &attrs),
-                        glyphs(&mut fresh, &text, &attrs),
-                        "{:?} in {:?}", text, attrs
+                        glyphs_of(&mut used, parts.clone(), &attrs),
+                        glyphs_of(&mut fresh, parts.clone(), &attrs),
+                        "{:?} in {:?}", parts, attrs
                     );
                 }
             }

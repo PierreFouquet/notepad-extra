@@ -1,7 +1,7 @@
 # Vendored crate: `vendor/cosmic-text`
 
-This is **cosmic-text 0.15.0** with four changes by its own authors that are not in 0.15, seven small ones of
-our own (ADR-0263, ADR-0296), an estimate for the scrollbar (ADR-0297), and tabs of four columns (ADR-0266).
+This is **cosmic-text 0.15.0** with four changes by its own authors that are not in 0.15, eight small ones of
+our own (ADR-0263, ADR-0296, ADR-0308), an estimate for the scrollbar (ADR-0297), and tabs of four columns (ADR-0266).
 `[patch.crates-io]` in the root `Cargo.toml` makes the workspace use it instead of the release on
 crates.io. It is a dependency and not a member of the workspace (`exclude = ["vendor"]`), so our
 formatting, clippy and tests do not run on it.
@@ -108,8 +108,8 @@ The fourth one is about speed. Each layout went through all lines above the view
   them, and many fonts do not list them. The list is the one of `is_default_ignorable` in harfrust.
   Three things about clusters are easy to get wrong. If a word begins with a mark, harfrust puts later marks into
   that first cluster. So a cluster with fewer glyphs than characters is left out. That also leaves out a letter
-  that is drawn as one with its accent and has a second mark that no font has: it is looked for each time, as
-  before. A cluster with more glyphs is not left out, because the Thai letter U+0E33 is drawn as two. And in some
+  that is drawn as one with its accent and has a second mark that no font has: it is looked for again in each
+  new word. A cluster with more glyphs is not left out, because the Thai letter U+0E33 is drawn as two. And in some
   Tamil, Malayalam and Gurmukhi words the clusters are not in order, so that one ends before it starts.
   The first time takes about as long as before, and up to a fifth longer for a word of many characters that no
   font has. So 2,000 different ones still take 4 to 6 s, and one run of 200,000 zero bytes 7 s with 334 fonts that
@@ -133,6 +133,20 @@ to its authors yet. All five changes also fit there.
 
 cosmic-text 0.19 does the same as the last two in another way, with its change #483. iced 0.14 cannot use that,
 because the functions it calls have changed (ADR-0296).
+
+- **Words that only a late font has (#436).** If the font of the text lacks a letter, the others are tried one
+  after the other until one has it, and that again for each word. In Japanese nearly each letter is a word of its
+  own. cosmic-text has a memory for shaped words, the feature `shape-run-cache`, but it is switched off. The copy
+  switches it on (ADR-0308) and cures three faults:
+  - The direction of a word was not part of the key. A `<` from an English text would have looked the wrong way in
+    a Hebrew one.
+  - Nothing was ever forgotten unless somebody called `trim`, and iced does not. Now `insert` counts the bytes. If
+    there is no room for a word in 64 MB, all others are forgotten first. A word that is too large even alone is not
+    kept.
+  - A font that was loaded later was not noticed. Now `FontSystem::db_mut` empties the memory.
+
+  How wide a tab is, the order of the letters in a Hebrew line, and where each letter starts are all worked out
+  after the memory, on a copy. All three faults are also in 0.19.0 and on the main branch (`f9a7e68`).
 
 ### The rows of lines that are not on screen
 
@@ -166,6 +180,8 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). In word
   and `shape_run` puts the glyphs of the next font in all at once and sorts them.
 - **`src/shape.rs`**, **`src/font/system.rs`**, **`src/font/fallback/mod.rs`** and **`src/font/mod.rs`**: `shape_run`
   leaves out what is in `FontSystem::without_font` and adds to it (#486).
+- **`src/shape_run_cache.rs`**, **`src/shape.rs`** and **`src/font/system.rs`**: `ShapeRunKey` has the field `rtl`, and
+  `ShapeRunCache` has a limit and the function `clear` (#436).
 - **`src/lib.rs`** has the type `HashSet`, from the commit `2b4c6be`.
 - **`src/edit/editor.rs`**: `delete_range` takes the lines out with one `drain`, and `insert_at` puts
   them in with one `splice` (#469). `Action::Scroll` skips whole lines on a long way (#284).
@@ -178,7 +194,8 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). In word
   `Motion::Vertical` (#499).
 - **`Cargo.toml`** is the published one without the sections `[[test]]`, `[[bench]]`,
   `[dev-dependencies.*]` and `[profile.test]`. They are only for building cosmic-text on its own, and
-  name files that are not copied here. A `NOTEPAD-EXTRA(#149)` comment at the top says so.
+  name files that are not copied here. A `NOTEPAD-EXTRA(#149)` comment at the top says so. The feature
+  `shape-run-cache` is one of the default ones (#436).
 - **Not copied** are the tests, benches, examples, fonts, screenshots and helper scripts of the
   package (5.6 MB). The rest of `src/`, both licence files, `README.md` and `CHANGELOG.md` are
   unchanged.
@@ -224,7 +241,8 @@ The top-level `THIRD-PARTY.md` lists this copy, for people who check the licence
 
 Delete `vendor/cosmic-text` and the `[patch.crates-io]` entry as soon as the iced we use depends on a
 cosmic-text release with `1e0074c`, `2b4c6be`, `83e8bd2`, `5651c2d`, and #483, and with fixes for #469, #321, #284,
-#499, and #486, and lets the app choose how wide a tab is. The estimate of `rows_of` then has to move into the app,
-and a long scroll has to count in the same way. Then regenerate `Cargo.lock` and run `scripts/packaging-deps.sh`.
-The tests for #149, #294, #469, #321, #284, #499, #486, #470, #162, #139, and #461 in
-`crates/iced/src/text_editor.rs` must still pass.
+#499, #486, and #436, and lets the app choose how wide a tab is. Something else then has to switch on
+`shape-run-cache`, for example a line for cosmic-text in `crates/iced/Cargo.toml`. The estimate of `rows_of` has to
+move into the app, and a long scroll has to count in the same way. Then regenerate `Cargo.lock` and run
+`scripts/packaging-deps.sh`. The tests for #149, #294, #469, #321, #284, #499, #486, #470, #162, #139, #461, and
+#436 in `crates/iced/src/text_editor.rs` must still pass.

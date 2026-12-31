@@ -2,7 +2,7 @@
 
 Status: accepted
 Date: 2026-12-26
-Issue: #469, #321, #294, #284, #499, #486
+Issue: #469, #321, #294, #284, #499, #486, #436
 Governs: vendor/cosmic-text, Cargo.toml
 
 ## Context
@@ -36,7 +36,8 @@ this app, and is prepared so that it can be offered to the authors of cosmic-tex
 only a fix by its authors goes into a copy, as before (ADR-0098).
 
 `vendor/cosmic-text` is 0.15.0 with the commits `1e0074c` (#149), `2b4c6be` (#294) and `83e8bd2` (#284) of
-its authors, and with our own fixes for #469, #321, #284, #499 and #486.
+its authors, and with our own fixes for #469, #321, #284, #499, #486, and #436
+(ADR-0308).
 
 ## Consequences
 

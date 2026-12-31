@@ -293,3 +293,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0297](0297-rows-that-were-not-on-screen-are-estimated.md) | The rows of lines that were not on screen are estimated | accepted |
 | [0298](0298-the-large-file-question-warns-of-slow-work.md) | Very large files still ask, and the question warns that working in them may be slow | proposed |
 | [0299](0299-an-edit-hands-over-only-the-lines-it-touched.md) | The editor keeps its own text and hands over only the lines that an edit touched | accepted |
+| [0308](0308-shaped-words-are-remembered.md) | The app remembers how each word is drawn | accepted |

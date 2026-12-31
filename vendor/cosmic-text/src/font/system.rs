@@ -256,6 +256,9 @@ impl FontSystem {
         self.font_matches_cache.clear();
         // NOTEPAD-EXTRA(#486)
         self.without_font.clear();
+        // NOTEPAD-EXTRA(#436)
+        #[cfg(feature = "shape-run-cache")]
+        self.shape_run_cache.clear();
         &mut self.db
     }
 

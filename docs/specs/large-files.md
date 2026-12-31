@@ -85,8 +85,13 @@ that nobody sits in front of a frozen window and wonders why.
   different ones still takes some seconds. One long run of zero bytes can take that long too: 200 KB about
   7 seconds with 334 fonts that all lack them. After that both are fast, until a font is loaded, another one
   is picked, or there have been more than 10,000 different ones.
-- One case stays as slow as the first time: a letter that a font draws as one with its accent, with a second
-  mark on it that no font has. It is looked for in all fonts each time, which takes about 2 ms with 576 fonts.
+- A letter that the chosen font lacks and another one has, for example a Japanese one, is looked for in one font
+  after the other when its word is laid out for the first time. After that the word is as fast as any other, until
+  a font is loaded, another font or colour is picked, or there have been so many different words that the app
+  starts over (ADR-0308).
+- The same goes for a letter that a font draws as one with its accent, with a second mark on it that no font has.
+  All fonts are tried for each new word with it, which takes about 2 ms with 576 fonts.
+- A very long line is laid out as a whole after each key, so typing in it is slower than in other lines.
 
 ### Known problems
 
@@ -161,6 +166,9 @@ that nobody sits in front of a frozen window and wonders why.
   `text_editor::tests::without_a_font::a_character_is_not_missing_because_of_its_neighbour`,
   `text_editor::tests::without_a_font::a_word_whose_parts_are_out_of_order_is_laid_out`,
   `text_editor::tests::without_a_font::what_is_remembered_changes_no_text`.
+- Shaped words: `text_editor::tests::without_a_font::a_letter_that_only_the_last_font_has_is_looked_for_once`,
+  `text_editor::tests::without_a_font::a_bracket_is_mirrored_even_if_it_was_shaped_the_other_way_before`,
+  `text_editor::tests::without_a_font::the_memory_for_words_starts_over_when_it_is_full`, and the last one above.
 - No test: how much of this is remembered at most, because only cosmic-text itself can see that.
 - No test: a word of one character is not checked for neighbours, and nothing is looked up for a word that
   lacks nothing. Both only save time, up to a tenth.
@@ -192,6 +200,7 @@ that nobody sits in front of a frozen window and wonders why.
 | #162 | A file with one very long line opens faster, because the line is no longer laid out once for nothing (ADR-0296) | accepted |
 | #162 | The question about a large file says `Working in it may be slow.` It no longer says that opening takes a while and needs several GB. When the app asks does not change (ADR-0298) | proposed |
 | #160 | The change in cosmic-text 0.19 that puts off the layout is not taken into our copy, because iced 0.14 cannot use it. Two small changes of our own do the same (ADR-0296) | accepted |
+| #436 | A letter that the chosen font lacks is looked for in the other fonts once, and not each time it comes. So a Japanese text scrolls and takes keys quickly, also on a computer without the usual Japanese font (ADR-0308) | accepted |
 | #161 | A survey compares three ways to get an edit from the editor to the core, with measurements. The text stays in both places (ADR-0299) | accepted |
 | #161 | Right before a save, the app compares the text that it is about to write with the one in the editor. If they ever differ, the file gets what is on the screen (ADR-0299) | accepted |
 | #161 | After a key, a paste, or any other edit, the editor hands over only the lines that the edit touched, and no longer the whole text. In a file of 200,000 lines, a key then takes about a tenth of the time. The text, the counts, the unsaved mark, and undo are the same as before (ADR-0299) | accepted |

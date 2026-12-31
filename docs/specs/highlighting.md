@@ -148,7 +148,8 @@ name, and the user can choose another one.
   `highlight::tests::malformed_input_does_not_panic`,
   `highlight::tests::huge_input_highlights_without_panic`,
   `highlight::tests::a_very_long_line_has_no_colours`.
-- A key: `highlight::tests::a_key_reads_one_line_again`.
+- A key: `highlight::tests::a_key_reads_one_line_again`,
+  `highlight::in_the_window::two_edits_before_a_frame_are_both_coloured`.
 - A new theme: `highlight::tests::a_new_theme_starts_at_the_view`.
 - After a jump: `highlight::tests::a_jump_colours_what_is_on_screen_and_then_reads_on`,
   `highlight::tests::an_edit_above_a_guess_starts_it_again`,
@@ -176,3 +177,4 @@ name, and the user can choose another one.
 | #663 | A line of Bash with many spaces in a row gets its colours quickly, and a command behind more than about 1,000 of them gets the right ones too (ADR-0303) | accepted |
 | #699 | A line of more than 16 KB has no colours, so that typing in it does not wait for them (ADR-0304) | accepted |
 | #700 | After a key, only the lines whose colours can have changed are read again, and no longer all from there to the end of the view | accepted |
+| #144 | If a text changes twice before the window is drawn again, the colours follow both changes | accepted |

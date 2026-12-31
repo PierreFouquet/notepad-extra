@@ -1270,6 +1270,9 @@ where
     /// like that until nothing is selected any more, also with Shift and an arrow key. The
     /// editor knows it too, but does not say.
     selects_lines: bool,
+    // NOTEPAD-EXTRA(#144)
+    /// The topmost line that was edited since the last layout.
+    edited_from: Option<usize>,
     // NOTEPAD-EXTRA(#290)
     // How the text is scrolled sideways is not in `State`, because all tabs share that one
     // (ADR-0301).
@@ -1312,6 +1315,14 @@ where
         }
         (start != end).then_some((start, end))
     }
+
+    // NOTEPAD-EXTRA(#144)
+    /// The line where the selection starts, or else the one of the caret.
+    fn first_line(&self) -> usize {
+        let cursor = self.editor.cursor();
+        let caret = cursor.position.line;
+        cursor.selection.map_or(caret, |end| caret.min(end.line))
+    }
 }
 
 impl<R> Content<R>
@@ -1331,6 +1342,8 @@ where
             show_caret: false,
             // NOTEPAD-EXTRA(#220)
             selects_lines: false,
+            // NOTEPAD-EXTRA(#144)
+            edited_from: None,
             // NOTEPAD-EXTRA(#290)
             horizontal_offset: 0.0,
             last_caret: Some((
@@ -1380,7 +1393,19 @@ where
             _ => {}
         }
 
+        // NOTEPAD-EXTRA(#144)
+        let edited = action.is_edit().then(|| internal.first_line());
+
         internal.editor.perform(action);
+
+        // NOTEPAD-EXTRA(#144)
+        // The editor tells the highlighter only about the last edit before a layout, and there
+        // can be several.
+        if let Some(line) = edited {
+            let line = line.min(internal.first_line());
+            let above = internal.edited_from.unwrap_or(line);
+            internal.edited_from = Some(line.min(above));
+        }
 
         // NOTEPAD-EXTRA(#220)
         // Without this, the next selection would still count as whole lines.
@@ -1890,6 +1915,9 @@ where
             highlighter.borrow_mut().update(&self.highlighter_settings);
         }
         let highlighter = self.highlighter.unwrap_or(&state.highlighter);
+        if let Some(line) = internal.edited_from.take() {
+            highlighter.borrow_mut().change_line(line);
+        }
 
         let limits = limits
             .width(self.width)

@@ -1019,7 +1019,7 @@ mod in_the_window {
     //! The colours that the editor of the app has, one frame after the other.
     use super::*;
     use crate::test_support::open_file;
-    use crate::text_editor::{Action, Motion};
+    use crate::text_editor::{Action, Cursor, Edit, Motion, Position};
     use crate::{Message, Shell, core};
     use iced::window::RedrawRequest;
     use iced_core::text::highlighter::Highlighter as _;
@@ -1171,6 +1171,28 @@ mod in_the_window {
         window.check("a new theme");
         window.send(Message::Edit(Action::Scroll { lines: -60 }));
         window.check("code above it, which had the colours of the old theme");
+    }
+
+    /// iced tells the highlighter only about the last edit before a frame. The lines between
+    /// two of them used to keep their old colours (#144).
+    #[test]
+    fn two_edits_before_a_frame_are_both_coloured() {
+        let mut window = Window::new();
+        window.open("/tmp/code.rs", &"let x = 1;\n".repeat(200));
+        window.send(Message::Edit(Action::Scroll { lines: 45 }));
+        // The second edit is behind the state that is kept for line 64.
+        for (line, text) in [(50, "/*"), (70, "y")] {
+            let position = Position { line, column: 0 };
+            window.shell.active_editor_mut().move_to(Cursor {
+                position,
+                selection: None,
+            });
+            let paste = Edit::Paste(std::sync::Arc::new(text.to_string()));
+            let _ = window.shell.update(Message::Edit(Action::Edit(paste)));
+        }
+        window.draw(usize::MAX);
+        assert!(window.shell.active_editor().lines_on_screen().contains(&55));
+        window.check("after both edits");
     }
 
     /// Opens a long text that ends inside a comment, and goes to its end. Without the text

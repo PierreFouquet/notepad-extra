@@ -36,5 +36,7 @@ letters.
 - The memory is kept until the app is closed. What is needed to manage it comes on top of the 64 MB, and for short
   words that can be about half as much again (calculated).
 - In a line with more different words than there is room for, a key is about as slow as before.
+- On a computer without the usual Japanese font, a page of Japanese then takes 1 ms instead of 870. The price is
+  highest in a text where no word comes twice: 54 MB more, and the first layout takes a little longer.
 - What is remembered must look the same as what is shaped anew. A test compares the two with random texts.
 - The three faults can be reported to the authors of cosmic-text. If they cure them, our changes go.

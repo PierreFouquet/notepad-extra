@@ -84,7 +84,7 @@ pub struct Document {
     /// right in every language, also in Plain Text, where nobody asks for it (ADR-0289).
     all_lone_brackets: Vec<usize>,
     /// The caret that [`Document::bracket_pair`] was asked about last, and its answer, until
-    /// the text changes (#702).
+    /// the text changes (#702, ADR-0316).
     last_pair: Cell<Option<(usize, Option<BracketMatch>)>>,
     /// The text as it was last loaded or saved, kept only while `content` differs
     /// from it, and its encoding. This decides whether the tab shows the "•".

@@ -33,4 +33,4 @@ out once for each `view`, not once for each part that needs them.
   A new path like that has to refresh them. Tests check both that they follow each kind of change
   and that the excluded messages leave them alone.
 - With the caret beside a bracket that has a partner, the way to it is searched once, until the caret or the
-  text changes (ADR-0312). Those without a partner are on a list, so nothing is searched for them (ADR-0289).
+  text changes (ADR-0316). Those without a partner are on a list, so nothing is searched for them (ADR-0289).

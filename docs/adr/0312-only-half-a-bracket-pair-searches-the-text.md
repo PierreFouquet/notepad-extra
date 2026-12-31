@@ -11,9 +11,6 @@ After every edit with a bracket in it, the core went through the whole text for 
 (ADR-0289): 3 to 12 ms at 12 MB. It did so for a pasted `foo(bar)` too, which changes nothing for any other
 bracket.
 
-The app also looked for the partner of the bracket beside the caret after every message, even after a letter that
-was typed into the find bar. That takes 5 to 13 ms if the two are at both ends of 12 MB.
-
 Not taken: a quicker pass that skips blocks without any bracket. In a trial it made logs, Rust and JSON two to
 three times slower.
 
@@ -22,9 +19,6 @@ three times slower.
 An edit goes through the text only if what it takes out or what it puts in has a bracket without its partner. If
 all brackets of such a piece have their partner in it, no other bracket gets or loses one, because a closing
 bracket takes the nearest open one of its kind (ADR-0290). Then the places in the list only move.
-
-The document remembers the pair that it was asked for last, until it is asked about another caret or the text
-changes.
 
 This narrows ADR-0289, which goes through the text after every edit with a bracket.
 

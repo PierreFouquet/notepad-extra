@@ -418,6 +418,8 @@ fn a_short_check_that_fails_or_hangs_does_not_stop_the_others() {
     let mut looked_at = 0;
     for step in steps {
         looked_at += 1;
+        // The first line of a step stands behind the dash and can be one of the two.
+        let step = format!("        {step}");
         for line in [
             "        if: ${{ !cancelled() }}",
             "        timeout-minutes: 10",

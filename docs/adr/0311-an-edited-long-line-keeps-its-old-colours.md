@@ -12,7 +12,7 @@ somebody typed in one, that happened with every key: a line of 3 KB of TypeScrip
 again each time, and the lines after it could change their colours twice as well.
 
 Not taken: to remember which line on screen had which colours. Every edit above would have to move that too,
-and the highlighter already remembers the last 256 lines with their colours (#700).
+and the highlighter already remembers the last lines with their colours (ADR-0313).
 
 ## Decision
 

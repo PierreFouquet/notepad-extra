@@ -1,6 +1,6 @@
 # ADR-0174: The highlighter reuses one list of spans and trims it after a huge line
 
-Status: accepted
+Status: superseded by ADR-0313
 Date: 2026-10-10
 Issue: #126
 Governs: crates/iced/src/highlight.rs

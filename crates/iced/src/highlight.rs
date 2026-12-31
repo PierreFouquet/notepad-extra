@@ -74,11 +74,6 @@ fn convert_color(c: syntect::highlighting::Color) -> Color {
 /// lines again, up to `CHECKPOINT_INTERVAL - 1` too many. Why 32: ADR-0067.
 const CHECKPOINT_INTERVAL: usize = 32;
 
-/// How many lines are remembered with their colours (#700). It has to be more than a view
-/// has rows, and the up to 31 lines above it. After each edit they are gone through in
-/// their order, and with less room each would be dropped right before its turn.
-const REMEMBERED_LINES: usize = 256;
-
 /// A line of more bytes has no colours. The parser cannot stop inside a line, so each key in a
 /// longer one would have to wait for all of it (ADR-0304).
 const LONGEST_LINE: usize = 16 * 1024;
@@ -238,6 +233,8 @@ pub struct SyntectHighlighter {
     state: LineState,
     /// The lines that were coloured last, in the colours of this theme.
     remembered: VecDeque<Remembered>,
+    /// How many lines the view had when [`ViewHighlighter::read_on`] was called last.
+    rows: usize,
 }
 
 impl SyntectHighlighter {
@@ -268,6 +265,7 @@ impl SyntectHighlighter {
             shown: None,
             state,
             remembered: VecDeque::new(),
+            rows: 0,
         }
     }
 
@@ -320,11 +318,14 @@ impl SyntectHighlighter {
         Some((spans.collect(), old.after.clone()))
     }
 
+    /// Remembers `line`, and at most twice as many lines as the view needs. After an edit, those
+    /// on screen and the up to 31 above them are gone through in their order. With less room,
+    /// each would be dropped right before its turn, and there would be no end (ADR-0313).
     fn remember(&mut self, line: Remembered) {
         self.remembered.push_back(line);
-        if self.remembered.len() > REMEMBERED_LINES {
-            self.remembered.pop_front();
-        }
+        let most = 2 * (self.rows + CHECKPOINT_INTERVAL);
+        let too_many = self.remembered.len().saturating_sub(most);
+        self.remembered.drain(..too_many);
     }
 
     /// The colours of a long line, from the thread, or `None` if they are not there when `stop`
@@ -428,6 +429,7 @@ impl ViewHighlighter for SyntectHighlighter {
         line: impl Fn(usize) -> Cow<'a, str>,
         mut stop: impl FnMut() -> bool,
     ) -> Reading {
+        self.rows = view.len();
         // What is on screen comes first.
         self.look_at(view.start);
         let all = self.prepare(view.end, &line, &mut stop);
@@ -870,11 +872,13 @@ mod tests {
         /// The colours of each line, or none if it was never on screen.
         shown: Vec<Spans>,
         top: usize,
+        rows: usize,
         /// How many lines got colours, those above the view too.
         coloured: usize,
     }
 
     impl Editor {
+        /// How many lines the view has, if a test sets no other number.
         const ROWS: usize = 12;
 
         fn new(lines: Vec<String>) -> Self {
@@ -882,12 +886,13 @@ mod tests {
                 shown: vec![Vec::new(); lines.len()],
                 lines,
                 top: 0,
+                rows: Self::ROWS,
                 coloured: 0,
             }
         }
 
         fn on_screen(&self) -> Range<usize> {
-            self.top..(self.top + Self::ROWS).min(self.lines.len())
+            self.top..(self.top + self.rows).min(self.lines.len())
         }
 
         /// Puts `new` in the place of `old`, as after an edit.
@@ -917,7 +922,8 @@ mod tests {
 
         /// Draws frames until none is due.
         fn finish(&mut self, hl: &mut SyntectHighlighter) {
-            while self.frame(hl, usize::MAX) != Reading::Done {}
+            let rests = (0..100).any(|_| self.frame(hl, usize::MAX) == Reading::Done);
+            assert!(rests, "it still asks for frames");
         }
 
         /// The lines on screen have the right colours, or those of a text that begins with
@@ -997,12 +1003,39 @@ mod tests {
         editor.check(&hl);
         assert_eq!(hl.remembered.len(), before + 1);
 
-        // A third of these lines have a number, so more than 256 are different.
+        // Twice as many as the view needs are kept. A third of these lines have a number, so
+        // there are more different ones.
         for top in (0..1_000).step_by(10) {
             editor.top = top;
             editor.frame(&mut hl, usize::MAX);
         }
-        assert_eq!(hl.remembered.len(), REMEMBERED_LINES);
+        let needed = editor.on_screen().len() + CHECKPOINT_INTERVAL;
+        assert_eq!(hl.remembered.len(), 2 * needed);
+    }
+
+    /// The first line that the view needs is still known when the last one is. If not, a view of
+    /// more than 225 lines painted the window again and again, and never came to rest.
+    #[test]
+    fn a_tall_view_comes_to_rest() {
+        let mut lines: Vec<_> = (0..500).map(|i| format!("let x{i} = {i};")).collect();
+        let (top, rows) = (63, 400);
+        for i in [32, top + rows - 1] {
+            lines[i] = format!("let x{i} = [{}];", "1, ".repeat(LONG_LINE / 3 + 1));
+        }
+        let mut editor = Editor {
+            top,
+            rows,
+            ..Editor::new(lines)
+        };
+        let mut hl = SyntectHighlighter::new(&settings("Rust"));
+        editor.finish(&mut hl);
+        editor.check(&hl);
+
+        // And a key at the top reads only its own line again.
+        let before = hl.remembered.len();
+        editor.replace(&mut hl, top..top + 1, vec!["let y = 1;".to_owned()]);
+        editor.frame(&mut hl, usize::MAX);
+        assert_eq!(hl.remembered.len(), before + 1);
     }
 
     /// A long line of TypeScript, which takes the thread some tenths of a second.

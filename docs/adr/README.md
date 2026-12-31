@@ -186,7 +186,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0171](0171-quitting-asks-once.md) | Quitting asks once about all unsaved files | accepted |
 | [0172](0172-linux-dialog-programs.md) | On Linux the app starts a dialog program itself | accepted |
 | [0173](0173-highlighting-sets-only-colours.md) | Highlighting changes colours only, not the font | accepted |
-| [0174](0174-one-span-buffer-trimmed.md) | The highlighter reuses one list of spans and trims it after a huge line | accepted |
+| [0174](0174-one-span-buffer-trimmed.md) | The highlighter reuses one list of spans and trims it after a huge line | superseded by ADR-0313 |
 | [0175](0175-sideways-scrolling-in-the-widget.md) | The widget scrolls sideways itself, over text laid out at its full width | accepted |
 | [0176](0176-scrollbar-height-is-not-cached.md) | With wrapping on, the scrollbar counts the rows again each time | accepted |
 | [0177](0177-version-from-the-root-manifest.md) | The version the app shows comes from the root Cargo.toml, not from git | accepted |

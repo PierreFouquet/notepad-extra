@@ -158,8 +158,9 @@ The shell takes two things from it: the colours of the interface (`theme.rs`, AD
 for code. Those are InspiredGitHub in the light theme and Monokai Extended in the dark one, with a few
 faint colours made stronger (ADR-0284).
 
-When the theme changes, the highlighter sees that its `Settings` are different, and highlights the text
-again from the top.
+When the theme changes, the highlighter sees that its `Settings` are different, and the lines on screen get
+their colours again. Before each frame the widget tells it with which line the view begins
+(`ViewHighlighter::look_at`), so it does not start at the top (ADR-0300).
 
 The button in the toolbar names the theme it switches to (ADR-0167). The built-in font has no 🌙, so the
 button shows ☾.

@@ -145,6 +145,7 @@ name, and the user can choose another one.
   `highlight::tests::resuming_from_a_checkpoint_reproduces_a_fresh_run_for_every_line`,
   `highlight::tests::malformed_input_does_not_panic`,
   `highlight::tests::huge_input_highlights_without_panic`.
+- A new theme: `highlight::tests::a_new_theme_starts_at_the_view`.
 - Two tabs: `highlight::in_the_window::two_tabs_of_one_language_do_not_share_their_colours`.
 - A file that takes the place of the untouched `Untitled` tab:
   `app::language_and_encoding::tests::a_language_chosen_in_the_untouched_tab_is_dropped_when_a_file_takes_its_place`.
@@ -161,3 +162,4 @@ name, and the user can choose another one.
 | #659 | Files that end in `.j2`, `.jinja` or `.jinja2` open as `HTML (Twig)`, and `Jinja2` and `HTML (Jinja2)` are gone. Racket and the SSH files get the newer versions of their languages. `.rktl` and `.rktd` open as Racket, `.pub` as `Public Key`, and `.pem` as `Private Encrypted Mail (PEM) Key`, which replaces `Private Key`. `SSH Common` and `SSH Crypto` are no longer in the list, because no file is written in them. All other languages stay in it (ADR-0285, ADR-0286) | accepted |
 | #661 | `config` in a folder called `.ssh` opens as `SSH Config`. So do `.conf` files in a folder called `ssh_config.d`, and those in `sshd_config.d` open as `SSHD Config` instead of `nginx`. This also works for a file that is named on the command line without its folder. Private keys (`id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519` and the like, `ssh_host_rsa_key` and the like) and files that end in `.crt`, `.cer`, `.cert` or `.asc` open as `Private Encrypted Mail (PEM) Key`, as `.pem` files do. All other names keep their language (ADR-0288) | accepted |
 | #144 | Each tab has its own colours. An open comment in one tab no longer colours the text of another one in the same language, and a long file keeps its colours after a change of tab (ADR-0301) | accepted |
+| #138 | A new theme colours only the lines on screen again, and no longer the whole text above them (ADR-0300) | accepted |

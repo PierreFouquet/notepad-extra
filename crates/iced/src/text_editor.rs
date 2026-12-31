@@ -208,6 +208,23 @@ pub trait ScrollOffset {
     ) -> impl Iterator<Item = Rectangle>;
 }
 
+// NOTEPAD-EXTRA(#138)
+/// The line with which the view begins.
+fn top_line(editor: &impl ScrollOffset) -> usize {
+    let first = editor.visible_line_tops(0.0).next();
+    first.map_or(0, |(line, _)| line)
+}
+
+/// A highlighter that knows which lines are on screen. iced's own trait colours every line
+/// between the last one that was coloured and the view (ADR-0300).
+pub trait ViewHighlighter: text::Highlighter {
+    /// The next frame shows the text from line `top` on. After this, `current_line` may be any
+    /// line up to `top`, or the one after those that have their colours.
+    fn look_at(&mut self, _top: usize) {}
+}
+
+impl ViewHighlighter for highlighter::PlainText {}
+
 // NOTEPAD-EXTRA(#126)
 /// What the vertical scrollbar needs to know (#34), from
 /// [`ScrollOffset::vertical_extent`].
@@ -1782,7 +1799,8 @@ impl<Highlighter: text::Highlighter> operation::Focusable for State<Highlighter>
 impl<Highlighter, Message, Theme, Renderer> Widget<Message, Theme, Renderer>
     for TextEditor<'_, Highlighter, Message, Theme, Renderer>
 where
-    Highlighter: text::Highlighter,
+    // NOTEPAD-EXTRA(#138)
+    Highlighter: ViewHighlighter,
     Theme: Catalog,
     Renderer: text::Renderer,
     // NOTEPAD-EXTRA(#34)
@@ -2400,9 +2418,12 @@ where
 
         // NOTEPAD-EXTRA(#144)
         let highlighter = self.highlighter.unwrap_or(&state.highlighter);
+        // NOTEPAD-EXTRA(#138)
+        let mut highlighter = highlighter.borrow_mut();
+        highlighter.look_at(top_line(&internal.editor));
         internal
             .editor
-            .highlight(font, highlighter.borrow_mut().deref_mut(), |highlight| {
+            .highlight(font, highlighter.deref_mut(), |highlight| {
                 (self.highlighter_format)(highlight, theme)
             });
 
@@ -2845,7 +2866,8 @@ impl<'a, Highlighter, Message, Theme, Renderer>
     From<TextEditor<'a, Highlighter, Message, Theme, Renderer>>
     for Element<'a, Message, Theme, Renderer>
 where
-    Highlighter: text::Highlighter,
+    // NOTEPAD-EXTRA(#138)
+    Highlighter: ViewHighlighter,
     Message: 'a,
     Theme: Catalog + 'a,
     Renderer: text::Renderer,
@@ -3409,23 +3431,24 @@ mod tests {
         // The issues with a row in VENDORED.md: the two methods that are left out (#25), the
         // selection without focus (#33), the scrollbars (#34), line numbers, the caret's line and
         // brackets (#41), the maths in the core (#79), speed in large documents (#126), `move_to`
-        // (#137), the highlighter of each tab (#144), positions in text with a `\r` (#153), a text
-        // area without any room (#162), where the selection starts and ends (#220), where the
-        // parts of the widget are (#228), following the caret sideways (#229), the colour of the
-        // line numbers (#239), the line under a bracket without a partner (#251), cutting off the
-        // line numbers (#283), showing the caret when it has not moved (#284), the place of the
-        // bottom scrollbar (#285), the sideways position of each tab (#290), a double-click on a
-        // word (#307), a click on a line number (#318), a double-click on an empty line (#322),
-        // the selected rows (#325), selected line breaks (#374), where the caret is (#381),
-        // cutting off the text (#411), what a blink of the caret paints (#420), room for wide
-        // digits (#427), the rows of lines that are not on screen (#461), the brackets without a
-        // partner (#658), how strong the boxes behind brackets are (#666), list numbers in
-        // Markdown (#667), how thick the line under a bracket is (#668), what a movement of the
-        // pointer costs (#670), the licence text (#77) and these tests (#78).
+        // (#137), colours after a jump (#138), the highlighter of each tab (#144), positions in
+        // text with a `\r` (#153), a text area without any room (#162), where the selection starts
+        // and ends (#220), where the parts of the widget are (#228), following the caret sideways
+        // (#229), the colour of the line numbers (#239), the line under a bracket without a
+        // partner (#251), cutting off the line numbers (#283), showing the caret when it has not
+        // moved (#284), the place of the bottom scrollbar (#285), the sideways position of each
+        // tab (#290), a double-click on a word (#307), a click on a line number (#318), a
+        // double-click on an empty line (#322), the selected rows (#325), selected line breaks
+        // (#374), where the caret is (#381), cutting off the text (#411), what a blink of the
+        // caret paints (#420), room for wide digits (#427), the rows of lines that are not on
+        // screen (#461), the brackets without a partner (#658), how strong the boxes behind
+        // brackets are (#666), list numbers in Markdown (#667), how thick the line under a bracket
+        // is (#668), what a movement of the pointer costs (#670), the licence text (#77) and these
+        // tests (#78).
         for expected in [
-            25u32, 33, 34, 41, 77, 78, 79, 126, 137, 144, 153, 162, 220, 228, 229, 239, 251, 283,
-            284, 285, 290, 307, 318, 322, 325, 374, 381, 411, 420, 427, 461, 658, 666, 667, 668,
-            670,
+            25u32, 33, 34, 41, 77, 78, 79, 126, 137, 138, 144, 153, 162, 220, 228, 229, 239, 251,
+            283, 284, 285, 290, 307, 318, 322, 325, 374, 381, 411, 420, 427, 461, 658, 666, 667,
+            668, 670,
         ] {
             assert!(
                 issues.contains(&expected),

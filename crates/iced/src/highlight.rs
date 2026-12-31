@@ -8,11 +8,13 @@
 //! What colours a line gets depends on the lines before it. So the highlighter goes
 //! through the text line by line and keeps its state at every
 //! `CHECKPOINT_INTERVAL`th line. After an edit it goes on from the last kept state at
-//! or before the changed line (ADR-0067).
+//! or before the changed line (ADR-0067). The kept states hold no colours, so after a
+//! change of theme only the lines on screen get theirs again (ADR-0300).
 //!
 //! It sets colours only, no bold or italic (ADR-0173). The colours follow the app's
 //! light or dark theme (#36).
 
+use crate::text_editor::ViewHighlighter;
 use std::ops::Range;
 
 use iced::{Color, Font};
@@ -55,7 +57,7 @@ fn convert_color(c: syntect::highlighting::Color) -> Color {
 }
 
 /// How many lines lie between two kept states (#126). A larger number needs less
-/// memory (one state is about 1.5 KB for Rust code), but an edit then highlights more
+/// memory (one state is about 0.35 KB for Rust code), but an edit then highlights more
 /// lines again, up to `CHECKPOINT_INTERVAL - 1` too many. Why 32: ADR-0067.
 const CHECKPOINT_INTERVAL: usize = 32;
 
@@ -65,11 +67,57 @@ const CHECKPOINT_INTERVAL: usize = 32;
 const SPANS_SHRINK_ABOVE: usize = 4096;
 const SPANS_KEEP: usize = 1024;
 
-/// The state of the parser and the highlighter at the start of a line.
+/// Where the parser is at the start of a line. A theme changes nothing here (ADR-0300).
 #[derive(Debug, Clone)]
 struct LineState {
     parser: ParseState,
-    highlight: HighlightState,
+    scopes: ScopeStack,
+}
+
+/// The states of a text, as far as it has been read.
+struct States {
+    /// `checkpoints[k]` is the state at the start of line `k * CHECKPOINT_INTERVAL`
+    /// (#126). There is one for every such line up to `line`, line 0 included, so the
+    /// list is never empty.
+    checkpoints: Vec<LineState>,
+    /// The next line to read, and the state at its start.
+    line: usize,
+    state: LineState,
+}
+
+impl States {
+    fn new(state: LineState) -> Self {
+        Self {
+            checkpoints: vec![state.clone()],
+            line: 0,
+            state,
+        }
+    }
+
+    /// The next line has been read, and `state` is the one after it.
+    fn push(&mut self, state: LineState) {
+        self.line += 1;
+        if self.line.is_multiple_of(CHECKPOINT_INTERVAL) {
+            self.checkpoints.push(state.clone());
+        }
+        self.state = state;
+    }
+
+    /// The last checkpoint at or before `line`, and the line it belongs to.
+    fn before(&self, line: usize) -> (usize, &LineState) {
+        let k = (line / CHECKPOINT_INTERVAL).min(self.checkpoints.len() - 1);
+        (k * CHECKPOINT_INTERVAL, &self.checkpoints[k])
+    }
+
+    /// The text has changed from `line` on, which can be past the last line that was read.
+    fn go_back(&mut self, line: usize) {
+        if line < self.line {
+            let k = line / CHECKPOINT_INTERVAL;
+            self.checkpoints.truncate(k + 1);
+            self.state = self.checkpoints[k].clone();
+            self.line = k * CHECKPOINT_INTERVAL;
+        }
+    }
 }
 
 /// The editor's [`Highlighter`](highlighter::Highlighter). Each tab has its own
@@ -79,15 +127,11 @@ pub struct SyntectHighlighter {
     settings: Settings,
     syntaxes: &'static SyntaxSet,
     inner: SyntectInner<'static>,
-    /// `checkpoints[k]` is the state at the start of line `k * CHECKPOINT_INTERVAL`
-    /// (#126). There is one for every such line up to `current_line`, line 0 included,
-    /// so the list is never empty, and
-    /// `checkpoints.len() == current_line / CHECKPOINT_INTERVAL + 1` always holds.
-    checkpoints: Vec<LineState>,
-    /// The state at the start of `current_line`. `highlight_line` changes it in place
-    /// and copies it only for a checkpoint.
+    exact: States,
+    /// The lines that have their colours. It never ends past `exact.line`.
+    coloured: Range<usize>,
+    /// The state at the start of line `coloured.end`, which gets its colours next.
     state: LineState,
-    current_line: usize,
     /// The spans of the line highlighted last. Every line uses this same buffer
     /// (ADR-0174).
     spans: Vec<(Range<usize>, Highlight)>,
@@ -105,20 +149,34 @@ impl SyntectHighlighter {
         // The theme is made once and lives as long as the program (#36).
         let theme = notepad_syntax::highlight_theme(settings.theme);
 
-        let inner = SyntectInner::new(theme);
-        let initial = LineState {
+        let state = LineState {
             parser: ParseState::new(syntax),
-            highlight: HighlightState::new(&inner, ScopeStack::new()),
+            scopes: ScopeStack::new(),
         };
 
         Self {
             settings: *settings,
             syntaxes,
-            inner,
-            checkpoints: vec![initial.clone()],
-            state: initial,
-            current_line: 0,
+            inner: SyntectInner::new(theme),
+            exact: States::new(state.clone()),
+            coloured: 0..0,
+            state,
             spans: Vec::new(),
+        }
+    }
+
+    /// Colour the lines again from the last checkpoint at or before `line`.
+    fn start_at(&mut self, line: usize) {
+        let (start, state) = self.exact.before(line);
+        self.state = state.clone();
+        self.coloured = start..start;
+    }
+}
+
+impl ViewHighlighter for SyntectHighlighter {
+    fn look_at(&mut self, top: usize) {
+        if !(self.coloured.start..=self.coloured.end).contains(&top) {
+            self.start_at(top);
         }
     }
 }
@@ -134,8 +192,12 @@ impl highlighter::Highlighter for SyntectHighlighter {
 
     /// The widget calls this in every layout, so the usual case is that nothing is new.
     fn update(&mut self, new_settings: &Self::Settings) {
-        if self.settings != *new_settings {
+        if new_settings.syntax != self.settings.syntax {
             *self = Self::build(new_settings);
+        } else if new_settings.theme != self.settings.theme {
+            self.settings = *new_settings;
+            self.inner = SyntectInner::new(notepad_syntax::highlight_theme(new_settings.theme));
+            self.start_at(0);
         }
     }
 
@@ -145,60 +207,47 @@ impl highlighter::Highlighter for SyntectHighlighter {
         // we may go back further than `line`: the lines in between get the same
         // colours again, which changes nothing (#126).
         //
-        // If `line` has not been highlighted yet, nothing we keep depends on it. The
-        // same goes for a number past the end of the text.
-        if line >= self.current_line {
-            return;
+        // If `line` has not been read yet, nothing we keep depends on it. The same goes
+        // for a number past the end of the text.
+        self.exact.go_back(line);
+        if self.coloured.end > self.exact.line {
+            self.start_at(line);
         }
-        // Go back to the last checkpoint at or before `line`. The ones after it are
-        // out of date. `min` changes nothing as long as there is a checkpoint for
-        // every interval up to `current_line` (see `checkpoints`).
-        let k = (line / CHECKPOINT_INTERVAL).min(self.checkpoints.len() - 1);
-        self.checkpoints.truncate(k + 1);
-        self.state = self.checkpoints[k].clone();
-        self.current_line = k * CHECKPOINT_INTERVAL;
     }
 
     fn highlight_line(&mut self, line: &str) -> Self::Iterator<'_> {
         // `parse_line` moves the parser past this line. The iterator below does the
-        // same for the highlighter, but only if it runs to its end. After that,
-        // `state` is the one at the start of the next line.
-        let ops = self
-            .state
+        // same for the scopes, but only if it runs to its end. After that, `state` is
+        // the one at the start of the next line.
+        let state = &mut self.state;
+        let ops = state
             .parser
             .parse_line(line, self.syntaxes)
             .unwrap_or_default();
+        let mut colours = HighlightState::new(&self.inner, std::mem::take(&mut state.scopes));
 
         self.spans.clear();
         self.spans.extend(
-            RangedHighlightIterator::new(&mut self.state.highlight, &ops, line, &self.inner)
+            RangedHighlightIterator::new(&mut colours, &ops, line, &self.inner)
                 .map(|(style, _text, range)| (range, Highlight(style))),
         );
+        state.scopes = colours.path;
         // After a very long line, give its memory back at the next ordinary one
         // (ADR-0174).
         if self.spans.capacity() > SPANS_SHRINK_ABOVE && self.spans.len() <= SPANS_KEEP {
             self.spans.shrink_to(SPANS_KEEP);
         }
 
-        self.current_line += 1;
-        if self.current_line.is_multiple_of(CHECKPOINT_INTERVAL) {
-            // The next line is a checkpoint line, so keep the state. This always adds
-            // to the end of the list (see `checkpoints`). Replacing an entry is only a
-            // precaution.
-            let k = self.current_line / CHECKPOINT_INTERVAL;
-            if let Some(slot) = self.checkpoints.get_mut(k) {
-                *slot = self.state.clone();
-            } else {
-                debug_assert_eq!(k, self.checkpoints.len());
-                self.checkpoints.push(self.state.clone());
-            }
+        if self.coloured.end == self.exact.line {
+            self.exact.push(self.state.clone());
         }
+        self.coloured.end += 1;
 
         self.spans.iter().cloned()
     }
 
     fn current_line(&self) -> usize {
-        self.current_line
+        self.coloured.end
     }
 }
 
@@ -381,6 +430,35 @@ mod tests {
 
     // --- Checkpoints (#126) ---
 
+    /// The kept states hold no colours, so a new theme colours the lines on screen and reads
+    /// nothing above them again (#138).
+    #[test]
+    fn a_new_theme_starts_at_the_view() {
+        let lines = stateful_corpus(6 * CHECKPOINT_INTERVAL);
+        let dark = Settings {
+            theme: ThemeMode::Dark,
+            ..settings("Rust")
+        };
+        let mut fresh = SyntectHighlighter::new(&dark);
+        let fresh: Vec<_> = lines.iter().map(|l| spans_of(&mut fresh, l)).collect();
+
+        let mut hl = SyntectHighlighter::new(&settings("Rust"));
+        for l in &lines {
+            let _ = hl.highlight_line(l).count();
+        }
+        hl.update(&dark);
+        let top = 4 * CHECKPOINT_INTERVAL + 5;
+        hl.look_at(top);
+        assert_eq!(hl.current_line(), 4 * CHECKPOINT_INTERVAL);
+        let on_screen = lines.iter().enumerate().take(top + 20);
+        for (i, line) in on_screen.skip(hl.current_line()) {
+            assert_eq!(spans_of(&mut hl, line), fresh[i], "line {i}");
+        }
+        // Further up, the lines still have the colours of the light theme.
+        hl.look_at(CHECKPOINT_INTERVAL);
+        assert_eq!(hl.current_line(), CHECKPOINT_INTERVAL);
+    }
+
     /// `n` lines of Rust with comments and raw strings that run over several lines. If
     /// the highlighter goes on from a wrong state, these lines get wrong colours. The
     /// first checkpoint, at line 32, is inside a comment.
@@ -501,21 +579,24 @@ mod tests {
         let lines = stateful_corpus(5 * CHECKPOINT_INTERVAL + 3);
         let mut hl = SyntectHighlighter::new(&settings("Rust"));
         for (i, l) in lines.iter().enumerate() {
-            assert_eq!(hl.checkpoints.len(), i / CHECKPOINT_INTERVAL + 1);
+            assert_eq!(hl.exact.checkpoints.len(), i / CHECKPOINT_INTERVAL + 1);
             let _ = hl.highlight_line(l).count();
         }
-        assert_eq!(hl.checkpoints.len(), lines.len() / CHECKPOINT_INTERVAL + 1);
+        assert_eq!(
+            hl.exact.checkpoints.len(),
+            lines.len() / CHECKPOINT_INTERVAL + 1
+        );
         // Going back drops the checkpoints after that point.
         hl.change_line(CHECKPOINT_INTERVAL + 1);
         assert_eq!(hl.current_line(), CHECKPOINT_INTERVAL);
-        assert_eq!(hl.checkpoints.len(), 2);
+        assert_eq!(hl.exact.checkpoints.len(), 2);
         // The widget hands over the settings in every layout, mostly the same ones.
         hl.update(&settings("Rust"));
         assert_eq!(hl.current_line(), CHECKPOINT_INTERVAL);
         // New settings start again at the top.
         hl.update(&settings("TOML"));
         assert_eq!(hl.current_line(), 0);
-        assert_eq!(hl.checkpoints.len(), 1);
+        assert_eq!(hl.exact.checkpoints.len(), 1);
     }
 
     /// A change at or after the current line does nothing, however large its number,
@@ -528,7 +609,7 @@ mod tests {
         }
         hl.change_line(2);
         assert!(hl.current_line() <= 2);
-        assert!(!hl.checkpoints.is_empty());
+        assert!(!hl.exact.checkpoints.is_empty());
         for i in 0..40 {
             let _ = hl.highlight_line(&format!("let y{i} = {i};")).count();
         }
@@ -537,10 +618,10 @@ mod tests {
         assert_eq!(hl.current_line(), at);
         hl.change_line(9999); // far past the end
         assert_eq!(hl.current_line(), at);
-        assert!(hl.checkpoints.len() == at / CHECKPOINT_INTERVAL + 1);
+        assert!(hl.exact.checkpoints.len() == at / CHECKPOINT_INTERVAL + 1);
         hl.change_line(0);
         assert_eq!(hl.current_line(), 0);
-        assert_eq!(hl.checkpoints.len(), 1);
+        assert_eq!(hl.exact.checkpoints.len(), 1);
     }
 
     /// A very large text and a very long line are highlighted without a panic (#32).
@@ -554,7 +635,7 @@ mod tests {
                 .count();
         }
         // One state per interval is kept, not one per line (#126).
-        assert_eq!(hl.checkpoints.len(), 15_000 / CHECKPOINT_INTERVAL + 1);
+        assert_eq!(hl.exact.checkpoints.len(), 15_000 / CHECKPOINT_INTERVAL + 1);
         // One very long line.
         let mut hl = SyntectHighlighter::new(&settings("Rust"));
         let long = "a+".repeat(40_000);
@@ -697,5 +778,9 @@ mod in_the_window {
         window.send(Message::Edit(Action::Scroll { lines: 100 }));
         assert!(window.shell.active_editor().lines_on_screen().start > 90);
         window.check("code that was not on screen yet");
+        window.send(Message::Core(core::Message::ToggleTheme));
+        window.check("a new theme");
+        window.send(Message::Edit(Action::Scroll { lines: -60 }));
+        window.check("code above it, which had the colours of the old theme");
     }
 }

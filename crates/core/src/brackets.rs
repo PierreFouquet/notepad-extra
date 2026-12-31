@@ -121,11 +121,6 @@ pub fn is_list_number(line: &str, column: usize) -> bool {
     })
 }
 
-/// Whether there is a bracket in `text`.
-pub(crate) fn any_in(text: &str) -> bool {
-    text.bytes().any(|byte| bracket(byte).is_some())
-}
-
 /// Which of the three kinds of bracket `byte` is, and whether it opens. `None` if it is
 /// something else.
 fn bracket(byte: u8) -> Option<(usize, bool)> {

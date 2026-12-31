@@ -28,4 +28,4 @@ The shell keeps one buffer per open tab, under the tab's id, and shows the activ
   (#143, #258). The shell could instead compare the number that a document keeps of its last load.
   The effect was taken because a change that the core makes to a text already reaches the shell as
   one (`ApplyEdit`, ADR-0004), and the buffers stay stored under the tab's id alone.
-- The text of every open tab stays laid out in memory, about 37 KB per line.
+- What was on screen in a tab last stays laid out in memory, about 24 KB per line. How much that can be: ADR-0314.

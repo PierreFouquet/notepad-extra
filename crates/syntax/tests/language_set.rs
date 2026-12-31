@@ -7,7 +7,8 @@ use std::path::Path;
 
 use notepad_syntax::{ThemeMode, detect, highlight_theme, syntax_set};
 use syntect::highlighting::Highlighter;
-use syntect::parsing::{ParseState, ScopeStack, ScopeStackOp, SyntaxDefinition, SyntaxSet};
+use syntect::parsing::syntax_definition::Pattern;
+use syntect::parsing::{ParseState, Regex, ScopeStack, ScopeStackOp, SyntaxDefinition, SyntaxSet};
 
 /// The languages of two-face that are not in the app (ADR-0286).
 const TAKEN_OUT: &[&str] = &[
@@ -36,6 +37,29 @@ const OURS: &[&str] = &[
     "SSHD Config",
 ];
 
+const BASH: &str = "Bourne Again Shell (bash)";
+
+/// How some patterns of Bash begin in the app, and how they begin in two-face (ADR-0303).
+const BEGINNINGS: &[(&str, &str)] = &[
+    (r"(?>\s*)\b(", r"\s*\b("),
+    (r"(?=(?>\s*)([|;]", r"(?=\s*([|;]"),
+    (r"(?=}|(?>\s+)#|(?>\s*)(?:[|;]", r"(?=}|\s+#|\s*(?:[|;]"),
+];
+
+/// Our Bash with the beginnings that its patterns have in two-face.
+fn with_the_old_beginnings(mut bash: SyntaxDefinition) -> SyntaxDefinition {
+    for pattern in bash.contexts.values_mut().flat_map(|c| &mut c.patterns) {
+        if let Pattern::Match(pattern) = pattern {
+            for (new, old) in BEGINNINGS {
+                if let Some(rest) = pattern.regex.regex_str().strip_prefix(new) {
+                    pattern.regex = Regex::new(format!("{old}{rest}"));
+                }
+            }
+        }
+    }
+    bash
+}
+
 #[test]
 fn every_other_language_is_the_one_of_two_face() {
     let theirs = two_face::syntax::extra_no_newlines().into_builder();
@@ -53,6 +77,9 @@ fn every_other_language_is_the_one_of_two_face() {
             let mut contexts = our.contexts.values();
             let patterns = contexts.find(|context| context.patterns.len() > 1);
             assert!(patterns.is_none(), "{} is not empty", their.name);
+        } else if their.name == BASH {
+            let same = *their == with_the_old_beginnings(our.clone());
+            assert!(same, "Bash differs in more than the beginnings of patterns");
         } else {
             // No `assert_eq!`: it would print whole languages.
             assert!(their == our, "{} differs from {}", our.name, their.name);
@@ -524,6 +551,71 @@ fn a_long_key_is_quick() {
     lines[0] = "-----BEGIN PGP MESSAGE-----";
     let key = time(&lines);
     assert!(key < text * 30, "{text:?} as text, {key:?} as a key");
+}
+
+/// Our engine gives up on a pattern after a million steps, and it then counts as not found. The
+/// patterns of two-face need more than that here, so the `;` would not end the command (#663).
+#[test]
+fn a_command_behind_many_blanks_has_its_colour() {
+    // One pattern looks at the blanks before the `;`, and another one at those before the `b`.
+    for (start, end) in [("echo a", ""), ("x", "b")] {
+        let found = |blanks: usize| {
+            let line = format!("{start}{}{end}; alias b=c", " ".repeat(blanks));
+            let mut found = scopes(syntax_set(), BASH, &line, "");
+            found.retain(|(piece, _)| !piece.trim().is_empty());
+            for (piece, _) in &mut found {
+                *piece = piece.trim().to_owned();
+            }
+            found
+        };
+        let expected = found(1);
+        assert!(has(&expected, "alias", "support.function.alias"));
+        assert_eq!(found(3_000), expected, "{start:?} and {end:?}");
+    }
+}
+
+/// The name of a command has a pattern of its own for the blanks behind it, which the lines
+/// above do not need (#663). With the one of two-face this takes three to five times as long as
+/// the same blanks behind an argument.
+#[test]
+fn many_blanks_behind_the_name_of_a_command_are_quick() {
+    let time = |start: &str| {
+        let line = format!("{start}{}b", " ".repeat(500));
+        time_to_parse(BASH, &[&line])
+    };
+    // In turns, so that both are measured while the computer is as busy.
+    let [mut argument, mut name] = [std::time::Duration::MAX; 2];
+    for _ in 0..30 {
+        argument = argument.min(time("echo a"));
+        name = name.min(time("x"));
+    }
+    assert!(
+        name < argument * 5 / 2,
+        "{argument:?} behind an argument, {name:?} behind a name"
+    );
+}
+
+/// The new beginnings of the patterns change nothing but the time (ADR-0303).
+#[test]
+fn the_bash_rules_find_the_same_as_those_of_two_face() {
+    let theirs = two_face::syntax::extra_no_newlines();
+    let check = |line: String| {
+        let [ours, theirs] = [syntax_set(), &theirs].map(|set| scopes(set, BASH, &line, ""));
+        assert_eq!(ours, theirs, "{line:?}");
+    };
+    let pieces = [
+        "", "  ", "\t", "alias", "export", "function", "f()", "x", "\"", "=", ";", "|", "&>", "#",
+        "}",
+    ];
+    for command in ["", "echo a", "x a"] {
+        for first in pieces {
+            for second in pieces {
+                for third in pieces {
+                    check(format!("{command} {first}{second}{third}"));
+                }
+            }
+        }
+    }
 }
 
 /// How long it takes to find the scopes of `lines`.

@@ -40,4 +40,4 @@ another file with this text or a newer one, or if a save of one is still on its 
   not work. One tab too many does less harm than one text too few.
 - If two saves of a closed tab to different files both fail, the newer text comes back. The older one comes back
   too if its save ends last.
-- If the thread that writes cannot be started or breaks off, the text is gone, because the app has no other copy.
+- It comes back too if the thread that writes cannot be started or breaks off.

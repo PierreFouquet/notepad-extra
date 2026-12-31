@@ -24,23 +24,29 @@ iced does not offer from the cosmic-text buffer inside the editor:
 | `vertical_extent` | the height of the whole text and how far it is scrolled, together | the vertical scrollbar |
 | `scroll_top`, `content_height` | one of the two | tests |
 | `line_height` | the height of a row | dragging the vertical scrollbar |
+| `rows_to_caret` | how many rows the view has to go up or down to the caret | showing the caret after a key or a command (#284) |
+| `coloured_lines` | the lines on screen, as iced's `highlight` counts them | colouring them and none below (#710) |
 | `visible_line_tops` | each line on screen and where it starts | line numbers (#41), finding the caret (#381) |
 | `glyph_bounds` | where a character is and how wide | the boxes behind a pair of brackets (#41), following a selection (#229) |
-| `visible_width` | how much width the lines on screen need, or one row of them | the bottom scrollbar, how far the text can be scrolled sideways, and whether the caret's row fits (#229) |
+| `visible_width` | how much width the lines on screen need, or one row of them | how wide the text is laid out and painted without wrapping (#420), the bottom scrollbar, how far the text can be scrolled sideways, and whether the caret's row fits (#229) |
 | `lone_brackets` | where the brackets without a partner are on screen, between a left and a right edge, but not list numbers in Markdown (#667) | the boxes behind them and the lines under them (#658) |
 | `selected_line_breaks` | the block at the end of each line whose line break is selected | drawing the selection (#374) |
 | `visible_runs_include_rtl` | whether right-to-left text is on screen | the editor's width without wrapping (ADR-0071) |
-| `caret_or_selection` | what is selected, or else where the caret is | drawing the two, the band on the caret's line, following the caret, the popup of an input method (#381) |
+| `caret` | where the caret is, while nothing is selected | drawing it, the band on its line, following it, the popup of an input method (#381) |
+| `selected_rows` | a rectangle for each selected row on screen | drawing the selection, the popup of an input method (#325) |
 
 The scrollbars (#34), the line numbers, the band on the caret's line and the brackets (#41) are all
 drawn in the widget's `draw`. `iced_core` and `iced_graphics` are pinned to the versions iced itself
 uses, because the types would not match otherwise. Two of iced's methods, `highlight` and `class`, are
 in the copy but never compiled (ADR-0069).
 
-Syntax highlighting (#32) needs no change to the widget. Our highlighter in `highlight.rs` is passed to
-`highlight_with`. The languages come from `notepad-syntax` (ADR-0063), which must stay free of
-oniguruma, a C library (ADR-0062). `scripts/no-c-code.sh` fails if it comes
-back.
+For syntax highlighting (#32), our highlighter in `highlight.rs` is passed to `highlight_with`, and
+`highlighter` hands over the one of the tab (ADR-0301). Before each frame the widget lets it read on, so that
+the colours after a jump become right (`ViewHighlighter::read_on`, ADR-0300), and those of long lines come
+from their thread (ADR-0310). Those frames must not touch the editor. Whatever changes it, even in a way
+that nobody sees, makes iced paint the whole text again. The languages come from `notepad-syntax`
+(ADR-0063), which must stay free of oniguruma, a C library (ADR-0062). `scripts/no-c-code.sh` fails if it
+comes back.
 
 ## What the core decides and what the widget draws
 
@@ -82,11 +88,11 @@ drawing that is correct only after you resize the window has this problem.
 4. **A text in one of iced's own widgets can change without being redrawn properly.** `pick_list`
    centres its text vertically, but iced redraws only from the middle down. So when the language was
    detected (#32), the top halves of the old letters stayed until the pointer moved over the dropdown.
-   We cannot change iced's widget, so the shell redraws the whole window after every message except
-   pointer movements and resizes. `Shell::update` counts up `repaint_nudge`, and `Shell::app_style`
-   then changes the background colour by less than 1/255, which nobody sees (ADR-0072). Typing and
-   scrolling on Wayland need this too. A change that sends no message, such as a button lighting up under the pointer, still
-   depends on iced's rectangles.
+   We cannot change iced's widget, so the shell redraws the whole window after every message except a
+   resize. `Shell::update` counts up `repaint_nudge`, and `Shell::app_style` then changes the background
+   colour by less than 1/255, which nobody sees (ADR-0072). Typing and scrolling on Wayland need this too.
+   A change that sends no message, such as a button lighting up under the pointer, still depends on iced's
+   rectangles.
 
 5. **`fill_text` does not cut off a text at its clip rectangle.** iced redraws only what is inside that
    rectangle, but it draws the whole text, so the rest lands on what is next to it and can stay there
@@ -97,13 +103,12 @@ drawing that is correct only after you resize the window has this problem.
    Cutting off takes time. For each text that it cuts off, iced first fills a mask: a picture as large as
    the window that says which pixels may be drawn. When it draws the whole window, only the first and the
    last number need one. When it draws a part of it, so does each number that is only partly in that part.
-   So keep the thin line beside the numbers in their layer. In the layer of the caret, iced would draw the
-   line again with every blink: it compares the rectangles of a layer by their place in a list, and the
-   caret's is missing while the caret is hidden. Every number beside the line would then need a mask.
-   For the same reason, draw what can be there many times, such as the lines under brackets without a
-   partner, before the caret (#658). The caret in the find bar comes before the whole editor, so the
-   editor has a layer of its own. What the bars around the editor draw is therefore under it, even if it
-   is drawn later.
+
+   iced compares the rectangles of a layer by their place in a list. If one is missing, it draws all that
+   come after it again. So a rectangle that comes and goes keeps its place: while the caret is hidden, it
+   is drawn see-through (#420). iced's own text field leaves its caret out, so each field of the find bar
+   is in a layer of its own. The editor has one too, so that nothing in the bars around it can move its
+   rectangles. What those bars draw is therefore under it, even if it is drawn later.
 
    The text of the editor is cut off at the clip rectangle that `fill_editor` gets, but only if the
    editor is larger than that rectangle. That is not so when both have the size of the text area, although
@@ -121,8 +126,8 @@ drawing that is correct only after you resize the window has this problem.
   `content_height`.
 - The editor scrolls up and down by whole lines (`Action::Scroll`), so dragging the scrollbar has to be
   turned into a number of lines.
-- Scrolling sideways is ours. The renderer ignores the sideways position of cosmic-text, so the widget
-  keeps its own `horizontal_offset`. It follows the caret only when the caret has moved, so that you can
+- Scrolling sideways is ours. The renderer ignores the sideways position of cosmic-text, so each
+  `Content` has its own `horizontal_offset` (ADR-0301). The view follows the caret only when the caret has moved, so that you can
   drag the scrollbar away from it (ADR-0175), or when a key or a command asks for it with
   `Content::show_caret` (#284). After a click or a drag it does not, or the text would move
   away under the pointer (#229).
@@ -158,8 +163,9 @@ The shell takes two things from it: the colours of the interface (`theme.rs`, AD
 for code. Those are InspiredGitHub in the light theme and Monokai Extended in the dark one, with a few
 faint colours made stronger (ADR-0284).
 
-When the theme changes, the widget sees that the highlighter's `Settings` are different and highlights
-the text again from the top.
+When the theme changes, the highlighter sees that its `Settings` are different, and the lines on screen get
+their colours again. Before each frame the widget tells it with which line the view begins
+(`ViewHighlighter::look_at`), so it does not start at the top (ADR-0300).
 
 The button in the toolbar names the theme it switches to (ADR-0167). The built-in font has no 🌙, so the
 button shows ☾.
@@ -175,8 +181,7 @@ the width of the toolbar to wrap in, and long lines run out of the window (#34).
 
 iced finds the state of a widget by its place among its neighbours. So whatever comes and goes needs a
 place even while it is not shown: an empty `column` for the questions, an empty `Space` for the find
-bar. Otherwise the editor moves up by one place and forgets that it has the keyboard, how far it is
-scrolled sideways, and the highlighting (ADR-0226).
+bar. Otherwise the editor moves up by one place and forgets that it has the keyboard (ADR-0226).
 
 ## Looking at a change without a display
 

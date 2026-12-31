@@ -14,10 +14,56 @@ use notepad_core::{DiskMeta, TabId};
 use rfd::AsyncFileDialog;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 impl Shell {
+    /// Whatever `message` makes the core save or close is the text that the editor shows. The
+    /// two are always the same. If they ever were not, the core takes the editor's, because
+    /// that is what the user sees (ADR-0299).
+    ///
+    /// Each message that makes the core save has to be named here, and each one that closes a
+    /// tab or the app if it finds nothing to ask about.
+    pub(super) fn check_texts_before(&mut self, message: &core::Message) {
+        let checked = match message {
+            // The app or a tab may have waited only for this, and closes now.
+            core::Message::FileSaved { .. }
+            | core::Message::TabClosed(_)
+            | core::Message::TabCloseDiscard(_)
+                if self.core.closing_waits_for_save() =>
+            {
+                None
+            }
+            // What is opened takes the place of a new tab that is still empty.
+            core::Message::SaveRequested
+            | core::Message::FileLoaded { .. }
+            | core::Message::LicencesOpened(_) => Some(self.core.active_doc().id),
+            core::Message::SavePathChosen { id, .. }
+            | core::Message::OverwriteConfirmed { id, .. }
+            | core::Message::TabCloseSave(id)
+            | core::Message::TabClosed(id) => Some(*id),
+            core::Message::QuitSaveAll
+            | core::Message::QuitRequested
+            | core::Message::QuitDiscardAll { .. } => None, // all of them
+            _ => return,
+        };
+        let differs = |doc: &core::Document| {
+            checked.is_none_or(|id| id == doc.id) && !self.buffers.get(doc.id).holds(doc.content())
+        };
+        let docs = self.core.docs.iter().enumerate();
+        let wrong: Vec<usize> = docs.filter(|(_, d)| differs(d)).map(|(i, _)| i).collect();
+        if wrong.is_empty() {
+            return;
+        }
+        // The core changes only the text of the active tab.
+        let active = self.core.active;
+        for index in wrong {
+            let _ = self.apply_core(core::Message::TabSelected(index));
+            self.take_shown_text();
+        }
+        let _ = self.apply_core(core::Message::TabSelected(active));
+    }
+
     /// [`Effect::PickSavePath`]: show the save dialog for document `id`, and report what was
     /// picked with [`Message::SavePicked`].
     pub(super) fn pick_save_path(&self, id: TabId) -> Task<Message> {
@@ -72,7 +118,7 @@ impl Shell {
         &mut self,
         id: TabId,
         path: PathBuf,
-        content: String,
+        content: Arc<String>,
         encoding: core::FileEncoding,
         result: Result<DiskMeta, NotSaved>,
     ) -> Task<Message> {
@@ -135,7 +181,7 @@ impl Shell {
     pub(super) fn write_file(
         id: TabId,
         path: PathBuf,
-        content: String,
+        content: Arc<String>,
         eol: core::EndOfLine,
         encoding: core::FileEncoding,
         expected: Option<core::Expected>,
@@ -146,7 +192,7 @@ impl Shell {
         let failed = Message::Saved {
             id,
             path: path.clone(),
-            content: String::new(),
+            content: Arc::clone(&content),
             encoding,
             result: Err(NotSaved::Failed(error.into())),
         };
@@ -212,7 +258,7 @@ async fn dialog_for(
 fn write_document(
     id: TabId,
     path: PathBuf,
-    content: String,
+    content: Arc<String>,
     eol: core::EndOfLine,
     encoding: core::FileEncoding,
     expected: Option<core::Expected>,
@@ -429,7 +475,7 @@ mod tests {
                 std::io::copy(&mut pipe, &mut std::io::sink()).expect("the rest");
             }
         });
-        let text = "x".repeat(1 << 20);
+        let text = Arc::new("x".repeat(1 << 20));
         let utf8 = core::FileEncoding::from_label("UTF-8").expect("UTF-8");
         let done = write_document(7, path, text, core::EndOfLine::Lf, utf8, None);
         let Message::Saved { result, .. } = done else {
@@ -449,7 +495,7 @@ mod tests {
         let done = write_document(
             7,
             path.clone(),
-            "é\nb".into(),
+            Arc::new("é\nb".into()),
             core::EndOfLine::Crlf,
             latin,
             None,
@@ -475,7 +521,7 @@ mod tests {
         let done = write_document(
             7,
             path.clone(),
-            "你".into(),
+            Arc::new("你".into()),
             core::EndOfLine::Lf,
             latin,
             None,
@@ -1162,6 +1208,191 @@ mod tests {
     }
 
     #[test]
+    fn a_save_writes_what_the_editor_shows() {
+        // Only a mistake of ours can make the two texts differ, so the test does it past the
+        // shell. Every save but `Save` can be of a tab in the background.
+        type Click = fn(&Shell, TabId) -> Message;
+        let saves: [(&str, Click); 5] = [
+            ("Save", |_, _| Message::Core(core::Message::SaveRequested)),
+            ("Save As", |shell, id| {
+                let path = Some(path_of(shell, id));
+                Message::SavePicked { id, path }
+            }),
+            ("Overwrite", |shell, id| {
+                overwrite_click(shell, id, OverwriteChoice::Overwrite)
+            }),
+            ("Save before closing", |_, id| {
+                let choice = CloseChoice::Save;
+                Message::CloseChoiceMade { id, choice }
+            }),
+            ("Save all", |_, _| {
+                Message::QuitChoiceMade(QuitChoice::SaveAll)
+            }),
+        ];
+        for (name, click) in saves {
+            let (mut shell, path, _dir) = open_a_real_file();
+            let id = shell.core.active_doc().id;
+            let _ = shell.update(Message::Edit(paste("mine, ")));
+            if name == "Overwrite" {
+                std::fs::write(&path, "their text").expect("change the file");
+                update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
+                assert_eq!(overwrite_question(&shell), Some(id));
+            }
+            if name != "Save" {
+                let _ = shell.update(Message::Core(core::Message::NewTab));
+            }
+            let active = shell.core.active_doc().id;
+            shell.buffers.get_mut(id).perform(paste("shown, "));
+            let message = click(&shell, id);
+            update_and_finish(&mut shell, message);
+            assert_eq!(
+                text_in(&path).as_deref(),
+                Some("mine, shown, hello"),
+                "{name}"
+            );
+            assert_eq!(shell.core.active_doc().id, active, "{name}");
+        }
+    }
+
+    #[test]
+    fn closing_asks_about_what_only_the_editor_shows() {
+        // As above, only a mistake of ours can make the two texts differ.
+        let (mut shell, _path, _dir) = open_a_real_file();
+        let id = shell.core.active_doc().id;
+        let _ = shell.update(Message::Core(core::Message::NewTab));
+        shell.buffers.get_mut(id).perform(paste("shown, "));
+        let _ = shell.update(Message::Core(core::Message::TabClosed(id)));
+        assert_eq!(shell.asks_to_close(), Some(id));
+
+        let (mut shell, _path, _dir) = open_a_real_file();
+        let id = shell.core.active_doc().id;
+        let _ = shell.update(Message::Core(core::Message::NewTab));
+        shell.buffers.get_mut(id).perform(paste("shown, "));
+        let quit = Message::Core(core::Message::QuitRequested);
+        assert!(!update_and_finish(&mut shell, quit), "the app has ended");
+        assert_eq!(shell.asks_to_quit(), Some(vec![id]));
+    }
+
+    #[test]
+    fn opening_a_file_keeps_a_new_tab_in_which_only_the_editor_shows_text() {
+        let (mut shell, _) = Shell::new();
+        let new = shell.core.active_doc().id;
+        shell.buffers.get_mut(new).perform(paste("shown"));
+        let _ = shell.update(file_read("/tmp/a.txt", read_as("file")));
+        let texts = shell.core.docs.iter().map(|doc| doc.content());
+        assert_eq!(texts.collect::<Vec<_>>(), ["shown", "file"]);
+    }
+
+    #[test]
+    fn a_save_before_closing_asks_about_text_that_came_during_it() {
+        // Typed text goes through the shell. Only a mistake of ours can put text into the
+        // editor alone.
+        for (quits, only_shown) in [(false, false), (false, true), (true, true)] {
+            let (mut shell, _path, _dir) = open_a_real_file();
+            let id = shell.core.active_doc().id;
+            let _ = shell.update(Message::Edit(paste("mine, ")));
+            let close = if quits {
+                core::Message::QuitRequested
+            } else {
+                core::Message::TabClosed(id)
+            };
+            let _ = shell.update(Message::Core(close));
+            let (saved, _) = outcome(shell.update(answer(&shell, Answer::Yes)));
+            if only_shown {
+                shell.buffers.get_mut(id).perform(paste("shown, "));
+            } else {
+                let _ = shell.update(Message::Edit(paste("typed, ")));
+            }
+            for message in saved {
+                assert!(!update_and_finish(&mut shell, message), "the app has ended");
+            }
+            let asks = if quits {
+                shell.asks_to_quit() == Some(vec![id])
+            } else {
+                shell.asks_to_close() == Some(id)
+            };
+            assert!(asks, "quits: {quits}, only shown: {only_shown}");
+        }
+    }
+
+    #[test]
+    fn opening_the_licences_keeps_a_new_tab_in_which_only_the_editor_shows_text() {
+        let (mut shell, _) = Shell::new();
+        let new = shell.core.active_doc().id;
+        shell.buffers.get_mut(new).perform(paste("shown"));
+        let _ = shell.update(Message::Core(core::Message::LicencesOpened("MIT".into())));
+        assert_eq!(shell.core.docs[0].content(), "shown");
+    }
+
+    #[test]
+    fn closing_the_tab_that_quitting_waits_for_asks_about_what_only_the_editor_shows() {
+        let (mut shell, _path, _dir) = open_a_real_file();
+        let first = shell.core.active_doc().id;
+        let _ = shell.update(Message::Core(core::Message::NewTab));
+        let second = shell.core.active_doc().id;
+        let _ = shell.update(Message::Edit(paste("note")));
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
+        let _ = shell.update(answer(&shell, Answer::Yes)); // asks where to save it
+        let _ = shell.update(Message::Core(core::Message::Undo));
+        shell.buffers.get_mut(first).perform(paste("shown, "));
+        let close = Message::Core(core::Message::TabClosed(second));
+        assert!(!update_and_finish(&mut shell, close), "the app has ended");
+        assert_eq!(shell.asks_to_quit(), Some(vec![first]));
+    }
+
+    #[test]
+    fn discard_all_asks_about_a_tab_that_only_the_editor_shows_as_changed() {
+        let (mut shell, _path, _dir) = open_a_real_file();
+        let first = shell.core.active_doc().id;
+        let _ = shell.update(Message::Core(core::Message::NewTab));
+        let second = shell.core.active_doc().id;
+        let _ = shell.update(Message::Edit(paste("note")));
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
+        shell.buffers.get_mut(first).perform(paste("shown, "));
+        let discard = answer(&shell, Answer::No);
+        assert!(!update_and_finish(&mut shell, discard), "the app has ended");
+        assert_eq!(shell.asks_to_quit(), Some(vec![first, second]));
+    }
+
+    #[test]
+    fn giving_up_the_tab_that_quitting_waits_for_asks_about_what_only_the_editor_shows() {
+        let (mut shell, _path, _dir) = open_a_real_file();
+        let first = shell.core.active_doc().id;
+        let _ = shell.update(Message::Core(core::Message::NewTab));
+        let second = shell.core.active_doc().id;
+        let _ = shell.update(Message::Edit(paste("note")));
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
+        let _ = shell.update(answer(&shell, Answer::Yes)); // asks where to save it
+        shell.buffers.get_mut(first).perform(paste("shown, "));
+        let give_up = Message::Core(core::Message::TabCloseDiscard(second));
+        assert!(!update_and_finish(&mut shell, give_up), "the app has ended");
+        assert_eq!(shell.asks_to_quit(), Some(vec![first]));
+    }
+
+    #[test]
+    fn the_text_of_a_closed_tab_comes_back_if_its_save_breaks_off() {
+        let (mut shell, path, _dir) = open_a_real_file();
+        let id = shell.core.active_doc().id;
+        let _ = shell.update(Message::Edit(paste("mine, ")));
+        let save = shell.update(Message::Core(core::Message::SaveRequested));
+        let _ = shell.update(Message::Core(core::Message::TabClosed(id)));
+        let choice = CloseChoice::Discard;
+        let _ = shell.update(Message::CloseChoiceMade { id, choice });
+        assert!(!is_open(&shell, id));
+
+        NO_THREAD.set(true);
+        let (ended, _) = outcome(save);
+        NO_THREAD.set(false);
+        for message in ended {
+            update_and_finish(&mut shell, message);
+        }
+        assert_eq!(text_in(&path).as_deref(), Some("hello"));
+        let back = shell.core.docs.last().expect("a tab");
+        assert_eq!((back.content(), back.dirty()), ("mine, hello", true));
+        assert!(shell.error.is_some());
+    }
+
+    #[test]
     fn a_closed_file_picker_calls_off_closing_and_quitting_although_the_question_stays() {
         // Regression (#575): the tab closed, and the app quit, although the picker had
         // been closed without a choice.
@@ -1370,7 +1601,7 @@ mod tests {
             let encoding = shell.core.active_doc().encoding;
             // Not as long as "old". Both writes can get the same time, and then only the length
             // tells them apart (#583).
-            let text = "newer".to_string();
+            let text = Arc::new("newer".into());
             let _ = shell.update(Message::SavePicked {
                 id,
                 path: Some(path.clone()),

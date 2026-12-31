@@ -33,8 +33,7 @@ looks who has the keyboard after a click, after Escape, and when something else 
 
 Everything that comes and goes, such as a question, the find bar or a menu, has a fixed place in the
 tree of widgets, even while it is not shown. iced finds the state of a widget by its place. If the place
-moves, the editor forgets that it has the keyboard, how far the text is scrolled sideways, and what the
-highlighter has worked out.
+moves, the editor forgets that it has the keyboard.
 
 ## Consequences
 

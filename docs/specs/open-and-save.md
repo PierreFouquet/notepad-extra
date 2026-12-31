@@ -27,6 +27,9 @@ How files are opened and saved. The app changes nothing in them that the user di
 ### Saving
 
 - `Save`, or Ctrl+S, writes the active tab to its file, even when nothing was changed.
+- The file gets the text that is on the screen. The app holds each text twice, once to work with and once
+  to draw it. Right before a save it compares the two, and if they ever differ, the one on the screen
+  counts. It does the same before a tab or the app closes (ADR-0299).
 - An `Untitled` tab has no file, so `Save` shows the system's file picker first.
 - `Save As`, or Ctrl+Shift+S, always shows the file picker. Afterwards the tab belongs to the new
   file: its name, and the language that goes with its name and folder.
@@ -145,8 +148,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   if nothing was changed before or Undo brings the older text back, because the file can be empty or
   cut off now. If another save of the same file was waiting, that one is done now.
 - If a tab was closed with `Don’t Save`, or its file was loaded again, while a save was running, and that save
-  does not work, the text comes back as a new tab. It does not matter if another program has changed the file or
-  the disk is full. If the app cannot start the thread that writes, or that breaks off, the text is gone.
+  does not work, the text comes back as a new tab. It does not matter if another program has changed the file,
+  the disk is full, or the thread that writes breaks off or cannot start.
   The new tab is unsaved and `Untitled`, so `Save` asks for a place first. It has the encoding and the line
   ending of the save, but not the language. It comes after the other tabs and is not selected, and the app
   does not quit then. Nothing comes back if the tab has meanwhile gone to another file with this text or a newer
@@ -218,6 +221,14 @@ How files are opened and saved. The app changes nothing in them that the user di
   `opening::tests::dropping_a_directory_is_skipped_not_opened`,
   `opening::tests::a_failed_read_shows_an_error_without_touching_docs`.
 - Saving: `app::saving::tests::save_without_path_asks_for_one_then_writes`,
+  `saving::tests::a_save_writes_what_the_editor_shows`,
+  `saving::tests::closing_asks_about_what_only_the_editor_shows`,
+  `saving::tests::a_save_before_closing_asks_about_text_that_came_during_it`,
+  `saving::tests::opening_a_file_keeps_a_new_tab_in_which_only_the_editor_shows_text`,
+  `saving::tests::opening_the_licences_keeps_a_new_tab_in_which_only_the_editor_shows_text`,
+  `saving::tests::closing_the_tab_that_quitting_waits_for_asks_about_what_only_the_editor_shows`,
+  `saving::tests::discard_all_asks_about_a_tab_that_only_the_editor_shows_as_changed`,
+  `saving::tests::giving_up_the_tab_that_quitting_waits_for_asks_about_what_only_the_editor_shows`,
   `app::saving::tests::save_as_asks_for_a_path_for_the_named_tab_even_when_titled`,
   `saving::tests::the_save_dialog_starts_at_the_file_of_the_tab_it_is_for`,
   `saving::tests::the_save_dialog_does_not_name_a_file_that_the_user_may_want_to_keep`,
@@ -361,7 +372,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   `app::saving::tests::of_two_saves_that_are_given_up_the_newer_text_comes_back`,
   `questions::tests::the_question_about_quitting_counts_a_text_that_comes_back`,
   `app::closing::tests::a_tab_closes_and_the_app_quits_only_while_the_files_hold_the_text`,
-  `saving::tests::a_saved_text_whose_tab_is_closed_is_shown_in_a_new_tab`.
+  `saving::tests::a_saved_text_whose_tab_is_closed_is_shown_in_a_new_tab`,
+  `saving::tests::the_text_of_a_closed_tab_comes_back_if_its_save_breaks_off`.
 - `Save` in the toolbar: `saving::ui_tests::save_in_the_toolbar_writes_the_file_and_leaves_the_caret`.
 - A failed save shows its message:
   `saving::ui_tests::a_save_that_the_encoding_refuses_says_so_in_the_window`.
@@ -453,3 +465,5 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #616 | How files get into the app in the window (the open dialog, the files named at the start and dropped files with the overlay), and how a file is read and taken into a tab, are in a file of their own, `crates/iced/src/opening.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code. One is new, because no test noticed if a file was read while the window waits | accepted |
 | #295 | `Save As` starts in the folder of the file, with its name filled in. If the folder is gone, only the name is filled in, and if the name is not valid UTF-8, it stays empty. For an `Untitled` tab nothing changes | accepted |
 | #295 | `Save As` also leaves the folder out if it may not be opened, if its name is not valid UTF-8, or if its drive does not answer within a second. If `Save` would ask before it overwrites the file, only the folder is filled in and the name stays empty (ADR-0293) | accepted |
+| #147 | A save no longer copies the text. The app and the save share it until the next edit. The file gets the text of the moment you saved, as before (ADR-0307) | accepted |
+| #147 | If a tab was closed with `Don’t Save` while a save was running, its text also comes back if the thread that writes breaks off or cannot start (ADR-0274) | accepted |

@@ -19,7 +19,7 @@ once, as it did before, or wait until the save is done.
 ## Decision
 
 A waiting save writes the text, the line ending and the encoding that the tab had when the user saved.
-It keeps its own copy of the text until its turn. A newer save of the same tab to the same file takes its
+It keeps that text until its turn. A newer save of the same tab to the same file takes its
 place.
 
 The app closes only when every save has ended, those that wait too. It never cuts one off, not after
@@ -35,9 +35,9 @@ The app closes only when every save has ended, those that wait too. It never cut
   We built it that way first. Every such case needed a rule of its own, and one of them closed the app
   and lost a text.
 - What happens to the text of a save that does not work after its tab was closed: ADR-0274.
-- As a rule a tab has at most one waiting save for each file, and so one more copy of the text. While a
-  file of 12 MB is being written and another save of it waits, there are up to five copies, about 60 MB:
-  the tab's, the one saved before, two for the running save, and the waiting one.
+- As a rule a tab has at most one waiting save for each file. While a file of 12 MB is being written and
+  another save of it waits, there can be up to five texts, about 60 MB, if something was typed in between
+  (ADR-0307): the tab's, the one saved before, two for the running save, and the waiting one.
 - No save leaves a file empty or cut off because the app was closed. When the app still closed at once
   after `Discard all`, that could happen.
 - The price: if a drive never answers during a save, the app can no longer be closed from inside, not

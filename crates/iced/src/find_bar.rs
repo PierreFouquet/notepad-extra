@@ -6,7 +6,7 @@
 //! button is in the toolbar. Escape closes the bar in `main.rs`.
 
 use super::{Chrome, Message, Shell, core, theme};
-use iced::widget::{column, container, row, text_input};
+use iced::widget::{Space, TextInput, column, container, row, stack, text_input};
 use iced::{Element, Fill, Length, Task};
 use notepad_core::FindOption;
 
@@ -103,7 +103,7 @@ impl Shell {
     pub(super) fn typed_into(&mut self, field: FindField, text: String) -> Task<Message> {
         let old = self.field_text(field).to_owned();
         let history = &mut self.field_history[field as usize];
-        if let Some(edit) = history.diff_as_typed(&old, &text) {
+        if let Some(edit) = history.diff_as_typed(&old, 0..old.len(), &text) {
             history.record(edit);
         }
         self.set_field(field, text)
@@ -263,12 +263,14 @@ impl Shell {
         };
 
         let find_row = row![
-            chrome
-                .input("Find", &find.query)
-                .id(FindField::Find.id())
-                .on_input(Message::FindQueryChanged)
-                .on_submit(Message::FindNext)
-                .width(Length::Fixed(220.0)),
+            field(
+                chrome
+                    .input("Find", &find.query)
+                    .id(FindField::Find.id())
+                    .on_input(Message::FindQueryChanged)
+                    .on_submit(Message::FindNext)
+                    .width(Length::Fixed(220.0))
+            ),
             chrome
                 .button("Prev", theme::btn(t))
                 .on_press(Message::FindPrev),
@@ -292,12 +294,14 @@ impl Shell {
         .align_y(iced::Alignment::Center);
 
         let replace_row = row![
-            chrome
-                .input("Replace with", &find.replacement)
-                .id(FindField::Replace.id())
-                .on_input(Message::ReplaceQueryChanged)
-                .on_submit(Message::ReplaceOne)
-                .width(Length::Fixed(220.0)),
+            field(
+                chrome
+                    .input("Replace with", &find.replacement)
+                    .id(FindField::Replace.id())
+                    .on_input(Message::ReplaceQueryChanged)
+                    .on_submit(Message::ReplaceOne)
+                    .width(Length::Fixed(220.0))
+            ),
             chrome
                 .button("Replace", theme::btn(t))
                 .on_press(Message::ReplaceOne),
@@ -305,12 +309,14 @@ impl Shell {
                 .button("All", theme::btn(t))
                 .on_press(Message::ReplaceAll),
             chrome.text("Go to line:"),
-            chrome
-                .input("n", &self.goto_input)
-                .id(FindField::GoTo.id())
-                .on_input(Message::GoToInputChanged)
-                .on_submit(Message::GoToSubmit)
-                .width(Length::Fixed(70.0)),
+            field(
+                chrome
+                    .input("n", &self.goto_input)
+                    .id(FindField::GoTo.id())
+                    .on_input(Message::GoToInputChanged)
+                    .on_submit(Message::GoToSubmit)
+                    .width(Length::Fixed(70.0))
+            ),
             chrome
                 .button("Go", theme::btn(t))
                 .on_press(Message::GoToSubmit),
@@ -330,6 +336,16 @@ impl Shell {
         .padding([0, 8])
         .into()
     }
+}
+
+/// `input` in a layer of its own, so that a blink of its caret paints only the caret (#420,
+/// `docs/native-rendering.md`, trap 5). A stack gives one to each of its parts but the lowest,
+/// which is empty here.
+///
+/// Do not cut the layer to the size of the field with `clip(true)`. Its edge can lie between two
+/// pixels, and after a click into the field some colour of the old border would stay there.
+fn field(input: TextInput<'_, Message>) -> Element<'_, Message> {
+    stack![input].push_under(Space::new()).into()
 }
 
 /// The button for a search option (#70), in the accent colour while the option is on

@@ -21,7 +21,7 @@ pub(super) fn run(
         return vec![];
     }
     let edit = history::diff(content, &applied.content);
-    rewrite(state, applied.content, edit, None, applied.selection)
+    rewrite(state, edit, applied.selection)
 }
 
 #[cfg(test)]

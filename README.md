@@ -218,6 +218,7 @@ crates/syntax/           # The languages and their colours
 crates/core/             # What the app does, without a window
 crates/iced/             # The window; builds the program `notepad-extra`
 vendor/cosmic-text/      # A copy of cosmic-text 0.15.0 with unreleased fixes and tabs of four columns
+vendor/iced_tiny_skia/   # A copy of the part of iced 0.14 that paints the window, to make it faster
 packaging/               # Builds the packages, installs them, and tries them
 icons/                   # The app's icons for all systems
 docs/README.md           # Where the specs, decisions, design lists, and checklists are
@@ -230,7 +231,7 @@ scripts/                 # Checks for coverage, licences, packages, copied crate
 ## License
 
 Notepad Extra is licensed under GPL-3.0-or-later, see [LICENSE](LICENSE). It contains some work by
-others: iced's `text_editor` widget (MIT), a patched copy of cosmic-text (MIT OR Apache-2.0), the
-language files for Racket (MIT) and for SSH (GPL-3.0), and the font DejaVu Sans Mono (based on
-Bitstream Vera).
+others: iced's `text_editor` widget (MIT), patched copies of cosmic-text (MIT OR Apache-2.0) and
+of iced's painter `iced_tiny_skia` (MIT), the language files for Racket (MIT) and for SSH (GPL-3.0), and
+the font DejaVu Sans Mono (based on Bitstream Vera).
 [THIRD-PARTY.md](THIRD-PARTY.md) has the details.

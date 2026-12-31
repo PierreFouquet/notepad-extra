@@ -98,7 +98,7 @@ gethostname@1.1.0
 getrandom@0.4.4
 glam@0.25.0
 half@2.7.1
-harfrust@0.3.2
+harfrust@0.4.1
 hashbrown@0.17.2
 hermit-abi@0.5.3
 iced@0.14.0
@@ -111,7 +111,6 @@ iced_renderer@0.14.0
 iced_runtime@0.14.0
 iced_selector@0.14.0
 iced_test@0.14.0
-iced_tiny_skia@0.14.1
 iced_widget@0.14.2
 iced_winit@0.14.1
 indexmap@2.15.0
@@ -210,7 +209,7 @@ rand_core@0.10.1
 rand_xorshift@0.5.0
 rangemap@1.10.0
 raw-window-handle@0.6.2
-read-fonts@0.35.0
+read-fonts@0.36.0
 read-fonts@0.47.0
 redox_syscall@0.4.1
 redox_syscall@0.5.18
@@ -242,7 +241,7 @@ shlex@2.0.1
 simd-adler32@0.3.10
 simd_cesu8@1.2.1
 simdutf8@0.1.5
-skrifa@0.37.0
+skrifa@0.39.0
 skrifa@0.50.0
 slab@0.4.12
 slotmap@1.1.1

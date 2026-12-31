@@ -32,7 +32,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0017](0017-app-id.md) | The app id is io.github.PierreFouquet.NotepadExtra | accepted |
 | [0018](0018-document-owns-its-text.md) | A document owns its text; only its methods change it | accepted |
 | [0019](0019-unsaved-is-an-exact-comparison.md) | Whether a file is unsaved is an exact comparison, never a hash | accepted |
-| [0020](0020-no-second-copy-when-clean.md) | A clean document keeps no second copy of its text | accepted |
+| [0020](0020-no-second-copy-when-clean.md) | A clean document keeps no second copy of its text | superseded by ADR-0307 |
 | [0021](0021-text-is-held-with-lf.md) | Text is held with `\n`; the file's own line ending returns on save | accepted |
 | [0022](0022-words-by-unicode-rules.md) | Words are counted by Unicode rules, not by spaces | accepted |
 | [0023](0023-undo-stores-the-changed-span.md) | Undo stores the changed span, not snapshots | accepted |
@@ -40,7 +40,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0025](0025-undo-puts-the-caret-at-the-change.md) | Undo puts the caret at the change | accepted |
 | [0026](0026-splice-core-rewrites.md) | Core rewrites are spliced into the editor's existing buffer | superseded by ADR-0252 |
 | [0027](0027-text-with-cr-uses-the-editors-lines.md) | Text holding a `\r` is measured by the editor's own lines | accepted |
-| [0028](0028-editor-hands-over-whole-text.md) | The editor hands the core its whole text, not deltas | accepted |
+| [0028](0028-editor-hands-over-whole-text.md) | The editor hands the core its whole text, not deltas | superseded by ADR-0299 |
 | [0029](0029-text-operations-act-on-selection-or-all.md) | Text operations act on the selection, or on everything without one | accepted |
 | [0030](0030-linear-time-regex.md) | Search uses the linear-time regex crate | accepted |
 | [0031](0031-backreferences-opt-in.md) | Backreferences and lookaround come only as an opt-in | accepted |
@@ -60,7 +60,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0045](0045-watch-folders-not-files.md) | Folders are watched, not single files | accepted |
 | [0046](0046-polling-stands-in-for-the-watcher.md) | Polling stands in where the system's file watcher cannot | accepted |
 | [0047](0047-command-line-files.md) | Files on the command line load in order, before the window shows | accepted |
-| [0048](0048-large-files-ask.md) | Very large files ask before they open | accepted |
+| [0048](0048-large-files-ask.md) | Very large files ask before they open | superseded by ADR-0298 |
 | [0049](0049-preferences-code-is-in-the-core.md) | Preferences are read and written by the core's pure code | accepted |
 | [0050](0050-damaged-preferences-use-defaults.md) | Damaged or older preferences load with defaults | accepted |
 | [0051](0051-an-unsaved-preference-never-interrupts.md) | A preference that cannot be saved never interrupts editing | accepted |
@@ -173,7 +173,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0158](0158-speed-is-held-by-timed-tests.md) | Speed is held by ordinary tests with a wide time limit | accepted |
 | [0159](0159-no-menu-bar.md) | There is no menu bar | accepted |
 | [0160](0160-one-listener-for-shortcuts.md) | Shortcuts come from one listener for the whole window | accepted |
-| [0161](0161-right-click-menu-in-the-shell.md) | The right-click menu is drawn by the shell, not by the editor | accepted |
+| [0161](0161-right-click-menu-in-the-shell.md) | The right-click menu is drawn by the shell, not by the editor | superseded by ADR-0302 |
 | [0162](0162-drawing-only-reads.md) | Drawing only reads values that were worked out beforehand | accepted |
 | [0163](0163-no-command-line-options.md) | The app has no command-line options and ignores what looks like one | accepted |
 | [0164](0164-find-shortcuts-open-one-bar.md) | The find shortcuts open one shared bar and never close it | accepted |
@@ -186,7 +186,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0171](0171-quitting-asks-once.md) | Quitting asks once about all unsaved files | accepted |
 | [0172](0172-linux-dialog-programs.md) | On Linux the app starts a dialog program itself | accepted |
 | [0173](0173-highlighting-sets-only-colours.md) | Highlighting changes colours only, not the font | accepted |
-| [0174](0174-one-span-buffer-trimmed.md) | The highlighter reuses one list of spans and trims it after a huge line | accepted |
+| [0174](0174-one-span-buffer-trimmed.md) | The highlighter reuses one list of spans and trims it after a huge line | superseded by ADR-0313 |
 | [0175](0175-sideways-scrolling-in-the-widget.md) | The widget scrolls sideways itself, over text laid out at its full width | accepted |
 | [0176](0176-scrollbar-height-is-not-cached.md) | With wrapping on, the scrollbar counts the rows again each time | accepted |
 | [0177](0177-version-from-the-root-manifest.md) | The version the app shows comes from the root Cargo.toml, not from git | accepted |
@@ -289,3 +289,26 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0293](0293-save-as-suggests-a-place-only-if-that-is-safe.md) | `Save As` suggests a place only if that is quick and safe | accepted |
 | [0294](0294-package-tests-share-a-machine.md) | Package tests share a machine where they can | accepted |
 | [0295](0295-short-checks-share-the-job-of-the-core.md) | Short checks share the job of the core | accepted |
+| [0296](0296-only-the-lines-on-screen-are-laid-out.md) | Only the lines on screen are laid out | accepted |
+| [0297](0297-rows-that-were-not-on-screen-are-estimated.md) | The rows of lines that were not on screen are estimated | accepted |
+| [0298](0298-the-large-file-question-warns-of-slow-work.md) | Files of 500,000 lines or 32 MiB ask first, and the question warns that work may be slow | accepted |
+| [0299](0299-an-edit-hands-over-only-the-lines-it-touched.md) | The editor keeps its own text and hands over only the lines that an edit touched | accepted |
+| [0300](0300-after-a-long-jump-the-colours-are-a-guess-at-first.md) | After a long jump the colours are a guess at first | accepted |
+| [0301](0301-what-the-editor-knows-of-a-text-belongs-to-its-tab.md) | What the editor knows of a text belongs to its tab | accepted |
+| [0302](0302-the-editor-says-where-it-was-right-clicked.md) | The editor says where it was right-clicked, and the shell draws the menu | accepted |
+| [0303](0303-some-bash-patterns-are-changed-when-the-app-is-built.md) | Some Bash patterns are changed when the app is built | accepted |
+| [0304](0304-a-line-of-more-than-16-kb-has-no-colours.md) | A line of more than 16 KB has no colours | accepted |
+| [0305](0305-the-number-of-matches-follows-from-the-touched-lines.md) | The number of matches follows from the touched lines | accepted |
+| [0306](0306-words-are-counted-between-two-signs-that-end-them.md) | Words are counted again only between two signs that end every word | accepted |
+| [0307](0307-a-text-is-shared-until-it-changes.md) | A text is shared until it changes | accepted |
+| [0308](0308-shaped-words-are-remembered.md) | The app remembers how each word is drawn | accepted |
+| [0309](0309-a-copy-of-iceds-painter.md) | We carry a copy of iced's painter with two fixes of our own | accepted |
+| [0310](0310-long-lines-in-a-thread.md) | Long lines get their colours in a thread | accepted |
+| [0311](0311-an-edited-long-line-keeps-its-old-colours.md) | An edited long line keeps its old colours until the new ones are there | accepted |
+| [0312](0312-only-half-a-bracket-pair-searches-the-text.md) | Only an edit with half a pair of brackets searches the text for brackets | accepted |
+| [0313](0313-twice-as-many-remembered-lines-as-the-view-needs.md) | The highlighter remembers twice as many lines as the view needs | accepted |
+| [0314](0314-lines-out-of-sight-give-their-memory-back.md) | Lines out of sight give their memory back | accepted |
+| [0315](0315-many-very-long-lines-ask-first-too.md) | A file with many very long lines asks first, too | accepted |
+| [0316](0316-the-pair-beside-the-caret-is-remembered.md) | The pair of brackets beside the caret is remembered until the caret or the text changes | accepted |
+| [0317](0317-slow-painting-shows-new-colours-less-often.md) | When painting is slow, new colours are shown less often | accepted |
+| [0318](0318-lines-out-of-sight-lose-their-colours-too.md) | Lines out of sight lose their colours, too | accepted |

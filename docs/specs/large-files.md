@@ -3,42 +3,42 @@
 Status: accepted
 Issue: #157, #80, #102, #126, #148, #260
 
-A very large file takes long to open and needs a lot of memory. The app says so and asks first, so
-that nobody sits in front of a frozen window and wonders why.
+Work in a very large file can be slow. The app says so and asks first, so that nobody wonders why the
+window reacts late.
 
 ## Contract
 
 ### When it asks
 
-- The app asks before it opens a file that has at least one of these (ADR-0048):
-  - 50,000 lines or more;
-  - 8 MiB of text or more, which is 8,388,608 bytes;
-  - a single line of 500,000 bytes or more.
+- The app asks before it opens a file that has at least one of these (ADR-0298):
+  - 500,000 lines or more;
+  - 32 MiB of text or more, which is 33,554,432 bytes;
+  - a single line of 500,000 bytes or more;
+  - lines of more than 100,000 bytes that are 4 MiB or more together, which is 4,194,304 bytes (ADR-0315).
 - A Windows line ending, a Unix one and that of the classic Mac OS each end one line. An empty line
   at the very end is not counted here, although the editor and the status bar do count it.
+- The line endings themselves are no reason to ask. A file with those of the classic Mac OS is as fast as any
+  other.
 - It asks in the same way for a file that was picked, dropped or named on the command line, and for
   an open file that is read again with `Reload` or `Reopen as…`. If a file is opened that is already
   open, the app goes to its tab and does not ask; see [tabs](tabs.md).
-- A file below all three limits opens without asking.
+- A file below all of these limits opens without asking.
 - A file that waits to be opened is not asked about again, even if it is opened by another path,
   such as a link. A question about loading an open file again does not count. A file that has changed
   in between and is opened by another path is asked about again.
 
 ### What it says
 
-- The question names the file and the reason, and goes on
-  `Opening it may take a while and, for the largest files, use several GB of memory.`
-- The reason is one of these:
-  - `“name” has 60000 lines (0.3 MiB).`
-  - `“name” is 9.5 MiB.`
+- The question names the file and the reason, and goes on `Working in it may be slow.`
+- The reason is the first of these that is true:
+  - `“name” has 600000 lines (3.9 MiB).`
+  - `“name” is 40.2 MiB.`
   - `“name” has a very long line.`
-  - `“name” uses classic Mac OS (CR) line endings, so typing in it can be slow.` This one is also
-    added to the first two with `and` when both are true.
+  - `“name” has many very long lines.`
 - The answers are `Open anyway` and `Cancel`. They are beside the text if there is room, and below it
   if not.
-- When an open file is read again, it says `Loading it again` instead of `Opening it`, and the first
-  answer is `Load anyway`. If the tab has unsaved edits, it also says
-  `Your unsaved edits will be lost.`, and that answer is red.
+- When an open file is read again, the first answer is `Load anyway`. If the tab has unsaved edits, it also says
+  `Loading it again will lose your unsaved edits.`, and that answer is red.
 - While the question is shown there is no tab for a new file, and an open one keeps its text. The
   rest of the app can be used.
 
@@ -46,7 +46,7 @@ that nobody sits in front of a frozen window and wonders why.
 
 - `Open anyway` opens the file like any other.
 - `Load anyway` replaces the text of the tab that asked for it, even if another tab is selected.
-- Both read the file when they are pressed (ADR-0048). If it changed while the question waited, the
+- Both read the file when they are pressed (ADR-0298). If it changed while the question waited, the
   tab gets the new text. A change after it has loaded is noticed as usual. The question keeps the
   numbers it came with, and the app does not ask again if the file has grown.
 - If the file was deleted by then or cannot be read, the error is shown and no tab opens. An open
@@ -69,24 +69,41 @@ that nobody sits in front of a frozen window and wonders why.
 ### What to expect
 
 - While a file is being prepared for the screen, the window does not react. After a yes, that starts
-  with reading it. Measured, with lines of about 60 bytes:
+  with reading it. Only the lines on screen are laid out (ADR-0296), so it is short. Measured on a fast
+  computer, with lines of about 65 bytes:
 
 | Lines | Size | Time | Memory |
 | --- | --- | --- | --- |
-| 20,000 | 1.2 MB | about 1 s | 750 MB more |
-| 50,000 | 3 MB | about 3 s | 1.9 GB more |
-| 200,000 | 12 MB | about 11 s | 7.5 GB more |
+| 20,000 | 1.3 MB | 0.06 s | 12 MB more |
+| 50,000 | 3 MB | 0.1 s | 24 MB more |
+| 200,000 | 12 MB | 0.3 s | 84 MB more |
+| 1,000,000 | 66 MB | 1.6 s | 403 MB more |
 
-- In an open file without highlighting, pasting, deleting or changing many lines at once takes a fraction
-  of a second, and so does undoing it: about 0.1 s for 50,000 lines, and 0.4 s for 200,000. With
-  highlighting, #138 comes on top.
+- What is on screen needs many times the memory of its text. Lines that go out of sight give it back, with their
+  colours, and get the same colours again when they come back into view (ADR-0314, ADR-0318). After
+  paging through all of a log with 200,000 lines, the app needs about 0.17 GB more than right after opening it.
+- Below the limits, a key takes about as long as in a short file. Only the text behind it has to move, which
+  takes up to a few milliseconds at 200,000 lines (ADR-0299). At 5,000,000 lines a key takes about 0.1 s
+  (ADR-0298).
+- Lines are laid out when they come on screen. A page with lines of 100 KB each takes 0.1 to 0.5 s.
+- In an open file, pasting, deleting or changing many lines at once takes a fraction of a second, and so
+  does undoing it: about 0.1 s for 50,000 lines, and 0.4 s for 200,000. The right colours can come a little
+  later ([highlighting](highlighting.md#colours)).
 - A character that no font has, such as a rare Chinese one, is looked for in all fonts of the computer when
   it is laid out for the first time. That takes 3 to 5 ms with 678 fonts, so a line with thousands of
   different ones still takes some seconds. One long run of zero bytes can take that long too: 200 KB about
   7 seconds with 334 fonts that all lack them. After that both are fast, until a font is loaded, another one
   is picked, or there have been more than 10,000 different ones.
-- One case stays as slow as the first time: a letter that a font draws as one with its accent, with a second
-  mark on it that no font has. It is looked for in all fonts each time, which takes about 2 ms with 576 fonts.
+- A letter that the chosen font lacks and another one has, for example a Japanese one, is looked for in one font
+  after the other when its word is laid out for the first time. After that the word is as fast as any other, until
+  a font is loaded, another font or colour is picked, or there have been so many different words that the app
+  starts over (ADR-0308).
+- One case stays slow: a letter that a font draws as one with its accent, and that has a second mark that no font
+  has. All fonts are tried for each new word with it, which takes about 2 ms with 576 fonts.
+- A very long line is laid out as a whole after each key, so typing in it is slower than in other lines: 0.2 to
+  0.3 s for each key at 500 KB, and less than 0.1 s at 100 KB. It also needs many times its size in memory
+  (ADR-0314): 1.3 GB for a line of 5 MB. All lines on screen need that at once, so the app also asks if there are
+  many of them.
 
 ### Known problems
 
@@ -95,18 +112,13 @@ that nobody sits in front of a frozen window and wonders why.
   error.
 - #323: `Load anyway` while the tab is still being saved to the same file can read a file that is
   only half written. The tab then counts as unsaved, but the next save writes that half.
-- #138: a jump far down in a file with highlighting, for example with Ctrl+End, can take very long:
-  about 40 seconds at 200,000 lines of Rust. A paste of many lines is such a jump too, because the view
-  follows the caret.
-- #139: without line wrapping, changing the size of the window is slow: about half a second for each
-  step at 200,000 lines.
-- #162: the time and memory that opening needs are being looked into.
+- #718: a line of endlessly joined emoji makes the app slow, long before it is long enough for the question.
 
 ## Out of scope
 
 - Opening only a part of a file, or opening it without highlighting.
 - Asking when a large text is pasted.
-- Changing the limits.
+- Changing the limits in the app.
 
 ## Acceptance
 
@@ -115,13 +127,13 @@ that nobody sits in front of a frozen window and wonders why.
   `questions::tests::opening_one_enormous_line_asks_before_loading`,
   `large_file::tests::a_file_just_under_every_limit_opens_without_asking`,
   `large_file::tests::each_limit_is_reached_at_its_number_and_not_one_before`,
+  `large_file::tests::many_very_long_lines_are_a_reason_to_ask`,
   `questions::tests::an_ordinary_file_opens_without_asking`,
   `large_file::tests::line_endings_count_the_lines_the_editor_shows`,
+  `large_file::tests::a_lone_cr_ends_a_long_line`,
+  `questions::tests::a_cr_only_file_below_the_limits_opens_without_asking`,
   `questions::tests::reading_an_open_file_again_asks_first_if_it_is_large`.
 - What it says: `questions::tests::a_cr_only_file_reports_its_real_line_count`,
-  `questions::tests::a_cr_joined_long_line_is_still_asked_about_and_says_why`,
-  `questions::tests::a_cr_joined_file_over_the_size_limit_still_warns_about_the_long_line`,
-  `large_file::tests::only_lone_crs_that_make_the_long_line_change_the_wording`,
   `questions::tests::the_prompt_says_how_many_more_large_files_are_waiting`,
   `questions::tests::the_prompt_fits_a_file_that_is_already_open`,
   `questions::ui_tests::the_question_about_another_tab_warns_about_its_edits_and_hides_no_announcement`.
@@ -150,7 +162,22 @@ that nobody sits in front of a frozen window and wonders why.
   `questions::ui_tests::large_file_bar_shows_the_file_its_buttons_answer_for`,
   `questions::ui_tests::large_file_bar_offers_the_next_queued_file_after_cancel`.
 - Editing: `text_editor::tests::many_lines_go_in_and_out_at_once`,
-  `text_editor::tests::the_word_before_many_flags_is_found_quickly`.
+  `text_editor::tests::the_word_before_many_flags_is_found_quickly`,
+  `buffers::tests::an_edit_hands_over_only_the_lines_around_it`,
+  `stress::typing_at_the_end_of_a_200k_line_document_reads_only_its_line`,
+  `document::tests::the_first_letter_does_not_double_the_memory`. That the text and undo stay the same:
+  `tests::buffer_sync::the_buffer_always_holds_the_documents_text`,
+  `document::tests::incremental_splices_match_a_full_recount`,
+  `tests::a_text_with_other_lines_than_the_editor_is_put_right`.
+- Nothing is laid out in vain: `text_editor::tests::a_new_text_is_not_laid_out_before_it_has_a_size`,
+  `text_editor::tests::a_text_opens_in_a_window_without_any_room`.
+- Lines out of sight: `text_editor::tests::paging_through_a_text_does_not_keep_all_lines_laid_out`,
+  `text_editor::tests::paging_past_empty_lines_keeps_all_rows_on_screen_laid_out`,
+  `text_editor::tests::rows_on_screen::stay_laid_out_after_random_steps`,
+  `text_editor::tests::rows_on_screen::are_laid_out_in_a_view_of_any_height`,
+  `text_editor::tests::rows_on_screen::are_laid_out_behind_a_line_of_very_many_rows`,
+  `highlight::in_the_window::paging_through_a_text_does_not_keep_all_colours`,
+  `highlight::tests::random_steps_end_in_the_colours_of_a_new_highlighter`.
 - Characters that no font has: `text_editor::tests::a_long_line_that_no_font_has_opens_quickly`,
   `text_editor::tests::characters_from_another_font_stay_in_their_place`,
   `text_editor::tests::without_a_font::a_line_of_words_that_no_font_has_opens_quickly`,
@@ -159,6 +186,11 @@ that nobody sits in front of a frozen window and wonders why.
   `text_editor::tests::without_a_font::a_character_is_not_missing_because_of_its_neighbour`,
   `text_editor::tests::without_a_font::a_word_whose_parts_are_out_of_order_is_laid_out`,
   `text_editor::tests::without_a_font::what_is_remembered_changes_no_text`.
+- Shaped words: `text_editor::tests::without_a_font::a_letter_that_only_the_last_font_has_is_looked_for_once`,
+  `text_editor::tests::without_a_font::a_bracket_is_mirrored_even_if_it_was_shaped_the_other_way_before`,
+  `text_editor::tests::without_a_font::the_memory_for_words_starts_over_when_it_is_full`,
+  `text_editor::tests::without_a_font::words_that_are_made_to_have_the_same_hash_are_found_quickly`, and the
+  last one above.
 - No test: how much of this is remembered at most, because only cosmic-text itself can see that.
 - No test: a word of one character is not checked for neighbours, and nothing is looked up for a word that
   lacks nothing. Both only save time, up to a tenth.
@@ -186,3 +218,14 @@ that nobody sits in front of a frozen window and wonders why.
 | #305 | The question about a large file that was just opened or loaded again comes before one about something else, which waits until it is answered (ADR-0275) | accepted |
 | #260 | One part of the issue: the limits for a large file, what counts as a line and how the reason is put into words are in a file of their own, `crates/iced/src/large_file.rs`, not in `main.rs`. When the app asks and what it says do not change. The other parts of the issue come later | accepted |
 | #391 | The question about a large file with classic Mac OS line endings says `so typing in it can be slow` instead of `which are edited as one very long line`, because the app shows and counts its lines like those of any other file | accepted |
+| #162 | Opening a file lays out only the lines on screen. A file of 200,000 lines then opens in a fraction of a second and no longer needs several GB of memory (ADR-0296) | accepted |
+| #162 | A file with one very long line opens faster, because the line is no longer laid out once for nothing (ADR-0296) | accepted |
+| #162 | The app asks from 500,000 lines or 32 MiB, and no longer from 50,000 lines or 8 MiB. A single line of 500,000 bytes still asks. The question says `Working in it may be slow.`, and no longer that opening takes a while and needs several GB (ADR-0298) | accepted |
+| #162 | The line endings of the classic Mac OS are no reason to ask any more, and the question no longer says that typing is slow with them, because it is not (ADR-0298) | accepted |
+| #162 | The app also asks before it opens a file whose lines of more than 100,000 bytes are 4 MiB or more together, because all lines on screen need more than 200 times their size in memory at once. The question says `has many very long lines` (ADR-0315) | accepted |
+| #160 | The change in cosmic-text 0.19 that puts off the layout is not taken into our copy, because iced 0.14 cannot use it. Two small changes of our own do the same (ADR-0296) | accepted |
+| #436 | A letter that the chosen font lacks is looked for in the other fonts once, and not each time it comes. So a Japanese text scrolls and takes keys quickly, also on a computer without the usual Japanese font (ADR-0308) | accepted |
+| #161 | A survey compares three ways to get an edit from the editor to the core, with measurements. The text stays in both places (ADR-0299) | accepted |
+| #161 | Right before a save, and before a tab or the app closes in any way, the app compares the text that it works with and the one in the editor. If they ever differ, the one on the screen counts (ADR-0299) | accepted |
+| #161 | After a key, a paste, or any other edit, the editor hands over only the lines that the edit touched, and no longer the whole text. In a file of 200,000 lines, a key then takes about a tenth of the time. The text, the counts, the unsaved mark, and undo are the same as before. Only an undo among equal lines, such as empty ones, now puts the caret where the edit was, and no longer behind the last of them (ADR-0299) | accepted |
+| #721 | Lines out of sight also give back the memory for their colours, and get the same colours again when they come back into view. So the 32 MiB of JSON that took 3.8 GB take 0.44. A line of more than 1 KB can be without colours for a moment then, as when it was on screen for the first time: up to 2 s with 2 KB of TypeScript in every line in a window of 1280 × 800, and up to 3 s at 1920 × 1080. In lines of 16 KB of JSON, Page Up takes 0.3 s instead of 0.15 (ADR-0318) | accepted |

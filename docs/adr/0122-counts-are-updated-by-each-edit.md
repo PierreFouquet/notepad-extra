@@ -20,16 +20,12 @@ much on every keystroke.
 
 A document keeps its totals and the position of every line start, and each edit updates them from
 the piece that changed. Characters are added and subtracted, line starts are put in and shifted, and
-words are counted again only in the lines the edit touched. Only a load counts everything.
+words are counted again only around the edit (ADR-0306). Only a load counts everything.
 
 ## Consequences
 
 - The status bar reads numbers that are ready, and the line and column of a position are looked up
   in the list of line starts. The size of the document hardly matters.
-- Counting words line by line gives the exact total, because under the rules of ADR-0022 no word
-  crosses a line break.
-- An edit in one enormous line counts that whole line again: 72 ms in a line of 12 MB. Files with
-  such lines ask before they open (ADR-0048).
 - The list of line starts gets exactly the memory it needs when a file is loaded, so the line breaks
   are counted first. A list that grows as needed can hold up to twice as much. At 200,000 lines it
   would keep about 0.5 MB more for as long as the tab is open.

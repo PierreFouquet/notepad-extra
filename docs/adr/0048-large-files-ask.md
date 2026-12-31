@@ -1,6 +1,6 @@
 # ADR-0048: Very large files ask before they open
 
-Status: accepted
+Status: superseded by ADR-0298
 Date: 2026-07-18
 Issue: #102, #126, #148, #210
 Governs: crates/iced/src/large_file.rs, crates/iced/src/main.rs, crates/iced/src/opening.rs, crates/iced/src/questions.rs

@@ -211,7 +211,10 @@ decision to the user.
   exists nowhere else. It should count as unsaved (ADR-0133).
 - #462: if one byte that does not fit gets into a UTF-8 file, `Reload` shows wrong letters, and
   `Reopen as…` refuses `UTF-8`.
-- #244: in a narrow window, `Save As…` in the announcement can be cut off.
+- #244: in a narrow window, `Save As…` in the announcement can be cut off. At 1024 × 600 with a scaling of
+  150 %, all three answers are cut off.
+- #724: the announcement moves the text down. If the end of the text was in view, its last three rows are out of
+  view then, for example in a log that keeps growing.
 
 ## Out of scope
 

@@ -107,16 +107,15 @@ there as soon as another language is picked.
   text colour. That needs more work, because the widget gets the colours of the code line by line.
 - Without colours, the box looks the same as the selection in the light theme (1.05 to 1). So a marked
   bracket right beside selected text can look selected too, which is why a pair has no boxes then (#363).
-- Typing, pasting or deleting a bracket costs one pass over the text: 3 to 12 ms at 12 MB and up to 0.1 ms
-  at 100 KB. So does an undo, a redo, a replacement or a text operation that changes a bracket or has one
-  between its first and its last change. The budgets for both in AGENTS.md §4 have an exception for this.
+- Since ADR-0312, an edit with only whole pairs of brackets no longer goes through the text.
+- Typing, pasting or deleting a bracket without its partner costs one pass over the text: 3 to 12 ms at
+  12 MB and up to 0.1 ms at 100 KB. So does an undo, a redo, a replacement or a text operation that has only
+  one bracket of a pair between its first and its last change. The budgets for both in AGENTS.md §4 have an exception for this.
 - With the caret beside a bracket without a partner, each message used to read the rest of the document,
   about 11 ms at 12 MB. The list already has the answer, so that cost is gone.
 - Without wrapping, a line is one long row, and all of its letters are gone through in every frame if it
   has such a bracket: 1.3 to 1.9 ms in a line of 500 KB.
 - Each such bracket on screen is a little more to paint. A window of 1920 × 1080 that is full of `(` takes
   0.2 s for each key and not 20 ms, and one with ten of them in each line 24 ms and not 18.
-- In text with a `\r`, each message goes through all the editor's lines if there is such a bracket: about
-  2 ms with 200,000 lines.
 - The list needs 8 bytes for each bracket without a partner. A file of 12 MB with nothing but `(` would
   need 96 MB, as one with nothing but line breaks does for its line starts.

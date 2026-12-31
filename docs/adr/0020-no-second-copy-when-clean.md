@@ -1,6 +1,6 @@
 # ADR-0020: A clean document keeps no second copy of its text
 
-Status: accepted
+Status: superseded by ADR-0307
 Date: 2026-10-25
 Issue: #140
 Governs: crates/core/src/document.rs

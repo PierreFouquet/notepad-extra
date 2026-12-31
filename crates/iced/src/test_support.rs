@@ -8,6 +8,26 @@ use super::*;
 use std::io::ErrorKind;
 use std::path::Path;
 
+/// The rectangles in one layer of a frame, in the order in which they are drawn.
+type Rectangles = Vec<(iced::advanced::renderer::Quad, iced::Background)>;
+
+/// The rectangles in each layer of the last frame.
+pub(crate) fn rectangles(renderer: &mut iced::Renderer) -> Vec<Rectangles> {
+    let layers = renderer.layers().iter();
+    layers.map(|layer| layer.quads.clone()).collect()
+}
+
+/// The places that iced draws again because the rectangles `before` are now those `after`.
+pub(crate) fn drawn_again(before: &[Rectangles], after: &[Rectangles]) -> Vec<iced::Rectangle> {
+    assert_eq!(before.len(), after.len(), "the number of layers");
+    let layers = before.iter().zip(after);
+    let again = layers.flat_map(|(before, after)| {
+        let place = |(quad, _): &(iced::advanced::renderer::Quad, _)| vec![quad.bounds];
+        iced_graphics::damage::list(before, after, place, PartialEq::eq)
+    });
+    again.collect()
+}
+
 impl Shell {
     /// The tab that the window asks about closing.
     pub(crate) fn asks_to_close(&self) -> Option<TabId> {
@@ -48,7 +68,12 @@ pub(crate) fn file_read(
     path: impl Into<PathBuf>,
     result: Result<(DiskMeta, Vec<u8>), String>,
 ) -> Message {
-    let file = FileToRead::opening(path);
+    read_done(FileToRead::opening(path), result)
+}
+
+/// What the app gets when `file` has been read.
+pub(crate) fn read_done(file: FileToRead, result: Result<(DiskMeta, Vec<u8>), String>) -> Message {
+    let result = opening::decode(&file, result);
     Message::FileRead { file, result }
 }
 
@@ -64,7 +89,7 @@ pub(crate) fn file_read_again(
         decode,
         ..FileToRead::opening(path)
     };
-    Message::FileRead { file, result }
+    read_done(file, result)
 }
 
 /// What a test takes for the version of the file at `path`: a hash and the length of
@@ -99,7 +124,7 @@ pub(crate) fn file_saved(
     Message::Saved {
         id,
         path: path.into(),
-        content: content.into(),
+        content: Arc::new(content.into()),
         encoding: core::FileEncoding::default(),
         result,
     }
@@ -119,7 +144,7 @@ pub(crate) fn saved(shell: &mut Shell, id: TabId, path: &str, disk: DiskMeta) {
     let _ = shell.update(Message::Saved {
         id,
         path,
-        content,
+        content: content.into(),
         encoding,
         result: Ok(disk),
     });
@@ -402,6 +427,11 @@ pub(crate) fn write_with_time(path: &Path, content: &str, modified: std::time::S
         .expect("set its time");
 }
 
+thread_local! {
+    /// While this is set, `on_own_thread` gets no thread, as on a system that has none left.
+    pub(crate) static NO_THREAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// The text of the file at `path`, or nothing if it cannot be read.
 pub(crate) fn text_in(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
@@ -592,11 +622,9 @@ pub(crate) mod ui {
         shell
     }
 
-    /// What was sent, without the place of the pointer over the text.
+    /// What was sent.
     pub(crate) fn sent(ui: Simulator<'_, Message>) -> Vec<Message> {
-        ui.into_messages()
-            .filter(|message| !matches!(message, Message::EditorCursorMoved(_)))
-            .collect()
+        ui.into_messages().collect()
     }
 
     /// These `answers` of a question in the order in which the window shows them, from left

@@ -2,7 +2,7 @@
 
 Status: accepted
 Date: 2026-12-26
-Issue: #469, #321, #294, #284, #499, #486
+Issue: #469, #321, #294, #284, #499, #486, #436, #719, #720
 Governs: vendor/cosmic-text, Cargo.toml
 
 ## Context
@@ -36,7 +36,8 @@ this app, and is prepared so that it can be offered to the authors of cosmic-tex
 only a fix by its authors goes into a copy, as before (ADR-0098).
 
 `vendor/cosmic-text` is 0.15.0 with the commits `1e0074c` (#149), `2b4c6be` (#294) and `83e8bd2` (#284) of
-its authors, and with our own fixes for #469, #321, #284, #499 and #486.
+its authors, and with our own fixes for #469, #321, #284, #499, #486, and #436
+(ADR-0308).
 
 ## Consequences
 
@@ -48,5 +49,10 @@ its authors, and with our own fixes for #469, #321, #284, #499 and #486.
   The tests must then pass without the patch.
 - A line with text in both directions is laid out in the direction of its first paragraph, and each word
   still reads its own way (#149).
-- A new feature, or a change that is only nicer, does not belong in the copy. How wide a tab is drawn is
-  the one exception (ADR-0266).
+- A new feature, or a change that is only nicer, does not belong in the copy. There are two exceptions: how wide
+  a tab is drawn (ADR-0266), and how many rows a line takes that is not on screen (ADR-0297).
+- The copy of iced's painter is an exception: it has two fixes of our own (ADR-0309).
+- The copy also has a change by the authors and two of our own that keep cosmic-text from laying out more than the
+  lines on screen (ADR-0296). Another one of ours gives back the memory of lines that are out of sight (ADR-0314).
+- Two texts that crashed the app are cured in it too: one by two commits of the authors, which take a newer
+  harfrust (#719), and one by a small fix of our own (#720).

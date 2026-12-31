@@ -13,7 +13,7 @@
 //! * which brackets have no partner. [`Document::lone_brackets`] and
 //!   [`Document::bracket_pair`] give those to mark, so none in Plain Text (ADR-0289).
 //! * whether the text is the same as the saved one ([`Document::dirty`]). A second
-//!   copy of the text is kept only while the two differ (ADR-0020).
+//!   text is kept only while the two differ (ADR-0307).
 //!
 //! The text changes only through the methods of `Document`.
 
@@ -24,7 +24,10 @@ use crate::find;
 use crate::history::{Edit, History};
 use crate::text::{self, EndOfLine};
 use std::borrow::Cow;
+use std::cell::Cell;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// One open document.
@@ -32,7 +35,7 @@ use unicode_segmentation::UnicodeSegmentation;
 /// The text is private. Read it with [`Document::content`]. Only methods of
 /// `Document` change it, and they update everything that depends on it (ADR-0018).
 /// From outside the core, that happens through [`crate::update`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Document {
     pub id: TabId,
     /// `None` until the document is first saved.
@@ -42,8 +45,8 @@ pub struct Document {
     pub(crate) name: Option<&'static str>,
     /// The text, with `\n` line endings only (see [`EndOfLine`]). Private: a change
     /// that does not go through a method here leaves the values below wrong
-    /// (ADR-0018).
-    content: String,
+    /// (ADR-0018). The saved text and a save on its way can share it (ADR-0307).
+    content: Arc<String>,
     /// The line ending of the file, which a save puts back.
     pub eol: EndOfLine,
     /// The language that [`notepad_syntax::detect`] finds from the path (#32), or
@@ -80,6 +83,9 @@ pub struct Document {
     /// The byte offsets of the brackets in `content` that have no partner, in order. It is
     /// right in every language, also in Plain Text, where nobody asks for it (ADR-0289).
     all_lone_brackets: Vec<usize>,
+    /// The caret that [`Document::bracket_pair`] was asked about last, and its answer, until
+    /// the text changes (#702, ADR-0316).
+    last_pair: Cell<Option<(usize, Option<BracketMatch>)>>,
     /// The text as it was last loaded or saved, kept only while `content` differs
     /// from it, and its encoding. This decides whether the tab shows the "•".
     saved: Baseline,
@@ -122,14 +128,13 @@ impl Totals {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Baseline {
     /// The text as last loaded or saved, or `None` while `content` is the same
-    /// (ADR-0020). So `text.is_some()` means that the document differs from what
+    /// (ADR-0307). So `text.is_some()` means that the document differs from what
     /// was last loaded or saved. The file itself may have changed since.
     ///
-    /// The first edit away from the saved text puts the old text here: moved when
-    /// the edit brings a whole new text, cloned once when undo or redo changes the
-    /// text in place. If the text was edited during a save, the end of the save
-    /// moves the written text here. An edit back to the saved text removes it again.
-    text: Option<String>,
+    /// The first edit away from the saved text leaves the old text here. If the text was
+    /// edited during a save, the end of the save puts the written text here. An edit back to
+    /// the saved text removes it again.
+    text: Option<Arc<String>>,
     /// The encoding at the last load or save, which the file has. Choosing another
     /// one makes an unchanged document unsaved, so that the next save converts the
     /// file.
@@ -145,7 +150,7 @@ impl Document {
             id,
             path: None,
             name: None,
-            content: String::new(),
+            content: Arc::default(),
             eol: EndOfLine::default(),
             detected_lang: notepad_syntax::PLAIN_TEXT,
             manual_lang: None,
@@ -156,6 +161,7 @@ impl Document {
             totals: Totals::default(),
             line_starts: vec![0],
             all_lone_brackets: Vec::new(),
+            last_pair: Cell::new(None),
             saved: Baseline {
                 text: None,
                 encoding: FileEncoding::default(),
@@ -247,12 +253,20 @@ impl Document {
     /// The bracket beside byte `caret` and its partner, to mark them as a pair (#41). `None`
     /// if there is no bracket, or one without a partner, and in Plain Text. If there is one on
     /// each side, only the one before the caret counts (ADR-0128). Any `caret` is allowed.
-    /// O(distance between the two).
+    /// O(distance between the two), and O(1) if the last call was about the same `caret` and
+    /// the text has not changed since.
     pub fn bracket_pair(&self, caret: usize) -> Option<BracketMatch> {
         if !self.marks_brackets() {
             return None;
         }
-        brackets::match_at(&self.content, &self.all_lone_brackets, caret)
+        if let Some((asked, pair)) = self.last_pair.get()
+            && asked == caret
+        {
+            return pair;
+        }
+        let pair = brackets::match_at(&self.content, &self.all_lone_brackets, caret);
+        self.last_pair.set(Some((caret, pair)));
+        pair
     }
 
     /// The byte offset of a 0-based `line` and byte `column`, as the editor's
@@ -278,6 +292,15 @@ impl Document {
         let offset = find::floor_boundary(&self.content, offset);
         let line = self.line_of(offset);
         (line, offset - self.line_starts[line])
+    }
+
+    /// The lines from the one with byte `from` to the one with byte `to`, without the `\n` at
+    /// their end, and where they start. Both must be in the text. O(log lines).
+    pub(crate) fn lines_with(&self, from: usize, to: usize) -> (usize, &str) {
+        let start = self.line_starts[self.line_of(from)];
+        let next = self.line_starts.get(self.line_of(to) + 1);
+        let end = next.map_or(self.content.len(), |next| next - 1);
+        (start, &self.content[start..end])
     }
 
     /// Whether the document is unsaved, which the tab shows as "•". So it is if the text
@@ -423,7 +446,7 @@ impl Document {
     /// Take `text` as the new content and as the saved text: a file is opened,
     /// reloaded after a change by another program, or reopened in another encoding.
     /// It empties the history and costs O(length of `text`). `text` is moved and not
-    /// copied, and a clean document keeps no second copy (ADR-0020). The caller
+    /// copied, and a clean document keeps no second copy (ADR-0307). The caller
     /// sets the path and the language, because a reload keeps them and a load does
     /// not.
     pub(crate) fn load(
@@ -435,20 +458,20 @@ impl Document {
         disk: Option<DiskMeta>,
     ) {
         // Decoding reserves memory for the worst case, about three times the text
-        // for a one-byte encoding. The first edit keeps this very memory as the
-        // saved text (#140), so give back what is not needed. The usual allocators
-        // do that without a copy.
+        // for a one-byte encoding. The document would keep it for as long as it is open,
+        // so give back what is not needed. The usual allocators do that without a copy.
         text.shrink_to_fit();
         self.totals = Totals::of(&text);
         self.line_starts = line_starts(&text);
         self.all_lone_brackets = brackets::without_partner(&text);
+        self.last_pair.set(None);
         self.saved = Baseline {
             text: None, // the same as the content (#140)
             encoding,
             lossy,
         };
         self.outdated = false;
-        self.content = text;
+        self.content = Arc::new(text);
         self.eol = eol;
         self.encoding = encoding;
         self.history = History::new();
@@ -458,21 +481,20 @@ impl Document {
         self.loaded = self.revision;
     }
 
-    /// A copy of the text, to be written to the file. What is typed from now on is a
-    /// new undo step, so undo can stop at exactly this text (ADR-0024), even if the
-    /// user types on while the file is being written (#163).
-    pub(crate) fn text_to_save(&mut self) -> String {
+    /// The text, to be written to the file. It is not copied, and no later edit changes it
+    /// (ADR-0307). What is typed from now on is a new undo step, so undo can stop at exactly
+    /// this text (ADR-0024), even if the user types on while the file is being written (#163).
+    pub(crate) fn text_to_save(&mut self) -> Arc<String> {
         self.outdated = self.dirty();
         self.history.end_typing();
-        self.content.clone()
+        Arc::clone(&self.content)
     }
 
     /// The file now holds `text` in this `encoding`, so they are the saved ones. The
     /// "•" goes if the document has not changed since [`Document::text_to_save`].
-    /// `text` is taken by value, so it is not copied (#163).
-    pub(crate) fn mark_saved(&mut self, text: String, encoding: FileEncoding) {
+    pub(crate) fn mark_saved(&mut self, text: Arc<String>, encoding: FileEncoding) {
         // The document may have changed during the save, so keep `text` to compare
-        // with (#163). `refresh_dirty` drops it again if it has not (ADR-0020).
+        // with (#163). `refresh_dirty` drops it again if it has not (ADR-0307).
         self.saved = Baseline {
             text: Some(text),
             encoding,
@@ -482,29 +504,25 @@ impl Document {
         self.refresh_dirty();
     }
 
-    /// Make `new_content` the text. It comes from the editor, so if it only adds more of
-    /// the same typing, that joins the last undo step (ADR-0024). Every change of the
-    /// whole text comes through here or through [`Document::commit_rewrite`]. Returns
-    /// `false`, and records nothing, if the text is the same, as after a mere move of the
-    /// caret.
-    ///
-    /// `new_content` is moved and not copied (#126).
-    pub(crate) fn commit(&mut self, new_content: String) -> bool {
-        let Some(edit) = self.history.diff_as_typed(&self.content, &new_content) else {
-            return false;
-        };
-        self.splice(&edit, Rewrite::Adopt(new_content));
-        self.history.record(edit);
-        true
+    /// Put `new` in the place of the bytes `part` of the text. It comes from the editor, so
+    /// if it only adds more of the same typing, that joins the last undo step (ADR-0024).
+    /// Returns the [`Edit`] that this has made, or `None` if the text is the same. `part` may
+    /// hold any numbers: each is moved to a character boundary in the text.
+    pub(crate) fn commit(&mut self, part: Range<usize>, new: &str) -> Option<Edit> {
+        let start = find::floor_boundary(&self.content, part.start);
+        let end = find::floor_boundary(&self.content, part.end).max(start);
+        let edit = self.history.diff_as_typed(&self.content, start..end, new)?;
+        self.splice(&edit);
+        self.history.record(edit.clone());
+        Some(edit)
     }
 
     /// Like [`Document::commit`], for a change the core makes itself: replace next,
     /// replace all, and the text operations (#54). It is always an undo step of its
-    /// own. `edit` must turn the text into `new_content`; the shell makes the same one in
-    /// its editor (ADR-0252). A keystroke goes through `commit`, because the editor
-    /// already has that text.
-    pub(crate) fn commit_rewrite(&mut self, new_content: String, edit: Edit) {
-        self.splice(&edit, Rewrite::Adopt(new_content));
+    /// own. The shell makes the same `edit` in its editor (ADR-0252). An edit of the user goes
+    /// through `commit`, because the editor already has that text.
+    pub(crate) fn commit_rewrite(&mut self, edit: Edit) {
+        self.splice(&edit);
         self.history.record_alone(edit);
     }
 
@@ -512,7 +530,7 @@ impl Document {
     /// caller can show where it was, or `None` when there is nothing to undo.
     pub(crate) fn undo(&mut self) -> Option<Edit> {
         let edit = self.history.undo()?;
-        self.splice(&edit, Rewrite::InPlace);
+        self.splice(&edit);
         Some(edit)
     }
 
@@ -520,61 +538,67 @@ impl Document {
     /// when there is nothing to redo.
     pub(crate) fn redo(&mut self) -> Option<Edit> {
         let edit = self.history.redo()?;
-        self.splice(&edit, Rewrite::InPlace);
+        self.splice(&edit);
         Some(edit)
     }
 
-    /// Make `edit` in the text, the way `rewrite` says, and update everything that
-    /// depends on the text from the edit alone (#126). `rewrite` must give the same
-    /// text as `edit`.
+    /// Make `edit` in the text, and update everything that depends on the text from the
+    /// edit alone (#126).
     ///
-    /// * saved text: if the document was clean, the old text is kept as the saved
-    ///   one first (#140). It is moved if a whole new text comes in, and cloned if
-    ///   the edit is made in place;
+    /// * saved text: if the document was clean, the old text is kept as the saved one (#140);
     /// * characters and `\r`: add those in the new text, take off those in the old;
     /// * line starts: those in the removed text go, those in the new text come in,
     ///   and all later ones move by the difference in length;
-    /// * brackets without a partner: the later ones move too. Only if there is a bracket
-    ///   in the removed or the new text, the whole text is searched again (ADR-0289);
-    /// * words: the touched lines are counted before and after. That is enough,
-    ///   because no word contains a line break (UAX #29, rules WB3, WB3a and WB3b):
-    ///   the words of a text are the words of its lines added up;
+    /// * brackets without a partner: the later ones move too. Only if the removed or the
+    ///   new text has a bracket whose partner is not in it, the whole text is searched again
+    ///   (ADR-0312);
+    /// * words: those between the nearest two signs that end every word are counted before
+    ///   and after ([`ends_a_word`], ADR-0306);
     /// * unsaved or not: worked out again, see [`Document::refresh_dirty`].
     ///
-    /// The cost depends on the edit, the lines it touches, and the number of lines and of
+    /// The cost depends on the edit, the words around it, and the number of lines and of
     /// brackets without a partner after it, not on the length of the text, with three
-    /// exceptions: an undo or redo that leaves the saved text copies the text once, an edit
-    /// that makes the text as long as the saved one compares the two, and an edit with a
-    /// bracket in it searches the text for those without a partner.
-    fn splice(&mut self, edit: &Edit, rewrite: Rewrite) {
+    /// exceptions: the first edit after a load or a save, and one that needs more memory, copy
+    /// the text once, an edit that makes the text as long as the saved one compares the two, and
+    /// an edit with only one bracket of a pair searches the text for those without a partner.
+    fn splice(&mut self, edit: &Edit) {
         let at = edit.at;
         let removed_end = at + edit.removed.len();
-        // `lo` is the first line that starts after `at`, so the edit begins in line
-        // `lo - 1`, which stays. `hi` is the first line that starts after the
-        // removed text. The lines `lo..hi` start inside the removed text and go
-        // with it.
+        // `lo` is the first line that starts after `at`, and `hi` the first one that
+        // starts after the removed text. The lines `lo..hi` start inside the removed
+        // text and go with it.
         let lo = self.line_starts.partition_point(|&s| s <= at);
         let hi = self.line_starts.partition_point(|&s| s <= removed_end);
-        let span_start = self.line_starts[lo - 1];
-        let old_words = words(&self.content[span_start..line_end(&self.content, removed_end)]);
+        let (before, behind) = (&self.content[..at], &self.content[removed_end..]);
+        let from = before.bytes().rposition(ends_a_word).unwrap_or(0);
+        let up_to = behind.bytes().position(ends_a_word);
+        let up_to = up_to.unwrap_or(behind.len());
+        let old_words = words(&self.content[from..removed_end + up_to]);
         let removed_chars = edit.removed.chars().count();
         let inserted_chars = edit.inserted.chars().count();
         let removed_crs = crs(&edit.removed);
         let inserted_crs = crs(&edit.inserted);
 
-        match rewrite {
-            Rewrite::Adopt(new_content) => {
-                let old = std::mem::replace(&mut self.content, new_content);
-                self.saved.text.get_or_insert(old);
-            }
-            Rewrite::InPlace => {
-                self.saved.text.get_or_insert_with(|| self.content.clone());
-                edit.apply(&mut self.content);
+        let inserted_end = at + edit.inserted.len();
+        let new_len = inserted_end + behind.len();
+
+        self.saved
+            .text
+            .get_or_insert_with(|| Arc::clone(&self.content));
+        match Arc::get_mut(&mut self.content).filter(|text| text.capacity() >= new_len) {
+            Some(text) => edit.apply(text),
+            // Somebody else needs the old text, or there is no room for the new one. A full
+            // `String` would double its room, and a large text does not need as much again.
+            None => {
+                let mut text = String::with_capacity(new_len + new_len.min(SPARE_ROOM));
+                text.push_str(&self.content[..at]);
+                text.push_str(&edit.inserted);
+                text.push_str(&self.content[removed_end..]);
+                self.content = Arc::new(text);
             }
         }
 
-        let inserted_end = at + edit.inserted.len();
-        let new_words = words(&self.content[span_start..line_end(&self.content, inserted_end)]);
+        let new_words = words(&self.content[from..inserted_end + up_to]);
 
         let tail = self.line_starts.len() - hi; // line starts after the edit
         self.line_starts.splice(
@@ -590,14 +614,18 @@ impl Document {
             }
         };
         shift(&mut self.line_starts[shifted_from..]);
-        if brackets::any_in(&edit.removed) || brackets::any_in(&edit.inserted) {
-            self.all_lone_brackets = brackets::without_partner(&self.content);
-        } else {
+        // If all brackets of a piece have their partner in it, no other bracket gets or loses
+        // one (ADR-0312).
+        let only_pairs = |piece: &str| brackets::without_partner(piece).is_empty();
+        if only_pairs(&edit.removed) && only_pairs(&edit.inserted) {
             let behind = self
                 .all_lone_brackets
                 .partition_point(|&bracket| bracket < at);
             shift(&mut self.all_lone_brackets[behind..]);
+        } else {
+            self.all_lone_brackets = brackets::without_partner(&self.content);
         }
+        self.last_pair.set(None);
         self.totals.chars = self.totals.chars - removed_chars + inserted_chars;
         self.totals.crs = self.totals.crs - removed_crs + inserted_crs;
         self.totals.words = self.totals.words - old_words + new_words;
@@ -640,22 +668,23 @@ impl Document {
             brackets::without_partner(&self.content),
             "the list of brackets without a partner is wrong"
         );
+        if let Some((caret, pair)) = self.last_pair.get() {
+            assert_eq!(
+                pair,
+                brackets::match_at(&self.content, &self.all_lone_brackets, caret),
+                "the kept pair is from another text"
+            );
+        }
         assert_ne!(
-            self.saved.text.as_deref(),
-            Some(self.content.as_str()),
+            self.saved.text.as_ref(),
+            Some(&self.content),
             "a clean document holds a second copy of its text (#140)"
         );
     }
 }
 
-/// How [`Document::splice`] changes the text.
-enum Rewrite {
-    /// Take over a whole new text, from the editor or built by the core. The old
-    /// text is then free to be kept as the saved one.
-    Adopt(String),
-    /// Change the text where it is, with [`Edit::apply`], for undo and redo.
-    InPlace,
-}
+/// How many bytes a large text can grow by before it needs new memory.
+const SPARE_ROOM: usize = 64 * 1024;
 
 /// Number of words in `text` by the Unicode rules (UAX #29, ADR-0022). Letters and
 /// digits in a row are a word, even with an apostrophe inside, and so is each
@@ -663,6 +692,12 @@ enum Rewrite {
 /// `"你好"` is two.
 fn words(text: &str) -> usize {
     text.unicode_words().count()
+}
+
+/// Whether every word ends right before `byte`, whatever is around it (ADR-0306). The
+/// signs left out here can join two parts, as in `don't`, `3.14`, and `a_b`.
+fn ends_a_word(byte: u8) -> bool {
+    byte.is_ascii() && !byte.is_ascii_alphanumeric() && !b"'\"._:,;".contains(&byte)
 }
 
 /// Number of `\r` in `text` (#153). A load searches the whole text, an edit only
@@ -681,23 +716,17 @@ fn line_starts(text: &str) -> Vec<usize> {
     starts
 }
 
-/// The end of the line that holds byte `from`: the next `\n`, or the end of the
-/// text.
-fn line_end(text: &str, from: usize) -> usize {
-    text[from..].find('\n').map_or(text.len(), |i| from + i)
-}
-
 /// Random texts for the tests here and in `app.rs` (#126).
 #[cfg(test)]
 pub(crate) mod strategies {
     use proptest::prelude::*;
 
     /// Characters that make finding words hard (UAX #29) when an edit cuts next to
-    /// them (#126): letters and digits, the apostrophe, colon, comma and period
-    /// that can stand inside a word, letters of several bytes, Chinese characters,
-    /// an emoji, two letters that make a flag together, a joiner without width, a
-    /// separate accent, a lone `\r`, and `\n`. And brackets, for the list of those that
-    /// have no partner (#658).
+    /// them (#126): letters and digits, the signs of ASCII that can stand inside a word,
+    /// others that end one, a Hebrew letter, which a quote can follow, letters of several
+    /// bytes, Chinese characters, an emoji, two letters that make a flag together, a joiner
+    /// without width, a separate accent, a vowel sign that counts as a letter, a lone `\r`,
+    /// and `\n`. And brackets, for the list of those that have no partner (#658).
     pub(crate) fn seam_char() -> impl Strategy<Value = char> {
         prop_oneof![
             Just('a'),
@@ -710,7 +739,12 @@ pub(crate) mod strategies {
             Just(','),
             Just('.'),
             Just('_'),
+            Just(';'),
+            Just('"'),
+            Just('-'),
+            Just('\t'),
             Just('é'),
+            Just('א'),
             Just('你'),
             Just('好'),
             Just('😀'),
@@ -718,6 +752,7 @@ pub(crate) mod strategies {
             Just('\u{1F1F7}'),
             Just('\u{200D}'),
             Just('\u{0301}'),
+            Just('\u{0902}'),
             Just('\r'),
             Just('('),
             Just(')'),
@@ -748,6 +783,16 @@ mod tests {
             None,
         );
         d
+    }
+
+    /// The editor's text is now `text`.
+    fn commit(d: &mut Document, text: &str) -> bool {
+        d.commit(0..usize::MAX, text).is_some()
+    }
+
+    /// The saved text, if the document differs from it.
+    fn kept(d: &Document) -> Option<&str> {
+        d.saved.text.as_ref().map(|text| text.as_str())
     }
 
     /// Save `d`, with nothing edited while the file is written.
@@ -806,17 +851,17 @@ mod tests {
         let mut d = doc("ab\ncd");
         // A space for the `\n`: two lines become one, and there are still two
         // words.
-        assert!(d.commit("ab cd".into()));
+        assert!(commit(&mut d, "ab cd"));
         assert_eq!(d.content(), "ab cd");
         assert_eq!((d.char_count(), d.word_count(), d.line_count()), (5, 2, 1));
         d.assert_derived_data_matches_recount();
         // Without the space, "abcd" is one word.
-        assert!(d.commit("abcd".into()));
+        assert!(commit(&mut d, "abcd"));
         assert_eq!((d.char_count(), d.word_count(), d.line_count()), (4, 1, 1));
         assert!(d.dirty());
         d.assert_derived_data_matches_recount();
         // The same text again is only a move of the caret: nothing is recorded.
-        assert!(!d.commit("abcd".into()));
+        assert!(!commit(&mut d, "abcd"));
         // Two steps were recorded. Undoing both gives the loaded text.
         assert!(d.undo().is_some());
         assert!(d.undo().is_some());
@@ -833,27 +878,29 @@ mod tests {
         d.manual_lang = Some("Rust");
         assert_eq!(d.lone_brackets(), [1, 3]);
         // No bracket in the edit: before both, between them, right behind one, and over
-        // several characters. Those behind it move.
+        // several characters. Then one with whole pairs. Those behind it move.
         for (text, lone) in [
             ("é a) { b", [4, 6]),
             ("é a) xy { b", [4, 9]),
             ("é a)z xy { b", [4, 10]),
             ("é a)y { b", [4, 7]),
             ("é a)y { b\n", [4, 7]),
+            ("é a){[]}()y { b\n", [4, 13]),
+            ("é a)y { b\n", [4, 7]),
         ] {
-            assert!(d.commit(text.into()));
+            assert!(commit(&mut d, text));
             assert_eq!(d.lone_brackets(), lone, "in {text:?}");
             d.assert_derived_data_matches_recount();
         }
         // One bracket gives another one its partner, and takes it away again.
-        assert!(d.commit("é a)y { b}\n".into()));
+        assert!(commit(&mut d, "é a)y { b}\n"));
         assert_eq!(d.lone_brackets(), [4]);
         assert!(d.undo().is_some());
         assert_eq!(d.lone_brackets(), [4, 7]);
         assert!(d.redo().is_some());
         assert_eq!(d.lone_brackets(), [4]);
         // Deleted, and a whole new text.
-        assert!(d.commit("é ay { b}\n".into()));
+        assert!(commit(&mut d, "é ay { b}\n"));
         assert!(d.lone_brackets().is_empty());
         d.load(
             "(".into(),
@@ -864,6 +911,25 @@ mod tests {
         );
         assert_eq!(d.lone_brackets(), [0]);
         assert!(Document::blank(1).lone_brackets().is_empty());
+    }
+
+    /// The pair is kept until the text changes (#702), whatever changes it.
+    #[test]
+    fn the_pair_beside_the_caret_follows_loads_edits_and_undo() {
+        let mut d = doc("(a)");
+        d.manual_lang = Some("Rust");
+        let partner = |d: &Document, caret| d.bracket_pair(caret).map(|m| m.partner);
+        assert_eq!(partner(&d, 1), Some(2));
+        assert_eq!(partner(&d, 3), Some(0), "another caret");
+        assert_eq!(partner(&d, 1), Some(2));
+        assert!(commit(&mut d, "(ab)"));
+        assert_eq!(partner(&d, 1), Some(3));
+        assert!(d.undo().is_some());
+        assert_eq!(partner(&d, 1), Some(2));
+        let encoding = FileEncoding::default();
+        d.load("(abc)".into(), EndOfLine::Lf, encoding, false, None);
+        assert_eq!(partner(&d, 1), Some(4));
+        d.assert_derived_data_matches_recount();
     }
 
     /// In Plain Text no bracket is marked, and in any other language all are, also if the
@@ -888,7 +954,7 @@ mod tests {
         d.manual_lang = Some(notepad_syntax::PLAIN_TEXT);
         assert_eq!(marked(&d), none);
         // The list is kept all the same, so it is there as soon as the language changes.
-        assert!(d.commit("1) (a) :( {".into()));
+        assert!(commit(&mut d, "1) (a) :( {"));
         assert_eq!(marked(&d), none);
         d.manual_lang = None;
         assert_eq!(marked(&d), (vec![1, 8, 10], Some((3, 5))));
@@ -911,14 +977,14 @@ mod tests {
         let mut d = doc("one\rtwo\rthree"); // lone `\r` are kept
         assert!(d.has_cr());
         // Removing one of two `\r` leaves the other.
-        assert!(d.commit("one two\rthree".into()));
+        assert!(commit(&mut d, "one two\rthree"));
         assert!(d.has_cr());
         // The last `\r` goes, as part of a longer replaced text.
-        assert!(d.commit("one three".into()));
+        assert!(commit(&mut d, "one three"));
         assert!(!d.has_cr());
         d.assert_derived_data_matches_recount();
         // A paste brings one back, undo removes it, and redo brings it back again.
-        assert!(d.commit("one\rthree".into()));
+        assert!(commit(&mut d, "one\rthree"));
         assert!(d.has_cr());
         assert!(d.undo().is_some());
         assert!(!d.has_cr());
@@ -942,7 +1008,7 @@ mod tests {
         let mut d = doc("aa\nbb\ncc");
         // Add "x\ny\n" at the start of line 1. That gives two more line starts, and
         // "cc" now starts 4 bytes later.
-        assert!(d.commit("aa\nx\ny\nbb\ncc".into()));
+        assert!(commit(&mut d, "aa\nx\ny\nbb\ncc"));
         assert_eq!(d.line_count(), 5);
         assert_eq!(
             (0..5).map(|l| d.line_start(l)).collect::<Vec<_>>(),
@@ -952,7 +1018,7 @@ mod tests {
         d.assert_derived_data_matches_recount();
         // Remove "y\nbb\nc", which reaches over lines. The line starts inside it
         // go.
-        assert!(d.commit("aa\nx\nc".into()));
+        assert!(commit(&mut d, "aa\nx\nc"));
         assert_eq!(d.line_count(), 3);
         assert_eq!(d.word_count(), 3);
         d.assert_derived_data_matches_recount();
@@ -964,12 +1030,12 @@ mod tests {
         // joins letters in the same line. Joining the lines makes one word.
         let mut d = doc("don\n't");
         assert_eq!(d.word_count(), 2);
-        assert!(d.commit("don't".into()));
+        assert!(commit(&mut d, "don't"));
         assert_eq!(d.word_count(), 1);
         d.assert_derived_data_matches_recount();
         // Two Chinese characters are two words, on one line or on two.
         let mut d = doc("你好");
-        assert!(d.commit("你\n好".into()));
+        assert!(commit(&mut d, "你\n好"));
         assert_eq!(d.word_count(), 2);
         d.assert_derived_data_matches_recount();
     }
@@ -978,9 +1044,9 @@ mod tests {
     fn an_undo_step_keeps_its_number() {
         let mut d = doc("a");
         assert_eq!(d.next_steps(), [None, None]);
-        d.commit("ab".into());
+        commit(&mut d, "ab");
         let [first, _] = d.next_steps();
-        d.commit("b".into());
+        commit(&mut d, "b");
         let [second, redo] = d.next_steps();
         assert!(first.is_some() && second.is_some() && first != second);
         assert_eq!(redo, None);
@@ -991,7 +1057,7 @@ mod tests {
         d.redo();
         assert_eq!(d.next_steps(), [first, second]);
         // A new step does not get the number of the one that is gone.
-        d.commit("b".into());
+        commit(&mut d, "b");
         let [third, _] = d.next_steps();
         assert!(third != first && third != second);
     }
@@ -999,7 +1065,7 @@ mod tests {
     #[test]
     fn undo_and_redo_apply_in_place_and_track_the_dirty_flag() {
         let mut d = doc("one\ntwo");
-        assert!(d.commit("one\ntwo\nthree".into()));
+        assert!(commit(&mut d, "one\ntwo\nthree"));
         assert!(d.dirty());
         let undone = d.undo().expect("a step to undo");
         assert_eq!(undone.at, 7);
@@ -1017,7 +1083,7 @@ mod tests {
     #[test]
     fn mark_saved_makes_the_text_and_encoding_the_saved_ones() {
         let mut d = doc("a");
-        d.commit("ab".into());
+        commit(&mut d, "ab");
         d.encoding = FileEncoding::from_label("Windows-1252").unwrap();
         assert!(d.dirty());
         save(&mut d);
@@ -1030,7 +1096,7 @@ mod tests {
         d.encoding = FileEncoding::from_label("Windows-1252").unwrap();
         assert!(!d.dirty());
         // One undo takes back only what was typed after saving.
-        d.commit("abc".into());
+        commit(&mut d, "abc");
         d.undo();
         assert_eq!(d.content(), "ab");
         assert!(!d.dirty());
@@ -1039,9 +1105,9 @@ mod tests {
     #[test]
     fn a_loaded_text_counts_as_saved_even_if_an_older_save_is_not_done() {
         let mut d = doc("a");
-        d.commit("ab".into());
+        commit(&mut d, "ab");
         d.text_to_save();
-        d.commit("a".into());
+        commit(&mut d, "a");
         assert!(d.dirty(), "the file is getting another text");
         let encoding = FileEncoding::default();
         d.load("a".into(), EndOfLine::Lf, encoding, false, None);
@@ -1049,34 +1115,34 @@ mod tests {
     }
 
     #[test]
-    fn a_clean_document_holds_its_text_once_and_the_first_edit_copies_nothing() {
+    fn a_clean_document_holds_its_text_once() {
         // The saved text of a loaded document is its content, so there is no copy
         // (#140).
         let mut d = doc("saved");
         assert_eq!(d.saved.text, None);
-        // The first edit moves the old text into the copy and does not clone it:
-        // the copy is the same memory that the content had.
-        let loaded = d.content.as_ptr();
-        assert!(d.commit("saved!".into()));
-        assert_eq!(d.saved.text.as_deref(), Some("saved"));
-        assert_eq!(d.saved.text.as_ref().map(|s| s.as_ptr()), Some(loaded));
-        // Later edits keep that copy.
-        assert!(d.commit("saved!!".into()));
-        assert_eq!(d.saved.text.as_ref().map(|s| s.as_ptr()), Some(loaded));
+        let loaded = d.content().as_ptr();
+        // The first edit leaves it as the saved text and works on a copy, and later edits
+        // copy nothing.
+        assert!(commit(&mut d, "saved!"));
+        assert_eq!(kept(&d), Some("saved"));
+        let changed = d.content().as_ptr();
+        assert!(commit(&mut d, "saved!!"));
+        assert_eq!(d.content().as_ptr(), changed);
+        assert_eq!(kept(&d).map(str::as_ptr), Some(loaded));
         d.assert_derived_data_matches_recount();
         // An edit back to the saved text drops it.
-        assert!(d.commit("saved".into()));
+        assert!(commit(&mut d, "saved"));
         assert_eq!(d.saved.text, None);
         assert!(!d.dirty());
         // So does a save.
-        assert!(d.commit("edited\n".into()));
+        assert!(commit(&mut d, "edited\n"));
         assert!(d.saved.text.is_some());
         save(&mut d);
         assert_eq!(d.saved.text, None);
         assert!(!d.dirty());
         d.assert_derived_data_matches_recount();
         // And so does a reload of an unsaved document.
-        assert!(d.commit("edited again".into()));
+        assert!(commit(&mut d, "edited again"));
         assert!(d.saved.text.is_some());
         d.load(
             "on disk".into(),
@@ -1093,27 +1159,70 @@ mod tests {
     #[test]
     fn a_save_moves_the_written_text_in_if_the_document_has_changed_since() {
         let mut d = doc("a");
-        assert!(d.commit("ab".into()));
+        assert!(commit(&mut d, "ab"));
         let written = d.text_to_save();
         let memory = written.as_ptr();
-        assert!(d.commit("abc".into()));
+        assert!(commit(&mut d, "abc"));
+        assert_eq!(*written, "ab", "a later edit has changed what is written");
         d.mark_saved(written, d.encoding);
         // Moved and not cloned, in place of the older text.
-        assert_eq!(d.saved.text.as_deref(), Some("ab"));
-        assert_eq!(d.saved.text.as_ref().map(|s| s.as_ptr()), Some(memory));
+        assert_eq!(kept(&d), Some("ab"));
+        assert_eq!(kept(&d).map(str::as_ptr), Some(memory));
         d.assert_derived_data_matches_recount();
         // An edit back to it drops the copy.
-        assert!(d.commit("ab".into()));
+        assert!(commit(&mut d, "ab"));
         assert_eq!(d.saved.text, None);
         assert!(!d.dirty());
         d.assert_derived_data_matches_recount();
     }
 
     #[test]
-    fn a_load_gives_back_spare_memory_that_the_first_edit_would_keep() {
-        // A decoded file comes in memory reserved for the worst case, and the first
-        // edit keeps that memory as the saved text (#140). So the load must give
-        // back what is not needed.
+    fn the_first_letter_does_not_double_the_memory() {
+        let line = "one line of the text\n";
+        let mut d = doc(&line.repeat(50_000));
+        let len = d.content.len();
+        assert!(d.commit(len..len, "x").is_some());
+        assert!(d.content.capacity() <= len + 1 + SPARE_ROOM);
+        // The next letters go into that room.
+        let memory = d.content.as_ptr();
+        assert!(d.commit(0..0, "y").is_some());
+        assert_eq!(d.content.as_ptr(), memory);
+        // Once that is full, it is the same again.
+        assert!(d.commit(0..0, &"y".repeat(SPARE_ROOM)).is_some());
+        assert!(d.content.capacity() <= d.content.len() + SPARE_ROOM);
+    }
+
+    #[test]
+    fn a_part_that_is_not_in_the_text_is_moved_into_it() {
+        // The shell sends no such numbers. The core must not panic all the same.
+        let mut d = doc("aé");
+        // 2 is inside the é.
+        for (start, end, new, text) in [(2, 99, "é!", "aé!"), (3, 1, "-", "aé-!")] {
+            assert!(d.commit(start..end, new).is_some());
+            assert_eq!(d.content(), text);
+            d.assert_derived_data_matches_recount();
+        }
+    }
+
+    /// A `,` or `;` joins only two digits, and a `"` only two Hebrew letters, so random texts
+    /// seldom show that such a sign does not end every word (ADR-0306).
+    #[test]
+    fn a_sign_that_ends_a_word_does_so_between_any_two_neighbours() {
+        let neighbours = [
+            "", "a", "1", "א", "é", "你", "_", " ", "\r", "\n", "\u{301}", "\u{200D}", "😀",
+        ];
+        for sign in (0..=u8::MAX).filter(|&byte| ends_a_word(byte)) {
+            for (before, behind) in neighbours.iter().flat_map(|a| neighbours.map(|b| (a, b))) {
+                let behind = format!("{}{behind}", char::from(sign));
+                let text = format!("{before}{behind}");
+                assert_eq!(words(&text), words(before) + words(&behind), "{text:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_load_gives_back_the_memory_that_it_does_not_need() {
+        // A decoded file comes in memory reserved for the worst case.
         let cp1252 = FileEncoding::from_label("Windows-1252").unwrap();
         let read = crate::Decode::Strict(cp1252).decode(b"caf\xe9".to_vec());
         let (text, encoding, _) = read.unwrap();
@@ -1124,27 +1233,18 @@ mod tests {
         let mut d = Document::blank(1);
         d.load(text, EndOfLine::Lf, encoding, false, None);
         assert_eq!(d.content.capacity(), d.content.len());
-        assert!(d.commit("café!".into()));
-        let saved = d
-            .saved
-            .text
-            .as_ref()
-            .expect("the document is unsaved, so it keeps the saved text");
-        assert_eq!(saved, "café");
-        assert_eq!(saved.capacity(), saved.len());
     }
 
     #[test]
     fn undo_or_redo_from_a_clean_document_copies_the_text_it_leaves() {
-        // Undo and redo change the text in place, so leaving the saved text that
-        // way has to copy it first (#140).
+        // Undo and redo must leave the saved text alone too (#140).
         let mut d = doc("a");
-        assert!(d.commit("ab".into()));
+        assert!(commit(&mut d, "ab"));
         save(&mut d);
         assert_eq!(d.saved.text, None);
         assert!(d.undo().is_some());
         assert_eq!(d.content(), "a");
-        assert_eq!(d.saved.text.as_deref(), Some("ab"));
+        assert_eq!(kept(&d), Some("ab"));
         assert!(d.dirty());
         d.assert_derived_data_matches_recount();
         // Redo gives the saved text again, so the copy goes.
@@ -1158,7 +1258,7 @@ mod tests {
         assert_eq!(d.saved.text, None);
         assert!(d.redo().is_some());
         assert_eq!(d.content(), "ab");
-        assert_eq!(d.saved.text.as_deref(), Some("a"));
+        assert_eq!(kept(&d), Some("a"));
         assert!(d.dirty());
         d.assert_derived_data_matches_recount();
     }
@@ -1169,10 +1269,10 @@ mod tests {
         // Another length, then the same length with the same counts, with fewer words
         // and with more lines.
         for other in ["abc", "ac", "--", "a\n"] {
-            d.commit(other.into());
+            commit(&mut d, other);
             assert!(d.dirty(), "{other:?} is not the saved text");
         }
-        d.commit("ab".into());
+        commit(&mut d, "ab");
         assert!(!d.dirty());
         d.assert_derived_data_matches_recount();
     }
@@ -1269,17 +1369,44 @@ mod tests {
             prop_assert_eq!(d.line_col_of(usize::MAX), find::line_col_of(&text, usize::MAX));
         }
 
-        /// Random edits through `commit`, then undo and redo of all of them. After
-        /// each step the kept counts, line starts and brackets without a partner must
-        /// agree with those worked out from scratch. Whether the document is unsaved is compared with the loaded
-        /// text, which the test keeps itself, because a clean document has no copy
-        /// of it (#140).
+        /// The words of a text are those before any sign that ends a word, and those from it
+        /// on, added up (ADR-0306).
+        #[test]
+        fn words_add_up_across_every_sign_that_ends_them(
+            before in seam_text(8),
+            behind in seam_text(8),
+        ) {
+            for sign in (0..=u8::MAX).filter(|&byte| ends_a_word(byte)) {
+                let behind = format!("{}{behind}", char::from(sign));
+                let text = format!("{before}{behind}");
+                prop_assert_eq!(words(&text), words(&before) + words(&behind), "{:?}", text);
+            }
+        }
+
+        /// Random edits through `commit`, some of them with whole pairs of brackets, then undo
+        /// and redo of all of them. After each step the kept counts, line starts, brackets
+        /// without a partner, and the pair beside the caret must agree with those worked out
+        /// from scratch. Whether the document is unsaved is compared with the loaded text,
+        /// which the test keeps itself, because a clean document has no copy of it (#140).
+        ///
+        /// One document gets only the lines around each edit, as the shell sends them, and
+        /// `whole` gets the whole text. Both must have the same text and the same undo steps
+        /// all the time (ADR-0299).
         #[test]
         fn incremental_splices_match_a_full_recount(
             base in seam_text(40),
-            edits in prop::collection::vec((0usize..60, 0usize..12, seam_text(10)), 0..12),
+            edits in prop::collection::vec(
+                (
+                    0usize..60,
+                    0usize..12,
+                    prop_oneof![4 => seam_text(10), 1 => Just("([]a){}".to_string())],
+                ),
+                0..12,
+            ),
         ) {
             let mut d = doc(&base);
+            d.manual_lang = Some("Rust");
+            let mut whole = d.clone();
             for (pos, len, insert) in edits {
                 let text = d.content();
                 let lo = find::floor_boundary(text, pos);
@@ -1288,17 +1415,29 @@ mod tests {
                 next.push_str(&text[..lo]);
                 next.push_str(&insert);
                 next.push_str(&text[hi..]);
-                d.commit(next);
+                let first = d.line_start(d.line_col_of(lo).0.saturating_sub(1));
+                let last = d.offset_at(d.line_col_of(hi).0 + 1, usize::MAX);
+                let lines = format!("{}{insert}{}", &text[first..lo], &text[hi..last]);
+                let changed = d.commit(first..last, &lines).is_some();
+                prop_assert_eq!(changed, commit(&mut whole, &next));
+                prop_assert_eq!(d.content(), next);
+                prop_assert_eq!(d.next_steps(), whole.next_steps());
                 d.assert_derived_data_matches_recount();
                 prop_assert_eq!(d.dirty(), d.content() != base);
+                d.bracket_pair(pos);
             }
             while d.undo().is_some() {
+                whole.undo();
+                prop_assert_eq!(d.content(), whole.content());
                 d.assert_derived_data_matches_recount();
+                d.bracket_pair(1);
                 prop_assert_eq!(d.dirty(), d.content() != base);
             }
             prop_assert_eq!(d.content(), base.as_str());
             prop_assert!(!d.dirty());
             while d.redo().is_some() {
+                whole.redo();
+                prop_assert_eq!(d.content(), whole.content());
                 d.assert_derived_data_matches_recount();
                 prop_assert_eq!(d.dirty(), d.content() != base);
             }

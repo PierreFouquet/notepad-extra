@@ -66,25 +66,31 @@ name, and the user can choose another one.
 
 - Colours change as the user types. If an edit changes the meaning of what follows, such as the
   start of a long comment, the lines after it change colour as well.
-- Every tab is coloured from its own first line, whatever the other tabs hold (not yet, see #144
-  below).
+- Every tab is coloured from its own first line, whatever the other tabs hold (ADR-0301).
+- After a jump over many lines that were not shown yet, the lines on screen have colours at once. They can
+  be wrong at first, for example inside a long comment that began further up. The app reads the text in
+  between while the user goes on working, and then puts them right (ADR-0300).
 - Only the colour differs between words. Nothing is drawn bold or italic.
 - `Plain Text` has one colour.
 - The light and the dark theme each have their own set of colours. Changing the theme changes them
   at once.
 - Text that is not valid in its language is still shown and coloured as far as it goes. It is never
   an error.
+- A line of more than 1 KB shows its text at once. If its colours take longer than a moment, they follow, and
+  the app reacts to keys all the time (ADR-0310). That can also happen when such a line comes back into view after
+  some pages (ADR-0318). With 2 KB of TypeScript in every line, all colours of a page are there after up to
+  2 s in a window of 1280 × 800, and up to 3 s at 1920 × 1080. In a very large window, where painting takes long, the
+  colours come in fewer steps (ADR-0317).
+- While the user types in such a line, it keeps its old colours for up to about a second, until the new ones are
+  there. A new letter has the colour of the one before it. So the line and those after it can have wrong colours
+  for that time (ADR-0311).
+- A line of more than 16 KB has no colours (ADR-0304).
 
 ### Known problems
 
-- #144: two tabs of the same language share their state, so an open comment in one can colour the
-  other. A long file can even have no colours below its first part after a change of tab, and a click
-  into the text does not always bring them back.
 - #515: on Linux, some Japanese and Chinese names that are not UTF-8 are cut off in the middle of a
   letter, and the file gets no language.
-- #138: a jump over many lines that were not shown yet, such as to the end of a very long file,
-  waits for all of them. At 200,000 lines of Rust that is about 40 seconds.
-- #663: a line of Bash with hundreds of spaces in a row takes long to colour, 0.5 s for 1,000 of them.
+- #716: an empty `.help` file, and a few short lines of Fish or Scala, freeze the app for good.
 
 ## Out of scope
 
@@ -126,7 +132,9 @@ name, and the user can choose another one.
   `every_line_has_the_colours_it_has_with_a_line_end`,
   `each_of_our_languages_has_its_colours`, `a_private_key_has_its_colours`,
   `a_file_path_has_a_colour_in_both_themes`, `a_very_long_line_of_jump_hosts_is_quick`,
-  `a_long_key_is_quick`,
+  `a_long_key_is_quick`, `a_command_behind_many_blanks_has_its_colour`,
+  `many_blanks_behind_the_name_of_a_command_are_quick`,
+  `the_bash_rules_find_the_same_as_those_of_two_face`,
   `the_numbered_parts_of_a_pattern_have_their_colours`,
   `a_line_that_is_not_finished_changes_no_colours_after_it`.
 - A choice by hand: `app::language_and_encoding::tests::set_language_overrides_detection_without_losing_it`,
@@ -148,10 +156,33 @@ name, and the user can choose another one.
   `highlight::tests::resuming_after_an_edit_matches_a_fresh_run_of_the_edited_buffer`,
   `highlight::tests::resuming_from_a_checkpoint_reproduces_a_fresh_run_for_every_line`,
   `highlight::tests::malformed_input_does_not_panic`,
-  `highlight::tests::huge_input_highlights_without_panic`.
+  `highlight::tests::huge_input_highlights_without_panic`,
+  `highlight::tests::a_very_long_line_has_no_colours`,
+  `highlight::tests::deep_nesting_is_paid_for_once`.
+- A key: `highlight::tests::a_key_reads_one_line_again`,
+  `highlight::tests::a_tall_view_comes_to_rest`,
+  `highlight::tests::a_known_line_is_not_dropped_before_its_turn`,
+  `highlight::in_the_window::two_edits_before_a_frame_are_both_coloured`.
+- A new theme: `highlight::tests::a_new_theme_starts_at_the_view`.
+- After a jump: `highlight::tests::a_jump_colours_what_is_on_screen_and_then_reads_on`,
+  `highlight::tests::an_edit_above_a_guess_starts_it_again`,
+  `highlight::tests::random_steps_end_in_the_colours_of_a_new_highlighter`,
+  `highlight::in_the_window::a_jump_shows_a_guess_and_paints_again_only_when_it_is_right`.
+- Long lines: `highlight::in_the_window::a_long_line_is_on_screen_before_its_colours`,
+  `highlight::tests::many_long_lines_are_painted_a_few_times`,
+  `highlight::tests::the_window_does_not_wait_for_long_lines`,
+  `highlight::tests::a_long_line_gets_its_colours_later`,
+  `highlight::tests::an_edited_long_line_keeps_its_colours_until_the_new_ones_are_there`,
+  `highlight::tests::a_long_line_takes_the_colours_of_the_line_that_is_most_like_it`,
+  `highlight::tests::old_colours_move_with_their_letters`,
+  `highlight::tests::a_long_line_has_the_colours_of_the_theme`,
+  `highlight::tests::a_panic_of_the_parser_in_a_long_line_costs_only_its_colours`.
+- Two tabs: `highlight::in_the_window::two_tabs_of_one_language_do_not_share_their_colours`,
+  `highlight::in_the_window::a_tab_goes_on_reading_where_it_was`.
 - A file that takes the place of the untouched `Untitled` tab:
   `app::language_and_encoding::tests::a_language_chosen_in_the_untouched_tab_is_dropped_when_a_file_takes_its_place`.
 - No test: words are never bold or italic.
+- No test: the system has no thread for the long lines. The window then works out their colours itself.
 - First contact: `evals/highlighting.md`.
 
 ## Changes
@@ -163,3 +194,13 @@ name, and the user can choose another one.
 | #251 | The `Language:` dropdown says `Rust (detected)` if the app worked the language out, and `Rust` if the user chose it; `Plain Text` the same way. The list keeps its names, and choosing the detected language turns it into a chosen one | accepted |
 | #659 | Files that end in `.j2`, `.jinja` or `.jinja2` open as `HTML (Twig)`, and `Jinja2` and `HTML (Jinja2)` are gone. Racket and the SSH files get the newer versions of their languages. `.rktl` and `.rktd` open as Racket, `.pub` as `Public Key`, and `.pem` as `Private Encrypted Mail (PEM) Key`, which replaces `Private Key`. `SSH Common` and `SSH Crypto` are no longer in the list, because no file is written in them. All other languages stay in it (ADR-0285, ADR-0286) | accepted |
 | #661 | `config` in a folder called `.ssh` opens as `SSH Config`. So do `.conf` files in a folder called `ssh_config.d`, and those in `sshd_config.d` open as `SSHD Config` instead of `nginx`. This also works for a file that is named on the command line without its folder. Private keys (`id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519` and the like, `ssh_host_rsa_key` and the like) and files that end in `.crt`, `.cer`, `.cert` or `.asc` open as `Private Encrypted Mail (PEM) Key`, as `.pem` files do. All other names keep their language (ADR-0288) | accepted |
+| #144 | Each tab has its own colours. An open comment in one tab no longer colours the text of another one in the same language, and a long file keeps its colours after a change of tab (ADR-0301) | accepted |
+| #138 | A new theme colours only the lines on screen again, and no longer the whole text above them (ADR-0300) | accepted |
+| #138 | A jump far down, such as Ctrl+End in a long file, no longer waits until all lines in between are coloured. The lines on screen get their colours at once. If those depend on something further up, such as an open comment, they can be wrong at first, and the app puts them right as soon as it has read the text in between (ADR-0300) | accepted |
+| #663 | A line of Bash with many spaces in a row gets its colours quickly, and a command behind more than about 1,000 of them gets the right ones too (ADR-0303) | accepted |
+| #699 | A line of more than 16 KB has no colours, so that typing in it does not wait for them (ADR-0304) | accepted |
+| #710 | The window no longer waits for the colours of a line of more than 1 KB, as in minified code or a log. The text is there at once, and the colours follow (ADR-0310) | accepted |
+| #710 | While the user types in a line of more than 1 KB, it keeps its old colours until the new ones are there, and no longer turns black with each key (ADR-0311) | accepted |
+| #710 | In a very large window full of lines of more than 1 KB, the colours are there up to four times sooner, because the window is painted less often until then (ADR-0317) | accepted |
+| #700 | After a key, only the lines whose colours can have changed are read again, and no longer all from there to the end of the view | accepted |
+| #144 | If a text changes twice before the window is drawn again, the colours follow both changes | accepted |

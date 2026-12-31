@@ -26,6 +26,12 @@ const MESSAGES: &[Make] = &[
     |_| Ok(Message::SaveRequested),
     |u| Ok(Message::SaveAsRequested { id: arb_id(u)? }),
     |u| Ok(Message::Edited(String::arbitrary(u)?)),
+    |u| {
+        Ok(Message::PartEdited {
+            range: u.int_in_range(0..=8)?..u.int_in_range(0..=8)?,
+            text: String::arbitrary(u)?,
+        })
+    },
     |_| Ok(Message::Undo),
     |_| Ok(Message::Redo),
     |u| Ok(Message::TabSelected(u.int_in_range(0usize..=8)?)),
@@ -59,7 +65,7 @@ const MESSAGES: &[Make] = &[
             id: arb_id(u)?,
             path: arb_path(u)?,
             disk: None,
-            content: String::arbitrary(u)?,
+            content: String::arbitrary(u)?.into(),
             encoding: FileEncoding::default(),
         })
     },
@@ -67,7 +73,7 @@ const MESSAGES: &[Make] = &[
         Ok(Message::SaveFailed {
             id: arb_id(u)?,
             path: arb_path(u)?,
-            content: String::arbitrary(u)?,
+            content: String::arbitrary(u)?.into(),
         })
     },
     // Find, Replace and Go to line (#33). The check of `find.current` below
@@ -162,7 +168,7 @@ const MESSAGES: &[Make] = &[
             id: arb_id(u)?,
             path: arb_path(u)?,
             found: arb_file(u)?,
-            content: String::arbitrary(u)?,
+            content: String::arbitrary(u)?.into(),
         })
     },
     |u| Ok(Message::ReloadFromDisk { id: arb_id(u)? }),

@@ -1,0 +1,341 @@
+diff --git a/src/engine.rs b/src/engine.rs
+index d23a40c..3f506c3 100644
+--- a/src/engine.rs
++++ b/src/engine.rs
+@@ -362,6 +362,8 @@ impl Engine {
+                     *color,
+                     pixels,
+                     clip_mask,
++                    // NOTEPAD-EXTRA(#708)
++                    clip_bounds,
+                     transformation,
+                 );
+             }
+@@ -400,6 +402,8 @@ impl Engine {
+                     *color,
+                     pixels,
+                     clip_mask,
++                    // NOTEPAD-EXTRA(#708)
++                    clip_bounds,
+                     transformation,
+                 );
+             }
+@@ -441,6 +445,8 @@ impl Engine {
+                     *shaping,
+                     pixels,
+                     clip_mask,
++                    // NOTEPAD-EXTRA(#708)
++                    clip_bounds,
+                     transformation,
+                 );
+             }
+@@ -476,6 +482,8 @@ impl Engine {
+                     raw.color,
+                     pixels,
+                     clip_mask,
++                    // NOTEPAD-EXTRA(#708)
++                    clip_bounds,
+                     transformation,
+                 );
+             }
+diff --git a/src/text.rs b/src/text.rs
+index add4dee..e21534d 100644
+--- a/src/text.rs
++++ b/src/text.rs
+@@ -43,6 +43,8 @@ impl Pipeline {
+         color: Color,
+         pixels: &mut tiny_skia::PixmapMut<'_>,
+         clip_mask: Option<&tiny_skia::Mask>,
++        // NOTEPAD-EXTRA(#708)
++        clip_bounds: Rectangle,
+         transformation: Transformation,
+     ) {
+         let Some(paragraph) = paragraph.upgrade() else {
+@@ -59,6 +61,8 @@ impl Pipeline {
+             color,
+             pixels,
+             clip_mask,
++            // NOTEPAD-EXTRA(#708)
++            clip_bounds,
+             transformation,
+         );
+     }
+@@ -70,6 +74,8 @@ impl Pipeline {
+         color: Color,
+         pixels: &mut tiny_skia::PixmapMut<'_>,
+         clip_mask: Option<&tiny_skia::Mask>,
++        // NOTEPAD-EXTRA(#708)
++        clip_bounds: Rectangle,
+         transformation: Transformation,
+     ) {
+         let Some(editor) = editor.upgrade() else {
+@@ -86,6 +92,8 @@ impl Pipeline {
+             color,
+             pixels,
+             clip_mask,
++            // NOTEPAD-EXTRA(#708)
++            clip_bounds,
+             transformation,
+         );
+     }
+@@ -103,6 +111,8 @@ impl Pipeline {
+         shaping: Shaping,
+         pixels: &mut tiny_skia::PixmapMut<'_>,
+         clip_mask: Option<&tiny_skia::Mask>,
++        // NOTEPAD-EXTRA(#708)
++        clip_bounds: Rectangle,
+         transformation: Transformation,
+     ) {
+         let line_height = f32::from(line_height);
+@@ -147,6 +157,8 @@ impl Pipeline {
+             color,
+             pixels,
+             clip_mask,
++            // NOTEPAD-EXTRA(#708)
++            clip_bounds,
+             transformation,
+         );
+     }
+@@ -158,6 +170,8 @@ impl Pipeline {
+         color: Color,
+         pixels: &mut tiny_skia::PixmapMut<'_>,
+         clip_mask: Option<&tiny_skia::Mask>,
++        // NOTEPAD-EXTRA(#708)
++        clip_bounds: Rectangle,
+         transformation: Transformation,
+     ) {
+         let mut font_system = font_system().write().expect("Write font system");
+@@ -170,6 +184,8 @@ impl Pipeline {
+             color,
+             pixels,
+             clip_mask,
++            // NOTEPAD-EXTRA(#708)
++            clip_bounds,
+             transformation,
+         );
+     }
+@@ -188,6 +204,8 @@ fn draw(
+     color: Color,
+     pixels: &mut tiny_skia::PixmapMut<'_>,
+     clip_mask: Option<&tiny_skia::Mask>,
++    // NOTEPAD-EXTRA(#708)
++    clip_bounds: Rectangle,
+     transformation: Transformation,
+ ) {
+     let position = position * transformation;
+@@ -201,6 +219,20 @@ fn draw(
+                 transformation.scale_factor(),
+             );
+ 
++            // NOTEPAD-EXTRA(#708)
++            // A letter can reach past its place, as accents and emoji do.
++            let reach = (glyph.w + 2.0 * glyph.font_size)
++                * transformation.scale_factor();
++            let place = Point::new(
++                physical_glyph.x as f32,
++                physical_glyph.y as f32
++                    + run.line_y * transformation.scale_factor(),
++            );
++
++            if !clip_bounds.expand(reach).contains(place) {
++                continue;
++            }
++
+             if let Some((buffer, placement)) = glyph_cache.allocate(
+                 physical_glyph.cache_key,
+                 glyph.color_opt.map(from_color).unwrap_or(color),
+diff --git a/src/window/compositor.rs b/src/window/compositor.rs
+index 404948f..cefeb5e 100644
+--- a/src/window/compositor.rs
++++ b/src/window/compositor.rs
+@@ -18,10 +18,44 @@ pub struct Surface {
+         Box<dyn compositor::Display>,
+         Box<dyn compositor::Window>,
+     >,
++    // NOTEPAD-EXTRA(#707)
++    canvas: Canvas,
++}
++
++// NOTEPAD-EXTRA(#707)
++/// What is kept from one frame to the next.
++pub struct Canvas {
+     clip_mask: tiny_skia::Mask,
+     layer_stack: VecDeque<Vec<Layer>>,
+     background_color: Color,
+     max_age: u8,
++    /// The last picture, if the window does not keep it.
++    picture: Option<Vec<u32>>,
++}
++
++impl Canvas {
++    /// A canvas without a size. `keeps_picture` is for a window that hands
++    /// out empty memory for each frame.
++    pub fn new(keeps_picture: bool) -> Self {
++        Self {
++            clip_mask: tiny_skia::Mask::new(1, 1).expect("Create clip mask"),
++            layer_stack: VecDeque::new(),
++            background_color: Color::BLACK,
++            max_age: 0,
++            picture: keeps_picture.then(Vec::new),
++        }
++    }
++
++    /// Changes the size. The next frame is painted whole.
++    pub fn resize(&mut self, width: u32, height: u32) {
++        self.clip_mask =
++            tiny_skia::Mask::new(width, height).expect("Create clip mask");
++        self.layer_stack.clear();
++
++        if let Some(picture) = &mut self.picture {
++            *picture = vec![0; width as usize * height as usize];
++        }
++    }
+ }
+ 
+ impl crate::graphics::Compositor for Compositor {
+@@ -69,10 +103,8 @@ impl crate::graphics::Compositor for Compositor {
+ 
+         let mut surface = Surface {
+             window,
+-            clip_mask: tiny_skia::Mask::new(1, 1).expect("Create clip mask"),
+-            layer_stack: VecDeque::new(),
+-            background_color: Color::BLACK,
+-            max_age: 0,
++            // NOTEPAD-EXTRA(#707)
++            canvas: Canvas::new(cfg!(target_os = "macos")),
+         };
+ 
+         if width > 0 && height > 0 {
+@@ -96,9 +128,8 @@ impl crate::graphics::Compositor for Compositor {
+             )
+             .expect("Resize surface");
+ 
+-        surface.clip_mask =
+-            tiny_skia::Mask::new(width, height).expect("Create clip mask");
+-        surface.layer_stack.clear();
++        // NOTEPAD-EXTRA(#707)
++        surface.canvas.resize(width, height);
+     }
+ 
+     fn information(&self) -> Information {
+@@ -153,21 +184,50 @@ pub fn present(
+     background_color: Color,
+     on_pre_present: impl FnOnce(),
+ ) -> Result<(), compositor::SurfaceError> {
+-    let physical_size = viewport.physical_size();
+-
+     let mut buffer = surface
+         .window
+         .buffer_mut()
+         .map_err(|_| compositor::SurfaceError::Lost)?;
+ 
+-    let last_layers = {
+-        let age = buffer.age();
++    // NOTEPAD-EXTRA(#707)
++    let age = buffer.age();
++    let _ = paint(
++        renderer,
++        &mut surface.canvas,
++        &mut buffer,
++        age,
++        viewport,
++        background_color,
++    );
++
++    on_pre_present();
++    buffer.present().map_err(|_| compositor::SurfaceError::Lost)
++}
++
++// NOTEPAD-EXTRA(#707)
++/// Paints what has changed into `buffer`, which holds the picture of `age`
++/// frames ago, or nothing if that is 0. Returns the parts it has painted.
++pub fn paint(
++    renderer: &mut Renderer,
++    canvas: &mut Canvas,
++    buffer: &mut [u32],
++    age: u8,
++    viewport: &Viewport,
++    background_color: Color,
++) -> Vec<Rectangle> {
++    let physical_size = viewport.physical_size();
++
++    let (pixels, age) = match &mut canvas.picture {
++        Some(picture) => (picture.as_mut_slice(), 1),
++        None => (&mut *buffer, age),
++    };
+ 
+-        surface.max_age = surface.max_age.max(age);
+-        surface.layer_stack.truncate(surface.max_age as usize);
++    let last_layers = {
++        canvas.max_age = canvas.max_age.max(age);
++        canvas.layer_stack.truncate(canvas.max_age as usize);
+ 
+         if age > 0 {
+-            surface.layer_stack.get(age as usize - 1)
++            canvas.layer_stack.get(age as usize - 1)
+         } else {
+             None
+         }
+@@ -175,7 +235,7 @@ pub fn present(
+ 
+     let damage = last_layers
+         .and_then(|last_layers| {
+-            (surface.background_color == background_color).then(|| {
++            (canvas.background_color == background_color).then(|| {
+                 damage::diff(
+                     last_layers,
+                     renderer.layers(),
+@@ -186,13 +246,16 @@ pub fn present(
+         })
+         .unwrap_or_else(|| vec![Rectangle::with_size(viewport.logical_size())]);
+ 
+-    if damage.is_empty() {
++    // NOTEPAD-EXTRA(#707)
++    let painted = if damage.is_empty() {
+         if let Some(last_layers) = last_layers {
+-            surface.layer_stack.push_front(last_layers.clone());
++            canvas.layer_stack.push_front(last_layers.clone());
+         }
++
++        damage
+     } else {
+-        surface.layer_stack.push_front(renderer.layers().to_vec());
+-        surface.background_color = background_color;
++        canvas.layer_stack.push_front(renderer.layers().to_vec());
++        canvas.background_color = background_color;
+ 
+         let damage = damage::group(
+             damage,
+@@ -200,7 +263,7 @@ pub fn present(
+         );
+ 
+         let mut pixels = tiny_skia::PixmapMut::from_bytes(
+-            bytemuck::cast_slice_mut(&mut buffer),
++            bytemuck::cast_slice_mut(pixels),
+             physical_size.width,
+             physical_size.height,
+         )
+@@ -208,15 +271,20 @@ pub fn present(
+ 
+         renderer.draw(
+             &mut pixels,
+-            &mut surface.clip_mask,
++            &mut canvas.clip_mask,
+             viewport,
+             &damage,
+             background_color,
+         );
++
++        damage
++    };
++
++    if let Some(picture) = &canvas.picture {
++        buffer.copy_from_slice(picture);
+     }
+ 
+-    on_pre_present();
+-    buffer.present().map_err(|_| compositor::SurfaceError::Lost)
++    painted
+ }
+ 
+ pub fn screenshot(

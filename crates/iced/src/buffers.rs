@@ -1,6 +1,7 @@
 //! The editor buffers, one for each tab: a [`text_editor::Content`] stored by [`TabId`]
-//! (#94, ADR-0041). The shell speaks of places in a document's text as byte offsets.
-//! Where that is in the editor is only known here.
+//! (#94, ADR-0041), with the highlighter for its text (ADR-0301). The shell speaks of
+//! places in a document's text as byte offsets. Where that is in the editor is only known
+//! here.
 //!
 //! The editor also ends a line at a `\r`, and the core does not (ADR-0027). So in text
 //! with one, a place is found through the buffer's own lines.
@@ -9,9 +10,32 @@
 //! where the core says (#137, ADR-0252).
 
 use crate::core::{self, TabId};
+use crate::highlight::{Settings, SyntectHighlighter};
 use crate::text_editor::{self, BracketHighlight, Cursor, LoneBrackets, Position};
+use iced_core::text::Highlighter as _;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+
+/// What the editor holds of one tab.
+struct Buffer {
+    content: text_editor::Content,
+    highlighter: RefCell<SyntectHighlighter>,
+}
+
+impl Buffer {
+    fn new(doc: &core::Document) -> Self {
+        // The editor gives the highlighter the settings of each frame, so any theme will do.
+        let settings = Settings {
+            syntax: doc.language(),
+            theme: Default::default(),
+        };
+        Self {
+            content: text_editor::Content::with_text(doc.content()),
+            highlighter: RefCell::new(SyntectHighlighter::new(&settings)),
+        }
+    }
+}
 
 /// The buffer of each tab. It also holds that tab's caret and scroll position.
 ///
@@ -19,7 +43,7 @@ use std::sync::Arc;
 /// text from just before the edit that is being made. [`Buffers::load`] does not: it is
 /// there for a buffer that holds another text.
 #[derive(Default)]
-pub(crate) struct Buffers(HashMap<TabId, text_editor::Content>);
+pub(crate) struct Buffers(HashMap<TabId, Buffer>);
 
 impl Buffers {
     /// Give each of `docs` a buffer, and drop those of other tabs. A tab that has one
@@ -37,9 +61,7 @@ impl Buffers {
         let live: HashSet<TabId> = docs.iter().map(|d| d.id).collect();
         self.0.retain(|id, _| live.contains(id));
         for doc in docs {
-            self.0
-                .entry(doc.id)
-                .or_insert_with(|| text_editor::Content::with_text(doc.content()));
+            self.0.entry(doc.id).or_insert_with(|| Buffer::new(doc));
         }
         true
     }
@@ -50,20 +72,54 @@ impl Buffers {
         // The old buffer goes before the new one is made. A buffer is the largest thing in
         // the app, and two of a large file may not fit into memory.
         self.0.remove(&doc.id);
-        let content = text_editor::Content::with_text(doc.content());
-        self.0.insert(doc.id, content);
+        self.0.insert(doc.id, Buffer::new(doc));
     }
 
     /// The buffer of tab `id`, to be drawn or asked about. There has to be one.
     pub(crate) fn get(&self, id: TabId) -> &text_editor::Content {
-        self.0.get(&id).expect("an open tab has an editor buffer")
+        &self.buffer(id).content
     }
 
     /// The same buffer, for what the user does in it.
     pub(crate) fn get_mut(&mut self, id: TabId) -> &mut text_editor::Content {
-        self.0
-            .get_mut(&id)
-            .expect("an open tab has an editor buffer")
+        let buffer = self.0.get_mut(&id);
+        &mut buffer.expect("an open tab has an editor buffer").content
+    }
+
+    /// The highlighter for the text of tab `id`.
+    pub(crate) fn highlighter(&self, id: TabId) -> &RefCell<SyntectHighlighter> {
+        &self.buffer(id).highlighter
+    }
+
+    fn buffer(&self, id: TabId) -> &Buffer {
+        self.0.get(&id).expect("an open tab has an editor buffer")
+    }
+
+    /// Do `action`, an edit of the user, in the buffer of `doc`. Returns the message with
+    /// which the core makes it in the document too: the lines that the edit can have
+    /// touched, with one more on each side, as they are now (ADR-0299).
+    pub(crate) fn edit(
+        &mut self,
+        doc: &core::Document,
+        action: text_editor::Action,
+    ) -> core::Message {
+        let content = self.get_mut(doc.id);
+        let Cursor {
+            position,
+            selection,
+        } = content.cursor();
+        let other = selection.unwrap_or(position).line;
+        // An edit changes the selected lines, and Backspace and Delete also the line before
+        // and behind the caret. Whatever it does, the line break behind the last of them
+        // stays as it is. So that one is left out, and the lines are found again from the end.
+        let first = position.line.min(other).saturating_sub(1);
+        let end = (position.line.max(other) + 2).min(content.line_count());
+        let behind = content.line_count() - end;
+        let at = |line, column| doc_offset(doc, content, Position { line, column });
+        let range = at(first, 0)..at(end - 1, usize::MAX);
+        content.perform(action);
+        let text = content.text_of(first..content.line_count() - behind);
+        core::Message::PartEdited { range, text }
     }
 
     /// Make the edit that the core has made to `doc` (undo, redo, replace, a text
@@ -178,8 +234,7 @@ impl Buffers {
                 here: to_pos(m.here),
                 partner: to_pos(m.partner),
             }),
-            line_starts: (doc.has_cr() && !doc.lone_brackets().is_empty())
-                .then(|| editor.line_starts()),
+            line_starts: doc.has_cr().then(|| editor.line_starts()),
         }
     }
 
@@ -198,11 +253,10 @@ impl Buffers {
 /// What [`crate::Shell::view`] shows that depends on the text or the caret. It is
 /// worked out **once after a message**, and `view` only reads it (#126, ADR-0162).
 ///
-/// `view` runs after every batch of messages, even when only the pointer moved over the
-/// editor. So it must not work this out itself: [`core::Document::bracket_pair`] walks from
-/// the caret to the matching bracket, which can be at the other end of the document.
-/// (The caret blinks every 500 ms. That redraws the widgets that are there, with their
-/// `draw` and `layout`, and does not run `view`.)
+/// `view` runs after every batch of messages, also after one step of the wheel. So it must
+/// not work this out itself: [`core::Document::bracket_pair`] walks from the caret to the
+/// matching bracket, which can be at the other end of the document. (The caret blinks every
+/// 500 ms. That only runs the `draw` of the widgets that are there, and not `view`.)
 ///
 /// The caret only moves in `Shell::dispatch` and in what it calls, through
 /// `Content::perform` or [`Buffers`]. The document, the active tab, the language and
@@ -216,10 +270,9 @@ pub(crate) struct Readouts {
     /// The bracket pair next to the caret (#41), in the widget's coordinates. `None` if
     /// [`core::Document::bracket_pair`] gives none, or if something is selected (#363).
     pub(crate) bracket: Option<BracketHighlight>,
-    /// Where the editor's lines start in the text, if there are brackets without a partner to
-    /// mark and the text holds a `\r`. Otherwise `None`: without a `\r`, the document has the
-    /// same lines.
-    line_starts: Option<Vec<usize>>,
+    /// Where the editor's lines start in the text, if it holds a `\r`. Otherwise `None`: then the
+    /// document has the same lines.
+    line_starts: Option<Arc<[usize]>>,
 }
 
 impl Readouts {
@@ -262,10 +315,9 @@ enum Round {
 
 /// The position in `editor` of byte `offset` of `doc`'s text, which is the text
 /// `editor` holds. Without a `\r`, both have the same lines, and the line index finds
-/// the place in O(log n) (#126). With a `\r`, only the buffer knows its own lines, and
-/// going through them takes O(lines) (#153, ADR-0027). With the line index, the caret
-/// could land past the end of a line, and the next key press would panic inside
-/// cosmic-text.
+/// the place in O(log n) (#126). With a `\r`, only the buffer knows its own lines (#153,
+/// ADR-0027). With the line index, the caret could land past the end of a line, and the next
+/// key press would panic inside cosmic-text.
 fn editor_position(
     doc: &core::Document,
     editor: &text_editor::Content,
@@ -303,21 +355,11 @@ fn caret_and_selection(
     doc: &core::Document,
     editor: &text_editor::Content,
 ) -> (usize, Option<(usize, usize)>) {
-    let at = editor.cursor().position;
-    let caret = doc_offset(doc, editor, at);
-    // An end on the caret's own line is found from the caret. In text with a `\r`, each
-    // use of `doc_offset` walks the lines again (ADR-0027).
-    let offset = |end: Position| {
-        if end.line == at.line {
-            caret - at.column + end.column
-        } else {
-            doc_offset(doc, editor, end)
-        }
-    };
+    let offset = |position| doc_offset(doc, editor, position);
     let selection = editor
         .selection_bounds()
         .map(|(start, end)| (offset(start), offset(end)));
-    (caret, selection)
+    (offset(editor.cursor().position), selection)
 }
 
 /// Where an edit goes in a buffer that still holds the text from before it, for text
@@ -486,12 +528,16 @@ pub(crate) mod tests {
             ids.sort_unstable();
             ids
         };
+        let with_text = |text| Buffer {
+            content: content_of(text),
+            ..Buffer::new(&state.docs[0])
+        };
         let mut buffers = Buffers::default();
         buffers.sync(&state.docs);
         assert_eq!(ids(&buffers), vec![first, second]);
 
         // A buffer without a document is removed.
-        buffers.0.insert(u64::MAX, content_of("ghost"));
+        buffers.0.insert(u64::MAX, with_text("ghost"));
         assert!(buffers.sync(&state.docs));
         assert_eq!(
             ids(&buffers),
@@ -511,7 +557,7 @@ pub(crate) mod tests {
         // As many buffers as documents, but one belongs to no document and one is
         // missing. Comparing only the numbers would not notice that.
         buffers.0.remove(&first);
-        buffers.0.insert(u64::MAX, content_of("stray"));
+        buffers.0.insert(u64::MAX, with_text("stray"));
         assert!(buffers.sync(&state.docs));
         assert_eq!(
             ids(&buffers),
@@ -602,18 +648,53 @@ pub(crate) mod tests {
         assert_eq!(content.text(), "a\rb");
     }
 
-    /// To list where the editor's lines start, all of them are gone through, and that after each
-    /// message. So it is done only for text with a `\r` and a bracket to mark (ADR-0027).
+    /// The lines that an edit touched, and one more on each side. That is all that the core
+    /// gets and compares, however long the text is (ADR-0299).
     #[test]
-    fn the_editors_lines_are_listed_only_for_brackets_in_text_with_a_cr() {
-        for (text, listed) in [("a\n(", None), ("a\r()", None), ("a\r(", Some(vec![0, 2]))] {
+    fn an_edit_hands_over_only_the_lines_around_it() {
+        use text_editor::Edit;
+        let place = |line, column| Position { line, column };
+        let paste = |text: &str| Edit::Paste(Arc::new(text.into()));
+        // Each line starts at twice its number.
+        let all = "0\n1\n2\n3\n4\n5";
+        for (caret, selection, edit, range, text) in [
+            (place(3, 0), None, Edit::Backspace, 4..9, "23\n4"),
+            (place(3, 1), None, Edit::Delete, 4..9, "2\n34"),
+            (place(3, 1), None, Edit::Insert('x'), 4..9, "2\n3x\n4"),
+            (place(3, 1), None, paste("x\ny"), 4..9, "2\n3x\ny\n4"),
+            (place(1, 0), Some(place(3, 1)), Edit::Delete, 0..9, "0\n\n4"),
+            (place(3, 1), Some(place(1, 0)), Edit::Delete, 0..9, "0\n\n4"),
+            (place(0, 0), None, Edit::Enter, 0..3, "\n0\n1"),
+            (place(5, 1), None, Edit::Enter, 8..11, "4\n5\n"),
+        ] {
+            let mut state = core::State::default();
+            let _ = core::update(&mut state, core::Message::Edited(all.into()));
+            let mut buffers = Buffers::default();
+            buffers.sync(&state.docs);
+            let doc = state.active_doc();
+            buffers.get_mut(doc.id).move_to(Cursor {
+                position: caret,
+                selection,
+            });
+            let shown = format!("{edit:?} at {caret:?}");
+            let sent = buffers.edit(doc, text_editor::Action::Edit(edit));
+            let text = text.into();
+            assert_eq!(sent, core::Message::PartEdited { range, text }, "{shown}");
+        }
+    }
+
+    /// To list where the editor's lines start, all of them are gone through after each edit. So
+    /// it is done only for text with a `\r` (ADR-0027).
+    #[test]
+    fn the_editors_lines_are_listed_only_for_text_with_a_cr() {
+        for (text, listed) in [("a\n(", None), ("a\r(", Some(&[0, 2][..]))] {
             let mut state = core::State::default();
             let _ = core::update(&mut state, core::Message::SetLanguage(Some("Rust".into())));
             let _ = core::update(&mut state, core::Message::Edited(text.into()));
             let mut buffers = Buffers::default();
             buffers.sync(&state.docs);
             let readouts = buffers.readouts(state.active_doc());
-            assert_eq!(readouts.line_starts, listed, "{text:?}");
+            assert_eq!(readouts.line_starts.as_deref(), listed, "{text:?}");
         }
     }
 }

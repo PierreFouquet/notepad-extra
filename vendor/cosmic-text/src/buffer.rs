@@ -205,6 +205,11 @@ impl fmt::Display for Metrics {
     }
 }
 
+// NOTEPAD-EXTRA(#162)
+/// Once lines with this many bytes of text have been laid out, those that are not on screen are
+/// forgotten. A laid out line takes many times the memory of its text
+const LAID_OUT_BYTES: usize = 256 * 1024;
+
 /// A buffer of text that is shaped and laid out
 #[derive(Debug)]
 pub struct Buffer {
@@ -219,6 +224,12 @@ pub struct Buffer {
     wrap: Wrap,
     monospace_width: Option<f32>,
     tab_width: u16,
+    // NOTEPAD-EXTRA(#461)
+    /// How wide the text on screen is for each of its bytes. Zero until there is some.
+    width_per_byte: f32,
+    // NOTEPAD-EXTRA(#162)
+    /// How many bytes of text were laid out since lines were forgotten the last time
+    laid_out: usize,
 }
 
 impl Clone for Buffer {
@@ -233,6 +244,10 @@ impl Clone for Buffer {
             wrap: self.wrap,
             monospace_width: self.monospace_width,
             tab_width: self.tab_width,
+            // NOTEPAD-EXTRA(#461)
+            width_per_byte: self.width_per_byte,
+            // NOTEPAD-EXTRA(#162)
+            laid_out: self.laid_out,
         }
     }
 }
@@ -255,13 +270,19 @@ impl Buffer {
             lines: Vec::new(),
             metrics,
             width_opt: None,
-            height_opt: None,
+            // NOTEPAD-EXTRA(#162): None in the release, which counts as endlessly high. iced puts the
+            // text in before it gives a size, so all of it would be laid out
+            height_opt: Some(0.0),
             scroll: Scroll::default(),
             redraw: false,
             wrap: Wrap::WordOrGlyph,
             monospace_width: None,
             // NOTEPAD-EXTRA(#470): 8 in the release
             tab_width: 4,
+            // NOTEPAD-EXTRA(#461)
+            width_per_byte: 0.0,
+            // NOTEPAD-EXTRA(#162)
+            laid_out: 0,
         }
     }
 
@@ -287,22 +308,14 @@ impl Buffer {
         }
     }
 
-    fn relayout(&mut self, font_system: &mut FontSystem) {
+    fn relayout(&mut self, _font_system: &mut FontSystem) {
         #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
         let instant = std::time::Instant::now();
 
+        // NOTEPAD-EXTRA(#139): only forget the layout. Every caller calls `shape_until_scroll`
+        // next, which lays out the lines on screen
         for line in &mut self.lines {
-            if line.shape_opt().is_some() {
-                line.reset_layout();
-                line.layout(
-                    font_system,
-                    self.metrics.font_size,
-                    self.width_opt,
-                    self.wrap,
-                    self.monospace_width,
-                    self.tab_width,
-                );
-            }
+            line.reset_layout();
         }
 
         self.redraw = true;
@@ -411,6 +424,12 @@ impl Buffer {
     /// Shape lines until scroll
     #[allow(clippy::missing_panics_doc)]
     pub fn shape_until_scroll(&mut self, font_system: &mut FontSystem, prune: bool) {
+        // NOTEPAD-EXTRA(#162): no size was set yet. The font, the text size and the wrapping can
+        // still change too, and each time a long line would be laid out for nothing
+        if self.size() == (None, Some(0.0)) {
+            return;
+        }
+
         let metrics = self.metrics;
 
         // NOTEPAD-EXTRA(#284): upstream 83e8bd2
@@ -421,6 +440,8 @@ impl Buffer {
         }
 
         let old_scroll = self.scroll;
+        // NOTEPAD-EXTRA(#162)
+        let mut last_line = self.scroll.line;
 
         loop {
             // Adjust scroll.layout to be positive by moving scroll.line backwards
@@ -449,15 +470,20 @@ impl Buffer {
             let scroll_start = self.scroll.vertical;
             let scroll_end = scroll_start + self.height_opt.unwrap_or(f32::INFINITY);
 
-            let mut total_height = 0.0;
-            for line_i in 0..self.lines.len() {
-                if line_i < self.scroll.line {
-                    if prune {
-                        self.lines[line_i].reset_shaping();
-                    }
-                    continue;
+            // NOTEPAD-EXTRA(#162): upstream 5651c2d
+            if prune {
+                for line_i in 0..self.scroll.line {
+                    self.lines[line_i].reset_shaping();
                 }
-                if total_height > scroll_end {
+            }
+            let mut total_height = 0.0;
+            // NOTEPAD-EXTRA(#162): iced counts the rows from `scroll.line` on, and panics if one of them is
+            // not laid out. Because of rounding, that can be more rows than the height alone gives
+            let height = self.height_opt.unwrap_or(f32::INFINITY);
+            let rows_of_iced = (height / metrics.line_height).ceil() as usize;
+            let mut rows = 0;
+            for line_i in self.scroll.line..self.lines.len() {
+                if total_height > scroll_end && rows >= rows_of_iced {
                     if prune {
                         self.lines[line_i].reset_shaping();
                         continue;
@@ -465,10 +491,14 @@ impl Buffer {
                     break;
                 }
 
+                // NOTEPAD-EXTRA(#162)
+                last_line = line_i;
                 let mut layout_height = 0.0;
                 let layout = self
                     .line_layout(font_system, line_i)
                     .expect("shape_until_scroll invalid line");
+                // NOTEPAD-EXTRA(#162)
+                rows += layout.len();
                 for layout_line in layout {
                     let line_height = layout_line.line_height_opt.unwrap_or(metrics.line_height);
                     layout_height += line_height;
@@ -479,6 +509,8 @@ impl Buffer {
                 if line_i == self.scroll.line && layout_height <= self.scroll.vertical {
                     self.scroll.line += 1;
                     self.scroll.vertical -= layout_height;
+                    // NOTEPAD-EXTRA(#162)
+                    rows = 0;
                 }
             }
 
@@ -493,6 +525,31 @@ impl Buffer {
 
         if old_scroll != self.scroll {
             self.redraw = true;
+        }
+
+        // NOTEPAD-EXTRA(#461)
+        let (mut width, mut bytes) = (0.0, 0);
+        for run in self.layout_runs() {
+            if let (Some(first), Some(last)) = (run.glyphs.first(), run.glyphs.last()) {
+                width += run.line_w;
+                // In some Tamil words, a glyph ends before it starts (#486)
+                bytes += last.end.max(first.end).saturating_sub(first.start.min(last.start));
+            }
+        }
+        if bytes > 0 {
+            self.width_per_byte = width / bytes as f32;
+        }
+
+        // NOTEPAD-EXTRA(#162): keep each line that was laid out above, also if it is hardly in view.
+        // iced goes through them and panics if one is not laid out
+        if self.laid_out > LAID_OUT_BYTES {
+            self.laid_out = 0;
+            let on_screen = self.scroll.line..=last_line;
+            for (line_i, line) in self.lines.iter_mut().enumerate() {
+                if !on_screen.contains(&line_i) {
+                    line.forget();
+                }
+            }
         }
     }
 
@@ -562,6 +619,10 @@ impl Buffer {
         line_i: usize,
     ) -> Option<&[LayoutLine]> {
         let line = self.lines.get_mut(line_i)?;
+        // NOTEPAD-EXTRA(#162)
+        if line.layout_opt().is_none() {
+            self.laid_out += line.text().len();
+        }
         Some(line.layout(
             font_system,
             self.metrics.font_size,
@@ -682,6 +743,20 @@ impl Buffer {
             self.height_opt = clamped_height_opt;
             self.relayout(font_system);
             self.shape_until_scroll(font_system, false);
+        }
+    }
+
+    // NOTEPAD-EXTRA(#461)
+    /// Tells how many rows a line takes. For a line that is not laid out, that is estimated
+    /// from its length and from how wide the text was that was on screen last.
+    pub fn rows_of(&self) -> impl Fn(&BufferLine) -> usize + use<> {
+        let rows_per_byte = match (self.wrap, self.width_opt) {
+            (Wrap::None, _) | (_, None) => 0.0,
+            (_, Some(width)) => self.width_per_byte / width.max(1.0),
+        };
+        move |line| match line.layout_opt() {
+            Some(rows) => rows.len(),
+            None => ((line.text().len() as f32 * rows_per_byte).ceil() as usize).max(1),
         }
     }
 

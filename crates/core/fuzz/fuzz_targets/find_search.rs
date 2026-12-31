@@ -77,6 +77,8 @@ fuzz_target!(|input: Input| {
     let (start, end) = (selection.0.min(selection.1), selection.0.max(selection.1));
     check(&text, Match { start, end });
     if let Some(rep) = m.replace_next(&input.text, off, &input.replacement) {
-        check(&rep.text, rep.range);
+        let mut text = input.text.clone();
+        rep.edit.apply(&mut text);
+        check(&text, rep.range);
     }
 });

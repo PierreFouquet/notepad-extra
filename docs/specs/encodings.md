@@ -33,6 +33,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - In a large file the guess is made from the first part, so that the file opens faster: from 1 MB of words,
   not counting those that hold only ASCII. If the rest of the file does not fit, more of it is looked at, up
   to the whole file (ADR-0259).
+- When you open a file, its encoding is worked out in the background, and the window stays usable meanwhile.
+  After `Open anyway` or `Load anyway` the app first tries the encoding that it found before it asked, and
+  guesses again only if that does not fit.
 - Every file opens, even a binary one (ADR-0034). Bytes that mean nothing in the encoding are shown
   as `�`.
 - An empty file is UTF-8 when it is opened.
@@ -113,7 +116,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - The question comes after the file has been read, so on a slow drive it takes that long to appear. It can
   be answered after half a second, so a double click in the list does not answer it (ADR-0273).
 - `Load anyway` reads the file once more and replaces the text of the tab that the question names,
-  even if another tab is selected. The window does not react until the file is read (ADR-0048).
+  even if another tab is selected. The window does not react until the file is read (ADR-0298).
   `Cancel` changes nothing.
 - If the reopening is refused, it does not ask, because nothing is lost.
 - If the file is very large, it asks too; see [large files](large-files.md). That question also says
@@ -173,6 +176,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::a_guess_that_does_not_fit_is_made_again_from_twice_as_much`,
   `encoding::tests::owned_and_borrowed_decoders_agree`,
   `stress::the_guess_for_a_large_file_looks_only_at_its_first_part`.
+- In the background, and not twice: `opening::tests::opening_a_file_does_not_hold_up_the_window`,
+  `opening::tests::a_file_is_read_only_after_the_window_has_gone_on`,
+  `opening::tests::a_yes_does_not_guess_the_encoding_of_the_file_again`.
 - Ending in the middle of a letter: `encoding::tests::a_text_that_is_cut_off_in_a_letter_is_recognised`,
   `encoding::tests::a_large_log_that_is_cut_off_is_recognised_by_its_first_part`,
   `encoding::tests::a_text_that_only_looks_cut_off_in_a_letter_keeps_its_encoding`,
@@ -282,3 +288,4 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 | #305 | The app ignores an answer that comes within about half a second after a question or message with buttons appears (ADR-0273). So a double click on an entry of `Reopen as…` no longer answers the question that it brings up | accepted |
 | #468 | A log in `Shift_JIS`, `GBK` or the like that ends in the middle of a letter opens in the right encoding, with one `�` at the end, unless it has only a few different letters. No other file of up to 1 MB with a real text is recognised worse than before. A few larger logs that repeat one message are (ADR-0267). The app says that a part could not be read, and asks before it saves the log. `Shift_JIS`, `Big5`, `EUC-JP` and `EUC-KR` refuse that save | accepted |
 | #616 | What the core does when a language or an encoding is picked for a tab is in a file of its own, `crates/core/src/app/language_and_encoding.rs`, with its tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |
+| #705 | When a file is opened, its encoding is worked out in the background, so the window does not freeze meanwhile. After the question about a large file it is not guessed again. The result is the same. `Reload` and `Reopen as…` still read the file while the window waits, or what is typed meanwhile would be lost | accepted |

@@ -24,4 +24,4 @@ same one. The app would then say "saved" about a file with unsaved changes.
 - Most comparisons end early, because texts of different lengths are not read. Both are read after an
   edit that leaves the text as long as the saved one, and at the end of a save if the length is still
   the same. That takes about 1.5 ms at 12 MB.
-- The saved text has to be kept, but only while it differs (ADR-0020).
+- The saved text has to be kept, but only while it differs (ADR-0307).

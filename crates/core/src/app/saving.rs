@@ -16,6 +16,7 @@ use super::{DiskMeta, DiskStatus, Document, Effect, Expected, Look, State, TabId
 use crate::encoding::FileEncoding;
 use crate::text::EndOfLine;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 impl State {
     /// Whether a save of document `id` has not ended yet. Until then, a change of its file
@@ -113,7 +114,7 @@ pub(super) fn save_done(
     id: TabId,
     path: PathBuf,
     disk: Option<DiskMeta>,
-    content: String,
+    content: Arc<String>,
     encoding: FileEncoding,
 ) -> Vec<Effect> {
     let Some(index) = state.saves.iter().position(|save| save.path == path) else {
@@ -182,7 +183,7 @@ pub(super) fn save_failed(
     state: &mut State,
     id: TabId,
     path: PathBuf,
-    content: String,
+    content: Arc<String>,
 ) -> Vec<Effect> {
     let Some(index) = state.saves.iter().position(|save| save.path == path) else {
         return vec![]; // nothing has asked for this write
@@ -210,7 +211,7 @@ pub(super) fn save_held_back(
     id: TabId,
     path: PathBuf,
     found: Result<DiskMeta, Look>,
-    mut content: String,
+    mut content: Arc<String>,
 ) -> Vec<Effect> {
     let Some(index) = state.saves.iter().position(|save| save.path == path) else {
         return vec![]; // nothing has asked for this write
@@ -328,7 +329,7 @@ pub(super) fn overwrite_confirmed(
 /// What has to happen to save document `id`: [`write`] it, ask for a path if it has
 /// none, or ask first if the save would lose something that is in the file. "Save",
 /// closing a tab and quitting all start here, so none of them does that without a
-/// question.
+/// question. The shell names each message that leads here in `Shell::check_texts_before`.
 pub(super) fn save(state: &mut State, id: TabId) -> Option<Effect> {
     closing::take_back_discard_all(state);
     let doc = state.docs.iter().find(|d| d.id == id)?;
@@ -366,7 +367,7 @@ pub(super) fn needs_an_answer(state: &State, doc: &Document) -> bool {
 /// was closed or loaded again since. That is not needed if the tab has gone to another file with
 /// this text or a newer one, or is just saving one. The new tab has no file and is not selected
 /// (ADR-0274).
-fn bring_back(state: &mut State, id: TabId, save: &Save, content: String) {
+fn bring_back(state: &mut State, id: TabId, save: &Save, content: Arc<String>) {
     let is_open = |doc: &Document| doc.id == id && doc.loaded <= save.revision;
     let has_it = |other: &Save| other.id == Some(id) && other.revision >= save.revision;
     let is_safe = state.docs.iter().any(is_open) || state.saves.iter().any(has_it);
@@ -374,7 +375,8 @@ fn bring_back(state: &mut State, id: TabId, save: &Save, content: String) {
         return;
     }
     let mut doc = Document::blank(state.alloc_id());
-    doc.load(content, save.eol, save.encoding, false, None);
+    let text = Arc::unwrap_or_clone(content);
+    doc.load(text, save.eol, save.encoding, false, None);
     doc.outdated = true; // no file has this text
     state.docs.push(doc);
 }
@@ -482,12 +484,48 @@ mod tests {
             vec![Effect::WriteFile {
                 id,
                 path: PathBuf::from("/tmp/out.txt"),
-                content: "hi".into(),
+                content: Arc::new("hi".into()),
                 eol: EndOfLine::Lf,
                 encoding: FileEncoding::default(),
                 expected: None,
             }]
         );
+    }
+
+    #[test]
+    fn a_save_shares_the_text_with_the_document() {
+        let mut s = State::default();
+        load(&mut s, "/t/a.txt", "one");
+        let save = type_and_save(&mut s, "one two");
+        let text = s.active_doc().content().as_ptr();
+        assert_eq!(writes(&save)[0].1.as_ptr(), text, "the text was copied");
+        // The same for a save that has waited for this one.
+        update(&mut s, Message::Edited("one two three".into()));
+        assert_eq!(update(&mut s, Message::SaveRequested), []);
+        let text = s.active_doc().content().as_ptr();
+        let next = update(&mut s, write_done(&save));
+        assert_eq!(writes(&next)[0].1.as_ptr(), text, "the text was copied");
+    }
+
+    #[test]
+    fn what_is_typed_during_a_save_does_not_reach_the_file() {
+        let mut s = State::default();
+        load(&mut s, "/t/a.txt", "one");
+        // There is room for more letters, so nothing but the save keeps the text as it is.
+        let save = type_and_save(&mut s, "one two");
+        for (range, text) in [(0..3, "six"), (7..7, " and more")] {
+            let text = text.to_string();
+            update(&mut s, Message::PartEdited { range, text });
+        }
+        assert_eq!(s.active_doc().content(), "six two and more");
+        // Nor what is undone, or typed while another save waits.
+        assert_eq!(update(&mut s, Message::SaveRequested), []);
+        update(&mut s, Message::Undo);
+        update(&mut s, Message::Edited("nine".into()));
+        assert_eq!(writes(&save), [("/t/a.txt", "one two")]);
+        let next = update(&mut s, write_done(&save));
+        assert_eq!(writes(&next), [("/t/a.txt", "six two and more")]);
+        assert_eq!(s.active_doc().content(), "nine");
     }
 
     #[test]
@@ -502,7 +540,7 @@ mod tests {
             vec![Effect::WriteFile {
                 id: s.active_doc().id,
                 path: PathBuf::from("/tmp/win.txt"),
-                content: "a\nb\n".into(),
+                content: Arc::new("a\nb\n".into()),
                 eol: EndOfLine::Crlf, // restored on save
                 encoding: FileEncoding::default(),
                 expected: None,
@@ -671,7 +709,7 @@ mod tests {
         let failed = Message::SaveFailed {
             id,
             path: "/u/a.txt".into(),
-            content: "other".into(),
+            content: Arc::new("other".into()),
         };
         let before = format!("{s:?}");
         assert_eq!(update(&mut s, failed), []);
@@ -703,7 +741,7 @@ mod tests {
         let written = [Effect::WriteFile {
             id,
             path: PathBuf::from("/t/a.txt"),
-            content: "mine\n".into(),
+            content: Arc::new("mine\n".into()),
             eol: EndOfLine::Lf,
             encoding: enc("Windows-1252"),
             expected: Some(Expected {

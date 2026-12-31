@@ -589,7 +589,7 @@ impl Overlay<Message, Theme, Renderer> for Above<'_> {
 pub(crate) mod tests {
     use super::{follow, types};
     use crate::pause::PAUSE;
-    use crate::test_support::keep;
+    use crate::test_support::{file_read, keep, read_as, read_done};
     use crate::{FindField, Message, Shell, on_event};
     use iced::advanced::renderer::{Headless, Style};
     use iced::advanced::{Clipboard, InputMethod, clipboard, input_method};
@@ -598,7 +598,7 @@ pub(crate) mod tests {
     use iced::keyboard::{Event as KeyEvent, Key, Modifiers};
     use iced::mouse::{Button, Cursor, Event::ButtonPressed, Event::ButtonReleased};
     use iced::mouse::{Event::CursorLeft, Event::CursorMoved};
-    use iced::{Color, Event, Font, Pixels, Point, Settings, Size, Theme, Vector};
+    use iced::{Color, Event, Font, Pixels, Point, Settings, Size, Vector};
     use iced::{touch, window};
     use iced_test::futures::futures::{FutureExt, StreamExt, executor::block_on};
     use iced_test::runtime::user_interface::{Cache, State, UserInterface};
@@ -788,42 +788,53 @@ pub(crate) mod tests {
             self.now += time;
         }
 
-        /// 100 pixels in a row from `place` on, once no widget asks for the next frame any more.
-        pub(crate) fn pixels_at(&mut self, place: Point) -> Vec<u8> {
-            loop {
-                let frame = self.frame();
+        /// Draws frames until no widget asks for the next one any more, but no more than `most`.
+        /// As in iced, the widgets are built again only after a message. Returns how many frames
+        /// changed the colours of the text, because iced paints all of it in those.
+        pub(crate) fn paints(&mut self, most: usize) -> usize {
+            let (mut frames, mut painted, mut due) = (0, 0, true);
+            while due && frames < most {
+                let mut messages = Vec::new();
                 let mut ui = UserInterface::build(
                     self.shell.view(),
                     SIZE,
                     std::mem::take(&mut self.cache),
                     &mut self.renderer,
                 );
-                let mut messages = Vec::new();
-                let (state, _) = ui.update(
-                    &[frame],
-                    self.cursor,
-                    &mut self.renderer,
-                    &mut self.clipboard,
-                    &mut messages,
-                );
-                let style = Style {
-                    text_color: Color::BLACK,
-                };
-                ui.draw(&mut self.renderer, &Theme::Light, &style, self.cursor);
+                while due && frames < most && messages.is_empty() {
+                    frames += 1;
+                    assert!(frames < 10_000, "the window never comes to rest");
+                    self.now += Duration::from_millis(10);
+                    let text = self.shell.active_editor().drawn_text();
+                    let (state, _) = ui.update(
+                        &[Event::Window(window::Event::RedrawRequested(self.now))],
+                        self.cursor,
+                        &mut self.renderer,
+                        &mut self.clipboard,
+                        &mut messages,
+                    );
+                    due = match state {
+                        State::Updated { redraw_request, .. } => {
+                            redraw_request == window::RedrawRequest::NextFrame
+                        }
+                        State::Outdated => true,
+                    };
+                    let (theme, style) = (self.shell.theme(), Style::default());
+                    ui.draw(&mut self.renderer, &theme, &style, self.cursor);
+                    painted += usize::from(text.upgrade().is_none());
+                }
                 self.cache = ui.into_cache();
                 if !messages.is_empty() {
                     self.carry_out(messages);
-                    continue;
-                }
-                match state {
-                    State::Updated { redraw_request, .. }
-                        if redraw_request != window::RedrawRequest::NextFrame =>
-                    {
-                        break;
-                    }
-                    _ => {}
+                    due = true;
                 }
             }
+            painted
+        }
+
+        /// 100 pixels in a row from `place` on, once no widget asks for the next frame any more.
+        pub(crate) fn pixels_at(&mut self, place: Point) -> Vec<u8> {
+            self.paints(usize::MAX);
             let size = Size::new(SIZE.width as u32, SIZE.height as u32);
             let picture = self.renderer.screenshot(size, 1.0, Color::WHITE);
             let at = 4 * (place.y as usize * size.width as usize + place.x as usize);
@@ -931,7 +942,7 @@ pub(crate) mod tests {
             let done = Message::Saved {
                 id,
                 path: path.clone(),
-                content: doc.content().to_string(),
+                content: doc.content().to_string().into(),
                 encoding: doc.encoding,
                 result: Ok(DiskMeta {
                     modified: None,
@@ -1077,10 +1088,7 @@ pub(crate) mod tests {
 
     /// Open a file, as after a choice in the file dialog.
     pub(crate) fn opened(path: &str, text: &str) -> Message {
-        Message::FileRead {
-            file: FileToRead::opening(path),
-            result: crate::test_support::read_as(text),
-        }
+        file_read(path, read_as(text))
     }
 
     /// Another program has written to the file of the active tab, so a question appears.
@@ -1448,7 +1456,10 @@ pub(crate) mod tests {
     #[test]
     fn typing_does_not_reach_the_text_while_a_menu_is_open() {
         for (open, close) in [
-            (Message::ContextMenuOpened, Message::MenusDismissed),
+            (
+                Message::ContextMenuOpened(Point::ORIGIN),
+                Message::MenusDismissed,
+            ),
             (Message::ToggleTabsMenu, Message::ToggleTabsMenu),
         ] {
             let mut app = App::start();
@@ -1463,6 +1474,18 @@ pub(crate) mod tests {
             app.types("d");
             assert_eq!(app.text(), "d", "closed again after {open:?}");
         }
+    }
+
+    /// Each message would build the window again and paint all of the text (#670).
+    #[test]
+    fn moving_the_pointer_over_the_text_asks_for_nothing() {
+        let mut app = App::start();
+        let messages = app.messages(&[moved(IN_THE_TEXT), moved(IN_THE_FIRST_LINE)]);
+        assert!(messages.is_empty(), "{messages:?}");
+        // The frame asks for one when the caret blinks next, and the movement for none.
+        let frame = app.frame();
+        let redraw = app.redraw_after(&[frame, moved(IN_THE_TEXT)]);
+        assert!(matches!(redraw, window::RedrawRequest::At(_)), "{redraw:?}");
     }
 
     /// The pointer often stays where it is after the click that closes the menu.
@@ -1662,7 +1685,7 @@ pub(crate) mod tests {
         let mut app = App::start();
         app.types("a");
         app.holds(Modifiers::COMMAND, two());
-        app.send(Message::ContextMenuOpened);
+        app.send(Message::ContextMenuOpened(Point::ORIGIN));
         app.event(two());
         app.send(Message::MenusDismissed);
         app.shortcut("f");
@@ -1793,7 +1816,7 @@ pub(crate) mod tests {
             ("the replacement field", |app| app.shortcut("h")),
             ("the line field", |app| app.shortcut("g")),
             ("the right-click menu", |app| {
-                app.send(Message::ContextMenuOpened)
+                app.send(Message::ContextMenuOpened(Point::ORIGIN))
             }),
             ("the list of tabs", |app| app.send(Message::ToggleTabsMenu)),
             ("an open list", open_list),
@@ -1878,7 +1901,7 @@ pub(crate) mod tests {
         app.clicks_at(dropdown);
         zooms(&mut app, "with a list open");
         app.clicks_at(dropdown);
-        app.send(Message::ContextMenuOpened);
+        app.send(Message::ContextMenuOpened(Point::ORIGIN));
         zooms(&mut app, "with a menu open");
         app.send(Message::MenusDismissed);
         app.shortcut("f");
@@ -1995,10 +2018,7 @@ pub(crate) mod tests {
         let messages = app.messages(&click.collect::<Vec<_>>());
         // The list is closed when the button is let go, and the text hears of that.
         assert!(
-            matches!(
-                messages[..],
-                [Message::SetLanguage(_), Message::EditorCursorMoved(_)]
-            ),
+            matches!(messages[..], [Message::SetLanguage(_)]),
             "{messages:?}"
         );
         app.carry_out(messages);
@@ -2243,9 +2263,9 @@ pub(crate) mod tests {
                 messages.push(Message::Saved {
                     id,
                     path: "/tmp/notes.txt".into(),
-                    content,
+                    content: content.into(),
                     encoding: Default::default(),
-                    result: Ok(crate::test_support::read_as("").expect("a text").0),
+                    result: Ok(read_as("").expect("a text").0),
                 });
             }
             app.carry_out(messages);
@@ -2325,7 +2345,7 @@ pub(crate) mod tests {
         assert_eq!(app.text(), "dabc");
 
         let mut app = App::start();
-        app.send(Message::ContextMenuOpened);
+        app.send(Message::ContextMenuOpened(Point::ORIGIN));
         let resized = Event::Window(window::Event::Resized(SIZE));
         app.events(&[resized, character("a")]);
         assert_eq!(app.text(), "a");
@@ -3223,13 +3243,11 @@ pub(crate) mod tests {
             }),
             // The numbers of the steps start anew, so this one has that of the replacement.
             ("a reload and a text operation", |app| {
-                app.send(Message::FileRead {
-                    file: FileToRead {
-                        tab: Some(app.shell.core.active_doc().id),
-                        ..FileToRead::opening("/tmp/notes.txt")
-                    },
-                    result: crate::test_support::read_as(b"a fox"),
-                });
+                let file = FileToRead {
+                    tab: Some(app.shell.core.active_doc().id),
+                    ..FileToRead::opening("/tmp/notes.txt")
+                };
+                app.send(read_done(file, read_as(b"a fox")));
                 assert_eq!(app.text(), "a fox");
                 app.send(Message::SelectTextOp("UPPERCASE".into()));
             }),
@@ -3486,7 +3504,10 @@ pub(crate) mod tests {
             ("no question", keep(&app.shell)),
             ("the find bar", Message::ToggleFind),
             ("no find bar", Message::ToggleFind),
-            ("the right-click menu", Message::ContextMenuOpened),
+            (
+                "the right-click menu",
+                Message::ContextMenuOpened(Point::ORIGIN),
+            ),
             ("no right-click menu", Message::MenusDismissed),
             ("the list of tabs", Message::ToggleTabsMenu),
             ("no list of tabs", Message::ToggleTabsMenu),

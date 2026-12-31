@@ -6,12 +6,13 @@
 //! needs a window, so tests can drive all of it (ADR-0004).
 
 use crate::encoding::{Decode, FileEncoding};
-use crate::find::Match;
 use crate::history::Edit;
 use crate::prefs::Preferences;
 use crate::text::EndOfLine;
 use std::io::ErrorKind;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 /// The id of an open document. It never changes, so an effect that finishes later
@@ -256,7 +257,7 @@ impl State {
 }
 
 /// Everything that can happen: what the user wants (`OpenRequested`), what the
-/// shell reports (`FileLoaded`) and what the editor sends (`Edited`).
+/// shell reports (`FileLoaded`) and what the editor sends (`PartEdited`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Message {
     /// Create a fresh empty tab and focus it.
@@ -296,8 +297,13 @@ pub enum Message {
         lossy: bool,
         disk: Option<DiskMeta>,
     },
-    /// The editor's text for the active document changed.
+    /// The editor's text for the active document is this now, all of it. For what the user
+    /// does in it there is [`Message::PartEdited`], which costs less.
     Edited(String),
+    /// In the editor, the bytes `range` of the active document are now `text`. The shell
+    /// sends the lines around an edit, and the core finds what has changed in them
+    /// (ADR-0299).
+    PartEdited { range: Range<usize>, text: String },
     /// Undo the most recent edit to the active document.
     Undo,
     /// Redo the most recently undone edit to the active document.
@@ -322,7 +328,7 @@ pub enum Message {
         id: TabId,
         path: PathBuf,
         disk: Option<DiskMeta>,
-        content: String,
+        content: Arc<String>,
         encoding: FileEncoding,
     },
     /// The shell could not write document `id` to `path`, as [`Effect::WriteFile`] asked.
@@ -336,7 +342,7 @@ pub enum Message {
     SaveFailed {
         id: TabId,
         path: PathBuf,
-        content: String,
+        content: Arc<String>,
     },
     /// The shell has not written document `id` to `path`, because the file is not the one that
     /// the [`Effect::WriteFile`] expected there. `found` is what it is now, as for
@@ -351,7 +357,7 @@ pub enum Message {
         id: TabId,
         path: PathBuf,
         found: Result<DiskMeta, Look>,
-        content: String,
+        content: Arc<String>,
     },
     /// The user cancelled the save of document `id`, in the dialog or in the question
     /// about overwriting. If the tab was going to close or the app to quit after this
@@ -585,7 +591,7 @@ pub enum Effect {
     PickOpenPath,
     /// Read this file, decode it and report it with the message that
     /// [`FileToRead::tab`] names. If that fails, the shell shows the error instead.
-    /// Nothing follows if the user decides not to load a very large file (ADR-0048) or to
+    /// Nothing follows if the user decides not to load a very large file (ADR-0298) or to
     /// keep the unsaved changes of the tab ([`Message::ReopenAs`]), or if the tab was
     /// closed or belongs to another file by then.
     ReadFile(FileToRead),
@@ -601,10 +607,12 @@ pub enum Effect {
     /// and the shell sends [`Message::SaveHeldBack`]. With `None` it does not look, because
     /// the user has just picked the file in the system's dialog. One of the three messages has
     /// to come, because the next save of this file waits for it (#353).
+    ///
+    /// The document shares `content` until its next edit (ADR-0307).
     WriteFile {
         id: TabId,
         path: PathBuf,
-        content: String,
+        content: Arc<String>,
         eol: EndOfLine,
         encoding: FileEncoding,
         expected: Option<Expected>,
@@ -706,12 +714,8 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             disk,
         } => opening::reloaded(state, id, content, encoding, lossy, disk),
 
-        Message::Edited(content) => {
-            // The text comes from the editor, so its buffer needs no change.
-            state.docs[state.active].commit(content);
-            resync_find_after_doc_change(state);
-            vec![]
-        }
+        Message::Edited(text) => edited(state, 0..usize::MAX, &text),
+        Message::PartEdited { range, text } => edited(state, range, &text),
 
         Message::Undo => undo_or_redo(state, Document::undo),
         Message::Redo => undo_or_redo(state, Document::redo),
@@ -838,6 +842,15 @@ fn go_to_tab(state: &mut State, index: usize) -> Vec<Effect> {
     apply(state, Message::TabSelected(index))
 }
 
+/// The bytes `part` of the active document are now `text`. That comes from the editor, so its
+/// buffer needs no change.
+fn edited(state: &mut State, part: Range<usize>, text: &str) -> Vec<Effect> {
+    // A key that changes nothing counts as an empty edit.
+    let edit = state.docs[state.active].commit(part, text);
+    find_bar::recount_after(state, &edit.unwrap_or_default());
+    vec![]
+}
+
 /// Undo or Redo, whichever `step` is. The caret goes to the end of what changed
 /// (ADR-0025, #94).
 fn undo_or_redo(state: &mut State, step: fn(&mut Document) -> Option<Edit>) -> Vec<Effect> {
@@ -845,36 +858,24 @@ fn undo_or_redo(state: &mut State, step: fn(&mut Document) -> Option<Edit>) -> V
         return vec![];
     };
     let caret = edit.at + edit.inserted.len();
-    after_rewrite(state, Some(edit), None, (caret, caret))
+    find_bar::recount_after(state, &edit);
+    after_rewrite(state, Some(edit), (caret, caret))
 }
 
-/// Make `new_content` the text of the active document, for a replacement or a text
-/// operation. `edit` is what turns the old text into it, or `None` if they are equal.
-/// `highlight` and `reveal` are for [`after_rewrite`].
-fn rewrite(
-    state: &mut State,
-    new_content: String,
-    edit: Option<Edit>,
-    highlight: Option<Match>,
-    reveal: (usize, usize),
-) -> Vec<Effect> {
+/// Make `edit` in the active document, for `All` or a text operation, or nothing if it is
+/// `None`. `reveal` is for [`after_rewrite`].
+fn rewrite(state: &mut State, edit: Option<Edit>, reveal: (usize, usize)) -> Vec<Effect> {
     if let Some(edit) = &edit {
-        state.docs[state.active].commit_rewrite(new_content, edit.clone());
+        state.docs[state.active].commit_rewrite(edit.clone());
     }
-    after_rewrite(state, edit, highlight, reveal)
+    find_bar::recount(state, None);
+    after_rewrite(state, edit, reveal)
 }
 
-/// Everything that follows a change that the core has made to the text of the active
-/// document by `edit`: count the matches again, with `highlight` as the current one,
-/// let the shell make the same edit in the editor's buffer (#137), and then select
-/// `reveal`. All offsets are in the new text.
-fn after_rewrite(
-    state: &mut State,
-    edit: Option<Edit>,
-    highlight: Option<Match>,
-    (start, end): (usize, usize),
-) -> Vec<Effect> {
-    find_bar::recount(state, highlight);
+/// What the shell has to do after the core has made `edit` in the active document: make the
+/// same edit in the editor's buffer (#137), and then select `reveal`, whose offsets are in the
+/// new text.
+fn after_rewrite(state: &State, edit: Option<Edit>, (start, end): (usize, usize)) -> Vec<Effect> {
     let id = state.active_doc().id;
     let mut fx = Vec::from_iter(edit.map(|edit| Effect::ApplyEdit { id, edit }));
     fx.push(Effect::RevealRange { start, end });
@@ -1203,6 +1204,10 @@ mod tests {
             Just(Message::SaveRequested),
             (0u64..8).prop_map(|id| Message::SaveAsRequested { id }),
             any::<String>().prop_map(Message::Edited),
+            (0usize..80, 0usize..80, any::<String>()).prop_map(|(start, end, text)| {
+                let range = start..end;
+                Message::PartEdited { range, text }
+            }),
             Just(Message::Undo),
             Just(Message::Redo),
             (0usize..6).prop_map(Message::TabSelected),
@@ -1225,13 +1230,13 @@ mod tests {
                     1 => Message::SaveFailed {
                         id,
                         path,
-                        content: c,
+                        content: c.into(),
                     },
                     2 => Message::SaveHeldBack {
                         id,
                         path,
                         found,
-                        content: c,
+                        content: c.into(),
                     },
                     _ => file_saved(id, path, c, None),
                 }
@@ -1421,6 +1426,7 @@ mod tests {
         FileLoaded,
         FileReloaded,
         Edited,
+        PartEdited,
         Undo,
         Redo,
         SaveRequested,
@@ -1513,7 +1519,7 @@ mod tests {
                 .iter()
                 .map(|d| (d.id, d.content().to_string()))
                 .collect();
-            let typed = matches!(m, Message::Edited(_));
+            let typed = matches!(m, Message::Edited(_) | Message::PartEdited { .. });
             let reloaded = match m {
                 Message::FileReloaded { id, .. } if before.iter().any(|(d, _)| *d == id) => {
                     Some(id)
@@ -1595,13 +1601,31 @@ mod tests {
         Ok(())
     }
 
+    /// Regular expressions out of pieces, of which some stay in their line, some look beyond
+    /// it, and some are only valid together (ADR-0305).
+    fn arb_regex() -> impl Strategy<Value = String> {
+        let pieces = vec![
+            "a", "b", ".", "*", "+", "?", "|", "^", "$", "(", ")", r"\b", r"\B", r"\S", r"\w",
+            r"\d", r"\t", "[ab]", "[ -c]", r"[\t-c]", "[^a]", r"\s", r"\W", r"\n", r"\A", r"\z",
+            "(?s)", "(?:",
+        ];
+        prop::collection::vec(prop::sample::select(pieces), 1..5).prop_map(|some| some.concat())
+    }
+
     /// The messages for [`the_find_bar_is_right_after_any_message`]: any, and often ones that
     /// change the text or the search.
     fn arb_find_message() -> impl Strategy<Value = Message> {
         prop_oneof![
             4 => arb_message(),
             1 => r"[a-c \r\n]{0,12}".prop_map(Message::Edited),
+            2 => (0usize..16, 0usize..16, r"[a-c \r\n]{0,6}").prop_map(|(start, end, text)| {
+                let range = start..end;
+                Message::PartEdited { range, text }
+            }),
             1 => "[a-c]{1,2}".prop_map(Message::FindQueryChanged),
+            1 => "[a-c]\n[a-c]?".prop_map(Message::FindQueryChanged),
+            1 => Just(Message::FindOptionToggled(FindOption::Regex)),
+            2 => arb_regex().prop_map(Message::FindQueryChanged),
             1 => "[a-c]{0,3}".prop_map(Message::ReplaceTextChanged),
             1 => Just(Message::FindOpened),
         ]
@@ -1843,8 +1867,7 @@ mod tests {
     /// ends in another, or never.
     #[derive(Debug, Clone)]
     enum Rewrite {
-        /// Replace `len` bytes at `pos` with `text`. As the editor does it, the
-        /// whole new text is sent in `Message::Edited`.
+        /// Replace `len` bytes at `pos` with `text`.
         Edit {
             pos: usize,
             len: usize,
@@ -1972,8 +1995,8 @@ mod tests {
                     let cur = s.active_doc().content();
                     let lo = find::floor_boundary(cur, pos);
                     let hi = find::floor_boundary(cur, lo + len);
-                    let next = format!("{}{}{}", &cur[..lo], text, &cur[hi..]);
-                    update(&mut s, Message::Edited(next));
+                    let range = lo..hi;
+                    update(&mut s, Message::PartEdited { range, text });
                 }
                 Rewrite::Undo => {
                     update(&mut s, Message::Undo);
@@ -2087,8 +2110,8 @@ mod tests {
         /// `dirty()` must agree with this test's own record of the saved text (#140).
         /// The random texts are made of brackets, newlines, apostrophes, Chinese
         /// characters, emoji, flags, joiners, combining marks and a lone CR, so that
-        /// counting the words line by line is tested at every awkward boundary of
-        /// UAX #29.
+        /// counting only the words around an edit is tested at every awkward boundary
+        /// of UAX #29.
         #[test]
         fn cached_totals_match_a_recount_after_every_rewrite_path(
             steps in prop::collection::vec(arb_rewrite(), 0..40),

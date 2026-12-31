@@ -21,7 +21,7 @@ is not kept for the next time.
 ## Consequences
 
 - With wrapping on, each frame costs time in proportion to the number of lines: 0.78 ms at 200,000
-  lines.
+  lines, and about 2 ms since the rows are estimated (ADR-0297).
 - A kept total could be wrong without anybody noticing. Edits change the rows inside cosmic-text,
   and nothing tells the widget about it.
 - If cosmic-text ever keeps a total itself, or reports such changes, the pass can go.

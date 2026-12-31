@@ -1,6 +1,6 @@
 # ADR-0028: The editor hands the core its whole text, not deltas
 
-Status: accepted
+Status: superseded by ADR-0299
 Date: 2026-10-10
 Issue: #126, #161
 Governs: crates/iced/src/text_editor.rs, crates/iced/src/main.rs, crates/core/src/document.rs

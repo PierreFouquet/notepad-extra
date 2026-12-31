@@ -202,6 +202,16 @@ impl BufferLine {
         self.reset_layout();
     }
 
+    // NOTEPAD-EXTRA(#162)
+    // NOTEPAD-EXTRA(#721)
+    /// Reset shaping and layout, and give back their memory, which [`Self::reset_shaping`] keeps.
+    /// The attribute spans go too, so all of the line then has the default [`Attrs`]
+    pub fn forget(&mut self) {
+        self.shape_opt = Cached::Empty;
+        self.layout_opt = Cached::Empty;
+        self.attrs_list.clear_spans();
+    }
+
     /// Reset only layout cache
     pub fn reset_layout(&mut self) {
         self.layout_opt.set_unused();

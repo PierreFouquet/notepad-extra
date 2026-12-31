@@ -19,7 +19,7 @@ save little here and makes dropdown menus harder.
 
 What the interface shows is worked out when it changes, and `view` only reads it. The status bar and
 the brackets are worked out once after each message that can move the caret or change a document.
-The messages that can do neither (pointer movement, resizing, scrolling) leave them alone.
+The messages that can do neither (resizing, scrolling) leave them alone.
 
 The same goes for smaller things. Each of the two themes is built once. The list of watched files is
 built again only when a tab's file changes. The names of the tabs and which of them fit are worked
@@ -32,5 +32,5 @@ out once for each `view`, not once for each part that needs them.
 - The stored values can become stale if something changes the caret or a document outside `update`.
   A new path like that has to refresh them. Tests check both that they follow each kind of change
   and that the excluded messages leave them alone.
-- With the caret beside a bracket that has a partner, each message still costs the way to it. Those without
-  a partner are on a list, so nothing is searched for them (ADR-0289).
+- With the caret beside a bracket that has a partner, the way to it is searched once, until the caret or the
+  text changes (ADR-0316). Those without a partner are on a list, so nothing is searched for them (ADR-0289).

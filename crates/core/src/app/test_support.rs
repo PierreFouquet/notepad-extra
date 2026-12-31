@@ -48,7 +48,7 @@ pub(super) fn saved(state: &mut State, id: TabId, path: &str) -> Vec<Effect> {
         id,
         path: PathBuf::from(path),
         disk: Some(meta(3, 3)),
-        content: doc.content().into(),
+        content: Arc::new(doc.content().into()),
         encoding: doc.encoding,
     };
     update(state, done)
@@ -141,7 +141,7 @@ pub(super) fn file_saved(
         id,
         path: path.into(),
         disk,
-        content: content.into(),
+        content: Arc::new(content.into()),
         encoding: FileEncoding::default(),
     }
 }
@@ -157,7 +157,7 @@ pub(super) const GONE: Result<DiskMeta, Look> = Err(GONE_LOOK);
 pub(super) const GONE_LOOK: Look = Err(ErrorKind::NotFound);
 
 /// The document, the file, the text and the encoding of the first write in `fx`.
-fn first_write(fx: &[Effect]) -> (TabId, PathBuf, String, FileEncoding) {
+fn first_write(fx: &[Effect]) -> (TabId, PathBuf, Arc<String>, FileEncoding) {
     match write_file(fx).cloned() {
         Some(Effect::WriteFile {
             id,

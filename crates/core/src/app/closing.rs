@@ -364,7 +364,7 @@ mod tests {
             vec![Effect::WriteFile {
                 id,
                 path: PathBuf::from("/t/close.txt"),
-                content: "edited\n".into(),
+                content: Arc::new("edited\n".into()),
                 eol: EndOfLine::Crlf,
                 encoding: enc("Windows-1252"),
                 expected: None,
@@ -405,7 +405,7 @@ mod tests {
             vec![Effect::WriteFile {
                 id,
                 path: PathBuf::from("/t/s.txt"),
-                content: "scratch\n".into(),
+                content: Arc::new("scratch\n".into()),
                 eol: EndOfLine::Lf,
                 encoding: enc("Windows-1252"),
                 expected: None,
@@ -590,7 +590,7 @@ mod tests {
                 Effect::WriteFile {
                     id: id0,
                     path: PathBuf::from("/t/a.txt"),
-                    content: "aa\n".into(),
+                    content: Arc::new("aa\n".into()),
                     eol: EndOfLine::Crlf,
                     encoding: enc("Windows-1252"),
                     expected: None,
@@ -598,7 +598,7 @@ mod tests {
                 Effect::WriteFile {
                     id: id1,
                     path: PathBuf::from("/t/b.txt"),
-                    content: "bb".into(),
+                    content: Arc::new("bb".into()),
                     eol: EndOfLine::Lf,
                     encoding: FileEncoding::default(),
                     expected: None,
@@ -1803,10 +1803,11 @@ mod tests {
                     Effect::WriteFile {
                         id,
                         path,
-                        content: text,
+                        content,
                         expected,
                         ..
                     } => {
+                        let text = Arc::unwrap_or_clone(content);
                         let is_saved = self.texts.contains(&(id, text.clone()));
                         prop_assert!(is_saved, "nobody has saved {:?}", text);
                         let twice = self.running.iter().any(|write| write.path == path);
@@ -2058,7 +2059,7 @@ mod tests {
                 id,
                 path,
                 found,
-                content,
+                content: content.into(),
             };
             self.send(s, held_back)?;
             self.stays(s, id, save, &text)?;
@@ -2138,6 +2139,7 @@ mod tests {
             let save = s.saves.iter().find(|save| save.path == path).cloned();
             let text = content.clone();
             self.may_stay_open(id);
+            let content = content.into();
             let failed = Message::SaveFailed { id, path, content };
             self.send(s, failed)?;
             self.stays(s, id, save, &text)

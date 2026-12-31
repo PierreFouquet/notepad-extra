@@ -882,18 +882,25 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
                     //TODO: align to layout lines
                     scroll.vertical += pixels;
                     // NOTEPAD-EXTRA(#284): on a way longer than the view is high, skip whole lines
-                    // instead of laying them out. One that is not laid out counts as one row. With
-                    // `f32`, the rounding errors would add up to many rows.
+                    // instead of laying them out. With `f32`, the rounding errors would add up to
+                    // many rows.
                     if buffer.size().1.is_some_and(|height| pixels.abs() > height) {
                         let line_height = buffer.metrics().line_height;
+                        // NOTEPAD-EXTRA(#461): the scrollbar has to count in the same way
+                        let rows_of = buffer.rows_of();
                         let height_of = |line: usize| {
                             // Right after lines have been deleted, the scroll position can still
                             // be behind the last one.
-                            let layout = buffer.lines.get(line).and_then(|line| line.layout_opt());
-                            let height = layout.map_or(line_height, |rows| {
-                                let heights = rows.iter().map(|row| row.line_height_opt);
-                                heights.map(|height| height.unwrap_or(line_height)).sum()
-                            });
+                            let Some(line) = buffer.lines.get(line) else {
+                                return f64::from(line_height);
+                            };
+                            let height = line.layout_opt().map_or_else(
+                                || rows_of(line) as f32 * line_height,
+                                |rows| {
+                                    let heights = rows.iter().map(|row| row.line_height_opt);
+                                    heights.map(|height| height.unwrap_or(line_height)).sum()
+                                },
+                            );
                             f64::from(height)
                         };
                         let mut way = f64::from(scroll.vertical);

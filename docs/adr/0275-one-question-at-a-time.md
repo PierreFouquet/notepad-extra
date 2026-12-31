@@ -17,7 +17,7 @@ Two other ways were possible:
 - A row for each kind of question. Then none goes away, but one that comes up by itself still appears above
   the one that the user is about to answer, and pushes it down.
 - The core keeps the questions. But it does not know about large files that wait. Only the shell has measured
-  them (ADR-0048).
+  them (ADR-0298).
 
 ## Decision
 

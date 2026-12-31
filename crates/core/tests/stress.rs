@@ -7,7 +7,8 @@
 
 use notepad_core::find::{self, goto_line_offset};
 use notepad_core::{
-    Decode, Edit, Effect, FileEncoding, Matcher, Message, SearchOptions, State, status, update,
+    Decode, Edit, Effect, FileEncoding, FindOption, Matcher, Message, SearchOptions, State, status,
+    update,
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -608,19 +609,19 @@ fn the_cr_flag_on_a_200k_line_document_costs_nothing_per_message() {
 
 #[test]
 fn typing_into_a_200k_line_document_keeps_the_cached_totals_exact() {
-    // For each typed character the core gets the whole new text. The document must
-    // update its counts from the changed part alone (#126), and they must stay
-    // right while the typing goes on in the middle, where the start of every later
-    // line has to move. Characters and lines are counted again after each step,
-    // which is cheap. The words are slow to count, so they are only checked at the
-    // end.
+    // For each typed character, the document must update its counts from the changed
+    // part alone (#126), and they must stay right while the typing goes on in the
+    // middle, where the start of every later line has to move. Characters and lines are
+    // counted again after each step, which is cheap. The words are slow to count, so
+    // they are only checked at the end.
     let mut s = two_hundred_thousand_lines();
     let mut caret = s.active_doc().line_start(100_000); // a byte offset
     let mut text = s.active_doc().content().to_string();
     for ch in "don't 你好 😀\n".chars().cycle().take(120) {
         text.insert(caret, ch);
+        let (range, typed) = (caret..caret, ch.to_string());
+        update(&mut s, Message::PartEdited { range, text: typed });
         caret += ch.len_utf8();
-        update(&mut s, Message::Edited(text.clone()));
         let doc = s.active_doc();
         assert_eq!(doc.content(), text);
         assert_eq!(doc.char_count(), text.chars().count());
@@ -643,6 +644,96 @@ fn typing_into_a_200k_line_document_keeps_the_cached_totals_exact() {
     assert!(!doc.dirty());
     assert_eq!(doc.line_count(), 200_001);
     assert_eq!(doc.word_count(), 200_000 * 5);
+}
+
+#[test]
+fn typing_at_the_end_of_a_200k_line_document_reads_only_its_line() {
+    // The shell hands over the lines around an edit (ADR-0299), and the core must not go
+    // through the 5.4 MB before them. Already a copy of the text for each edit would take over
+    // half a minute, even in a release build.
+    let mut s = two_hundred_thousand_lines();
+    let end = s.active_doc().content().len();
+    let started = Instant::now();
+    let mut line = "";
+    for i in 0..100_001 {
+        // Never back to the length of the saved text, or the two would be compared.
+        let new = if i % 2 == 0 { "a" } else { "ab" };
+        let range = end..end + line.len();
+        let text = new.into();
+        update(&mut s, Message::PartEdited { range, text });
+        line = new;
+        // Looked at after each edit, because all of them could take minutes.
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "{i} edits took {elapsed:?}: each one goes through the whole text"
+        );
+    }
+    assert_eq!(&s.active_doc().content()[end..], "a");
+}
+
+#[test]
+fn typing_with_the_find_bar_open_searches_only_the_touched_line() {
+    // The number of matches in the find bar follows from the lines that an edit touches
+    // (ADR-0305). A search of the whole text takes 19.6 ms at 12 MB in a release build, and
+    // about 0.4 s in a debug build.
+    for (query, regex) in [("lorem", false), (r"lor\w+", true)] {
+        let mut s = two_hundred_thousand_lines();
+        update(&mut s, Message::FindOpened);
+        if regex {
+            update(&mut s, Message::FindOptionToggled(FindOption::Regex));
+        }
+        update(&mut s, Message::FindQueryChanged(query.into()));
+        let keys = 50;
+        // Undo takes back all of the typing at once, and Redo brings it back.
+        let undo_and_redo = (0..keys).flat_map(|_| [(Message::Undo, 0), (Message::Redo, keys)]);
+        // After each key comes Delete at the end of the text, which changes nothing.
+        let typing = (1..=keys).flat_map(|key| {
+            let end = 5_400_001 + (key - 1) * 6;
+            let edits = [(end, "lorem "), (end + 6, "")];
+            edits.map(|(end, text)| {
+                let (range, text) = (end..end, text.into());
+                (Message::PartEdited { range, text }, key)
+            })
+        });
+        let started = Instant::now();
+        for (step, (message, more)) in typing.chain(undo_and_redo).enumerate() {
+            update(&mut s, message);
+            assert_eq!(s.find.count, 200_000 + more, "{query}, step {step}");
+            // Looked at after each step, because all of them could take a minute.
+            let elapsed = started.elapsed();
+            assert!(
+                elapsed < Duration::from_secs(5),
+                "{query}, {step} steps took {elapsed:?}: each one searches the whole text (#701)"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_edit_in_a_very_long_line_counts_only_the_words_around_it() {
+    // Undo and redo of one letter at the end of a single line of 5.4 MB. Only the word it
+    // is in is counted again (ADR-0306). Counting all words of the line took 72 ms for each
+    // key at 12 MB in a release build, and far more in a debug build.
+    let mut s = State::default();
+    let line = "lorem ipsum dolor sit amet ".repeat(200_000);
+    update(&mut s, file_loaded("/tmp/line.txt", line.clone()));
+    // Neither text is as long as the saved one, so the two are never compared with it. A
+    // deletion does not join the typing before it, so it is a step of its own.
+    update(&mut s, Message::Edited(format!("{line}xy")));
+    update(&mut s, Message::Edited(format!("{line}x")));
+    let started = Instant::now();
+    for step in 0..1_000 {
+        update(&mut s, Message::Undo);
+        update(&mut s, Message::Redo);
+        assert_eq!(s.active_doc().word_count(), 200_000 * 5 + 1);
+        // Looked at after each step, because all of them could take many minutes.
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(5),
+            "{step} steps took {elapsed:?}: the words of the whole line are counted (#703)"
+        );
+    }
 }
 
 #[test]
@@ -693,8 +784,8 @@ fn undo_and_redo_between_unsaved_states_copy_nothing() {
 
 #[test]
 fn typing_at_the_top_of_a_200k_line_document_diffs_at_memory_speed() {
-    // For each typed character the core gets the whole new text, and `diff` finds
-    // the change by comparing both texts from each end. If the change is at the
+    // `diff` finds a change by comparing both texts from each end. They can be whole
+    // documents, for example after a paste over everything. If the change is at the
     // very top, nothing is equal at the start, so the comparison from the end goes
     // through the whole document. Only that may be inside the timed part: no new
     // `String` and no moving of line starts (ADR-0158).
@@ -951,26 +1042,49 @@ fn the_brackets_without_a_partner_cost_nothing_per_message() {
 }
 
 #[test]
-fn an_edit_without_a_bracket_does_not_search_for_brackets() {
-    // Only an edit with a bracket in it makes the list of those without a partner again
-    // (ADR-0289). Undo and redo of a line break at the very end take a few microseconds,
-    // because nothing behind it has to move. Searching the text each time would take over
-    // two minutes for all of them in a debug build.
+fn an_edit_with_no_bracket_or_whole_pairs_does_not_search_for_brackets() {
+    // The list of brackets without a partner is made again only after an edit with one bracket
+    // of a pair (#702, ADR-0312). Undo and redo at the very end take a few microseconds,
+    // because nothing behind the edit has to move. Searching the text each time would take
+    // over two minutes for all of them in a debug build. Each edit has a line break, so that it
+    // is a step of its own.
     let mut s = as_rust(two_hundred_thousand_lines());
     let text = format!("{}(", s.active_doc().content());
     let lone = [text.len() - 1];
-    update(&mut s, Message::Edited(text.clone()));
-    update(&mut s, Message::Edited(format!("{text}\n")));
+    for edit in ["\n", "f(a[0]) {}\n"] {
+        update(&mut s, Message::Edited(text.clone()));
+        update(&mut s, Message::Edited(format!("{text}{edit}")));
+        let started = Instant::now();
+        for step in 0..1_000 {
+            update(&mut s, Message::Undo);
+            update(&mut s, Message::Redo);
+            assert_eq!(s.active_doc().lone_brackets(), lone);
+            // Looked at after each step, because all of them could take many minutes.
+            let elapsed = started.elapsed();
+            assert!(
+                elapsed < Duration::from_secs(5),
+                "{step} steps with {edit:?} took {elapsed:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_far_partner_is_looked_for_once() {
+    // The shell asks after every message, also after one that changes neither the caret nor the
+    // text, such as a letter for the find bar. Each walk to the partner reads all 5.4 MB here,
+    // which takes some milliseconds in a release build. For all calls it would be minutes (#702).
+    let text = "lorem ipsum dolor sit amet\n".repeat(200_000);
+    let s = rust_tab(format!("({text})"));
+    let partner = text.len() + 1;
     let started = Instant::now();
-    for step in 0..1_000 {
-        update(&mut s, Message::Undo);
-        update(&mut s, Message::Redo);
-        assert_eq!(s.active_doc().lone_brackets(), lone);
-        // Looked at after each step, because all of them could take many minutes.
+    for call in 0..100_000 {
+        assert_eq!(pair(std::hint::black_box(&s), 1), Some((0, partner)));
+        // Looked at after each call, because all of them could take many minutes.
         let elapsed = started.elapsed();
         assert!(
             elapsed < Duration::from_secs(5),
-            "{step} steps took {elapsed:?}"
+            "{call} calls took {elapsed:?}"
         );
     }
 }

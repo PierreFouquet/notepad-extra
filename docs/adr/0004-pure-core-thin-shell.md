@@ -26,7 +26,7 @@ messages, carries out the effects, reports the results as new messages, and draw
   or a new version of this one, changes the shell and not the behaviour.
 - Decisions about safety are made where they can be tested: which link may open (ADR-0009), whether
   unsaved work is lost, what happens when a file changes on disk (ADR-0043).
-- Effects own their data, because the core cannot lend the shell its text. A save therefore copies
-  the text once, about 1 ms at 12 MB (#147).
+- Effects own their data, because the core cannot lend the shell its text. A save shares it instead
+  (ADR-0307).
 - `crates/core/src/io.rs` holds the functions that read and write files. The shell calls them,
   `update` never does.

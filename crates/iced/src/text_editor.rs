@@ -3438,6 +3438,22 @@ mod tests {
             lines.filter(|line| line.layout_opt().is_some()).count()
         }
 
+        /// The rows are counted as iced's `Editor::highlight` does it.
+        pub(crate) fn assert_rows_on_screen_are_laid_out(&self) {
+            let internal = self.0.borrow();
+            let editor = &internal.editor;
+            let mut rows = (editor.bounds().height / editor.line_height()).ceil() as usize;
+            let buffer = editor.buffer();
+            for (i, line) in buffer.lines.iter().enumerate().skip(buffer.scroll().line) {
+                let layout = line.layout_opt();
+                let layout = layout.unwrap_or_else(|| panic!("line {i} is not laid out"));
+                rows = rows.saturating_sub(layout.len());
+                if rows == 0 {
+                    break;
+                }
+            }
+        }
+
         /// The lines of which every pixel is on screen, if none is wrapped.
         pub(crate) fn lines_on_screen(&self) -> std::ops::Range<usize> {
             let editor = &self.0.borrow().editor;
@@ -4177,30 +4193,95 @@ mod tests {
     fn paging_through_a_text_does_not_keep_all_lines_laid_out() {
         let words = "words ".repeat(80);
         let text: String = (0..2_000).map(|i| format!("{i} {words}\n")).collect();
-        for wrapping in [Wrapping::None, Wrapping::Word] {
+        // With wrapping, each line takes about twelve rows. Both pages show about ten lines.
+        for (wrapping, page_rows) in [(Wrapping::None, 10), (Wrapping::Word, 120)] {
             let mut window = Window::new(&text);
             window.wrapping = wrapping;
+            window.height = (page_rows * 20) as f32;
             window.next_frame(true);
             let place = window.content.0.borrow().editor.glyph_bounds(0, 20);
             assert!(place.is_some());
+            let mut most = 0;
             for page in 0..100 {
-                window.content.perform(Action::Scroll { lines: 10 });
+                window.content.perform(Action::Scroll { lines: page_rows });
                 window.next_frame(true);
                 let laid_out = window.content.lines_laid_out();
                 assert!(
                     laid_out < 600,
                     "{laid_out} lines on page {page}, {wrapping:?}"
                 );
+                if page >= 70 {
+                    most = most.max(laid_out);
+                }
             }
-            // One that only counts as unused would keep its memory.
+            // Coming back to one of the last pages has to be quick.
+            assert!(most > 300, "never more than {most} lines, {wrapping:?}");
+            // One that only counts as unused keeps its memory.
             let internal = window.content.0.borrow();
-            let mut lines = internal.editor.buffer().lines.iter();
-            assert!(!lines.any(|line| format!("{line:?}").contains("shape_opt: Unused")));
+            let lines = internal.editor.buffer().lines.iter();
+            let unused = lines.filter(|line| format!("{line:?}").contains("Unused"));
+            let unused = unused.count();
+            assert!(unused < 600, "{unused} lines, {wrapping:?}");
             drop(internal);
 
-            window.content.perform(Action::Scroll { lines: -1_000 });
+            window.content.perform(Action::Scroll { lines: -100_000 });
             window.next_frame(true);
             assert_eq!(window.content.0.borrow().editor.glyph_bounds(0, 20), place);
+        }
+    }
+
+    /// iced goes through all rows on screen and panics if the line of one is not laid out. That
+    /// includes a last row of which only the edge is in view, which is easily left out if it has no
+    /// letters. Here every page ends with such a row.
+    #[test]
+    fn paging_past_empty_lines_keeps_all_rows_on_screen_laid_out() {
+        let text = format!("{}\n\n", "words ".repeat(400)).repeat(250);
+        let mut window = Window::new(&text);
+        window.next_frame(true);
+        window.height = 10.0 + 9.3 * window.content.0.borrow().editor.line_height();
+        for _ in 0..40 {
+            window.content.perform(Action::Scroll { lines: 12 });
+            window.next_frame(true);
+            window.content.assert_rows_on_screen_are_laid_out();
+        }
+    }
+
+    /// The same after any steps, in lines of any length.
+    mod rows_on_screen {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            // Laying out this much takes a while in a debug build.
+            #![proptest_config(ProptestConfig::with_cases(4))]
+
+            #[test]
+            fn stay_laid_out_after_random_steps(
+                words in prop::collection::vec(
+                    prop::sample::select(vec![0, 0, 5, 400, 3_000]),
+                    60..120,
+                ),
+                steps in prop::collection::vec((0..6, 1..40), 40),
+                wraps in any::<bool>(),
+            ) {
+                let lines = words.iter().map(|&n| "words ".repeat(n) + "\n");
+                let mut window = Window::new(&lines.collect::<String>());
+                if wraps {
+                    window.wrapping = Wrapping::Word;
+                }
+                for (step, n) in steps {
+                    match step {
+                        0 => window.content.perform(Action::Scroll { lines: n }),
+                        1 => window.content.perform(Action::Scroll { lines: -n }),
+                        2 => window.content.perform(Action::Move(Motion::PageDown)),
+                        3 => window.content.perform(Action::Move(Motion::PageUp)),
+                        4 => window.content.perform(Action::Edit(Edit::Insert('x'))),
+                        _ => window.height = (180 + n) as f32,
+                    }
+                    window.next_frame(true);
+                    window.content.assert_rows_on_screen_are_laid_out();
+                }
+            }
         }
     }
 

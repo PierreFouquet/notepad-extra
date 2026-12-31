@@ -68,7 +68,7 @@ index e1edbd2..bb9e503 100644
 -[profile.test]
 -opt-level = 1
 diff --git a/src/buffer.rs b/src/buffer.rs
-index 369f861..8385be9 100644
+index 369f861..9490ce0 100644
 --- a/src/buffer.rs
 +++ b/src/buffer.rs
 @@ -205,6 +205,11 @@ impl fmt::Display for Metrics {
@@ -156,7 +156,7 @@ index 369f861..8385be9 100644
          }
  
          self.redraw = true;
-@@ -410,7 +424,21 @@ impl Buffer {
+@@ -410,8 +424,24 @@ impl Buffer {
      /// Shape lines until scroll
      #[allow(clippy::missing_panics_doc)]
      pub fn shape_until_scroll(&mut self, font_system: &mut FontSystem, prune: bool) {
@@ -176,9 +176,12 @@ index 369f861..8385be9 100644
 +        }
 +
          let old_scroll = self.scroll;
++        // NOTEPAD-EXTRA(#162)
++        let mut last_line = self.scroll.line;
  
          loop {
-@@ -440,14 +468,14 @@ impl Buffer {
+             // Adjust scroll.layout to be positive by moving scroll.line backwards
+@@ -440,14 +470,14 @@ impl Buffer {
              let scroll_start = self.scroll.vertical;
              let scroll_end = scroll_start + self.height_opt.unwrap_or(f32::INFINITY);
  
@@ -200,16 +203,23 @@ index 369f861..8385be9 100644
                  if total_height > scroll_end {
                      if prune {
                          self.lines[line_i].reset_shaping();
-@@ -485,6 +513,31 @@ impl Buffer {
+@@ -456,6 +486,8 @@ impl Buffer {
+                     break;
+                 }
+ 
++                // NOTEPAD-EXTRA(#162)
++                last_line = line_i;
+                 let mut layout_height = 0.0;
+                 let layout = self
+                     .line_layout(font_system, line_i)
+@@ -485,6 +517,30 @@ impl Buffer {
          if old_scroll != self.scroll {
              self.redraw = true;
          }
 +
 +        // NOTEPAD-EXTRA(#461)
 +        let (mut width, mut bytes) = (0.0, 0);
-+        let mut last_line = self.scroll.line;
 +        for run in self.layout_runs() {
-+            last_line = run.line_i;
 +            if let (Some(first), Some(last)) = (run.glyphs.first(), run.glyphs.last()) {
 +                width += run.line_w;
 +                bytes += last.end.max(first.end) - first.start.min(last.start);
@@ -219,7 +229,8 @@ index 369f861..8385be9 100644
 +            self.width_per_byte = width / bytes as f32;
 +        }
 +
-+        // NOTEPAD-EXTRA(#162)
++        // NOTEPAD-EXTRA(#162): keep each line that was laid out above, also if it is hardly in view.
++        // iced goes through them and panics if one is not laid out
 +        if self.laid_out > LAID_OUT_BYTES {
 +            self.laid_out = 0;
 +            let on_screen = self.scroll.line..=last_line;
@@ -232,7 +243,7 @@ index 369f861..8385be9 100644
      }
  
      /// Convert a [`Cursor`] to a [`LayoutCursor`]
-@@ -493,30 +546,47 @@ impl Buffer {
+@@ -493,30 +549,47 @@ impl Buffer {
          font_system: &mut FontSystem,
          cursor: Cursor,
      ) -> Option<LayoutCursor> {
@@ -296,7 +307,7 @@ index 369f861..8385be9 100644
      }
  
      /// Shape the provided line index and return the result
-@@ -536,6 +606,10 @@ impl Buffer {
+@@ -536,6 +609,10 @@ impl Buffer {
          line_i: usize,
      ) -> Option<&[LayoutLine]> {
          let line = self.lines.get_mut(line_i)?;
@@ -307,7 +318,7 @@ index 369f861..8385be9 100644
          Some(line.layout(
              font_system,
              self.metrics.font_size,
-@@ -659,6 +733,20 @@ impl Buffer {
+@@ -659,6 +736,20 @@ impl Buffer {
          }
      }
  
@@ -328,7 +339,7 @@ index 369f861..8385be9 100644
      /// Get the current scroll location
      pub const fn scroll(&self) -> Scroll {
          self.scroll
-@@ -993,6 +1081,8 @@ impl Buffer {
+@@ -993,6 +1084,8 @@ impl Buffer {
      ) -> Option<(Cursor, Option<i32>)> {
          match motion {
              Motion::LayoutCursor(layout_cursor) => {
@@ -337,7 +348,7 @@ index 369f861..8385be9 100644
                  let layout = self.line_layout(font_system, layout_cursor.line)?;
  
                  let layout_line = match layout.get(layout_cursor.layout) {
-@@ -1005,16 +1095,17 @@ impl Buffer {
+@@ -1005,16 +1098,17 @@ impl Buffer {
                      },
                  };
  
@@ -365,7 +376,7 @@ index 369f861..8385be9 100644
  
                  if cursor.line != layout_cursor.line
                      || cursor.index != new_index
-@@ -1114,6 +1205,9 @@ impl Buffer {
+@@ -1114,6 +1208,9 @@ impl Buffer {
                  } else if layout_cursor.line > 0 {
                      layout_cursor.line -= 1;
                      layout_cursor.layout = usize::MAX;
@@ -375,7 +386,7 @@ index 369f861..8385be9 100644
                  }
  
                  if let Some(cursor_x) = cursor_x_opt {
-@@ -1143,6 +1237,9 @@ impl Buffer {
+@@ -1143,6 +1240,9 @@ impl Buffer {
                  } else if layout_cursor.line + 1 < self.lines.len() {
                      layout_cursor.line += 1;
                      layout_cursor.layout = 0;
@@ -385,7 +396,7 @@ index 369f861..8385be9 100644
                  }
  
                  if let Some(cursor_x) = cursor_x_opt {
-@@ -1227,18 +1324,28 @@ impl Buffer {
+@@ -1227,18 +1327,28 @@ impl Buffer {
                  match lines.cmp(&0) {
                      cmp::Ordering::Less => {
                          for _ in 0..-lines {
@@ -414,7 +425,7 @@ index 369f861..8385be9 100644
                          }
                      }
                      cmp::Ordering::Equal => {}
-@@ -1250,9 +1357,10 @@ impl Buffer {
+@@ -1250,9 +1360,10 @@ impl Buffer {
                      cursor.index = line
                          .text()
                          .unicode_word_indices()

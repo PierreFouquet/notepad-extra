@@ -440,6 +440,8 @@ impl Buffer {
         }
 
         let old_scroll = self.scroll;
+        // NOTEPAD-EXTRA(#162)
+        let mut last_line = self.scroll.line;
 
         loop {
             // Adjust scroll.layout to be positive by moving scroll.line backwards
@@ -484,6 +486,8 @@ impl Buffer {
                     break;
                 }
 
+                // NOTEPAD-EXTRA(#162)
+                last_line = line_i;
                 let mut layout_height = 0.0;
                 let layout = self
                     .line_layout(font_system, line_i)
@@ -516,9 +520,7 @@ impl Buffer {
 
         // NOTEPAD-EXTRA(#461)
         let (mut width, mut bytes) = (0.0, 0);
-        let mut last_line = self.scroll.line;
         for run in self.layout_runs() {
-            last_line = run.line_i;
             if let (Some(first), Some(last)) = (run.glyphs.first(), run.glyphs.last()) {
                 width += run.line_w;
                 bytes += last.end.max(first.end) - first.start.min(last.start);
@@ -528,7 +530,8 @@ impl Buffer {
             self.width_per_byte = width / bytes as f32;
         }
 
-        // NOTEPAD-EXTRA(#162)
+        // NOTEPAD-EXTRA(#162): keep each line that was laid out above, also if it is hardly in view.
+        // iced goes through them and panics if one is not laid out
         if self.laid_out > LAID_OUT_BYTES {
             self.laid_out = 0;
             let on_screen = self.scroll.line..=last_line;

@@ -1,6 +1,6 @@
 # ADR-0296: Only the lines on screen are laid out
 
-Status: proposed
+Status: accepted
 Date: 2026-12-31
 Issue: #162, #139, #160, #102
 Governs: vendor/cosmic-text, crates/iced/src/text_editor.rs

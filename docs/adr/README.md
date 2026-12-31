@@ -289,7 +289,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0293](0293-save-as-suggests-a-place-only-if-that-is-safe.md) | `Save As` suggests a place only if that is quick and safe | accepted |
 | [0294](0294-package-tests-share-a-machine.md) | Package tests share a machine where they can | accepted |
 | [0295](0295-short-checks-share-the-job-of-the-core.md) | Short checks share the job of the core | accepted |
-| [0296](0296-only-the-lines-on-screen-are-laid-out.md) | Only the lines on screen are laid out | proposed |
-| [0297](0297-rows-that-were-not-on-screen-are-estimated.md) | The rows of lines that were not on screen are estimated | proposed |
+| [0296](0296-only-the-lines-on-screen-are-laid-out.md) | Only the lines on screen are laid out | accepted |
+| [0297](0297-rows-that-were-not-on-screen-are-estimated.md) | The rows of lines that were not on screen are estimated | accepted |
 | [0298](0298-the-large-file-question-warns-of-slow-work.md) | Very large files still ask, and the question warns that working in them may be slow | proposed |
-| [0299](0299-an-edit-hands-over-only-the-lines-it-touched.md) | The editor keeps its own text and hands over only the lines that an edit touched | proposed |
+| [0299](0299-an-edit-hands-over-only-the-lines-it-touched.md) | The editor keeps its own text and hands over only the lines that an edit touched | accepted |

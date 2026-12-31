@@ -1,6 +1,6 @@
 # ADR-0299: The editor keeps its own text and hands over only the lines that an edit touched
 
-Status: proposed
+Status: accepted
 Date: 2026-12-31
 Issue: #161
 Governs: crates/iced/src/text_editor.rs, crates/iced/src/main.rs, crates/core/src/document.rs

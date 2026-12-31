@@ -1,6 +1,6 @@
 # ADR-0297: The rows of lines that were not on screen are estimated
 
-Status: proposed
+Status: accepted
 Date: 2026-12-31
 Issue: #162, #461
 Governs: vendor/cosmic-text, crates/iced/src/text_editor.rs

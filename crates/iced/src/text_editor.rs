@@ -2644,12 +2644,11 @@ where
         // As wide as a space in a font with fixed widths.
         let line_breaks = internal.editor.selected_line_breaks(text_size.0 * 0.6);
 
+        // NOTEPAD-EXTRA(#325)
         // NOTEPAD-EXTRA(#33)
         // The selection must be drawn without focus too. A match of the search is a
         // selection, and it would vanish while you type in the find field. The caret is
         // drawn only with focus, and blinks.
-        //
-        // NOTEPAD-EXTRA(#325)
         if let Some(ends) = internal.selection_bounds() {
             // NOTEPAD-EXTRA(#374)
             let ranges = internal.editor.selected_rows(ends).chain(line_breaks);
@@ -3446,7 +3445,10 @@ mod tests {
         // An issue and the first line of something changed for it. The nearest marker
         // above that line must have the number of the issue.
         let anchors: &[(u32, &str)] = &[
-            (33, "if let Some(Selection::Range(ranges)) = &selection {"),
+            (
+                33,
+                "        if let Some(ends) = internal.selection_bounds() {",
+            ),
             (34, "pub trait ScrollOffset {"),
             (34, "impl ScrollOffset for iced_graphics::text::Editor {"),
             (34, "struct BarGeometry {"),
@@ -6176,7 +6178,11 @@ mod tests {
             assert!(ink > 1_000, "there is hardly any text: {ink}");
             // Two of 255 are nothing but rounding.
             let differs = |(a, b): &(&u8, &u8)| a.abs_diff(**b) > 2;
-            let different = whole.iter().zip(&in_parts).filter(differs).count();
+            // Around the text area, iced itself rounds a part in another way than the whole window.
+            let row = (200.0 * scale) as usize * 4;
+            let [top, bottom] = [(5.0 * scale).ceil(), 115.0 * scale].map(|y| y as usize * row);
+            let inside = whole[top..bottom].iter().zip(&in_parts[top..bottom]);
+            let different = inside.filter(differs).count();
             assert_eq!(different, 0, "values of the picture, scaled by {scale}");
         }
     }
@@ -7092,7 +7098,7 @@ mod tests {
         let view = editor.bounds().height;
         let ends = internal.selection_bounds();
         let ours = ends.map(|ends| editor.selected_rows(ends).collect());
-        let ours: Vec<Rectangle> = ours.unwrap_or_default();
+        let mut ours: Vec<Rectangle> = ours.unwrap_or_default();
         // Without a selection, iced looks for the caret, and panics if that is out of view.
         let mut iced = Vec::new();
         if editor.cursor().selection.is_some()
@@ -7100,7 +7106,10 @@ mod tests {
         {
             iced = rows;
         }
-        iced.retain(|row| row.y + row.height > 0.01 && row.y < view - 0.01);
+        // Rounding decides whether a row is on screen of which less than this is.
+        for rows in [&mut ours, &mut iced] {
+            rows.retain(|row| row.y + row.height > 0.01 && row.y < view - 0.01);
+        }
         let near = |a: f32, b: f32| (a - b).abs() < 0.01;
         let is_same = |(a, b): (&Rectangle, &Rectangle)| {
             near(a.x, b.x) && near(a.y, b.y) && near(a.width, b.width) && near(a.height, b.height)

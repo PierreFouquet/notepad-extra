@@ -77,9 +77,9 @@ name, and the user can choose another one.
 - Text that is not valid in its language is still shown and coloured as far as it goes. It is never
   an error.
 - A line of more than 1 KB shows its text at once. If its colours take longer than a moment, they follow, and
-  the app reacts to keys all the time (ADR-0310). In a very large window, where painting takes long, the colours
-  come in fewer steps (ADR-0317). The same goes for such a line that comes back into
-  view after some pages (ADR-0318).
+  the app reacts to keys all the time (ADR-0310). That can also happen when such a line comes back into view after
+  some pages (ADR-0318). In a very large window, where painting takes long, the colours come in fewer steps
+  (ADR-0317).
 - While the user types in such a line, it keeps its old colours for up to about a second, until the new ones are
   there. A new letter has the colour of the one before it. So the line and those after it can have wrong colours
   for that time (ADR-0311).

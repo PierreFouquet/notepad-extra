@@ -32,6 +32,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - Dragging the handle of a scrollbar moves the view and leaves the caret where it is. The pointer
   becomes a hand over the handle.
 - The handle gets shorter as the text gets longer, but never shorter than 24 pixels.
+- With wrapping on, the rows of lines that were not on screen yet are estimated from their length (ADR-0297).
+  So the handle can move a little while you scroll. In a text that changes from one script to another, such
+  as English and then Japanese, the estimate can be off by a third.
 - The mouse wheel moves the view by four rows for each step, except while a dropdown, the right-click
   menu, the list of tabs or the About panel is open.
 - A key that acts at the caret brings it back into view, sideways too. That goes for typing, for Delete,
@@ -145,8 +148,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 
 ### Known problems
 
-- #139: without wrapping, changing the window's size is slow in a very long document, about half a
-  second for each step at 200,000 lines.
 - #310: in a line that runs from right to left, the blue of a selection is drawn at the left edge and
   not at the text. So it does not cover the box of a selected bracket without a partner there.
 - #453: without wrapping, the start of Hebrew and Arabic lines goes out of view when scrolling down
@@ -168,8 +169,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   is not drawn.
 - #420: with every blink of the caret in the text, the scrollbars are drawn again too, and with every blink
   in the find bar, its buttons and the status bar. That is work for nothing in an app that nobody is using.
-- #461: with wrapping, the handle of the scrollbar can jump and get longer after a change to many
-  lines, until you have scrolled past them.
 - #531: while the app is busy, a turn of the mouse wheel right after a key or a click is lost.
 - #532: while the app is busy, the handle of the scrollbar runs ahead of the pointer until its next move.
 
@@ -191,7 +190,10 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `app::settings::tests::word_wrap_survives_edits_and_tab_changes`,
   `toolbar::tests::wrap_toggle_flips_core_state_without_touching_the_buffer`,
   `text_editor::tests::without_wrapping_the_editor_does_not_get_narrower_and_wrapping_restores_its_width`.
+- Only the lines on screen are laid out: `text_editor::tests::a_new_size_lays_out_only_what_is_on_screen`.
 - Scrollbars: `geometry::tests::thumb_is_at_least_the_minimum_length`,
+  `text_editor::tests::with_wrapping_the_scrollbar_counts_the_rows_that_were_never_on_screen`,
+  `text_editor::tests::after_a_large_paste_the_scrollbar_counts_the_rows_that_are_not_on_screen`,
   `geometry::tests::thumb_sits_at_the_track_start_when_unscrolled`,
   `geometry::tests::thumb_travels_toward_the_end_as_offset_grows`,
   `geometry::tests::thumb_geometry_is_exact`,

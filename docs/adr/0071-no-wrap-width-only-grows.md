@@ -28,4 +28,4 @@ from a longer line, a Hebrew or Arabic line would lie out of sight, with no scro
 - Too much width does no harm to left-to-right text. Without wrapping, cosmic-text does not use the
   width to lay it out, and drawing, repainting and the scrollbar only use what is visible.
 - Switching wrapping on gives the editor the real width again.
-- Changing the size of the window still lays out the whole document (#139).
+- Changing the size of the window lays out only the lines on screen (ADR-0296).

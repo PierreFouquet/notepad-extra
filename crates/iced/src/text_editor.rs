@@ -230,7 +230,7 @@ impl ScrollOffset for iced_graphics::text::Editor {
         //
         // The height is not `min_bounds().height`. That covers only what is on screen,
         // so the thumb would fill almost the whole bar and never move (#34). Here all
-        // lines count, and one that is not laid out yet counts as one row.
+        // lines count, and one that is not laid out yet counts with an estimate (ADR-0297).
         //
         // Without wrapping, every line is one row, even an empty one, so there is
         // nothing to count (#126). The buffer's own `wrap()` is asked, because changing
@@ -247,12 +247,11 @@ impl ScrollOffset for iced_graphics::text::Editor {
         let (rows_above, rows) = if buffer.wrap() == iced_graphics::text::cosmic_text::Wrap::None {
             (top_line, line_count)
         } else {
-            let rows_of = |line: &iced_graphics::text::cosmic_text::BufferLine| {
-                line.layout_opt().map_or(1, Vec::len)
-            };
+            // NOTEPAD-EXTRA(#461)
+            let rows_of = buffer.rows_of();
             let (above, rest) = buffer.lines.split_at(top_line);
-            let rows_above: usize = above.iter().map(rows_of).sum();
-            let rows = rows_above + rest.iter().map(rows_of).sum::<usize>();
+            let rows_above: usize = above.iter().map(&rows_of).sum();
+            let rows = rows_above + rest.iter().map(&rows_of).sum::<usize>();
             (rows_above, rows)
         };
 
@@ -275,8 +274,8 @@ impl ScrollOffset for iced_graphics::text::Editor {
         let line_height = buffer.metrics().line_height;
         let scroll = buffer.scroll();
         // The first line on screen, `scroll.line`, starts at `-scroll.vertical`, and
-        // each line takes as many rows as it wraps into. One that is not laid out yet
-        // counts as one row, as in `vertical_extent`.
+        // each line takes as many rows as it wraps into. After `layout`, all lines on screen
+        // are laid out. Before it, one that is not counts as one row.
         //
         // Do not use `layout_runs` for this. It stops at the first line that is not laid
         // out yet, so the line numbers would lag behind an edit or a scroll.
@@ -400,11 +399,12 @@ impl ScrollOffset for iced_graphics::text::Editor {
         let buffer = self.buffer();
         let scroll = buffer.scroll();
         let line = self.cursor().position.line;
+        // NOTEPAD-EXTRA(#461)
+        let rows_in = buffer.rows_of();
         let rows_of = |lines: ops::Range<usize>| {
-            let rows = buffer.lines[lines].iter();
-            rows.map(|line| line.layout_opt().map_or(1, Vec::len))
-                .sum::<usize>() as f32
+            buffer.lines[lines].iter().map(&rows_in).sum::<usize>() as f32
         };
+        // NOTEPAD-EXTRA(#284)
         let row = buffer.lines[line].layout_opt();
         let row = row.map_or(0, |rows| caret_row(self, rows)) as f32;
         let above =
@@ -3321,13 +3321,13 @@ mod tests {
         // the caret when it has not moved (#284), the place of the bottom scrollbar (#285), a
         // double-click on a word (#307), a click on a line number (#318), a double-click on an
         // empty line (#322), the selected rows (#325), selected line breaks (#374), where the
-        // caret is (#381), cutting off the text (#411), room for wide digits (#427), the brackets
-        // without a partner (#658), how strong the boxes behind brackets are (#666), list numbers
-        // in Markdown (#667), how thick the line under a bracket is (#668), the licence text
-        // (#77) and these tests (#78).
+        // caret is (#381), cutting off the text (#411), room for wide digits (#427), the rows of
+        // lines that are not on screen (#461), the brackets without a partner (#658), how strong
+        // the boxes behind brackets are (#666), list numbers in Markdown (#667), how thick the
+        // line under a bracket is (#668), the licence text (#77) and these tests (#78).
         for expected in [
             25u32, 33, 34, 41, 77, 78, 79, 126, 137, 153, 220, 228, 229, 239, 251, 283, 284, 285,
-            307, 318, 322, 325, 374, 381, 411, 427, 658, 666, 667, 668,
+            307, 318, 322, 325, 374, 381, 411, 427, 461, 658, 666, 667, 668,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -3910,6 +3910,145 @@ mod tests {
         assert!(elapsed < Duration::from_secs(5), "it took {elapsed:?}");
     }
 
+    /// How many lines of the text are laid out.
+    fn laid_out_lines(window: &Window) -> usize {
+        let editor = &window.content.0.borrow().editor;
+        let lines = editor.buffer().lines.iter();
+        lines.filter(|line| line.layout_opt().is_some()).count()
+    }
+
+    /// Opening a text lays out only the lines on screen (#162).
+    #[test]
+    fn opening_a_text_lays_out_only_what_is_on_screen() {
+        for wrapping in [Wrapping::None, Wrapping::Word] {
+            let mut window = Window::new(&"some words in a line\n".repeat(3_000));
+            window.wrapping = wrapping;
+            window.next_frame(true);
+            let laid_out = laid_out_lines(&window);
+            assert!(
+                (5..40).contains(&laid_out),
+                "{laid_out} lines, {wrapping:?}"
+            );
+        }
+    }
+
+    /// Changing the size of the window lays out only the lines on screen, also if all of them
+    /// were on screen before (#139).
+    #[test]
+    fn a_new_size_lays_out_only_what_is_on_screen() {
+        for wrapping in [Wrapping::None, Wrapping::Word] {
+            for (wider, higher) in [(1.0, 0.0), (0.0, 1.0)] {
+                let mut window = Window::new(&"some words in a line\n".repeat(1_000));
+                window.wrapping = wrapping;
+                window.height = 25_000.0;
+                window.next_frame(false);
+                assert!(
+                    laid_out_lines(&window) > 990,
+                    "not all lines were on screen"
+                );
+                window.height = 200.0;
+                window.next_frame(false);
+                window.width += wider;
+                window.height += higher;
+                window.next_frame(false);
+                let laid_out = laid_out_lines(&window);
+                assert!(laid_out < 40, "{laid_out} lines, {wrapping:?}");
+            }
+        }
+    }
+
+    /// With wrapping, the scrollbar is about right for lines that were never on screen, and
+    /// dragging its handle to the end once shows the end of the text (#162, #461).
+    #[test]
+    fn with_wrapping_the_scrollbar_counts_the_rows_that_were_never_on_screen() {
+        let texts = [
+            (0..400)
+                .map(|i| "some words in a line ".repeat(1 + i * 7 % 30) + "\n")
+                .collect(),
+            "ein paar W\u{f6}rter auf Deutsch, \u{fc}ber die Zeile hinaus ".repeat(9) + "\n",
+            "\u{65e5}\u{672c}\u{8a9e} \u{6587}\u{7ae0} ".repeat(60) + "\n",
+        ];
+        for (text, times) in texts.into_iter().zip([1, 300, 300]) {
+            let text: String = text.repeat(times);
+            let mut window = Window::new(&text);
+            window.wrapping = Wrapping::Word;
+            window.next_frame(false);
+            let height = |window: &Window| window.content.0.borrow().editor.content_height();
+            let guess = height(&window);
+            let end = Point::new(394.0, 199.0);
+            window.drag(Point::new(394.0, 10.0), end);
+            window.next_frame(false);
+            let top = window.content.0.borrow().editor.buffer().scroll().line;
+            let lines = window.content.line_count();
+            assert!(
+                top + 6 >= lines,
+                "at line {top} of {lines} after dragging to the end"
+            );
+            window.height = 1_000_000.0;
+            window.next_frame(false);
+            assert_eq!(laid_out_lines(&window), lines);
+            let truth = height(&window);
+            let off = (guess / truth - 1.0).abs();
+            assert!(off < 0.2, "{guess} px, and it is {truth}");
+        }
+    }
+
+    /// After a paste of many long lines, only those on screen are laid out. The scrollbar still
+    /// counts about as many rows as there are (#461). Counting one row for each of the others, it
+    /// was several times too short.
+    #[test]
+    fn after_a_large_paste_the_scrollbar_counts_the_rows_that_are_not_on_screen() {
+        let mut window = Window::new("");
+        window.wrapping = Wrapping::Word;
+        window.next_frame(false);
+        let text = "some words in a long line ".repeat(12) + "\n";
+        let paste = Edit::Paste(Arc::new(text.repeat(500)));
+        window.content.perform(Action::Edit(paste));
+        window.next_frame(false);
+        assert!(laid_out_lines(&window) < 40, "all lines are laid out");
+        let height = |window: &Window| window.content.0.borrow().editor.content_height();
+        let guess = height(&window);
+        window.height = 1_000_000.0;
+        window.next_frame(false);
+        assert_eq!(laid_out_lines(&window), 501);
+        let truth = height(&window);
+        assert!(
+            (guess / truth - 1.0).abs() < 0.2,
+            "{guess} px, and it is {truth}"
+        );
+    }
+
+    /// A layout at the end of a long text does not go through the lines above the view (#162).
+    #[test]
+    fn a_layout_far_down_looks_only_at_the_lines_on_screen() {
+        let view = Size::new(400.0, 200.0);
+        let mut content = content_of(&"x\n".repeat(200_000));
+        lay_out_in(&mut content, view, Wrapping::None);
+        content.perform(Action::Move(Motion::DocumentEnd));
+        lay_out_in(&mut content, view, Wrapping::None);
+        let started = Instant::now();
+        for _ in 0..10_000 {
+            lay_out_in(&mut content, view, Wrapping::None);
+        }
+        let took = started.elapsed();
+        assert!(
+            took < Duration::from_secs(5),
+            "10,000 layouts took {took:?}"
+        );
+    }
+
+    /// Opening 200,000 lines takes a moment. Laying all of them out took over a minute in a
+    /// debug build (#162).
+    #[test]
+    fn two_hundred_thousand_lines_open_quickly() {
+        let text = "line of the fixture, with about sixty bytes of text in it...\n".repeat(200_000);
+        let started = Instant::now();
+        let mut window = Window::new(&text);
+        window.next_frame(false);
+        let took = started.elapsed();
+        assert!(took < Duration::from_secs(10), "{took:?}");
+    }
+
     /// A font system that has the app's own fonts and nothing else.
     fn only_own_fonts() -> iced_graphics::text::cosmic_text::FontSystem {
         use iced_graphics::text::cosmic_text::{FontSystem, fontdb::Database};
@@ -4149,9 +4288,8 @@ mod tests {
             let buffer = editor.buffer();
             let scroll = buffer.scroll();
             let line_height = buffer.metrics().line_height;
-            let rows = |line: &iced_graphics::text::cosmic_text::BufferLine| {
-                line.layout_opt().map_or(1, Vec::len)
-            };
+            let rows = buffer.rows_of();
+            let rows = |line: &iced_graphics::text::cosmic_text::BufferLine| rows(line);
             let top = scroll.line.min(buffer.lines.len());
             let above: usize = buffer.lines[..top].iter().map(rows).sum();
             let all: usize = buffer.lines.iter().map(rows).sum();
@@ -7115,6 +7253,8 @@ mod tests {
 
         fn glyphs(fonts: &mut FontSystem, text: &str, attrs: &Attrs) -> Glyphs {
             let mut buffer = Buffer::new(fonts, Metrics::new(16.0, 20.0));
+            // Without this, the height is 0 (ADR-0296).
+            buffer.set_size(fonts, None, None);
             buffer.set_text(fonts, text, attrs, Shaping::Advanced, None);
             buffer.shape_until_scroll(fonts, false);
             let rows = buffer.layout_runs();

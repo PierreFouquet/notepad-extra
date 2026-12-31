@@ -1,7 +1,7 @@
 # Vendored crate: `vendor/cosmic-text`
 
-This is **cosmic-text 0.15.0** with three fixes by its own authors that are not in 0.15, five small fixes of
-our own (ADR-0263), and tabs of four columns (ADR-0266).
+This is **cosmic-text 0.15.0** with four changes by its own authors that are not in 0.15, seven small ones of
+our own (ADR-0263, ADR-0296), an estimate for the scrollbar (ADR-0297), and tabs of four columns (ADR-0266).
 `[patch.crates-io]` in the root `Cargo.toml` makes the workspace use it instead of the release on
 crates.io. It is a dependency and not a member of the workspace (`exclude = ["vendor"]`), so our
 formatting, clippy and tests do not run on it.
@@ -48,6 +48,11 @@ The authors' cure is
 [`83e8bd2`](https://github.com/pop-os/cosmic-text/commit/83e8bd237a415fe31a736e28e1e1931d7f9e64bc)
 ("fix: clamp scroll.line to a valid range"). It is in 0.19.0, which iced 0.14 cannot use.
 
+The fourth one is about speed. Each layout went through all lines above the view, only to leave them out: up to
+0.2 ms at the end of 200,000 lines. Since
+[`5651c2d`](https://github.com/pop-os/cosmic-text/commit/5651c2d96727749f8b19df4fda332bd8a2e6d823)
+("Optimize shape_until_scroll with large line count") it starts at the view (#162). It is in 0.19.0 too.
+
 ### Our own fixes
 
 - **Many lines at once (#469).** `insert_at` put each pasted line into the list of lines by itself, and
@@ -62,10 +67,9 @@ The authors' cure is
   language or font takes the layout from all lines that are not on screen. After that, bringing back the
   caret from the other end of 200,000 wrapped lines took 14 s in a release build, and now takes 2 to 6 ms.
   If the way is longer than the view is high, whole lines are skipped now. A line that is not laid out
-  counts as one row. So right after a new theme, language or font, a single long movement can go much
-  further than asked, for example a fast flick on a touch pad. With paragraphs of 8 rows, 20 rows up became
-  115. That stops once the lines were on screen. The scrollbar counts in the same way, so the view goes
-  where its handle is. The way is added up in `f64`. With `f32`, 49,000 rows ended 20 rows too early.
+  counts with an estimate (#461, below), so a long movement can end a little before or behind the place that
+  was asked for. The scrollbar counts in the same way, so the view goes where its handle is. The way is added
+  up in `f64`. With `f32`, 49,000 rows ended 20 rows too early.
 - **Up and Down at the ends of a line (#499).** A caret at a wrap is behind the letter before it or in front
   of the next one, and cosmic-text keeps which of the two it is. `layout_cursor` looked only on that side.
   After Home and Ctrl+End it looks for a letter that starts at the end of the text. There is none, so it took
@@ -114,8 +118,27 @@ The authors' cure is
   million random texts that mix scripts were the same. Without the font of the app, 2 of 110 million had one box
   more. [The second review](../../docs/critiques/2026-12-27-486-full-2.md) says which.
 
-On the main branch of cosmic-text (`f9a7e68`, 2026-12-15) none of the five is fixed. None has been offered
+On the main branch of cosmic-text (`f9a7e68`, 2026-12-15) none of these five is fixed. None has been offered
 to its authors yet. All five changes also fit there.
+
+- **All lines when a text is opened (#162).** cosmic-text lays out the lines from the top of the view down to its
+  height. `Buffer::new_empty` starts without a height, and that counts as endlessly high. iced puts the text in
+  before it gives the buffer a size, so every line was laid out, and once more when the font came. Now a new
+  buffer has the height 0 until it gets a size. All texts of iced but the one of the editor set a size first.
+  Code that never sets one sees nothing. It has to call `set_size` with `None`.
+- **All lines when the size changes (#139).** `relayout` laid out each line that had a layout. All three functions
+  that call it lay out the lines on screen right after, so it is enough to forget the old layout.
+
+cosmic-text 0.19 does the same as the last two in another way, with its change #483. iced 0.14 cannot use that,
+because the functions it calls have changed (ADR-0296).
+
+### The rows of lines that are not on screen
+
+`Buffer::rows_of` is new (#461, ADR-0297). With wrapping on, only a line that is laid out tells how many rows it
+takes. For any other, this estimates them from the length of the line and from how wide the text was that was on
+screen last. `shape_until_scroll` keeps that width in the field `width_per_byte`. The scrollbar of the app and
+`Action::Scroll` both ask here, so that they count in the same way. The app needs this for its scrollbar, so there
+is nothing here to offer to the authors.
 
 ### Tabs of four columns
 
@@ -144,10 +167,12 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). In word
 - **`src/lib.rs`** has the type `HashSet`, from the commit `2b4c6be`.
 - **`src/edit/editor.rs`**: `delete_range` takes the lines out with one `drain`, and `insert_at` puts
   them in with one `splice` (#469). `Action::Scroll` skips whole lines on a long way (#284).
-- **`src/buffer.rs`** has the commit `83e8bd2`, unchanged: `shape_until_scroll` starts by bringing the scroll
-  position back to the last line (#284). Our own changes are that `Motion::PreviousWord` goes through the words
-  forwards (#321), that `Buffer::new_empty` sets `tab_width` to 4 instead of 8 (#470), and `layout_cursor`,
-  `Motion::LayoutCursor`, `Motion::Up`, `Motion::Down` and `Motion::Vertical` (#499).
+- **`src/buffer.rs`** has the commits `83e8bd2` and `5651c2d`, unchanged: `shape_until_scroll` starts by bringing
+  the scroll position back to the last line (#284), and goes on from there (#162). Our own changes are that
+  `Motion::PreviousWord` goes through the words forwards (#321), that `Buffer::new_empty` sets `tab_width` to 4
+  instead of 8 (#470) and `height_opt` to 0 instead of `None` (#162), that `relayout` only forgets (#139), the
+  function `rows_of` with the field `width_per_byte` (#461), and `layout_cursor`, `Motion::LayoutCursor`,
+  `Motion::Up`, `Motion::Down` and `Motion::Vertical` (#499).
 - **`Cargo.toml`** is the published one without the sections `[[test]]`, `[[bench]]`,
   `[dev-dependencies.*]` and `[profile.test]`. They are only for building cosmic-text on its own, and
   name files that are not copied here. A `NOTEPAD-EXTRA(#149)` comment at the top says so.
@@ -195,6 +220,8 @@ The top-level `THIRD-PARTY.md` lists this copy, for people who check the licence
 ## When to drop it
 
 Delete `vendor/cosmic-text` and the `[patch.crates-io]` entry as soon as the iced we use depends on a
-cosmic-text release with `1e0074c`, `2b4c6be` and `83e8bd2`, and with fixes for #469, #321, #284, #499 and #486,
-and lets the app choose how wide a tab is. Then regenerate `Cargo.lock` and run `scripts/packaging-deps.sh`. The
-tests for #149, #294, #469, #321, #284, #499, #486 and #470 in `crates/iced/src/text_editor.rs` must still pass.
+cosmic-text release with `1e0074c`, `2b4c6be`, `83e8bd2`, `5651c2d`, and #483, and with fixes for #469, #321, #284,
+#499, and #486, and lets the app choose how wide a tab is. The estimate of `rows_of` then has to move into the app,
+and a long scroll has to count in the same way. Then regenerate `Cargo.lock` and run `scripts/packaging-deps.sh`.
+The tests for #149, #294, #469, #321, #284, #499, #486, #470, #162, #139, and #461 in
+`crates/iced/src/text_editor.rs` must still pass.

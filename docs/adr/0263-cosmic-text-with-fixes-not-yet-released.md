@@ -48,5 +48,7 @@ its authors, and with our own fixes for #469, #321, #284, #499 and #486.
   The tests must then pass without the patch.
 - A line with text in both directions is laid out in the direction of its first paragraph, and each word
   still reads its own way (#149).
-- A new feature, or a change that is only nicer, does not belong in the copy. How wide a tab is drawn is
-  the one exception (ADR-0266).
+- A new feature, or a change that is only nicer, does not belong in the copy. There are two exceptions: how wide
+  a tab is drawn (ADR-0266), and how many rows a line takes that is not on screen (ADR-0297).
+- The copy also has a change by the authors and two of our own that keep cosmic-text from laying out more than the
+  lines on screen (ADR-0296).

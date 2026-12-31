@@ -93,6 +93,10 @@ iced_test = "=0.14.0"
 # version that our copy of the painter uses, or the types would not match.
 tiny-skia = { version = "0.11", default-features = false, features = ["std"] }
 
+# Our copy of iced's painter, for tests of what it does on a Mac (#707). They run on every
+# system.
+iced_tiny_skia = { version = "=0.14.1", default-features = false }
+
 # Tests with random input (#137): after any series of edits, undos, replacements and text
 # operations, the editor of every tab must hold the same text as its document.
 proptest = "1"

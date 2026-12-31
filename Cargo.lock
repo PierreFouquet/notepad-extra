@@ -1449,6 +1449,7 @@ dependencies = [
  "iced_core",
  "iced_graphics",
  "iced_test",
+ "iced_tiny_skia",
  "notepad-core",
  "notepad-syntax",
  "notify",

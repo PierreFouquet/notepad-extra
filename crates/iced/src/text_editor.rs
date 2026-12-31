@@ -6055,6 +6055,124 @@ mod tests {
         );
     }
 
+    // --- The picture that is kept on a Mac (#707) ---
+
+    mod with_empty_memory {
+        use super::*;
+        use iced_core::Renderer as _;
+        use iced_tiny_skia::window::compositor::{self, Canvas};
+        use proptest::prelude::*;
+
+        /// Paints the last frame like on a Mac, where the memory for each frame is empty.
+        /// Returns the parts that were painted. Whatever they are, the picture has to look as
+        /// if all of it had been painted.
+        fn paint_on_a_mac(
+            renderer: &mut iced::Renderer,
+            canvas: &mut Canvas,
+            size: Size<u32>,
+            background: Color,
+        ) -> Vec<Rectangle> {
+            use iced_core::renderer::Headless;
+            let mut memory = vec![0_u32; (size.width * size.height) as usize];
+            let viewport = iced_graphics::Viewport::with_physical_size(size, 1.0);
+            let painted =
+                compositor::paint(renderer, canvas, &mut memory, 0, &viewport, background);
+            let whole = renderer.screenshot(size, 1.0, background);
+            let pixels = memory.iter().map(|pixel| pixel.to_be_bytes());
+            let picture = pixels.flat_map(|[a, r, g, b]| [r, g, b, a]);
+            // Two of 255 are nothing but rounding.
+            let differs = |(a, b): &(u8, &u8)| a.abs_diff(**b) > 2;
+            let different = picture.zip(&whole).filter(differs).count();
+            assert_eq!(different, 0, "values of the picture, {painted:?} painted");
+            painted
+        }
+
+        #[test]
+        fn a_blink_paints_only_the_caret() {
+            let mut window = Window::new(&"some text\n".repeat(20));
+            let in_the_text = Point::new(100.0, 15.0);
+            let sent = window.drag(in_the_text, in_the_text);
+            assert!(sent > 0, "the click missed the text and gave no focus");
+            let now = Instant::now();
+            let blink = Duration::from_millis(Focus::CURSOR_BLINK_INTERVAL_MILLIS as u64);
+            let caret = window.frame_at(now, false);
+            let caret = caret.expect("the editor has the focus").expand(2.0);
+
+            let size = Size::new(400, 200);
+            let mut canvas = Canvas::new(true);
+            canvas.resize(size.width, size.height);
+            window.run(|ui, renderer, actions| {
+                // In the last frame nothing has changed.
+                let frames = [now, now + blink, now + blink];
+                let [first, second, last] = frames.map(|time| {
+                    let due = Event::Window(window::Event::RedrawRequested(time));
+                    let cursor = mouse::Cursor::Unavailable;
+                    let _ = ui.update(&[due], cursor, renderer, &mut clipboard::Null, actions);
+                    let style = renderer::Style::default();
+                    ui.draw(renderer, &iced::Theme::Light, &style, cursor);
+                    paint_on_a_mac(renderer, &mut canvas, size, Color::WHITE)
+                });
+                assert_eq!(first, [Rectangle::with_size(Size::new(400.0, 200.0))]);
+                assert!(!second.is_empty(), "the caret does not blink");
+                assert!(
+                    second.iter().all(|part| part.is_within(&caret)),
+                    "{second:?}"
+                );
+                assert!(last.is_empty(), "{last:?}");
+            });
+        }
+
+        /// Both have the same number of pixels, so an old picture would fit into the memory.
+        const SIZES: [Size<u32>; 2] = [Size::new(40, 30), Size::new(30, 40)];
+        const COLOURS: [Color; 3] = [Color::WHITE, Color::BLACK, Color::from_rgb(1.0, 0.0, 0.0)];
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(64))]
+
+            /// The kept picture goes with every change of the boxes, the background, and the
+            /// size of the window.
+            #[test]
+            fn any_frame_looks_as_if_all_of_it_was_painted(
+                frames in prop::collection::vec(
+                    (
+                        prop::sample::select(SIZES.to_vec()),
+                        prop::sample::select(COLOURS.to_vec()),
+                        prop::collection::vec(
+                            (
+                                (0..40_u16, 0..40_u16),
+                                (1..20_u16, 1..20_u16),
+                                prop::sample::select(COLOURS.to_vec()),
+                            ),
+                            0..4,
+                        ),
+                    ),
+                    1..12,
+                ),
+            ) {
+                let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, Pixels(16.0));
+                let mut canvas = Canvas::new(true);
+                let mut last_size = None;
+                for (size, background, boxes) in frames {
+                    if last_size.replace(size) != Some(size) {
+                        canvas.resize(size.width, size.height);
+                    }
+                    let [width, height] = [size.width, size.height].map(|side| side as f32);
+                    renderer.reset(Rectangle::with_size(Size::new(width, height)));
+                    for ((x, y), (width, height), colour) in boxes {
+                        let place = Point::new(x.into(), y.into());
+                        let bounds = Rectangle::new(place, Size::new(width.into(), height.into()));
+                        let quad = renderer::Quad { bounds, ..Default::default() };
+                        renderer.fill_quad(quad, colour);
+                    }
+                    paint_on_a_mac(&mut renderer, &mut canvas, size, background);
+                    // Without a change, nothing is painted, but the picture is still there.
+                    let again = paint_on_a_mac(&mut renderer, &mut canvas, size, background);
+                    prop_assert!(again.is_empty(), "{:?}", again);
+                }
+            }
+        }
+    }
+
     // --- Where the caret is (#381) ---
 
     /// Puts the caret at `column` of `line`, with nothing selected.

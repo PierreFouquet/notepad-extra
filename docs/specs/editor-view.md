@@ -334,6 +334,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `tests::a_blink_in_a_field_of_the_find_bar_paints_only_the_caret`.
 - Letters outside the painted part: `text_editor::tests::a_window_painted_in_small_parts_looks_the_same`,
   `text_editor::tests::letters_far_from_the_painted_part_cost_next_to_nothing`.
+- What is painted on a Mac: `text_editor::tests::with_empty_memory::a_blink_paints_only_the_caret`,
+  `text_editor::tests::with_empty_memory::any_frame_looks_as_if_all_of_it_was_painted`.
+- No test: that the app on a Mac keeps the picture. The tests turn that on themselves, on every system.
 - First contact: `evals/editor-view.md`.
 
 ## Changes

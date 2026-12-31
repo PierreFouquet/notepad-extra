@@ -557,18 +557,38 @@ fn a_long_key_is_quick() {
 /// patterns of two-face need more than that here, so the `;` would not end the command (#663).
 #[test]
 fn a_command_behind_many_blanks_has_its_colour() {
-    let found = |blanks: usize| {
-        let line = format!("echo a{}; alias b=c", " ".repeat(blanks));
-        let mut found = scopes(syntax_set(), BASH, &line, "");
-        found.retain(|(piece, _)| !piece.trim().is_empty());
-        for (piece, _) in &mut found {
-            *piece = piece.trim().to_owned();
-        }
-        found
+    // One pattern looks at the blanks before the `;`, and another one at those before the `b`.
+    for (start, end) in [("echo a", ""), ("x", "b")] {
+        let found = |blanks: usize| {
+            let line = format!("{start}{}{end}; alias b=c", " ".repeat(blanks));
+            let mut found = scopes(syntax_set(), BASH, &line, "");
+            found.retain(|(piece, _)| !piece.trim().is_empty());
+            for (piece, _) in &mut found {
+                *piece = piece.trim().to_owned();
+            }
+            found
+        };
+        let expected = found(1);
+        assert!(has(&expected, "alias", "support.function.alias"));
+        assert_eq!(found(3_000), expected, "{start:?} and {end:?}");
+    }
+}
+
+/// The name of a command has a pattern of its own for the blanks behind it, which the lines
+/// above do not need (#663). With the one of two-face this takes about five times as long as
+/// the same blanks behind an argument.
+#[test]
+fn many_blanks_behind_the_name_of_a_command_are_quick() {
+    let time = |start: &str| {
+        let line = format!("{start}{}b", " ".repeat(500));
+        let run = |_| time_to_parse(BASH, &[&line]);
+        (0..30).map(run).min().unwrap()
     };
-    let expected = found(1);
-    assert!(has(&expected, "alias", "support.function.alias"));
-    assert_eq!(found(3_000), expected);
+    let (argument, name) = (time("echo a"), time("x"));
+    assert!(
+        name < argument * 5 / 2,
+        "{argument:?} behind an argument, {name:?} behind a name"
+    );
 }
 
 /// The new beginnings of the patterns change nothing but the time (ADR-0303).

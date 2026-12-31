@@ -42,7 +42,7 @@ This adds to ADR-0314.
   0.31 s instead of 0.15, and Page Down 0.26 s instead of 0.36.
 - A line of up to 1 KB has its colours in the first frame. A longer one that is no longer remembered can be
   without them until the thread is done with it, as when it was on screen for the first time (ADR-0310). In TypeScript
-  with 2 KB in every line, about the last three pages have their colours at once. Further back it takes 1.5 to 1.9 s
+  with 2 KB in every line, the last two or three pages have their colours at once. Further back it takes 1.5 to 1.9 s
   until all lines of a page have theirs in a window of 1280 × 800, and 1.5 to 2.8 s at 1920 × 1080, about as long as on
   the way down. While the colours were kept, that took less than 0.1 s. The text is there after 0.1 to 0.2 s.
 - To give back the memory takes about as long as before: 5 to 6 ms with 20,000 lines, 8 to 9 with 200,000, and 11 to 15

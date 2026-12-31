@@ -686,10 +686,14 @@ fn typing_with_the_find_bar_open_searches_only_the_touched_line() {
         let keys = 50;
         // Undo takes back all of the typing at once, and Redo brings it back.
         let undo_and_redo = (0..keys).flat_map(|_| [(Message::Undo, 0), (Message::Redo, keys)]);
-        let typing = (1..=keys).map(|key| {
+        // After each key comes Delete at the end of the text, which changes nothing.
+        let typing = (1..=keys).flat_map(|key| {
             let end = 5_400_001 + (key - 1) * 6;
-            let (range, text) = (end..end, "lorem ".into());
-            (Message::PartEdited { range, text }, key)
+            let edits = [(end, "lorem "), (end + 6, "")];
+            edits.map(|(end, text)| {
+                let (range, text) = (end..end, text.into());
+                (Message::PartEdited { range, text }, key)
+            })
         });
         let started = Instant::now();
         for (step, (message, more)) in typing.chain(undo_and_redo).enumerate() {

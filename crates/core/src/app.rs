@@ -845,10 +845,9 @@ fn go_to_tab(state: &mut State, index: usize) -> Vec<Effect> {
 /// The bytes `part` of the active document are now `text`. That comes from the editor, so its
 /// buffer needs no change.
 fn edited(state: &mut State, part: Range<usize>, text: &str) -> Vec<Effect> {
-    match state.docs[state.active].commit(part, text) {
-        Some(edit) => find_bar::recount_after(state, &edit),
-        None => resync_find_after_doc_change(state),
-    }
+    // A key that changes nothing counts as an empty edit.
+    let edit = state.docs[state.active].commit(part, text);
+    find_bar::recount_after(state, &edit.unwrap_or_default());
     vec![]
 }
 

@@ -23,27 +23,98 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # The checks that take seconds and need no other system (ADR-0295). Every step after the
+  # checkout has the same two lines, so that a check that fails or hangs does not stop the
+  # others. The two steps that prepare Rust have them too, or they would be skipped.
   core:
-    name: "core: rustfmt, clippy and tests"
+    name: "core, licences and docs"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+      # Pointers to decisions, statuses, personas and indexes in docs/ (#157).
+      - name: test of the script that checks the planning docs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: bash scripts/planning-docs.sh --self-test
+      - name: planning docs (links, statuses and indexes)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: bash scripts/planning-docs.sh --check
+      # restart-unstarted.yml only ever runs from main, so this is what checks a change to
+      # the script it calls (#202).
+      - name: test of the script that restarts jobs without a machine
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: bash scripts/restart-unstarted-jobs.sh --self-test
+      # The checks above need no Rust, so they do not wait for it.
       - uses: dtolnay/rust-toolchain@stable
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
         with:
           components: rustfmt, clippy
       - uses: swatinem/rust-cache@v2
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
       # `notepad-syntax` is checked here as well (#98): no other job checks its format or
       # runs clippy on its tests.
       - name: rustfmt
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
         run: cargo fmt --package notepad-core --package notepad-syntax -- --check
       # The fuzz crate is a workspace of its own, so `--all` does not reach it (ADR-0106).
       - name: rustfmt, fuzz targets
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
         run: cargo fmt --manifest-path crates/core/fuzz/Cargo.toml -- --check
       - name: clippy (deny warnings)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
         run: cargo clippy --locked --package notepad-core --package notepad-syntax --all-targets -- -D warnings
       - name: test (unit, proptest and stress)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
         run: cargo test --locked --package notepad-core --package notepad-syntax --all-targets --verbose
+      - name: tests of the scripts for the checks below
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: |
+          bash scripts/editor-marks.sh --self-test
+          bash scripts/no-c-code.sh --self-test
+          bash scripts/license-audit.sh --self-test
+          bash scripts/packaging-deps.sh --self-test
+      # Fails if a crate would compile C code on Linux, Windows or macOS (#273, ADR-0002).
+      - name: no crate compiles C code
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: bash scripts/no-c-code.sh
+      # Fails if a dependency comes only under a copyleft licence, or if
+      # packaging/CRATE-LICENSES.md or THIRD-PARTY-LICENSES.txt does not match Cargo.lock (see
+      # scripts/license-audit.sh). Online, so that cargo can fetch the registry index.
+      - name: check the licences, and that their lists are up to date
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: LICENSE_AUDIT_ONLINE=1 bash scripts/license-audit.sh --check
+      # The dependency lists for the distributions (#8, #12, #13) must match Cargo.lock.
+      - name: check that the packaging dependency lists are up to date
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: PACKAGING_DEPS_ONLINE=1 bash scripts/packaging-deps.sh --check
+      # The crates in vendor/ have no checksum in Cargo.lock, so this takes its place
+      # (#149). Each copy must be its crates.io release, checked by sha256, plus its
+      # notepad-extra.patch, file for file.
+      - name: patched crates match their release plus the recorded patch
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: bash scripts/vendored-crates.sh check
+      # The editor widget is a copy of iced's. Fails if a difference from the release in
+      # Cargo.lock has no NOTEPAD-EXTRA marker (#266, ADR-0068).
+      - name: the editor widget marks every difference from iced
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: |
+          cargo fetch --locked
+          bash scripts/editor-marks.sh
 
   shell:
     # Builds the shell and runs its tests and the core's (ADR-0110) on Linux, Windows and
@@ -147,65 +218,3 @@ jobs:
             cargo fuzz run --fuzz-dir crates/core/fuzz --target x86_64-unknown-linux-gnu "$target" -- -max_total_time=15
             echo "::endgroup::"
           done
-
-  licenses:
-    name: "licences, dependencies and copied code (#17)"
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt # editor-marks.sh formats iced's file before it compares
-      - uses: swatinem/rust-cache@v2
-      - name: self-tests of the scripts below
-        run: |
-          bash scripts/editor-marks.sh --self-test
-          bash scripts/no-c-code.sh --self-test
-          bash scripts/license-audit.sh --self-test
-          bash scripts/packaging-deps.sh --self-test
-      # Fails if a crate would compile C code on Linux, Windows or macOS (#273, ADR-0002).
-      - name: no crate compiles C code
-        run: bash scripts/no-c-code.sh
-      # Fails if a dependency comes only under a copyleft licence, or if
-      # packaging/CRATE-LICENSES.md or THIRD-PARTY-LICENSES.txt does not match Cargo.lock (see
-      # scripts/license-audit.sh). Online, so that cargo can fetch the registry index.
-      - name: check the licences, and that their lists are up to date
-        run: LICENSE_AUDIT_ONLINE=1 bash scripts/license-audit.sh --check
-      # The dependency lists for the distributions (#8, #12, #13) must match Cargo.lock.
-      - name: check that the packaging dependency lists are up to date
-        run: PACKAGING_DEPS_ONLINE=1 bash scripts/packaging-deps.sh --check
-      # The crates in vendor/ have no checksum in Cargo.lock, so this takes its place
-      # (#149). Each copy must be its crates.io release, checked by sha256, plus its
-      # notepad-extra.patch, file for file.
-      - name: patched crates match their release plus the recorded patch
-        run: bash scripts/vendored-crates.sh check
-      # The editor widget is a copy of iced's. Fails if a difference from the release in
-      # Cargo.lock has no NOTEPAD-EXTRA marker (#266, ADR-0068).
-      - name: the editor widget marks every difference from iced
-        run: |
-          cargo fetch --locked
-          bash scripts/editor-marks.sh
-
-  # restart-unstarted.yml only ever runs from main, so this is what checks a change to
-  # the script it calls (#202).
-  restart-script:
-    name: "test of the script that restarts jobs without a machine"
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - name: self-test
-        run: bash scripts/restart-unstarted-jobs.sh --self-test
-
-  # Pointers to decisions, statuses, personas and indexes in docs/ (#157).
-  planning-docs:
-    name: "planning docs: links, statuses and indexes"
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - name: self-test
-        run: bash scripts/planning-docs.sh --self-test
-      - name: check
-        run: bash scripts/planning-docs.sh --check

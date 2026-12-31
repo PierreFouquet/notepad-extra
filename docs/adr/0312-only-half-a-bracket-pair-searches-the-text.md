@@ -1,6 +1,6 @@
 # ADR-0312: Only an edit with half a pair of brackets searches the text for brackets
 
-Status: proposed
+Status: accepted
 Date: 2026-12-31
 Issue: #702
 Governs: crates/core/src/document.rs

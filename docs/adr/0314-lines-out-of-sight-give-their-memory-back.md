@@ -1,6 +1,6 @@
 # ADR-0314: Lines out of sight give their memory back
 
-Status: proposed
+Status: accepted
 Date: 2026-12-31
 Issue: #162
 Governs: vendor/cosmic-text

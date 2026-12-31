@@ -1,6 +1,6 @@
 # ADR-0313: The highlighter remembers twice as many lines as the view needs
 
-Status: proposed
+Status: accepted
 Date: 2026-12-31
 Issue: #700
 Governs: crates/iced/src/highlight.rs

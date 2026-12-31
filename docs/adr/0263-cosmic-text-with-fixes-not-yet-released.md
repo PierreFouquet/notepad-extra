@@ -32,8 +32,8 @@ release that we can use.
 ## Decision
 
 Our copy of cosmic-text may also carry fixes of our own. Each has to be small, has to cure a bug that hits
-this app, and is prepared so that it can be offered to the authors of cosmic-text. For any other crate
-but iced's painter (ADR-0309), only a fix by its authors goes into a copy, as before (ADR-0098).
+this app, and is prepared so that it can be offered to the authors of cosmic-text. For any other crate,
+only a fix by its authors goes into a copy, as before (ADR-0098).
 
 `vendor/cosmic-text` is 0.15.0 with the commits `1e0074c` (#149), `2b4c6be` (#294) and `83e8bd2` (#284) of
 its authors, and with our own fixes for #469, #321, #284, #499, #486, and #436
@@ -51,5 +51,6 @@ its authors, and with our own fixes for #469, #321, #284, #499, #486, and #436
   still reads its own way (#149).
 - A new feature, or a change that is only nicer, does not belong in the copy. There are two exceptions: how wide
   a tab is drawn (ADR-0266), and how many rows a line takes that is not on screen (ADR-0297).
+- The copy of iced's painter is an exception: it has two fixes of our own (ADR-0309).
 - The copy also has a change by the authors and two of our own that keep cosmic-text from laying out more than the
   lines on screen (ADR-0296).

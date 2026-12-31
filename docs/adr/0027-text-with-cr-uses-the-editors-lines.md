@@ -18,15 +18,14 @@ follows a `\r` gives the editor three lines, but the same text read from a file 
 
 ## Decision
 
-When the text holds a `\r`, positions are converted with the lines the editor really has. It remembers
-where they start until the next edit (#704). Without a `\r`, the core's index of line starts is exact and
-is used, as every edit keeps it up to date. The document keeps count of its `\r`s, so asking which case
-applies costs nothing.
+When the text holds a `\r`, positions are converted by walking the lines the editor really has.
+Without one, the core's index of line starts is exact and is used, as it is much faster. The
+document keeps count of its `\r`s, so asking which case applies costs nothing.
 
 ## Consequences
 
 - Positions are exact in every text, whatever was typed or pasted into it.
-- Text with a `\r` is slower, because after each edit all lines are gone through once: about 2 ms at
-  200,000 lines. Such text is rare.
+- Text with a `\r` is slower: about 2 ms at 200,000 lines after each edit. The editor walks its lines once
+  then, and remembers where they start until the next edit (#704). Such text is rare.
 - The status bar and Go to Line take their numbers from the editor's lines as well (ADR-0223).
 - A single text shared by the core and the editor would make this unnecessary (#161).

@@ -356,7 +356,8 @@ avoided. None is a bug to fix in passing. A change to one of them is a separate 
   in a view of 47 rows 7 to 66 ms. No other frame does this.
 - After a jump, the highlighter reads all lines up to the view, for 8 ms in each frame (ADR-0300). That
   is almost as much work as colouring them, but the window reacts. A frame can take longer by the time for one
-  line of up to 1 KB, because a line cannot be interrupted: up to 35 ms in TypeScript.
+  line of up to 1 KB, because a line cannot be interrupted: up to 35 ms in TypeScript. After a jump to the end of
+  a log with 500,000 lines (27 MB), one processor is busy for about 25 s.
 - In a very long line without any sign that ends a word, such as one with only digits and commas,
   `Document::splice` counts all of it again (ADR-0306): 72 ms per keystroke at 12 MB. The question before
   opening a file with such a line limits this (`LARGE_FILE_LINE_BYTES`, 500 KB; ADR-0298).

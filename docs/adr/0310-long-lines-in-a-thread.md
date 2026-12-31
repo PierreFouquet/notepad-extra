@@ -22,7 +22,7 @@ Not taken:
 ## Decision
 
 A line of more than 1 KB gets its colours in a thread, one line after the other. There is one thread for
-the whole program, and it never gets more than one line of a tab at a time. It gets a copy of that line and
+the whole program, and each tab hands it one line at a time. It gets a copy of that line and
 the state before it, and not of the whole text.
 
 Before each frame the window waits for the thread for up to 8 ms, as it reads on for that long (ADR-0300).
@@ -39,5 +39,8 @@ colours are painted at most every 0.1 s, because the whole window is painted for
 - The answer holds the text and the state that it is about. So one that comes too late cannot colour
   another text.
 - A line of up to 1 KB can still hold up the window, for 14 to 35 ms in TypeScript.
-- If the system has no thread for us, the window does the work itself.
+- After a new theme, another language or a reload, the thread first finishes the line that the tab had handed
+  over before, although nobody needs it any more. The other tabs wait for that too.
+- If the system has no thread for us, the window does the work itself. It does so too if the parser ever panics in
+  the thread. Then the app ends, as it did when the window did all the work.
 - The next version of syntect will be able to pause inside a line. Then the thread can go.

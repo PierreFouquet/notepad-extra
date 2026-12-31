@@ -3,8 +3,8 @@
 Status: accepted
 Issue: #157, #80, #102, #126, #148, #260
 
-Work in a very large file can be slow, and it can take a moment to open. The app says so and asks first,
-so that nobody wonders why the window reacts late.
+Work in a very large file can be slow. The app says so and asks first, so that nobody wonders why the
+window reacts late.
 
 ## Contract
 
@@ -94,7 +94,8 @@ so that nobody wonders why the window reacts late.
 - The same goes for a letter that a font draws as one with its accent, with a second mark on it that no font has.
   All fonts are tried for each new word with it, which takes about 2 ms with 576 fonts.
 - A very long line is laid out as a whole after each key, so typing in it is slower than in other lines: 0.2 to
-  0.3 s for each key at 500 KB, and less than 0.1 s at 100 KB.
+  0.3 s for each key at 500 KB, and less than 0.1 s at 100 KB. It also needs about 240 times its size in memory:
+  1.3 GB for a line of 5 MB.
 
 ### Known problems
 

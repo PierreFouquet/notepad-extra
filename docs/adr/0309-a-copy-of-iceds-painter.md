@@ -37,7 +37,9 @@ Not taken:
 - On every system it leaves out the letters that are not in or near the part it paints.
 
 The copy is kept and checked like the one of cosmic-text (ADR-0098). Like there, a fix has to be small and
-has to cure a bug that hits this app (ADR-0263). Nothing else goes in.
+has to cure a bug that hits this app. Nothing else goes in.
+
+This is an exception to ADR-0263, which allows fixes of our own only for cosmic-text.
 
 ## Consequences
 

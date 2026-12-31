@@ -39,7 +39,7 @@ This takes the place of ADR-0048.
 
 - Files that open in a moment open without a question. A slower computer has some room below the limits.
 - The question no longer says how much memory a file needs. At the limits it is less than what 20,000 lines
-  needed before.
+  needed before. A line far above the limit still needs about 240 times its size, as before: 1.3 GB for 5 MB.
 - A file of several million lines still holds up the window for some seconds while it opens.
 - Several large files at once wait in a queue, and the question says how many are left. Each answer belongs to
   the file it was shown for (ADR-0273).

@@ -30,4 +30,5 @@ This narrows ADR-0310. A long line that is not like any other one is still shown
 - A line that looks much like another long one, such as the next one in a log, can show the colours of that
   one for a moment. Most of them are right.
 - After a new theme, long lines have no colours at first, because the old ones belong to the other theme.
-- To find the most similar line, the line is compared with all remembered ones that are at least half as long.
+- To find the most similar line, the line is compared with all remembered ones that are at least half as long. With
+  256 similar ones that takes 0.1 ms for a line of 1.5 KB, and 1.6 ms for one of 16 KB.

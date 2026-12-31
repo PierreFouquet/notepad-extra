@@ -14,7 +14,8 @@ Japanese, that can be ten fonts or more for each letter.
 After a key, all words of the line are shaped again as well, which takes long in a very long line.
 
 cosmic-text has a memory for shaped words, but it is switched off, and it has faults: it mixes up the two
-directions of a bracket, never forgets anything, and does not notice a new font.
+directions of a bracket, never forgets anything, does not notice a new font, and has no random seed. Without one, a
+text can be made whose words are all compared with each other.
 
 cosmic-text also makes a plan for each font and script, and keeps only the last six. More room for them would only
 have made each try quicker. Remembering just which font has a letter would not have helped in long lines.
@@ -40,5 +41,4 @@ letters.
   highest in a text where no word comes twice: 54 MB more, and the first layout takes a little longer.
 - What is remembered must look the same as what is shaped anew. A test compares the two with random texts.
 - One of the four faults, the direction, is known to the authors of cosmic-text (their #568). The other three can be
-  reported: nothing is forgotten, a font that is loaded later is not noticed, and the table has no random seed, so
-  a text can be made whose words are all compared with each other. If they cure them, our changes go.
+  reported. If they cure all four, our changes go.

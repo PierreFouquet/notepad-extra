@@ -169,8 +169,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #531: while the app is busy, a turn of the mouse wheel right after a key or a click is lost.
 - #532: while the app is busy, the handle of the scrollbar runs ahead of the pointer until its next move.
 - #715: without wrapping, dragging the scrollbar to the bottom can leave the last row cut in half.
-- #722: without wrapping, the end of a Hebrew or Arabic line of some thousand letters can be out of view at the
-  left edge, and what is typed there too. It is in the file all the same.
+- #722: without wrapping, the end of a very long Hebrew or Arabic line, from about 12,000 letters on, can be out of
+  view at the left edge, and the caret there from about 3,000 on. What is typed there is in the file all the same.
 - #723: with wrapping on, in a line of 1 MB or more, the caret is drawn too far down, and a click goes to a
   row further down than the one under the pointer: half a row at 1 MB, and almost three at 3 MB.
 

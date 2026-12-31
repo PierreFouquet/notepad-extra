@@ -75,17 +75,18 @@ fn convert_color(c: syntect::highlighting::Color) -> Color {
 /// lines again, up to `CHECKPOINT_INTERVAL - 1` too many. Why 32: ADR-0067.
 const CHECKPOINT_INTERVAL: usize = 32;
 
-/// A line with more bytes than this has no colours. The parser cannot stop inside a line, so the
-/// thread would work on each key in a longer one for up to several seconds (ADR-0304).
+/// A line with more bytes than this has no colours. The parser cannot stop inside a line, so each
+/// key in a longer one could keep the thread busy for seconds (ADR-0304).
 const LONGEST_LINE: usize = 16 * 1024;
 
 /// A line with more bytes than this gets its colours in the thread (ADR-0310).
 const LONG_LINE: usize = 1024;
 
 /// While several long lines wait for their colours, new ones are shown this often, because the
-/// whole window is painted each time (ADR-0072). In a very large window, where that takes long, they
-/// are shown less often, so that it takes about a quarter of the time (ADR-0317).
+/// whole window is painted each time (ADR-0072). If that takes long, as in a very large window, the
+/// pause is three times as long as the painting took (ADR-0317).
 const SHOW_COLOURS: Duration = Duration::from_millis(100);
+/// But it is never longer than this.
 const LONGEST_PAUSE: Duration = Duration::from_secs(2);
 
 /// What the parser reads of `line`: nothing if it is too long.
@@ -122,8 +123,8 @@ fn plain(theme: &SyntectInner<'_>, line: &str) -> Span {
 }
 
 /// Colours `line`. `styles` are those of the scopes at the end of the line that was coloured last,
-/// in the same theme. If `line` goes on from there, they need not be made anew. That takes time by
-/// the square of their number, which some made-up texts let grow without an end (#138).
+/// in the same theme. If `line` goes on from there, they need not be made anew. Making them takes
+/// time by the square of their number, and in some made-up texts that grows without an end (#138).
 fn colour(
     theme: &SyntectInner<'_>,
     styles: &mut Option<HighlightState>,
@@ -329,8 +330,8 @@ impl SyntectHighlighter {
         self.remembered.iter().position(same)
     }
 
-    /// Takes such a line out. Every caller remembers it again. That puts it behind the others, or
-    /// it could be dropped before its next turn.
+    /// Takes such a line out. Every caller remembers it again, which puts it behind the others.
+    /// Where it was, it could be dropped right before its next turn.
     fn take(&mut self, line: &str, before: &LineState) -> Option<Remembered> {
         let known = self.find(line, before)?;
         self.remembered.remove(known)
@@ -1076,7 +1077,7 @@ mod tests {
     }
 
     /// The first line that the view needs is still known when the last one is. When only 256 lines
-    /// were kept, a view of more than 225 painted the window again and again, and never came to
+    /// were kept, a window with more than 225 rows was painted again and again, and never came to
     /// rest.
     #[test]
     fn a_tall_view_comes_to_rest() {
@@ -1120,8 +1121,9 @@ mod tests {
         assert!(rest < 2 * nest, "{rest:?} after {nest:?}");
     }
 
-    /// The lines on screen are all known, but among others that came later. Those that are missing
-    /// must not push them out in the same frame, or some would have wrong colours until the next.
+    /// Some of the lines that the view needs are still known, but as the oldest of all. Those that
+    /// are missing must not push them out in the same frame, or some would have wrong colours until
+    /// the next.
     #[test]
     fn a_known_line_is_not_dropped_before_its_turn() {
         let mut lines: Vec<_> = (0..300).map(|i| format!("let x{i} = {i};")).collect();

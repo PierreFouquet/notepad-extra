@@ -4239,8 +4239,10 @@ mod tests {
         use super::*;
         use proptest::prelude::*;
 
-        /// In a view that is exactly some rows high, the sum of their heights can be a little more
-        /// than the view, and the view divided by one of them too. Then iced asks for one row more.
+        /// If a view is exactly some rows high, rounding can make their heights add up to a little
+        /// more than the view, and cosmic-text would stop there. It can also make the height of the
+        /// view divided by that of a row a little more than their number. Then iced asks for one
+        /// row more.
         #[test]
         fn are_laid_out_in_a_view_of_any_height() {
             for text_size in [12.0, 14.0, 16.0] {

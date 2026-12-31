@@ -25,6 +25,6 @@ cosmic-text.
   gave 2,047.
 - If one half of a text is English and the other Japanese, it can be a third too high until you are there.
 - The handle moves a little while lines come on screen for the first time, and after the width has changed.
-- With wrapping on, the pass over all lines of ADR-0176 takes about 2 ms at 200,000 lines, and not 0.78 ms.
+- With wrapping on, the pass over all lines of ADR-0176 takes about 2 ms at 200,000 lines instead of 0.78 ms.
 - The function is ours, and cosmic-text 0.19 has nothing like it. So it stays in the copy, as an exception to
   ADR-0263 like the tab width (ADR-0266).

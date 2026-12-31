@@ -28,8 +28,7 @@ iced does not offer from the cosmic-text buffer inside the editor:
 | `coloured_lines` | the lines on screen, as iced's `highlight` counts them | colouring them and none below (#710) |
 | `visible_line_tops` | each line on screen and where it starts | line numbers (#41), finding the caret (#381) |
 | `glyph_bounds` | where a character is and how wide | the boxes behind a pair of brackets (#41), following a selection (#229) |
-| `visible_width` | how much width the lines on screen need, or one row of them | the bottom scrollbar, how far the text can be scrolled sideways, and whether the caret's row fits (#229) |
-| `widest_row` | how wide the rows on screen are | how wide the text is laid out and painted (#420) |
+| `visible_width` | how much width the lines on screen need, or one row of them | how wide the text is laid out and painted without wrapping (#420), the bottom scrollbar, how far the text can be scrolled sideways, and whether the caret's row fits (#229) |
 | `lone_brackets` | where the brackets without a partner are on screen, between a left and a right edge, but not list numbers in Markdown (#667) | the boxes behind them and the lines under them (#658) |
 | `selected_line_breaks` | the block at the end of each line whose line break is selected | drawing the selection (#374) |
 | `visible_runs_include_rtl` | whether right-to-left text is on screen | the editor's width without wrapping (ADR-0071) |

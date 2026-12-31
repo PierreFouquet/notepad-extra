@@ -37,8 +37,8 @@ This takes the place of ADR-0048.
 
 ## Consequences
 
-- Files that open in a moment open without a question. The limits are low enough that this also holds on a slower
-  computer.
+- Files that open in a moment open without a question. The limits are low enough that a file below them
+  opens quickly on a slower computer too.
 - The question no longer says how much memory a file needs. With ordinary lines, a file at the limits needs less than
   one of 20,000 lines did before. A line far above the limit still needs about 240 times its size, as before: 1.3 GB
   for 5 MB.

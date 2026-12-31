@@ -1200,6 +1200,22 @@ mod tests {
         }
     }
 
+    /// A `,` or `;` joins only two digits, and a `"` only two Hebrew letters, so random texts
+    /// seldom show that such a sign does not end every word (ADR-0306).
+    #[test]
+    fn a_sign_that_ends_a_word_does_so_between_any_two_neighbours() {
+        let neighbours = [
+            "", "a", "1", "א", "é", "你", "_", " ", "\r", "\n", "\u{301}", "\u{200D}", "😀",
+        ];
+        for sign in (0..=u8::MAX).filter(|&byte| ends_a_word(byte)) {
+            for (before, behind) in neighbours.iter().flat_map(|a| neighbours.map(|b| (a, b))) {
+                let behind = format!("{}{behind}", char::from(sign));
+                let text = format!("{before}{behind}");
+                assert_eq!(words(&text), words(before) + words(&behind), "{text:?}");
+            }
+        }
+    }
+
     #[test]
     fn a_load_gives_back_the_memory_that_it_does_not_need() {
         // A decoded file comes in memory reserved for the worst case.

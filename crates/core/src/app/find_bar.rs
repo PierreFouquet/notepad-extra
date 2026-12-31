@@ -1076,6 +1076,23 @@ mod tests {
         }
     }
 
+    /// The `\r` ends a line, so its line and the one behind it had a match each. Only the line
+    /// that is left of them is touched, and that has one (ADR-0305).
+    #[test]
+    fn taking_out_the_last_cr_searches_the_whole_text() {
+        for query in ["^", "$"] {
+            let mut s = State::default();
+            update(&mut s, Message::FindOptionToggled(FindOption::Regex));
+            update(&mut s, Message::Edited("a\r\nb".into()));
+            find_for(&mut s, query);
+            assert_eq!(s.find.count, 2, "{query}");
+            let (range, text) = (1..2, String::new());
+            update(&mut s, Message::PartEdited { range, text });
+            assert_eq!(s.active_doc().content(), "a\nb");
+            assert_eq!(s.find.count, 2, "{query}");
+        }
+    }
+
     #[test]
     fn undo_and_redo_clear_the_old_find_highlight() {
         // Undo and redo change the text, so a match that was highlighted before

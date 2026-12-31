@@ -96,7 +96,7 @@ use std::ops::DerefMut;
 use std::sync::Arc;
 
 // NOTEPAD-EXTRA(#381)
-use iced_graphics::text::cosmic_text::{BufferLine, LayoutGlyph, LayoutLine, ShapeLine};
+use iced_graphics::text::cosmic_text::{BufferLine, LayoutGlyph, LayoutLine, LayoutRun, ShapeLine};
 // NOTEPAD-EXTRA(#79)
 use notepad_core::geometry;
 // NOTEPAD-EXTRA(#307)
@@ -166,6 +166,9 @@ pub trait ScrollOffset {
     /// With `row`, only the row at that y counts. Like the caret's y, it is counted from the
     /// top of the view.
     fn visible_width(&self, row: Option<f32>) -> f32;
+    // NOTEPAD-EXTRA(#420)
+    /// How wide the rows on screen are.
+    fn widest_row(&self) -> f32;
     // NOTEPAD-EXTRA(#126)
     /// Whether right-to-left text is on screen (#126). cosmic-text puts it at the right
     /// edge of the width it was given, so `layout` must then not leave that width larger
@@ -348,12 +351,12 @@ impl ScrollOffset for iced_graphics::text::Editor {
 
     // NOTEPAD-EXTRA(#229)
     fn visible_width(&self, row: Option<f32>) -> f32 {
-        use iced_graphics::text::cosmic_text::{LayoutRun, Wrap};
+        use iced_graphics::text::cosmic_text::Wrap;
         let buffer = self.buffer();
         let wraps = buffer.wrap() != Wrap::None;
         let width = |run: LayoutRun<'_>| {
             if !wraps {
-                return run.line_w + 1.0;
+                return row_width(&run) + 1.0;
             }
             let last = run.glyphs.last();
             let blank = last.filter(|last| run.text[last.start..last.end].trim().is_empty());
@@ -364,6 +367,12 @@ impl ScrollOffset for iced_graphics::text::Editor {
         };
         let runs = buffer.layout_runs().filter(counts);
         runs.map(width).fold(0.0, f32::max)
+    }
+
+    // NOTEPAD-EXTRA(#420)
+    fn widest_row(&self) -> f32 {
+        let widths = self.buffer().layout_runs().map(|run| row_width(&run));
+        widths.fold(0.0, f32::max)
     }
 
     // NOTEPAD-EXTRA(#126)
@@ -536,6 +545,14 @@ impl ScrollOffset for iced_graphics::text::Editor {
             })
         })
     }
+}
+
+// NOTEPAD-EXTRA(#420)
+/// How wide a row is. cosmic-text adds up the words for `line_w`, but the letters one by one for
+/// their places. Because of rounding, the last of 12,000 is about 9 px further right than that.
+fn row_width(run: &LayoutRun<'_>) -> f32 {
+    let last = run.glyphs.last().filter(|_| !run.rtl);
+    last.map_or(0.0, |last| last.x + last.w).max(run.line_w)
 }
 
 // NOTEPAD-EXTRA(#381)
@@ -2019,7 +2036,8 @@ where
 
         // NOTEPAD-EXTRA(#34)
         if self.wrapping == Wrapping::None {
-            let content_width = internal.editor.min_bounds().width;
+            // NOTEPAD-EXTRA(#420)
+            let content_width = internal.editor.widest_row();
             // NOTEPAD-EXTRA(#126)
             let visible_extent = viewport.width.max(content_width);
             if content_width > bounds_width {
@@ -6332,6 +6350,42 @@ mod tests {
                 );
                 assert!(last.is_empty(), "{last:?}");
             });
+        }
+
+        /// The letters of a long line reach further than cosmic-text says that the line does.
+        #[test]
+        fn a_blink_at_the_end_of_a_long_line_paints_the_letters_too() {
+            crate::fonts::load_bundled();
+            let font = iced::Font::with_name(crate::fonts::BUNDLED_FAMILY);
+            let mut window = Window::new(&"word and more ".repeat(860));
+            window.renderer = iced::Renderer::new(font, Pixels(14.0));
+            window.text_size = 14.0;
+            let in_the_text = Point::new(100.0, 15.0);
+            window.drag(in_the_text, in_the_text);
+            let now = Instant::now();
+            let blink = Duration::from_millis(Focus::CURSOR_BLINK_INTERVAL_MILLIS as u64);
+            window.frame_at(now, false);
+            let size = Size::new(400, 200);
+            // The caret goes from the end into the last word, which is "more".
+            let steps = [Motion::End, Motion::Left, Motion::Left, Motion::Left];
+            for (step, motion) in steps.into_iter().enumerate() {
+                window.content.perform(Action::Move(motion));
+                // This frame scrolls to the caret.
+                window.frame_at(now, false);
+                let mut canvas = Canvas::new(true);
+                canvas.resize(size.width, size.height);
+                window.run(|ui, renderer, actions| {
+                    let [_, painted] = [now, now + blink].map(|time| {
+                        let due = Event::Window(window::Event::RedrawRequested(time));
+                        let cursor = mouse::Cursor::Unavailable;
+                        let _ = ui.update(&[due], cursor, renderer, &mut clipboard::Null, actions);
+                        let style = renderer::Style::default();
+                        ui.draw(renderer, &iced::Theme::Light, &style, cursor);
+                        paint_on_a_mac(renderer, &mut canvas, size, Color::WHITE)
+                    });
+                    assert!(!painted.is_empty(), "step {step}: the caret is out of view");
+                });
+            }
         }
 
         /// Both have the same number of pixels, so an old picture would fit into the memory.

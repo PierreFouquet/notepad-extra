@@ -4138,11 +4138,6 @@ mod tests {
         assert!(elapsed < Duration::from_secs(5), "it took {elapsed:?}");
     }
 
-    /// How many lines of the text are laid out.
-    fn laid_out_lines(window: &Window) -> usize {
-        window.content.lines_laid_out()
-    }
-
     /// Opening a text lays out only the lines on screen (#162).
     #[test]
     fn opening_a_text_lays_out_only_what_is_on_screen() {
@@ -4191,7 +4186,7 @@ mod tests {
             window.next_frame(true);
             (window.width, window.height) = (400.0, 200.0);
             window.next_frame(true);
-            assert_eq!(laid_out_lines(&window), 2, "{wrapping:?}");
+            assert_eq!(window.content.lines_laid_out(), 2, "{wrapping:?}");
         }
     }
 
@@ -4206,7 +4201,7 @@ mod tests {
                 window.height = 25_000.0;
                 window.next_frame(false);
                 assert!(
-                    laid_out_lines(&window) > 990,
+                    window.content.lines_laid_out() > 990,
                     "not all lines were on screen"
                 );
                 window.height = 200.0;
@@ -4214,7 +4209,7 @@ mod tests {
                 window.width += wider;
                 window.height += higher;
                 window.next_frame(false);
-                let laid_out = laid_out_lines(&window);
+                let laid_out = window.content.lines_laid_out();
                 assert!(laid_out < 40, "{laid_out} lines, {wrapping:?}");
             }
         }
@@ -4249,7 +4244,7 @@ mod tests {
             );
             window.height = 1_000_000.0;
             window.next_frame(false);
-            assert_eq!(laid_out_lines(&window), lines);
+            assert_eq!(window.content.lines_laid_out(), lines);
             let truth = height(&window);
             let off = (guess / truth - 1.0).abs();
             assert!(off < 0.2, "{guess} px, and it is {truth}");
@@ -4268,12 +4263,15 @@ mod tests {
         let paste = Edit::Paste(Arc::new(text.repeat(500)));
         window.content.perform(Action::Edit(paste));
         window.next_frame(false);
-        assert!(laid_out_lines(&window) < 40, "all lines are laid out");
+        assert!(
+            window.content.lines_laid_out() < 40,
+            "all lines are laid out"
+        );
         let height = |window: &Window| window.content.0.borrow().editor.content_height();
         let guess = height(&window);
         window.height = 1_000_000.0;
         window.next_frame(false);
-        assert_eq!(laid_out_lines(&window), 501);
+        assert_eq!(window.content.lines_laid_out(), 501);
         let truth = height(&window);
         assert!(
             (guess / truth - 1.0).abs() < 0.2,

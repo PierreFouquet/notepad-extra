@@ -74,12 +74,6 @@ fn convert_color(c: syntect::highlighting::Color) -> Color {
 /// lines again, up to `CHECKPOINT_INTERVAL - 1` too many. Why 32: ADR-0067.
 const CHECKPOINT_INTERVAL: usize = 32;
 
-/// A very long line leaves a large buffer behind. If it has room for more than
-/// `SPANS_SHRINK_ABOVE` spans, it is cut to `SPANS_KEEP` after the next ordinary line
-/// (#126). A span is about 32 bytes. Why these sizes: ADR-0174.
-const SPANS_SHRINK_ABOVE: usize = 4096;
-const SPANS_KEEP: usize = 1024;
-
 /// How many lines are remembered with their colours (#700). It has to be more than a view
 /// has rows, and the up to 31 lines above it. After each edit they are gone through in
 /// their order, and with less room each would be dropped right before its turn.
@@ -244,9 +238,6 @@ pub struct SyntectHighlighter {
     state: LineState,
     /// The lines that were coloured last, in the colours of this theme.
     remembered: VecDeque<Remembered>,
-    /// The spans of the line highlighted last. Every line uses this same buffer
-    /// (ADR-0174).
-    spans: Vec<(Range<usize>, Highlight)>,
 }
 
 impl SyntectHighlighter {
@@ -277,7 +268,6 @@ impl SyntectHighlighter {
             shown: None,
             state,
             remembered: VecDeque::new(),
-            spans: Vec::new(),
         }
     }
 
@@ -489,7 +479,7 @@ impl ViewHighlighter for SyntectHighlighter {
 impl highlighter::Highlighter for SyntectHighlighter {
     type Settings = Settings;
     type Highlight = Highlight;
-    type Iterator<'a> = std::iter::Cloned<std::slice::Iter<'a, (Range<usize>, Highlight)>>;
+    type Iterator<'a> = std::vec::IntoIter<(Range<usize>, Highlight)>;
 
     fn new(settings: &Self::Settings) -> Self {
         Self::build(settings)
@@ -529,7 +519,6 @@ impl highlighter::Highlighter for SyntectHighlighter {
 
     fn highlight_line(&mut self, line: &str) -> Self::Iterator<'_> {
         let line = readable(line);
-        self.spans.clear();
         let known = self.find(line, &self.state);
         let coloured = match known.and_then(|i| self.remembered.remove(i)) {
             None if !is_long(line) => {
@@ -537,24 +526,18 @@ impl highlighter::Highlighter for SyntectHighlighter {
             }
             known => known,
         };
-        if let Some(coloured) = coloured {
-            self.state = coloured.after.clone();
-            self.spans.extend_from_slice(&coloured.spans);
+        let (spans, after) = if let Some(coloured) = coloured {
+            let shown = (coloured.spans.to_vec(), coloured.after.clone());
             self.remember(coloured);
+            shown
         } else {
             if self.behind.is_none() {
                 self.behind = Some((self.coloured.end, self.state.clone()));
             }
-            if let Some((spans, after)) = self.old_colours(line) {
-                self.spans.extend(spans);
-                self.state = after;
-            }
-        }
-        // After a very long line, give its memory back at the next ordinary one
-        // (ADR-0174).
-        if self.spans.capacity() > SPANS_SHRINK_ABOVE && self.spans.len() <= SPANS_KEEP {
-            self.spans.shrink_to(SPANS_KEEP);
-        }
+            let old = self.old_colours(line);
+            old.unwrap_or_else(|| (Vec::new(), self.state.clone()))
+        };
+        self.state = after;
 
         let states = self.guess.as_mut().unwrap_or(&mut self.exact);
         if self.behind.is_none() && self.coloured.end == states.line {
@@ -562,7 +545,7 @@ impl highlighter::Highlighter for SyntectHighlighter {
         }
         self.coloured.end += 1;
 
-        self.spans.iter().cloned()
+        spans.into_iter()
     }
 
     fn current_line(&self) -> usize {
@@ -637,40 +620,6 @@ mod tests {
             .iter()
             .any(|(_, h)| to_format(h, &iced::Theme::Light).color.unwrap() != kw_color);
         assert!(differs, "highlighting should use more than one colour");
-    }
-
-    /// After a line of several megabytes, the span buffer gives its memory back at the
-    /// next ordinary line (#126). Otherwise it would hold tens of MB for as long as
-    /// the highlighter lives.
-    #[test]
-    fn the_span_buffer_gives_back_the_capacity_of_an_enormous_line() {
-        let mut hl = SyntectHighlighter::new(&settings("Rust"));
-        let enormous = "1 + ".repeat(4_000);
-        wait_for(&mut hl, &enormous);
-        let spans = hl.highlight_line(&enormous).count();
-        assert!(
-            spans > SPANS_SHRINK_ABOVE,
-            "the line needs more than {SPANS_SHRINK_ABOVE} spans for this test, but has {spans}"
-        );
-        let pinned = hl.spans.capacity();
-        assert!(
-            pinned >= spans,
-            "the buffer holds the enormous line's spans"
-        );
-
-        let short: Vec<_> = hl.highlight_line("fn main() {}").collect();
-        assert!(!short.is_empty() && short.len() <= SPANS_KEEP);
-        assert!(
-            hl.spans.capacity() <= SPANS_SHRINK_ABOVE,
-            "capacity {} is still the enormous line's ({pinned}) after a short line",
-            hl.spans.capacity()
-        );
-        assert!(
-            hl.spans.capacity() >= SPANS_KEEP,
-            "the trim keeps room for ordinary lines, not just this one"
-        );
-        // Making the buffer smaller did not cut off the short line's spans.
-        assert_eq!(short.last().map(|(r, _)| r.end), Some("fn main() {}".len()));
     }
 
     /// TOML is highlighted. It is not one of syntect's own languages and comes from
@@ -1180,17 +1129,26 @@ mod tests {
 
     /// The colour of each letter of `part`, which begins at byte `at` of its line.
     fn colours(part: &str, spans: &Spans, at: usize) -> Vec<Option<Style>> {
-        let colour = |i: usize| spans.iter().find(|(r, _)| r.contains(&i)).map(|(_, s)| *s);
-        part.char_indices().map(|(i, _)| colour(at + i)).collect()
+        let mut spans = spans.iter().peekable();
+        let colour = |(i, _)| {
+            while spans.next_if(|(r, _)| r.end <= at + i).is_some() {}
+            let span = spans.peek().filter(|(r, _)| r.start <= at + i);
+            span.map(|(_, style)| *style)
+        };
+        part.char_indices().map(colour).collect()
+    }
+
+    fn highlighter_that_knows(lines: &[&str]) -> SyntectHighlighter {
+        let mut hl = SyntectHighlighter::new(&settings("Rust"));
+        for line in lines {
+            hl.remember(colour(&hl.inner, line.to_string(), hl.state.clone()));
+        }
+        hl
     }
 
     /// The highlighter knows `known` and then shows `line`, before the thread has seen it.
     fn shown_after(known: &[&str], line: &str) -> Spans {
-        let mut hl = SyntectHighlighter::new(&settings("Rust"));
-        for old in known {
-            hl.remember(colour(&hl.inner, old.to_string(), hl.state.clone()));
-        }
-        spans_of(&mut hl, line)
+        spans_of(&mut highlighter_that_knows(known), line)
     }
 
     #[test]
@@ -1224,9 +1182,11 @@ mod tests {
             let at = at.min(new.len());
             new.splice(at..(at + removed).min(new.len()), inserted.chars());
             let new: String = new.into_iter().collect();
-            let before = colours(&old, &shown_after(&[&old], &old), 0);
+            let mut hl = highlighter_that_knows(&[&old]);
+            let before = colours(&old, &spans_of(&mut hl, &old), 0);
 
-            let shown = shown_after(&[&old], &new);
+            hl.start_at(0);
+            let shown = spans_of(&mut hl, &new);
             for (range, _) in &shown {
                 prop_assert!(new.get(range.clone()).is_some(), "{range:?}");
             }

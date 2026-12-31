@@ -1,7 +1,7 @@
 # Notepad Extra
 
 Notepad, but extra: a small and fast editor for text and code that never goes online. It runs on
-Windows, macOS and Linux, is written in Rust with [iced](https://iced.rs/), and takes after
+Windows, macOS, and Linux, is written in Rust with [iced](https://iced.rs/), and takes after
 Notepad++.
 
 ## Features
@@ -10,13 +10,13 @@ Notepad++.
   program.
 - **Tabs**, with a dot for unsaved edits. The app asks before you close a tab or quit without saving.
 - **Syntax highlighting for 200+ languages**, for example C, C++, C#, Java, JavaScript, TypeScript,
-  Python, Go, Rust, Ruby, PHP, Swift, Kotlin, HTML, CSS, Markdown, SQL, YAML, TOML, shell and
+  Python, Go, Rust, Ruby, PHP, Swift, Kotlin, HTML, CSS, Markdown, SQL, YAML, TOML, shell, and
   PowerShell. The app picks the language from the file name, and you can choose another one.
-- **Find, replace and go to line**, with options for case, whole words and regular expressions.
+- **Find, replace, and go to line**, with options for case, whole words, and regular expressions.
 - **Encodings:** detected when you open a file. You can convert a file, or reopen it if the guess was
   wrong. A save that would lose characters is refused.
 - **Line endings** (LF or CRLF) stay as they were in the file. A file that mixes both is saved with CRLF.
-- **Status bar** with position, selection, characters, words, lines, language, line ending and
+- **Status bar** with position, selection, characters, words, lines, language, line ending, and
   encoding.
 - **Line numbers** and a highlighted current line. Matching brackets and brackets without a partner are
   marked, except in plain text.
@@ -24,7 +24,7 @@ Notepad++.
 - **Your own fonts** for the text and for the interface. DejaVu Sans Mono is built in, and the rest are
   the ones installed on your computer.
 - **Open files** from the dialog, by dropping them on the window, or from the command line.
-- Runs on Intel, AMD and ARM processors, including Apple silicon.
+- Runs on Intel, AMD, and ARM processors, including Apple silicon.
 
 ### Adding a language
 
@@ -61,7 +61,7 @@ ask for confirmation the first time you open a new download.
 | Bazzite, Silverblue, Kinoite | `.AppImage.tar.gz` | Unpack it and open the AppImage inside, as in the next row. The base system is read-only here, so the `.rpm` does not install the way it does on Fedora. |
 | Any other Linux | `.AppImage.tar.gz` | Unpack it, with your file manager or `tar -xzf notepad-extra-*.AppImage.tar.gz`, and open the AppImage inside. Nothing to install. |
 
-Where there are two files, match the CPU: `x86_64`, `amd64` or `x64` is Intel/AMD, and `aarch64`
+Where there are two files, match the CPU: `x86_64`, `amd64`, or `x64` is Intel/AMD, and `aarch64`
 or `arm64` is ARM, including Apple silicon.
 
 Type the Linux commands in a terminal opened in the folder with the download; most file
@@ -92,21 +92,21 @@ prints: `notepad-extra` for an installed package, `./notepad-extra-*.AppImage` f
 | Close find bar / About panel | `Esc` |
 | Quit | `Ctrl/Cmd + Q` |
 
-Find, replace and go to line share one bar. Each shortcut opens it with the caret in the right field,
+Find, replace, and go to line share one bar. Each shortcut opens it with the caret in the right field,
 so you can type straight away.
 
 ## Development
 
 Start with [`AGENTS.md`](AGENTS.md), whether you are a person or a coding agent. It has the steps from
 an issue to a merged pull request, the structure of the code, how fast things have to be, and the checks
-to run. What the app must do, why it is built this way and how it should look is in
+to run. What the app must do, why it is built this way, and how it should look is in
 [`docs/`](docs/README.md). Every change starts with a row in a spec there, before any code.
 
 ### What you need
 
 - The newest stable Rust, from [rustup](https://rustup.rs/).
 - **On Linux**, a few libraries that the app loads while it runs: X11 (including `libX11-xcb`),
-  Wayland and xkbcommon for the window, and `libdbus-1` for the file dialogs. Without `libdbus-1` it
+  Wayland, and xkbcommon for the window, and `libdbus-1` for the file dialogs. Without `libdbus-1` it
   uses `zenity` for those. It also reads the font settings of fontconfig. An ordinary desktop has all of
   this. A graphics card is not needed. The machines that run our tests only had to add:
 
@@ -195,11 +195,11 @@ because GitHub then retires the machine we build the Linux packages on (#179, AD
 | any Linux | glibc 2.35 (the packages are built on Ubuntu 22.04) | 2027-05-31 (with Ubuntu 22.04) | 2027-04-17 → glibc 2.39 |
 
 On every pull request, [CI](.github/workflows/packaging.yml) installs the packages and opens the app on
-all supported releases of Debian, Ubuntu, Fedora, openSUSE Leap and macOS, on Windows 11 for ARM, and on
+all supported releases of Debian, Ubuntu, Fedora, openSUSE Leap, and macOS, on Windows 11 for ARM, and on
 Windows Server 2025 in place of Windows 11 for Intel and AMD. It also does this on openSUSE Tumbleweed,
-Arch Linux, Gentoo, LMDE, Fedora Silverblue, Fedora Kinoite and Bazzite. In the popular Linux desktops it
-starts the app from the menu: Cinnamon, GNOME, KDE Plasma, LXQt, MATE and Xfce on X11, and Cinnamon,
-GNOME, KDE Plasma and Sway on Wayland.
+Arch Linux, Gentoo, LMDE, Fedora Silverblue, Fedora Kinoite, and Bazzite. In the popular Linux desktops it
+starts the app from the menu: Cinnamon, GNOME, KDE Plasma, LXQt, MATE, and Xfce on X11, and Cinnamon,
+GNOME, KDE Plasma, and Sway on Wayland.
 
 On Linux nothing stops you from installing the app on an older system, but we do not test it there. The
 `.msi` does not check the version of a Windows Server either.
@@ -218,13 +218,13 @@ crates/syntax/           # The languages and their colours
 crates/core/             # What the app does, without a window
 crates/iced/             # The window; builds the program `notepad-extra`
 vendor/cosmic-text/      # A copy of cosmic-text 0.15.0 with unreleased fixes and tabs of four columns
-packaging/               # Builds the packages, installs them and tries them
+packaging/               # Builds the packages, installs them, and tries them
 icons/                   # The app's icons for all systems
-docs/README.md           # Where the specs, decisions, design lists and checklists are
+docs/README.md           # Where the specs, decisions, design lists, and checklists are
 docs/testing.md          # How we test
 docs/native-rendering.md # What to know before you change how something is drawn
 evals/                   # First-contact checks: can someone new do this from the screen alone?
-scripts/                 # Checks for coverage, licences, packages, copied crates and these docs
+scripts/                 # Checks for coverage, licences, packages, copied crates, and these docs
 ```
 
 ## License

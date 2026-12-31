@@ -74,9 +74,41 @@ pub struct Replacement {
 }
 
 /// Whether each match of `pattern` is surely within one line and depends on nothing outside
-/// it. Then the matches of a text are those of its lines, added up (ADR-0305).
-pub(crate) fn in_one_line(pattern: &str, options: SearchOptions) -> bool {
-    !options.regex && !pattern.contains('\n')
+/// it. Then the matches of a text are those of its lines, added up (ADR-0305). `has_cr` says
+/// whether the text has a `\r`.
+pub(crate) fn in_one_line(pattern: &str, options: SearchOptions, has_cr: bool) -> bool {
+    if options.regex {
+        !has_cr && stays_in_its_line(pattern)
+    } else {
+        !pattern.contains('\n')
+    }
+}
+
+/// Whether the regular expression `pattern` surely matches no `\n` and looks no further than
+/// the character beside a match. `false` means that it may. `pattern` is what the user typed,
+/// without what [`Matcher::new`] puts around it.
+fn stays_in_its_line(pattern: &str) -> bool {
+    // Options and named groups, classes of all that is *not* something, and `[\t-z]`, the one
+    // range that can start before the `\n`.
+    if ["(?", "[^", "[:", r"\t-"]
+        .iter()
+        .any(|sign| pattern.contains(sign))
+    {
+        return false;
+    }
+    let mut chars = pattern.chars();
+    while let Some(c) = chars.next() {
+        let is_known = if c == '\\' {
+            let known = |c: char| c.is_ascii_punctuation() || "bBdStw".contains(c);
+            chars.next().is_some_and(known)
+        } else {
+            !c.is_control()
+        };
+        if !is_known {
+            return false;
+        }
+    }
+    true
 }
 
 /// A limit on the compiled pattern, so that one like `a{999999}{999999}` is refused
@@ -510,6 +542,44 @@ mod tests {
             other => panic!("expected InvalidRegex, got {other:?}"),
         }
         assert!(err.to_string().starts_with("invalid regex:"));
+    }
+
+    #[test]
+    fn a_regex_stays_in_its_line_only_if_that_is_certain() {
+        for pattern in [
+            r"\d+",
+            "foo|bar",
+            "^#",
+            "a.*b",
+            r"\bfn \w+\(",
+            ";$",
+            "[a-z]+",
+            r"\S+",
+            r"[ \t]",
+            "é{2}",
+        ] {
+            assert!(stays_in_its_line(pattern), "{pattern}");
+        }
+        for pattern in [
+            r"\s+",
+            r"\W",
+            r"\D",
+            "[^x]",
+            "[[:^alpha:]]",
+            r"\PL",
+            "(?s).",
+            r"\A",
+            r"\z",
+            r"\n",
+            r"\x0a",
+            "a\nb",
+            "a\tb",
+            r"[\t-z]",
+            r"[\t-~]",
+            r"a\",
+        ] {
+            assert!(!stays_in_its_line(pattern), "{pattern}");
+        }
     }
 
     #[test]

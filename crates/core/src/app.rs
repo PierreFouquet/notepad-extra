@@ -1602,6 +1602,17 @@ mod tests {
         Ok(())
     }
 
+    /// Regular expressions out of pieces, of which some stay in their line, some look beyond
+    /// it, and some are only valid together (ADR-0305).
+    fn arb_regex() -> impl Strategy<Value = String> {
+        let pieces = vec![
+            "a", "b", ".", "*", "+", "?", "|", "^", "$", "(", ")", r"\b", r"\B", r"\S", r"\w",
+            r"\d", r"\t", "[ab]", "[ -c]", r"[\t-c]", "[^a]", r"\s", r"\W", r"\n", r"\A", r"\z",
+            "(?s)", "(?:",
+        ];
+        prop::collection::vec(prop::sample::select(pieces), 1..5).prop_map(|some| some.concat())
+    }
+
     /// The messages for [`the_find_bar_is_right_after_any_message`]: any, and often ones that
     /// change the text or the search.
     fn arb_find_message() -> impl Strategy<Value = Message> {
@@ -1614,6 +1625,8 @@ mod tests {
             }),
             1 => "[a-c]{1,2}".prop_map(Message::FindQueryChanged),
             1 => "[a-c]\n[a-c]?".prop_map(Message::FindQueryChanged),
+            1 => Just(Message::FindOptionToggled(FindOption::Regex)),
+            2 => arb_regex().prop_map(Message::FindQueryChanged),
             1 => "[a-c]{0,3}".prop_map(Message::ReplaceTextChanged),
             1 => Just(Message::FindOpened),
         ]

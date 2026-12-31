@@ -185,13 +185,15 @@ pub(super) fn resync_find_after_doc_change(state: &mut State) {
 /// match cannot reach over a line break, only the lines that the edit touched are searched, as
 /// they were before and as they are now (ADR-0305).
 pub(super) fn recount_after(state: &mut State, edit: &Edit) {
+    let doc = &state.docs[state.active];
+    let has_cr = doc.has_cr() || edit.removed.contains('\r');
     let find = &mut state.find;
-    let in_one_line = find.open && find::in_one_line(&find.query, find.options);
+    let in_one_line = find.open && find::in_one_line(&find.query, find.options, has_cr);
     let Some(matcher) = in_one_line.then(|| compile_query(find)).flatten() else {
         return resync_find_after_doc_change(state);
     };
     let end = edit.at + edit.inserted.len();
-    let (start, lines) = state.docs[state.active].lines_with(edit.at, end);
+    let (start, lines) = doc.lines_with(edit.at, end);
     let (before, behind) = (&lines[..edit.at - start], &lines[end - start..]);
     let old_lines = [before, &edit.removed, behind].concat();
     let count_in = |text: &str| matcher.matches(text).count();
@@ -1057,6 +1059,21 @@ mod tests {
         update(&mut s, Message::Edited("foo foo foo".into()));
         assert_eq!(s.find.count, 3);
         assert_eq!(s.find.current, None); // the old highlight is gone
+    }
+
+    #[test]
+    fn a_range_from_the_tab_on_searches_the_whole_text() {
+        // The `\n` is in this range, so the match reaches over the line break. Without the
+        // `b`, its line has no match any more, but the text still has one.
+        for query in [r"[\t-z]+", r"[\t-~]+"] {
+            let mut s = State::default();
+            update(&mut s, Message::FindOptionToggled(FindOption::Regex));
+            update(&mut s, Message::Edited("a\nb".into()));
+            find_for(&mut s, query);
+            assert_eq!(s.find.count, 1, "{query}");
+            update(&mut s, Message::Edited("a\n".into()));
+            assert_eq!(s.find.count, 1, "{query}");
+        }
     }
 
     #[test]

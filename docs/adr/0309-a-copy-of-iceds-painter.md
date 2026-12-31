@@ -1,6 +1,6 @@
 # ADR-0309: We carry a copy of iced's painter with two fixes of our own
 
-Status: proposed
+Status: accepted
 Date: 2026-12-31
 Issue: #707, #708
 Governs: vendor, Cargo.toml

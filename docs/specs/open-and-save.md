@@ -148,8 +148,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   if nothing was changed before or Undo brings the older text back, because the file can be empty or
   cut off now. If another save of the same file was waiting, that one is done now.
 - If a tab was closed with `Don’t Save`, or its file was loaded again, while a save was running, and that save
-  does not work, the text comes back as a new tab. It does not matter if another program has changed the file or
-  the disk is full. If the app cannot start the thread that writes, or that breaks off, the text is gone.
+  does not work, the text comes back as a new tab. It does not matter if another program has changed the file,
+  the disk is full, or the thread that writes breaks off or cannot start.
   The new tab is unsaved and `Untitled`, so `Save` asks for a place first. It has the encoding and the line
   ending of the save, but not the language. It comes after the other tabs and is not selected, and the app
   does not quit then. Nothing comes back if the tab has meanwhile gone to another file with this text or a newer

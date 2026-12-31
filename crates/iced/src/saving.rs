@@ -179,7 +179,7 @@ impl Shell {
         let failed = Message::Saved {
             id,
             path: path.clone(),
-            content: Arc::default(),
+            content: Arc::clone(&content),
             encoding,
             result: Err(NotSaved::Failed(error.into())),
         };
@@ -1258,6 +1258,29 @@ mod tests {
         let quit = Message::Core(core::Message::QuitRequested);
         assert!(!update_and_finish(&mut shell, quit), "the app has ended");
         assert_eq!(shell.asks_to_quit(), Some(vec![id]));
+    }
+
+    #[test]
+    fn the_text_of_a_closed_tab_comes_back_if_its_save_breaks_off() {
+        let (mut shell, path, _dir) = open_a_real_file();
+        let id = shell.core.active_doc().id;
+        let _ = shell.update(Message::Edit(paste("mine, ")));
+        let save = shell.update(Message::Core(core::Message::SaveRequested));
+        let _ = shell.update(Message::Core(core::Message::TabClosed(id)));
+        let choice = CloseChoice::Discard;
+        let _ = shell.update(Message::CloseChoiceMade { id, choice });
+        assert!(!is_open(&shell, id));
+
+        NO_THREAD.set(true);
+        let (ended, _) = outcome(save);
+        NO_THREAD.set(false);
+        for message in ended {
+            update_and_finish(&mut shell, message);
+        }
+        assert_eq!(text_in(&path).as_deref(), Some("hello"));
+        let back = shell.core.docs.last().expect("a tab");
+        assert_eq!((back.content(), back.dirty()), ("mine, hello", true));
+        assert!(shell.error.is_some());
     }
 
     #[test]

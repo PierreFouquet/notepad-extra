@@ -293,6 +293,10 @@ fn on_event(
 /// cores. A drive that hangs would hold them up, and then no other file could be opened or
 /// saved. `None` if the thread cannot start or `work` panics.
 async fn on_own_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    #[cfg(test)]
+    if test_support::NO_THREAD.get() {
+        return None;
+    }
     let (done, result) = iced::futures::channel::oneshot::channel();
     let work = move || done.send(work());
     std::thread::Builder::new().spawn(work).ok()?;

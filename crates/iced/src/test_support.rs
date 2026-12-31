@@ -427,6 +427,11 @@ pub(crate) fn write_with_time(path: &Path, content: &str, modified: std::time::S
         .expect("set its time");
 }
 
+thread_local! {
+    /// While this is set, `on_own_thread` gets no thread, as on a system that has none left.
+    pub(crate) static NO_THREAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// The text of the file at `path`, or nothing if it cannot be read.
 pub(crate) fn text_in(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()

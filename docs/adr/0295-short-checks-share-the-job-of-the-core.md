@@ -41,6 +41,8 @@ The three become steps of the job `core`, which is then called "core, licences, 
 - The list of checks on a pull request only says that this job failed. To see which check it was, you
   have to open it.
 - "Re-run failed jobs" repeats every check in the job.
+- GitHub keeps what the job has built for later runs only if all of its checks passed. After a red one, the
+  next run builds from an older state, or from nothing.
 - If Rust cannot be installed, that step is red, and the checks after it run with the older Rust that the
   machine comes with. Their results do not count then, green ones included.
 - The checks of the licences and of the copied code no longer have a machine of their own. They run before
@@ -50,6 +52,6 @@ The three become steps of the job `core`, which is then called "core, licences, 
 - If a build hangs, the next step that builds waits for it and is stopped after 10 minutes too. If cargo
   hangs while it downloads crates, every later step that needs crates waits like that, so the job can reach
   its 45 minutes before the tests have run. It is not green then either.
-- A check without the condition or the time limit would go unnoticed until another one fails or hangs. So
-  a test looks for both in every check of this job.
+- Nobody would notice a missing condition until an earlier check fails, or a missing time limit until that
+  check hangs. So a test looks for both in every check of this job.
 - If the job ever takes longer than the fuzz targets, it is time to split it again.

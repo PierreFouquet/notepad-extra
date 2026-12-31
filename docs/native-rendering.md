@@ -40,10 +40,11 @@ in the copy but never compiled (ADR-0069).
 
 For syntax highlighting (#32), our highlighter in `highlight.rs` is passed to `highlight_with`, and
 `highlighter` hands over the one of the tab (ADR-0301). Before each frame the widget lets it read on, so that
-the colours after a jump become right (`ViewHighlighter::read_on`, ADR-0300). Those frames must not touch
-the editor. Whatever changes it, even in a way that nobody sees, makes iced paint the whole text again. The languages come from `notepad-syntax` (ADR-0063), which must stay free of
-oniguruma, a C library (ADR-0062). `scripts/no-c-code.sh` fails if it comes
-back.
+the colours after a jump become right (`ViewHighlighter::read_on`, ADR-0300), and those of long lines come
+from their thread (ADR-0310). Those frames must not touch the editor. Whatever changes it, even in a way
+that nobody sees, makes iced paint the whole text again. The languages come from `notepad-syntax`
+(ADR-0063), which must stay free of oniguruma, a C library (ADR-0062). `scripts/no-c-code.sh` fails if it
+comes back.
 
 ## What the core decides and what the widget draws
 

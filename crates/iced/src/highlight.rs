@@ -15,6 +15,9 @@
 //! their colours as if the text began with them, and the highlighter reads on in the
 //! frames after that, until it knows the right ones (ADR-0300).
 //!
+//! A long line gets its colours in a thread, and is shown without them until they are there
+//! (ADR-0310).
+//!
 //! It sets colours only, no bold or italic (ADR-0173). The colours follow the app's
 //! light or dark theme (#36).
 
@@ -22,6 +25,9 @@ use crate::text_editor::{Reading, ViewHighlighter};
 use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::ops::Range;
+use std::sync::LazyLock;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SendError, Sender, channel};
+use std::time::{Duration, Instant};
 
 use iced::{Color, Font};
 use iced_core::text::highlighter::{self, Format};
@@ -30,7 +36,7 @@ use notepad_syntax::ThemeMode;
 use syntect::highlighting::{
     HighlightState, Highlighter as SyntectInner, RangedHighlightIterator, Style,
 };
-use syntect::parsing::{ParseState, ScopeStack, SyntaxSet};
+use syntect::parsing::{ParseState, ScopeStack};
 
 /// The language and the theme to highlight with. The language is the name that
 /// [`notepad_core::Document::language`] returns. When either one changes, the widget
@@ -82,9 +88,20 @@ const REMEMBERED_LINES: usize = 256;
 /// longer one would have to wait for all of it (ADR-0304).
 const LONGEST_LINE: usize = 16 * 1024;
 
+/// A line of more bytes gets its colours in the thread (ADR-0310).
+const LONG_LINE: usize = 1024;
+
+/// While several long lines wait for their colours, new ones are shown this often, because the
+/// whole window is painted each time (ADR-0072).
+const SHOW_COLOURS: Duration = Duration::from_millis(100);
+
 /// What the parser reads of `line`: nothing if it is too long.
 fn readable(line: &str) -> &str {
     if line.len() > LONGEST_LINE { "" } else { line }
+}
+
+fn is_long(line: &str) -> bool {
+    readable(line).len() > LONG_LINE
 }
 
 /// Where the parser is at the start of a line. A theme changes nothing here (ADR-0300).
@@ -100,8 +117,53 @@ struct Remembered {
     text: String,
     before: LineState,
     after: LineState,
-    spans: Vec<(Range<usize>, Highlight)>,
+    spans: Box<[(Range<usize>, Highlight)]>,
 }
+
+fn colour(theme: &SyntectInner<'_>, line: String, before: LineState) -> Remembered {
+    let mut parser = before.parser.clone();
+    let ops = parser.parse_line(&line, notepad_syntax::syntax_set());
+    let ops = ops.unwrap_or_default();
+    // The iterator moves the scopes past the line, but only if it runs to its end.
+    let mut colours = HighlightState::new(theme, before.scopes.clone());
+    let spans = RangedHighlightIterator::new(&mut colours, &ops, &line, theme)
+        .map(|(style, _text, range)| (range, Highlight(style)))
+        .collect();
+    let scopes = colours.path;
+    Remembered {
+        text: line,
+        before,
+        after: LineState { parser, scopes },
+        spans,
+    }
+}
+
+/// A long line that needs its colours.
+struct Errand {
+    theme: ThemeMode,
+    line: String,
+    before: LineState,
+    answer: Sender<Remembered>,
+}
+
+impl Errand {
+    fn run(self) {
+        let theme = SyntectInner::new(notepad_syntax::highlight_theme(self.theme));
+        // Nobody may want the colours any more.
+        let _ = self.answer.send(colour(&theme, self.line, self.before));
+    }
+}
+
+/// The thread for the long lines of all tabs. Do not start one for each line: the regex engine
+/// keeps up to eight sets of its caches for threads that come and go (ADR-0310).
+static THREAD: LazyLock<Sender<Errand>> = LazyLock::new(|| {
+    let (thread, errands) = channel::<Errand>();
+    // If there can be no thread, `errands` is dropped, and `send` says so.
+    let _ = std::thread::Builder::new()
+        .name("colours".to_owned())
+        .spawn(move || errands.into_iter().for_each(Errand::run));
+    thread
+});
 
 /// The states of a text from line `first` on, as far as it has been read.
 struct States {
@@ -159,15 +221,24 @@ impl States {
 /// one loads nothing.
 pub struct SyntectHighlighter {
     settings: Settings,
-    syntaxes: &'static SyntaxSet,
     inner: SyntectInner<'static>,
     /// The right states, from line 0 on.
     exact: States,
     /// While the view is further down than those: states that begin near the view, as if
     /// the text did (ADR-0300). The lines on screen then have their colours from here.
     guess: Option<States>,
-    /// The lines that have their colours. It never ends past the last known state.
+    /// The lines that have their colours. It ends past the last known state only if one of them
+    /// is `behind`.
     coloured: Range<usize>,
+    /// The first of the coloured lines that has no colours yet, because the thread is not done
+    /// with it, and the state at its start. The lines after it have theirs as if it was not
+    /// there.
+    behind: Option<(usize, LineState)>,
+    /// Where the thread sends its answer. It gets only one line at a time, so no line has to
+    /// wait for several that have changed since.
+    asked: Option<Receiver<Remembered>>,
+    /// When colours from the thread were shown for the last time.
+    shown: Option<Instant>,
     /// The state at the start of line `coloured.end`, which gets its colours next.
     state: LineState,
     /// The lines that were coloured last, in the colours of this theme.
@@ -196,11 +267,13 @@ impl SyntectHighlighter {
 
         Self {
             settings: *settings,
-            syntaxes,
             inner: SyntectInner::new(theme),
             exact: States::new(0, state.clone()),
             guess: None,
             coloured: 0..0,
+            behind: None,
+            asked: None,
+            shown: None,
             state,
             remembered: VecDeque::new(),
             spans: Vec::new(),
@@ -217,25 +290,90 @@ impl SyntectHighlighter {
         let (start, state) = self.states().before(line);
         self.state = state.clone();
         self.coloured = start..start;
+        self.behind = None;
     }
 
-    /// Reads `line`, adds its colours to `spans`, and goes to the state after it.
-    fn colour(&mut self, line: &str) {
-        // `parse_line` moves the parser past this line. The iterator below does the
-        // same for the scopes, but only if it runs to its end. After that, `state` is
-        // the one at the start of the next line.
-        let state = &mut self.state;
-        let ops = state
-            .parser
-            .parse_line(line, self.syntaxes)
-            .unwrap_or_default();
-        let mut colours = HighlightState::new(&self.inner, std::mem::take(&mut state.scopes));
+    /// The place in `remembered` of a line that comes after the state `before`.
+    fn find(&self, line: &str, before: &LineState) -> Option<usize> {
+        let same = |old: &Remembered| old.text == line && old.before == *before;
+        self.remembered.iter().position(same)
+    }
 
-        self.spans.extend(
-            RangedHighlightIterator::new(&mut colours, &ops, line, &self.inner)
-                .map(|(style, _text, range)| (range, Highlight(style))),
-        );
-        state.scopes = colours.path;
+    fn remember(&mut self, line: Remembered) {
+        self.remembered.push_back(line);
+        if self.remembered.len() > REMEMBERED_LINES {
+            self.remembered.pop_front();
+        }
+    }
+
+    /// The colours of a long line, from the thread, or `None` if they are not there when `stop`
+    /// says so.
+    fn ask(
+        &mut self,
+        line: &str,
+        before: &LineState,
+        mut stop: impl FnMut() -> bool,
+    ) -> Option<Remembered> {
+        loop {
+            let asked = self.asked.get_or_insert_with(|| {
+                let (answer, asked) = channel();
+                let errand = Errand {
+                    theme: self.settings.theme,
+                    line: line.to_owned(),
+                    before: before.clone(),
+                    answer,
+                };
+                if let Err(SendError(errand)) = THREAD.send(errand) {
+                    errand.run();
+                }
+                asked
+            });
+            match asked.recv_timeout(Duration::from_millis(1)) {
+                Ok(answer) => {
+                    self.asked = None;
+                    if answer.text == line && answer.before == *before {
+                        return Some(answer);
+                    }
+                    // It is about an older text, or another line. That one may come again.
+                    self.remember(answer);
+                }
+                Err(RecvTimeoutError::Timeout) if stop() => return None,
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => self.asked = None,
+            }
+        }
+    }
+
+    /// Remembers the colours of the lines that the next frame shows, up to the last long one
+    /// before line `end`. Says whether it came that far before `stop` said so.
+    fn prepare<'a>(
+        &mut self,
+        end: usize,
+        line: impl Fn(usize) -> Cow<'a, str>,
+        mut stop: impl FnMut() -> bool,
+    ) -> bool {
+        let next = (self.coloured.end, self.state.clone());
+        let (mut i, mut state) = self.behind.clone().unwrap_or(next);
+        while (i..end).any(|i| is_long(&line(i))) {
+            let text = line(i);
+            let text = readable(&text);
+            if let Some(known) = self.find(text, &state) {
+                state = self.remembered[known].after.clone();
+            } else {
+                let coloured = if is_long(text) {
+                    self.ask(text, &state, &mut stop)
+                } else {
+                    Some(colour(&self.inner, text.to_owned(), state.clone()))
+                };
+                let Some(coloured) = coloured else {
+                    return false;
+                };
+                state = coloured.after.clone();
+                self.remember(coloured);
+            }
+            i += 1;
+        }
+        true
     }
 }
 
@@ -265,27 +403,54 @@ impl ViewHighlighter for SyntectHighlighter {
 
     fn read_on<'a>(
         &mut self,
-        top: usize,
+        view: Range<usize>,
         line: impl Fn(usize) -> Cow<'a, str>,
         mut stop: impl FnMut() -> bool,
     ) -> Reading {
-        while self.exact.line < checkpoint_line(top) {
+        // What is on screen comes first.
+        self.look_at(view.start);
+        let all = self.prepare(view.end, &line, &mut stop);
+        let show = all || self.shown.is_none_or(|at| at.elapsed() >= SHOW_COLOURS);
+        if show
+            && let Some((i, state)) = self.behind.clone()
+            && (all || self.find(readable(&line(i)), &state).is_some())
+        {
+            (self.coloured.end, self.state) = (i, state);
+            self.behind = None;
+            self.shown = Some(Instant::now());
+            return Reading::Arrived;
+        }
+        if !all {
+            return Reading::More;
+        }
+
+        let start = checkpoint_line(view.start);
+        while self.exact.line < start {
             if stop() {
                 return Reading::More;
             }
             let mut state = self.exact.state.clone();
             let text = line(self.exact.line);
-            let ops = state.parser.parse_line(readable(&text), self.syntaxes);
-            for (_, op) in ops.unwrap_or_default() {
-                // It fails only if the language takes away more scopes than there are.
-                let _ = state.scopes.apply(&op);
+            let text = readable(&text);
+            if !is_long(text) {
+                let ops = state.parser.parse_line(text, notepad_syntax::syntax_set());
+                for (_, op) in ops.unwrap_or_default() {
+                    // It fails only if the language takes away more scopes than there are.
+                    let _ = state.scopes.apply(&op);
+                }
+            } else if let Some(known) = self.find(text, &state) {
+                state = self.remembered[known].after.clone();
+            } else if let Some(coloured) = self.ask(text, &state, &mut stop) {
+                state = coloured.after;
+            } else {
+                return Reading::More;
             }
             self.exact.push(state);
         }
         if self.guess.take().is_none() {
             return Reading::Done;
         }
-        self.start_at(top);
+        self.start_at(view.start);
         Reading::Arrived
     }
 }
@@ -307,6 +472,7 @@ impl highlighter::Highlighter for SyntectHighlighter {
             self.settings = *new_settings;
             self.inner = SyntectInner::new(notepad_syntax::highlight_theme(new_settings.theme));
             self.remembered.clear();
+            self.asked = None;
             self.start_at(self.states().first);
         }
     }
@@ -333,25 +499,19 @@ impl highlighter::Highlighter for SyntectHighlighter {
     fn highlight_line(&mut self, line: &str) -> Self::Iterator<'_> {
         let line = readable(line);
         self.spans.clear();
-        let same = |old: &Remembered| old.text == line && old.before == self.state;
-        let same = self.remembered.iter().position(same);
-        let remembered = if let Some(old) = same.and_then(|i| self.remembered.remove(i)) {
-            self.state = old.after.clone();
-            self.spans.extend_from_slice(&old.spans);
-            old
-        } else {
-            let before = self.state.clone();
-            self.colour(line);
-            Remembered {
-                text: line.to_owned(),
-                before,
-                after: self.state.clone(),
-                spans: self.spans.clone(),
+        let known = self.find(line, &self.state);
+        let coloured = match known.and_then(|i| self.remembered.remove(i)) {
+            None if !is_long(line) => {
+                Some(colour(&self.inner, line.to_owned(), self.state.clone()))
             }
+            known => known,
         };
-        self.remembered.push_back(remembered);
-        if self.remembered.len() > REMEMBERED_LINES {
-            self.remembered.pop_front();
+        if let Some(coloured) = coloured {
+            self.state = coloured.after.clone();
+            self.spans.extend_from_slice(&coloured.spans);
+            self.remember(coloured);
+        } else if self.behind.is_none() {
+            self.behind = Some((self.coloured.end, self.state.clone()));
         }
         // After a very long line, give its memory back at the next ordinary one
         // (ADR-0174).
@@ -360,7 +520,7 @@ impl highlighter::Highlighter for SyntectHighlighter {
         }
 
         let states = self.guess.as_mut().unwrap_or(&mut self.exact);
-        if self.coloured.end == states.line {
+        if self.behind.is_none() && self.coloured.end == states.line {
             states.push(self.state.clone());
         }
         self.coloured.end += 1;
@@ -449,6 +609,7 @@ mod tests {
     fn the_span_buffer_gives_back_the_capacity_of_an_enormous_line() {
         let mut hl = SyntectHighlighter::new(&settings("Rust"));
         let enormous = "1 + ".repeat(4_000);
+        wait_for(&mut hl, &enormous);
         let spans = hl.highlight_line(&enormous).count();
         assert!(
             spans > SPANS_SHRINK_ABOVE,
@@ -607,14 +768,30 @@ mod tests {
         hl.highlight_line(line).map(|(r, h)| (r, h.0)).collect()
     }
 
-    /// The spans of every line, from a new highlighter that starts at the top.
+    /// Waits until the thread has coloured `line`, the first one of its text.
+    fn wait_for(hl: &mut SyntectHighlighter, line: &str) {
+        let reading = hl.read_on(0..1, |_| Cow::Borrowed(line), || false);
+        assert_eq!(reading, Reading::Done);
+    }
+
+    /// The spans of every line, one after the other from the top.
     fn fresh_run(lines: &[String]) -> Vec<Spans> {
         fresh_run_with(&settings("Rust"), lines)
     }
 
     fn fresh_run_with(settings: &Settings, lines: &[String]) -> Vec<Spans> {
-        let mut hl = SyntectHighlighter::new(settings);
-        lines.iter().map(|l| spans_of(&mut hl, l)).collect()
+        let mut state = SyntectHighlighter::new(settings).state;
+        let theme = SyntectInner::new(notepad_syntax::highlight_theme(settings.theme));
+        let spans = lines.iter().map(|line| {
+            let coloured = colour(&theme, readable(line).to_owned(), state.clone());
+            state = coloured.after;
+            coloured
+                .spans
+                .iter()
+                .map(|(r, h)| (r.clone(), h.0))
+                .collect()
+        });
+        spans.collect()
     }
 
     /// After the whole text is highlighted, a change is reported for each line `k` in
@@ -734,7 +911,8 @@ mod tests {
             self.lines.splice(old, new);
         }
 
-        /// Lets the highlighter read no more than `most` lines, and draws a frame.
+        /// Lets the highlighter read no more than `most` lines, and draws a frame. It waits about
+        /// `most` milliseconds for a long line.
         fn frame(&mut self, hl: &mut SyntectHighlighter, most: usize) -> Reading {
             let mut read = 0;
             let stop = || {
@@ -742,7 +920,7 @@ mod tests {
                 read > most
             };
             let line = |i: usize| Cow::Borrowed(self.lines[i].as_str());
-            let reading = hl.read_on(self.top, line, stop);
+            let reading = hl.read_on(self.on_screen(), line, stop);
             hl.look_at(self.top);
             for i in hl.current_line()..self.on_screen().end {
                 self.shown[i] = spans_of(hl, &self.lines[i]);
@@ -751,10 +929,18 @@ mod tests {
             reading
         }
 
+        /// Draws frames until none is due.
+        fn finish(&mut self, hl: &mut SyntectHighlighter) {
+            while self.frame(hl, usize::MAX) != Reading::Done {}
+        }
+
         /// The lines on screen have the right colours, or those of a text that begins with
-        /// the guess.
+        /// the guess. If the thread is not done with one, this looks only at those before it.
         fn check(&self, hl: &SyntectHighlighter) {
-            let view = self.on_screen();
+            let mut view = self.on_screen();
+            if let Some((behind, _)) = hl.behind {
+                view.end = behind.max(view.start);
+            }
             let first = hl.states().first;
             let expected = fresh_run_with(&hl.settings, &self.lines[first..view.end]);
             for i in view {
@@ -833,11 +1019,126 @@ mod tests {
         assert_eq!(hl.remembered.len(), REMEMBERED_LINES);
     }
 
+    /// A long line of TypeScript, which takes the thread some tenths of a second.
+    fn slow_line(end: &str) -> String {
+        let code = "function f(a,b){if(a>0){return b[a]+`x${a}`}else{c.push(b[1])}}";
+        code.repeat((LONGEST_LINE - end.len()) / code.len()) + end
+    }
+
+    /// Cost pin for #710.
+    #[test]
+    fn the_window_does_not_wait_for_long_lines() {
+        let lines: Vec<_> = (0..Editor::ROWS)
+            .map(|i| slow_line(&i.to_string()))
+            .collect();
+        let start = Instant::now();
+        assert!(fresh_run_with(&settings("TypeScript"), &lines[..1])[0].len() > 1_000);
+        let one_line = start.elapsed();
+
+        let mut hl = SyntectHighlighter::new(&settings("TypeScript"));
+        let mut editor = Editor::new(lines);
+        let start = Instant::now();
+        for _ in 0..3 {
+            assert_eq!(editor.frame(&mut hl, 0), Reading::More);
+        }
+        let all_lines = start.elapsed();
+        assert!(
+            all_lines < one_line,
+            "{all_lines:?}, one takes {one_line:?}"
+        );
+    }
+
+    /// Cost pin for #710. The whole window is painted each time that there are new colours, so
+    /// those of several lines are shown together.
+    #[test]
+    fn many_long_lines_are_painted_a_few_times() {
+        let items = r#"{"a":1.5,"b":"c"},"#.repeat(200);
+        let lines = (0..Editor::ROWS).map(|i| format!("[{items}{i}]"));
+        let mut editor = Editor::new(lines.collect());
+        let mut hl = SyntectHighlighter::new(&settings("JSON"));
+        let mut last = None;
+        loop {
+            let before = Instant::now();
+            let reading = editor.frame(&mut hl, 0);
+            if reading == Reading::Arrived {
+                let all = hl.behind.is_none();
+                let early = last.is_some_and(|last: Instant| last.elapsed() < SHOW_COLOURS);
+                assert!(all || !early, "painted twice in {SHOW_COLOURS:?}");
+                last = Some(before);
+            }
+            if reading == Reading::Done {
+                break;
+            }
+        }
+        editor.check(&hl);
+    }
+
+    /// The lines after a long one have their colours at once, as if it was not there. When the
+    /// thread is done with it, they get the right ones.
+    #[test]
+    fn a_long_line_gets_its_colours_later() {
+        let code = "let x = 1;".to_string();
+        let mut lines = vec![code.clone(), slow_line("/*"), code.clone()];
+        let typescript = settings("TypeScript");
+        let fresh = fresh_run_with(&typescript, &lines);
+        lines[1] = slow_line("");
+        lines.resize(100, code);
+        let mut hl = SyntectHighlighter::new(&typescript);
+        let mut editor = Editor::new(lines);
+        assert_eq!(editor.frame(&mut hl, 0), Reading::More);
+        assert_eq!(editor.shown[0], fresh[0]);
+        assert!(editor.shown[1].is_empty());
+        assert_eq!(
+            hl.exact.line, 1,
+            "nobody knows the state after the long line"
+        );
+
+        // The line changes before the thread is done, and then the view moves away from it.
+        editor.replace(&mut hl, 1..2, vec![slow_line("/*")]);
+        assert_eq!(editor.frame(&mut hl, 0), Reading::More);
+        assert!(editor.shown[1].is_empty());
+        assert_eq!(editor.shown[2], fresh[0]);
+        editor.top = 80;
+        assert_eq!(editor.frame(&mut hl, 0), Reading::More);
+        assert_eq!(editor.shown[80], fresh[0], "a guess");
+        editor.finish(&mut hl);
+        assert_eq!(editor.shown[80], fresh[2]);
+        editor.top = 0;
+        editor.finish(&mut hl);
+        editor.check(&hl);
+        assert_eq!(editor.shown[2], fresh[2]);
+        assert!(editor.shown[1].len() > 1_000);
+    }
+
+    /// The theme changes while the thread has the line, so its answer has the colours of the old
+    /// one.
+    #[test]
+    fn a_long_line_has_the_colours_of_the_theme() {
+        for (before, theme) in [
+            (ThemeMode::Light, ThemeMode::Dark),
+            (ThemeMode::Dark, ThemeMode::Light),
+        ] {
+            let mut hl = SyntectHighlighter::new(&Settings {
+                theme: before,
+                ..settings("TypeScript")
+            });
+            let mut editor = Editor::new(vec![slow_line("")]);
+            assert_eq!(editor.frame(&mut hl, 0), Reading::More);
+            hl.update(&Settings {
+                theme,
+                ..settings("TypeScript")
+            });
+            editor.finish(&mut hl);
+            editor.check(&hl);
+            assert!(editor.shown[0].len() > 1_000);
+        }
+    }
+
     #[derive(Debug, Clone)]
     enum Step {
         GoTo(usize),
         Scroll(isize),
-        Edit(usize, usize, Vec<&'static str>),
+        Edit(usize, usize, Vec<String>),
         Theme,
         Language,
         /// iced takes all colours away and says that line 0 has changed.
@@ -845,14 +1146,17 @@ mod tests {
     }
 
     fn step() -> impl Strategy<Value = Step> {
-        let line = prop::sample::select(vec![
+        let short = [
             "/* open",
             "*/ let x = 1;",
             "let s = \"open",
             "fn f() {}",
             "}",
             "",
-        ]);
+        ];
+        let long = |start: &str| start.to_owned() + &"9".repeat(LONG_LINE);
+        let long = [long("/*"), long("*/"), long("let x = ")];
+        let line = prop::sample::select([&short.map(String::from)[..], &long].concat());
         let lines = prop::collection::vec(line, 0..30);
         prop_oneof![
             3 => (0usize..200).prop_map(Step::GoTo),
@@ -868,7 +1172,8 @@ mod tests {
         #![proptest_config(ProptestConfig::with_cases(16))]
         /// Invalidation pin for what the highlighter keeps (#126, #138). After each step the
         /// colours on screen are those of a new highlighter, also while it only guesses, and
-        /// they are no guess any more once it has read on for as long as it wants.
+        /// they are no guess any more once it has read on for as long as it wants. If something
+        /// is not right yet, another frame is due.
         #[test]
         fn random_steps_end_in_the_colours_of_a_new_highlighter(
             steps in prop::collection::vec(
@@ -887,7 +1192,6 @@ mod tests {
                     Step::Edit(at, n, new) => {
                         // The last line stays, because no text is without one.
                         let at = at.min(last);
-                        let new = new.into_iter().map(String::from).collect();
                         editor.replace(&mut hl, at..(at + n).min(last), new);
                     }
                     Step::Theme if now.theme == ThemeMode::Light => now.theme = ThemeMode::Dark,
@@ -902,11 +1206,12 @@ mod tests {
                 editor.top = editor.top.min(editor.lines.len() - 1);
                 hl.update(&now);
                 let reading = editor.frame(&mut hl, most);
-                prop_assert_eq!(reading == Reading::More, hl.guess.is_some());
+                let all_right = hl.guess.is_none() && hl.behind.is_none();
+                prop_assert!(all_right || reading != Reading::Done);
                 editor.check(&hl);
             }
-            editor.frame(&mut hl, usize::MAX);
-            prop_assert!(hl.guess.is_none());
+            editor.finish(&mut hl);
+            prop_assert!(hl.guess.is_none() && hl.behind.is_none());
             editor.check(&hl);
         }
     }
@@ -978,6 +1283,7 @@ mod tests {
         // The longest line that has colours.
         let mut hl = SyntectHighlighter::new(&settings("Rust"));
         let long = "a+".repeat(LONGEST_LINE / 2);
+        wait_for(&mut hl, &long);
         assert!(hl.highlight_line(&long).count() > 1);
     }
 
@@ -1105,20 +1411,22 @@ mod in_the_window {
             self.shell.buffers.highlighter(id).borrow().exact.line
         }
 
-        /// The lines on screen that do not have the colours of a highlighter that starts at
-        /// the top of the text.
+        /// The lines on screen that do not have the colours they get if all lines are coloured
+        /// one after the other from the top.
         fn wrong_lines(&self) -> Vec<usize> {
             let doc = self.shell.core.active_doc();
-            let mut from_the_top = SyntectHighlighter::new(&Settings {
-                syntax: doc.language(),
-                theme: self.shell.core.preferences().theme,
-            });
+            let theme = self.shell.core.preferences().theme;
+            let syntax = doc.language();
+            let mut state = SyntectHighlighter::new(&Settings { syntax, theme }).state;
+            let theme = SyntectInner::new(notepad_syntax::highlight_theme(theme));
             let editor = self.shell.active_editor();
             let on_screen = editor.lines_on_screen();
             let mut wrong = Vec::new();
             let lines = doc.content().split('\n').enumerate();
             for (i, line) in lines.take(on_screen.end) {
-                let spans = from_the_top.highlight_line(line);
+                let coloured = colour(&theme, readable(line).to_owned(), state.clone());
+                state = coloured.after;
+                let spans = coloured.spans.into_iter();
                 let expected = letters(line, spans.map(|(range, h)| (range, rgba(h))));
                 if on_screen.contains(&i) && letters(line, editor.colours(i)) != expected {
                     wrong.push(i);
@@ -1237,6 +1545,30 @@ mod in_the_window {
         // Colours need no layout of the lines that nobody saw (#162).
         let laid_out = window.shell.active_editor().lines_laid_out();
         assert!(laid_out < 200, "{laid_out} lines are laid out");
+    }
+
+    /// The text of a long line does not wait for its colours (#710). When they come, the whole
+    /// window is drawn again, and after that no frame is due any more.
+    #[test]
+    fn a_long_line_is_on_screen_before_its_colours() {
+        let mut window = Window::new();
+        let code = "function f(a,b){if(a>0){return b[a]+`x${a}`}else{c.push(b[1])}}";
+        let line = code.repeat(LONGEST_LINE / code.len());
+        open_file(
+            &mut window.shell,
+            "/tmp/long.ts",
+            &format!("{line}/*\nlet x;\n"),
+        );
+        window.draw(1);
+        let editor = window.shell.active_editor();
+        assert_eq!(editor.lines_on_screen(), 0..3);
+        assert!(editor.colours(0).is_empty());
+        assert_eq!(window.wrong_lines(), [0, 1]);
+
+        let nudge = window.shell.repaint_nudge;
+        assert_eq!(window.draw(usize::MAX), 1, "frames that painted the text");
+        assert_eq!(window.shell.repaint_nudge, nudge.wrapping_add(1));
+        window.check("after the thread was done");
     }
 
     /// What was read of a text stays known while another tab is shown (#144).

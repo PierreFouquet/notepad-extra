@@ -149,6 +149,9 @@ pub trait ScrollOffset {
     /// wrapped line appears once, with its first row, so it gets one number (#41).
     // NOTEPAD-EXTRA(#381)
     fn visible_line_tops(&self, viewport_height: f32) -> impl Iterator<Item = (usize, f32)>;
+    // NOTEPAD-EXTRA(#710)
+    /// The lines on screen, as iced's `highlight` counts them. It colours no line after these.
+    fn coloured_lines(&self) -> ops::Range<usize>;
     // NOTEPAD-EXTRA(#41)
     /// Where the character at byte `byte_col` of `line` is, as `(x, y, width)`, for the
     /// box around a bracket (#41). The y is counted from the top of the view. `None` if
@@ -209,12 +212,6 @@ pub trait ScrollOffset {
 }
 
 // NOTEPAD-EXTRA(#138)
-/// The line with which the view begins.
-fn top_line(editor: &impl ScrollOffset) -> usize {
-    let first = editor.visible_line_tops(0.0).next();
-    first.map_or(0, |(line, _)| line)
-}
-
 /// A highlighter that knows which lines are on screen. iced's own trait colours every line
 /// between the last one that was coloured and the view (ADR-0300).
 pub trait ViewHighlighter: text::Highlighter {
@@ -223,12 +220,12 @@ pub trait ViewHighlighter: text::Highlighter {
     /// not know enough of the text above for the right colours, it may guess.
     fn look_at(&mut self, _top: usize) {}
 
-    /// Reads more of the text above line `top`, until it knows enough for the right colours there
-    /// or `stop` says so. `line` gives the text of a line. This runs before each frame, and the
+    /// Goes on with what the lines `view` need for the right colours, until that is done or
+    /// `stop` says so. `line` gives the text of a line. This runs before each frame, and the
     /// view may have moved since the last [`ViewHighlighter::look_at`].
     fn read_on<'a>(
         &mut self,
-        _top: usize,
+        _view: ops::Range<usize>,
         _line: impl Fn(usize) -> Cow<'a, str>,
         _stop: impl FnMut() -> bool,
     ) -> Reading {
@@ -241,15 +238,16 @@ impl ViewHighlighter for highlighter::PlainText {}
 /// What came out of [`ViewHighlighter::read_on`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reading {
-    /// It was told to stop before the end.
+    /// There is more to do in the next frame.
     More,
-    /// The highlighter has just learned enough. The frame before showed a guess.
+    /// The highlighter knows more than in the frame before, so some colours change.
     Arrived,
-    /// There was no guess on screen, and there is none now.
+    /// All colours on screen are right.
     Done,
 }
 
 /// For how long the highlighter may read on in each frame, half a frame at 60 Hz (ADR-0300).
+/// It also waits no longer for its thread (ADR-0310).
 const READ_ON: Duration = Duration::from_millis(8);
 
 // NOTEPAD-EXTRA(#126)
@@ -333,6 +331,19 @@ impl ScrollOffset for iced_graphics::text::Editor {
                 (i, top)
             })
             .take_while(move |(_, top)| *top <= viewport_height)
+    }
+
+    // NOTEPAD-EXTRA(#710)
+    fn coloured_lines(&self) -> ops::Range<usize> {
+        let buffer = self.buffer();
+        let mut rows = (self.bounds().height / buffer.metrics().line_height).ceil() as usize;
+        let first = buffer.scroll().line;
+        let on_screen = buffer.lines.iter().skip(first).take_while(|line| {
+            let fits = rows > 0;
+            rows = rows.saturating_sub(line.layout_opt().map_or(1, Vec::len));
+            fits
+        });
+        first..first + on_screen.count()
     }
 
     // NOTEPAD-EXTRA(#229)
@@ -2095,9 +2106,10 @@ where
                 let editor = &self.content.0.borrow().editor;
                 let line = |i| editor.line(i).map(|line| line.text).unwrap_or_default();
                 let highlighter = self.highlighter.unwrap_or(&state.highlighter);
-                let reading = highlighter
-                    .borrow_mut()
-                    .read_on(top_line(editor), line, || start.elapsed() >= READ_ON);
+                let reading =
+                    highlighter
+                        .borrow_mut()
+                        .read_on(editor.coloured_lines(), line, || start.elapsed() >= READ_ON);
                 match reading {
                     Reading::More => shell.request_redraw(),
                     // Any message makes the app draw the whole window again, which it has to
@@ -2493,7 +2505,7 @@ where
         let highlighter = self.highlighter.unwrap_or(&state.highlighter);
         // NOTEPAD-EXTRA(#138)
         let mut highlighter = highlighter.borrow_mut();
-        highlighter.look_at(top_line(&internal.editor));
+        highlighter.look_at(internal.editor.coloured_lines().start);
         internal
             .editor
             .highlight(font, highlighter.deref_mut(), |highlight| {
@@ -3537,12 +3549,12 @@ mod tests {
         // (#427), the rows of lines that are not on screen (#461), the brackets without a partner
         // (#658), how strong the boxes behind brackets are (#666), list numbers in Markdown
         // (#667), how thick the line under a bracket is (#668), what a movement of the pointer
-        // costs (#670), keeping where the lines start (#704), the licence text (#77) and these
-        // tests (#78).
+        // costs (#670), keeping where the lines start (#704), the lines that a frame colours
+        // (#710), the licence text (#77) and these tests (#78).
         for expected in [
             25u32, 33, 34, 41, 77, 78, 79, 126, 137, 138, 144, 153, 161, 162, 220, 228, 229, 239,
             251, 283, 284, 285, 290, 307, 318, 322, 325, 374, 381, 411, 420, 427, 461, 658, 666,
-            667, 668, 670, 704,
+            667, 668, 670, 704, 710,
         ] {
             assert!(
                 issues.contains(&expected),

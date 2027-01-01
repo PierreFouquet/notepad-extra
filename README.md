@@ -61,6 +61,10 @@ ask for confirmation the first time you open a new download.
 | Bazzite, Silverblue, Kinoite | `.AppImage.tar.gz` | Unpack it and open the AppImage inside, as in the next row. The base system is read-only here, so the `.rpm` does not install the way it does on Fedora. |
 | Any other Linux | `.AppImage.tar.gz` | Unpack it, with your file manager or `tar -xzf notepad-extra-*.AppImage.tar.gz`, and open the AppImage inside. Nothing to install. |
 
+To keep the settings with the app, for example on a USB stick, make a folder named `data`
+beside it: next to the `.exe`, the program or the `.AppImage`, and on a Mac next to
+`Notepad Extra.app`. A Mac does not find it if the app was downloaded and never moved.
+
 Where there are two files, match the CPU: `x86_64`, `amd64`, or `x64` is Intel/AMD, and `aarch64`
 or `arm64` is ARM, including Apple silicon.
 

@@ -15,6 +15,9 @@ there are line numbers.
 3. Close the app and start it again.
 4. Open any file, and make a second tab.
 5. Put everything back as it was at the start.
+6. Close the app. Take it with you on a stick: put the program itself (the `.exe`, the `.AppImage`
+   or `Notepad Extra.app`) there, and keep its settings there too, as the description of the app
+   says. Start it, change a setting, close it and start it again.
 
 ## Expected
 
@@ -23,3 +26,5 @@ there are line numbers.
 3. All four changes are still there.
 4. They hold for every tab, and the file is not marked as unsaved.
 5. Every setting can be put back where it was changed.
+6. A folder `data` beside the app is enough. The change is still there, it is in `data` on the
+   stick, and the settings on the computer are as before.

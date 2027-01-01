@@ -27,6 +27,11 @@ button to save them: a setting is changed where it is used, and kept from then o
   | macOS | `~/Library/Application Support/notepad-extra/preferences.json` |
   | Linux | `$XDG_CONFIG_HOME/notepad-extra/preferences.json`, or `~/.config/notepad-extra/preferences.json` if that variable is not set |
 
+- A folder named `data` beside the app makes it portable (ADR-0357): the file is then
+  `data/preferences.json`, and the user's settings folder is neither read nor written. Beside the
+  app means next to the `.exe` or the program, next to the `.AppImage` file, and on a Mac next to
+  `Notepad Extra.app`. The app never makes that folder. If it cannot write there, or the folder is
+  gone while it runs, the setting is not saved.
 - The folder and the file are made at the first change. Until then there is none.
 - The file is plain text with one setting to a line, and can be edited by hand while the app is
   closed. It is read once, at the start.
@@ -61,7 +66,6 @@ button to save them: a setting is changed where it is used, and kept from then o
 - The tabs that were open (#81), and recently opened files.
 - What was searched for, and the search options.
 - The language and encoding chosen for a file.
-- Keeping the settings next to the app, for use from a USB stick (#24).
 - Sharing settings between computers, and noticing changes to the file while the app runs. With two
   windows open, the last change is the one that is kept.
 
@@ -80,6 +84,9 @@ button to save them: a setting is changed where it is used, and kept from then o
 - The file: `prefs_file::tests::the_settings_file_is_in_the_folder_that_this_system_has_for_them`,
   `prefs_file::tests::a_missing_config_loads_defaults_like_first_run`,
   `io::tests::atomic_write_then_read_roundtrip_and_creates_dirs`.
+- The folder `data`: `prefs_file::tests::a_folder_data_beside_the_app_holds_the_settings`,
+  `prefs_file::tests::beside_the_app_is_where_the_user_sees_it`,
+  `prefs_file::tests::a_portable_app_never_makes_its_folder`.
 - Damaged or incomplete files: `prefs::tests::missing_fields_fall_back_per_field`,
   `prefs::tests::corrupt_input_recovers_to_defaults`,
   `prefs::tests::wrong_typed_field_recovers_to_defaults`,

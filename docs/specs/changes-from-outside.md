@@ -22,6 +22,8 @@ decision to the user.
   file whose drive is gone, even if the folder stays, but not if another program was still using the
   drive (#521). Once the file is there again, changes to it are noticed as before (ADR-0045).
 - If so much happens at once that the system loses file events, the app looks at all open files.
+- If the system reports that watching has failed, as Windows does when a network share goes away, the app
+  starts a new watch two seconds later and looks at all open files.
 - Where the system refuses to watch a folder, or cannot watch at all, the app looks at the files
   every two seconds instead (ADR-0046).
 - The window does not wait while the app looks at the files, even if a drive answers slowly. Nor do
@@ -181,8 +183,6 @@ decision to the user.
   when the tab is saved, but Linux can remember the time and the size of such a file for up to a minute. A
   change that is newer than that can be overwritten without asking. A look at the opened file would find it.
   All of that is known from the manual and the code. Nobody has tried it yet.
-- #506: if a network drive was away and is back, the app may not notice changes there until a file is
-  opened or closed.
 - #424: if a drive no longer answers, the window can stand still when a file from it is opened or loaded
   again, or when such a file was only touched or is gone. Once the app knows that such a file has changed,
   opening any file can do the same. If any file is then opened or closed, or if the folder of one is
@@ -260,6 +260,8 @@ decision to the user.
 - A folder with very many events a second:
   `watch::tests::a_folder_is_looked_up_for_the_report_and_not_for_each_event`.
 - Lost file events: `watch::tests::lost_events_lead_to_a_report_of_every_file`.
+- A watch that failed: `watch::tests::a_watch_ends_when_the_system_says_that_it_failed`. No test with a
+  real network share.
 - Links on the way to a file: `outside_changes::tests::the_file_that_a_link_leads_to_later_is_watched`,
   `watch::tests::a_file_behind_links_also_has_the_folder_of_each_link`,
   `watch::tests::a_file_without_links_has_one_folder`,

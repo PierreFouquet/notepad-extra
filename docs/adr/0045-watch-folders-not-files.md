@@ -44,6 +44,10 @@ resolved, so files opened through different spellings of a folder share one watc
 - Some drives on Linux give the old number again and do not know when a folder was made, for example an
   ext4 with inodes of 128 bytes. So there a new watch also starts when the system says that a watched
   folder was deleted (#414).
+- The system can report that watching has failed, as Windows does when a network share goes away, and the
+  watch of that folder ends with it (#506). So a new watch starts, two seconds later, or one that fails
+  right away would start again and again. The errors of the poller do not count: each is about one entry
+  that it could not read, and it goes on.
 - Nothing reports that a missing folder is there again. Nor does anything if a drive is mounted on a
   folder that stays without it, as a line in `/etc/fstab` can do it. So if a file is missing when a watch
   starts, the app looks for it every two seconds, on a thread of its own, and a new watch starts when it

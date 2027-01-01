@@ -47,7 +47,7 @@ the fonts and the language. There is no menu bar.
 - When the tabs do not fit, `▾ N more` at their end opens a list of the ones that are not shown
   (ADR-0055). Choosing one goes to it.
 - A long list scrolls. This holds for the tabs and for every dropdown. An entry that is cut in half at an
-  edge of the list stays inside it (ADR-0309).
+  edge of the list stays inside it.
 - Over a closed dropdown the mouse wheel does nothing, even while Ctrl (Cmd on a Mac) is held.
 - A right-click in the text opens a menu for cutting, copying, pasting and selecting all.
 - A click anywhere outside an open dropdown, the right-click menu or the list of tabs closes it, with

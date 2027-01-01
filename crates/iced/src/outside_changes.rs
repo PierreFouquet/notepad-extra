@@ -57,7 +57,8 @@ impl Shell {
     }
 
     /// The watch has looked at these open files. Those that are not as their tab
-    /// remembers them are read, or reported to the core at once if they are gone.
+    /// remembers them are read. So is one that looked gone, because a save may have made it
+    /// again since (#328).
     pub(super) fn disk_event(
         &mut self,
         looks: HashMap<PathBuf, Look>,
@@ -72,16 +73,16 @@ impl Shell {
             }
         }
         // Copy what is needed from the tabs. `self.core` must not be borrowed any
-        // more when `apply_core` is called below.
+        // more when `compare_file` is called below.
         let docs = self.core.docs.iter();
-        let changed: Vec<(TabId, Option<DiskMeta>, PathBuf, Look)> = docs
+        let changed: Vec<(TabId, Option<DiskMeta>, PathBuf)> = docs
             // During its save, a tab would see its own half-written file. It looks
             // when the save has ended (#334).
             .filter(|doc| !self.core.is_being_saved(doc.id))
             .filter_map(|doc| {
                 let (path, look) = looks.get_key_value(doc.path.as_ref()?)?;
                 let base = doc.disk_meta().copied();
-                let changed = (doc.id, base, path.clone(), *look);
+                let changed = (doc.id, base, path.clone());
                 // A check that is still running may have read another version (#232).
                 let is_read = self.checks.contains_key(&(doc.id, path.clone()));
                 (may_be_others || is_read || !doc.nothing_new(*look)).then_some(changed)
@@ -89,16 +90,7 @@ impl Shell {
             .collect();
         let checks = changed
             .into_iter()
-            .map(|(id, base, path, look)| match look {
-                // Gone, or the app cannot tell. Then the file may be there, and a
-                // save would overwrite it. There is nothing to hash.
-                Err(_) => {
-                    let meta = Err(look);
-                    self.apply_core(core::Message::DiskChanged { id, meta })
-                }
-                // Changed, or there again: hash it in the background, then report.
-                Ok(_) => self.compare_file(id, base, path),
-            });
+            .map(|(id, base, path)| self.compare_file(id, base, path));
         Task::batch(checks)
     }
 
@@ -917,7 +909,10 @@ mod tests {
             std::fs::write(&path, "changed").expect("change the file");
             let slow = start_check(&mut shell, &path);
             std::fs::remove_file(&path).expect("delete the file");
-            check_file(&mut shell, &path);
+            // A save that is refused says so, while the check is still running.
+            let id = shell.core.active_doc().id;
+            let meta = Err(GONE);
+            let _ = shell.update(Message::Core(core::Message::DiskChanged { id, meta }));
             if answered {
                 let _ = shell.update(keep(&shell));
             }
@@ -928,6 +923,24 @@ mod tests {
             };
             assert_eq!(shell.core.active_doc().disk_status, gone);
         }
+    }
+
+    #[test]
+    fn a_file_that_is_deleted_while_it_is_read_is_announced() {
+        // The report comes while the check runs, so the file is looked at once more after it.
+        let (mut shell, path, _dir) = open_a_real_file();
+        std::fs::write(&path, "changed").expect("change the file");
+        let mut results = start_check(&mut shell, &path);
+        std::fs::remove_file(&path).expect("delete the file");
+        check_file(&mut shell, &path);
+        while let Some(message) = results.pop() {
+            results.extend(finish(shell.update(message)));
+        }
+        let gone = DiskStatus::Gone {
+            answered: false,
+            look: GONE,
+        };
+        assert_eq!(shell.core.active_doc().disk_status, gone);
     }
 
     #[test]
@@ -1693,10 +1706,9 @@ mod tests {
     }
 
     #[test]
-    fn a_save_after_the_look_ends_the_message_that_the_file_is_gone() {
-        // The watch finds the file gone, but it is back at once, and the app has saved it before
-        // it hears of that. So it announces a file that is there. The save itself leads to the
-        // next check, and that ends the mistake.
+    fn a_save_that_makes_a_missing_file_again_is_not_followed_by_gone() {
+        // Regression (#328): the watch finds the file gone, but the app has saved it before it
+        // hears of that. Then it said for a moment that the file was deleted.
         let (mut shell, path, _dir) = open_a_real_file();
         std::fs::remove_file(&path).expect("delete the file");
         let gone = first_message_of_a_new_watch(&shell);
@@ -1704,8 +1716,11 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("!")));
         let saved = finish(shell.update(Message::Core(core::Message::SaveRequested)));
         deliver(&mut shell, saved);
-        let _ = shell.update(gone);
-        check_file(&mut shell, &path);
+
+        let check = shell.update(gone);
+        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+        let looked = finish(check);
+        deliver(&mut shell, looked);
         assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
     }
 
@@ -1720,13 +1735,14 @@ mod tests {
         let changed = first_message_of_a_new_watch(&shell);
         std::fs::remove_file(&path).expect("delete the file");
         let gone = first_message_of_a_new_watch(&shell);
+        std::fs::write(&path, "hello").expect("the file is back");
 
         assert!(finish(shell.update(as_known)).is_empty(), "no check");
+        let check = shell.update(gone);
+        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+        assert!(!finish(check).is_empty(), "the file is looked at again");
         let _check = shell.update(changed);
         assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
-        std::fs::write(&path, "hello").expect("the file is back");
-        let _ = shell.update(gone);
-        assert!(shell.core.active_doc().disk_status.is_announced());
     }
 
     #[cfg(target_os = "linux")]

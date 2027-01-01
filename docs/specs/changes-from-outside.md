@@ -49,6 +49,8 @@ decision to the user.
   the tab has saved itself.
 - While a tab is being saved, nothing is announced for it. The app looks at its file once the save has
   ended or failed.
+- If the watch saw a file as gone, the app looks at it once more, in the background, before it says so. So a
+  save that has made the file again since then is not followed by "deleted or moved".
 - A changed file, with nothing unsaved in the tab: `“name” changed on disk.` with `Reload` and
   `Keep mine`.
 - A changed file, with unsaved edits in the tab:
@@ -168,7 +170,6 @@ decision to the user.
 
 - #323: text that is typed while `Reload` reads the file, or saved to the same file while `Reload`
   or `Reopen as…` reads it, is replaced by the older text from the disk, and nothing says so.
-- #328: if a file was gone and a save makes it again, the app can say for a moment that it was deleted.
 - #385: if a folder above the one of an open file is renamed, nothing is announced, and the app only
   notices it when the tab is saved. On Windows that is also so for the folder of the file itself.
 - #521: if a drive is taken away while another program is still using it, for example a terminal in one of
@@ -280,6 +281,7 @@ decision to the user.
   `outside_changes::tests::our_own_save_is_not_mistaken_for_an_external_change`,
   `saving::tests::a_check_after_our_own_save_finds_nothing_new`,
   `outside_changes::tests::a_new_watch_does_not_announce_our_own_save`,
+  `outside_changes::tests::a_file_that_is_deleted_while_it_is_read_is_announced`,
   `outside_changes::tests::a_new_watch_does_not_repeat_what_was_answered`,
   `outside_changes::tests::a_new_watch_announces_nothing_for_a_pipe_or_a_system_file_that_stays_the_same`.
 - The text stays: `app::outside_changes::tests::what_the_watch_finds_never_changes_the_text`,
@@ -304,7 +306,7 @@ decision to the user.
   `outside_changes::tests::a_slow_check_does_not_take_back_a_newer_announcement`,
   `outside_changes::tests::a_slow_check_does_not_announce_a_change_that_is_gone_again`,
   `outside_changes::tests::an_announcement_stays_if_the_file_is_gone_before_the_check_ends`,
-  `outside_changes::tests::a_save_after_the_look_ends_the_message_that_the_file_is_gone`.
+  `outside_changes::tests::a_save_that_makes_a_missing_file_again_is_not_followed_by_gone`.
 - Answers: `app::outside_changes::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
   `app::opening::tests::a_reload_announces_the_new_text_before_anything_else`,
   `tests::buffer_sync::every_tabs_buffer_holds_its_documents_text`,

@@ -78,6 +78,7 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 | One page up or down | Page Up, Page Down | Page Up, Page Down |
 | Delete before the caret | Backspace | Backspace, or Ctrl+H |
 | Delete after the caret | Delete | Delete, or Ctrl+D |
+| Delete the word before or after the caret | Ctrl+Backspace, Ctrl+Delete | Option+Backspace, Option+Delete |
 | New line | Enter | Enter |
 | Tab character, or indent the selected lines | Tab | Tab |
 | Take one level away from the selected lines, or from the line of the caret | Shift+Tab | Shift+Tab |
@@ -90,8 +91,10 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 - Home and End mean the row on screen, so on a wrapped line they stop where the row does.
 - Going left by words stops at the start of a word, going right at the end of one.
 - Enter starts the new line at the left edge.
-- Backspace and Delete remove one character, even with Ctrl held. If a symbol is made of several
-  characters, such as a flag, Delete removes all of it and Backspace only the last part.
+- Backspace and Delete remove one character. If a symbol is made of several characters, such as a flag,
+  Delete removes all of it and Backspace only the last part.
+- With Ctrl, or Option on macOS, they remove as far as the arrow key with the same key goes. With text
+  selected, only the selection is removed.
 
 ### Tab and Shift+Tab
 
@@ -150,8 +153,7 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 - Shortcuts for wrapping, line numbers, the theme, About, the fonts, the language and the text
   operations.
 - Reaching buttons, dropdowns, tabs and questions with the keyboard (#82, #242).
-- Shift+Insert, Ctrl+Insert and Shift+Delete for the clipboard, and deleting a whole word in the
-  text (#249).
+- Shift+Insert, Ctrl+Insert and Shift+Delete for the clipboard.
 - Moving, copying or commenting out lines.
 - Typing spaces for Tab.
 - Changing the shortcuts, and a list of them inside the app.
@@ -167,6 +169,7 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   `tests::on_event_leaves_keys_and_window_events_alone`,
   `keyboard::tests::a_shortcut_works_once_whatever_is_open`,
   `keyboard::tests::no_shortcut_does_anything_behind_the_about_panel`.
+- Deleting a word: `text_editor::tests::a_word_is_deleted_with_the_key_that_moves_by_words`.
 - What was typed before it: `keyboard::tests::a_letter_typed_right_after_undo_is_not_what_it_takes_back`,
   `keyboard::tests::undo_and_redo_right_after_escape_are_for_the_text`,
   `keyboard::tests::keys_right_after_the_escape_that_closes_the_about_panel_are_not_lost`.

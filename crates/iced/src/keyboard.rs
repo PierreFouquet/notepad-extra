@@ -1587,6 +1587,31 @@ pub(crate) mod tests {
         assert!(app.shell.asks_to_quit().is_none(), "one click is enough");
     }
 
+    /// #249: the window gives the widget the keys that are held with a click, and the keys
+    /// that delete a word.
+    #[test]
+    fn shift_and_a_click_select_and_a_word_can_be_deleted() {
+        let mut app = App::start();
+        app.types("one two");
+        let jump = if cfg!(target_os = "macos") {
+            Modifiers::ALT
+        } else {
+            Modifiers::CTRL
+        };
+        let backspace = simulator::press_key(Named::Backspace, None);
+        app.holds(jump, backspace);
+        assert_eq!(app.text(), "one ");
+        app.types("three");
+        app.presses(Named::Home);
+        app.event(Event::Keyboard(KeyEvent::ModifiersChanged(
+            Modifiers::SHIFT,
+        )));
+        app.clicks_at(IN_THE_FIRST_LINE);
+        app.event(Event::Keyboard(KeyEvent::ModifiersChanged(Modifiers::NONE)));
+        app.types("x");
+        assert_eq!(app.text(), "x");
+    }
+
     #[test]
     fn a_click_beside_the_about_panel_only_closes_it() {
         let mut app = App::start();

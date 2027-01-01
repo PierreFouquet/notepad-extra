@@ -1775,10 +1775,42 @@ pub struct State<Highlighter: text::Highlighter> {
     // NOTEPAD-EXTRA(#34)
     /// The scrollbar thumb that is being dragged, if any.
     thumb_drag: Option<ThumbDrag>,
+    // NOTEPAD-EXTRA(#249)
+    /// The modifier keys that are held down. The events of the mouse do not say.
+    modifiers: keyboard::Modifiers,
+    // NOTEPAD-EXTRA(#249)
+    /// The drag of a selection while the pointer is past an edge of the text.
+    past_edge: Option<PastEdge>,
+    // NOTEPAD-EXTRA(#34)
     last_theme: RefCell<Option<String>>,
     highlighter: RefCell<Highlighter>,
     highlighter_settings: Highlighter::Settings,
     highlighter_format_address: usize,
+}
+
+// NOTEPAD-EXTRA(#249)
+/// Where the pointer is past an edge of the text, and what scrolling on does next.
+#[derive(Debug, Clone, Copy)]
+struct PastEdge {
+    at: Point,
+    /// When to scroll on. `None` right after a scroll: then the selection is extended, as
+    /// soon as the lines that came into view are laid out.
+    scroll_at: Option<Instant>,
+}
+
+// NOTEPAD-EXTRA(#249)
+/// How long a drag past an edge waits before it scrolls on.
+const SCROLL_ON: Duration = Duration::from_millis(50);
+
+// NOTEPAD-EXTRA(#249)
+/// The place in `area` that is closest to `at`.
+fn closest_in(area: Rectangle, at: Point) -> Point {
+    // The right and the bottom edge are not part of it.
+    let last = |start: f32, length: f32| start + (length - 0.5).max(0.0);
+    Point::new(
+        at.x.clamp(area.x, last(area.x, area.width)),
+        at.y.clamp(area.y, last(area.y, area.height)),
+    )
 }
 
 // NOTEPAD-EXTRA(#34)
@@ -1967,6 +1999,10 @@ where
             partial_scroll: 0.0,
             // NOTEPAD-EXTRA(#34)
             thumb_drag: None,
+            // NOTEPAD-EXTRA(#249)
+            modifiers: keyboard::Modifiers::default(),
+            past_edge: None,
+            // NOTEPAD-EXTRA(#34)
             last_theme: RefCell::default(),
             highlighter: RefCell::new(Highlighter::new(&self.highlighter_settings)),
             highlighter_settings: self.highlighter_settings.clone(),
@@ -2200,7 +2236,13 @@ where
         let is_redraw = matches!(event, Event::Window(window::Event::RedrawRequested(_now)),);
 
         match event {
+            // NOTEPAD-EXTRA(#249)
+            Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
+                state.modifiers = *modifiers;
+            }
             Event::Window(window::Event::Unfocused) => {
+                // NOTEPAD-EXTRA(#249)
+                state.past_edge = None;
                 if let Some(focus) = &mut state.focus {
                     focus.is_window_focused = false;
                 }
@@ -2392,6 +2434,57 @@ where
             }
         }
 
+        // NOTEPAD-EXTRA(#249)
+        // --- Scrolling on while a drag is past an edge of the text ---
+        // Every other time it scrolls, by more the further the pointer is away, and the
+        // other times it extends the selection to the edge.
+        if let Event::Window(window::Event::RedrawRequested(now)) = event
+            && let Some(past) = state.past_edge
+        {
+            let inside = closest_in(text_bounds, past.at);
+            match past.scroll_at {
+                Some(when) if *now >= when => {
+                    let line_height = self.content.0.borrow().editor.line_height();
+                    let steps = |away: f32, most: f32| {
+                        if away == 0.0 {
+                            0.0
+                        } else {
+                            away.signum() * (1.0 + away.abs() / line_height).min(most)
+                        }
+                    };
+                    let (x, y) = (past.at.x - inside.x, past.at.y - inside.y);
+                    if let Some(bar) = horizontal_bar {
+                        let offset = text_bounds.x - text_origin.x;
+                        let offset = offset + steps(x, 10.0) * line_height;
+                        self.content.0.borrow_mut().horizontal_offset =
+                            offset.clamp(0.0, bar.max_offset);
+                    }
+                    let lines = steps(y, 20.0) as i32;
+                    if lines != 0 {
+                        self.content.0.borrow_mut().scrolled = true;
+                        shell.publish(on_edit(Action::Scroll { lines }));
+                    }
+                    state.past_edge = Some(PastEdge {
+                        scroll_at: None,
+                        ..past
+                    });
+                    shell.request_redraw();
+                }
+                Some(when) => shell.request_redraw_at(when),
+                None => {
+                    let scroll_at = *now + SCROLL_ON;
+                    state.past_edge = Some(PastEdge {
+                        scroll_at: Some(scroll_at),
+                        ..past
+                    });
+                    self.content.0.borrow_mut().last_caret = None;
+                    let position = Point::ORIGIN + (inside - text_origin);
+                    shell.publish(on_edit(Action::Drag(position)));
+                    shell.request_redraw_at(scroll_at);
+                }
+            }
+        }
+
         // NOTEPAD-EXTRA(#318)
         // A line number stands for the start of its row, so a click on one scrolls there first.
         let is_on_a_number = self.line_numbers
@@ -2435,15 +2528,53 @@ where
                     shell.publish(on_edit(action));
                     shell.capture_event();
                 }
-                Update::Drag(position) => {
+                // NOTEPAD-EXTRA(#249)
+                // Shift and a click: the selection goes on to the pointer.
+                Update::Extend(position) => {
+                    state.focus = Some(Focus::now());
+                    state.drag_click = Some(mouse::click::Kind::Single);
+                    self.content.0.borrow_mut().last_caret = None;
+
+                    shell.publish(on_edit(Action::Drag(position)));
+                    shell.capture_event();
+                }
+                Update::Drag(at) => {
                     // NOTEPAD-EXTRA(#229)
                     self.content.0.borrow_mut().last_caret = None;
+                    // NOTEPAD-EXTRA(#249)
+                    let inside = closest_in(text_bounds, at);
+                    let scroll_at = state.past_edge.and_then(|past| past.scroll_at);
+                    state.past_edge = (!text_bounds.contains(at)).then(|| PastEdge {
+                        at,
+                        scroll_at: Some(scroll_at.unwrap_or_else(|| Instant::now() + SCROLL_ON)),
+                    });
+                    if state.past_edge.is_some() {
+                        shell.request_redraw();
+                    }
+                    let position = Point::ORIGIN + (inside - text_origin);
+                    // NOTEPAD-EXTRA(#229)
                     shell.publish(on_edit(Action::Drag(position)));
                 }
                 Update::Release => {
                     state.drag_click = None;
+                    // NOTEPAD-EXTRA(#249)
+                    state.past_edge = None;
                 }
-                Update::Scroll(lines) => {
+                // NOTEPAD-EXTRA(#249)
+                Update::Scroll(lines, sideways) => {
+                    if sideways != 0.0
+                        && let Some(bar) = horizontal_bar
+                    {
+                        let mut internal = self.content.0.borrow_mut();
+                        let offset = text_bounds.x - text_origin.x;
+                        let offset = offset + sideways * internal.editor.line_height();
+                        internal.horizontal_offset = offset.clamp(0.0, bar.max_offset);
+                        shell.request_redraw();
+                    }
+                    if lines == 0.0 {
+                        shell.capture_event();
+                        return;
+                    }
                     let bounds = self.content.0.borrow().editor.bounds();
 
                     if bounds.height >= i32::MAX as f32 {
@@ -2547,6 +2678,17 @@ where
                             }
                             Binding::Delete => {
                                 publish(Action::Edit(Edit::Delete));
+                            }
+                            // NOTEPAD-EXTRA(#249)
+                            Binding::DeleteWord(motion) => {
+                                if content.selection_bounds().is_none() {
+                                    publish(Action::Select(motion.widen()));
+                                }
+                                publish(Action::Edit(if motion == Motion::Left {
+                                    Edit::Backspace
+                                } else {
+                                    Edit::Delete
+                                }));
                             }
                             Binding::Sequence(sequence) => {
                                 for binding in sequence {
@@ -3141,6 +3283,9 @@ pub enum Binding<Message> {
     Backspace,
     /// Delete the next character.
     Delete,
+    // NOTEPAD-EXTRA(#249)
+    /// Delete the selection, or else as far as this motion goes by words.
+    DeleteWord(Motion),
     /// A sequence of bindings to execute.
     Sequence(Vec<Self>),
     /// Produce the given message.
@@ -3203,11 +3348,20 @@ impl<Message> Binding<Message> {
 
         match modified_key.as_ref() {
             keyboard::Key::Named(key::Named::Enter) => Some(Self::Enter),
+            // NOTEPAD-EXTRA(#249)
+            keyboard::Key::Named(key::Named::Backspace) if modifiers.jump() => {
+                Some(Self::DeleteWord(Motion::Left))
+            }
             keyboard::Key::Named(key::Named::Backspace) => Some(Self::Backspace),
             keyboard::Key::Named(key::Named::Delete)
                 if text.is_none() || text.as_deref() == Some("\u{7f}") =>
             {
-                Some(Self::Delete)
+                // NOTEPAD-EXTRA(#249)
+                Some(if modifiers.jump() {
+                    Self::DeleteWord(Motion::Right)
+                } else {
+                    Self::Delete
+                })
             }
             keyboard::Key::Named(key::Named::Escape) => Some(Self::Unfocus),
             _ => {
@@ -3249,9 +3403,15 @@ impl<Message> Binding<Message> {
 
 enum Update<Message> {
     Click(mouse::Click),
+    // NOTEPAD-EXTRA(#249)
+    Extend(Point),
+    // NOTEPAD-EXTRA(#249)
+    /// Where the pointer is in the window.
     Drag(Point),
     Release,
-    Scroll(f32),
+    // NOTEPAD-EXTRA(#249)
+    /// How many rows down, and how far sideways, counted in rows.
+    Scroll(f32, f32),
     InputMethod(Ime),
     Binding(Binding<Message>),
 }
@@ -3284,6 +3444,12 @@ impl<Message> Update<Message> {
                     if let Some(cursor_position) = cursor.position_over(bounds) {
                         let cursor_position = Point::ORIGIN + (cursor_position - text_origin);
 
+                        // NOTEPAD-EXTRA(#249)
+                        if state.modifiers.shift() {
+                            return Some(Update::Extend(cursor_position));
+                        }
+
+                        // NOTEPAD-EXTRA(#228)
                         let click = mouse::Click::new(
                             cursor_position,
                             mouse::Button::Left,
@@ -3298,27 +3464,29 @@ impl<Message> Update<Message> {
                     }
                 }
                 mouse::Event::ButtonReleased(mouse::Button::Left) => Some(Update::Release),
-                mouse::Event::CursorMoved { .. } => match state.drag_click {
-                    Some(mouse::click::Kind::Single) => {
-                        let cursor_position =
-                            // NOTEPAD-EXTRA(#228)
-                            Point::ORIGIN + (cursor.position_over(bounds)? - text_origin);
-
-                        Some(Update::Drag(cursor_position))
-                    }
+                // NOTEPAD-EXTRA(#249)
+                mouse::Event::CursorMoved { position } => match state.drag_click {
+                    Some(mouse::click::Kind::Single) => Some(Update::Drag(*position)),
                     _ => None,
                 },
                 mouse::Event::WheelScrolled { delta } if cursor.is_over(bounds) => {
-                    Some(Update::Scroll(match delta {
-                        mouse::ScrollDelta::Lines { y, .. } => {
-                            if y.abs() > 0.0 {
-                                y.signum() * -(y.abs() * 4.0).max(1.0)
-                            } else {
-                                0.0
-                            }
-                        }
-                        mouse::ScrollDelta::Pixels { y, .. } => -y / 4.0,
-                    }))
+                    // NOTEPAD-EXTRA(#249)
+                    // With Shift, the wheel scrolls sideways. macOS turns it around itself.
+                    let (x, y, by_steps) = match *delta {
+                        mouse::ScrollDelta::Lines { x, y } => (x, y, true),
+                        mouse::ScrollDelta::Pixels { x, y } => (x, y, false),
+                    };
+                    let (x, y) = if state.modifiers.shift() && x == 0.0 {
+                        (y, 0.0)
+                    } else {
+                        (x, y)
+                    };
+                    let rows = |turn: f32| match by_steps {
+                        true if turn.abs() > 0.0 => turn.signum() * -(turn.abs() * 4.0).max(1.0),
+                        true => 0.0,
+                        false => -turn / 4.0,
+                    };
+                    Some(Update::Scroll(rows(y), rows(x)))
                 }
                 _ => None,
             },
@@ -3723,12 +3891,13 @@ mod tests {
         // (#667), how thick the line under a bracket is (#668), what a movement of the pointer
         // costs (#670), keeping where the lines start (#704), the lines that a frame colours
         // (#710), lines that have lost their colours (#721), movements on the
-        // scrollbar that arrive together (#532), the last row at the end of that scrollbar (#715), the end of the text under a message (#724), the licence text (#77) and these
+        // scrollbar that arrive together (#532), the last row at the end of that scrollbar (#715), the end of the text under a message (#724), Shift and a click, deleting words, scrolling on
+        // in a drag and sideways with the wheel (#249), the licence text (#77) and these
         // tests (#78).
         for expected in [
             25u32, 33, 34, 41, 77, 78, 79, 126, 137, 138, 144, 153, 161, 162, 220, 228, 229, 239,
-            251, 283, 284, 285, 290, 307, 318, 322, 325, 348, 374, 381, 382, 411, 420, 427, 461,
-            532, 658, 666, 667, 668, 670, 704, 710, 715, 721, 724,
+            249, 251, 283, 284, 285, 290, 307, 318, 322, 325, 348, 374, 381, 382, 411, 420, 427,
+            461, 532, 658, 666, 667, 668, 670, 704, 710, 715, 721, 724,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -5347,6 +5516,163 @@ mod tests {
         }
     }
 
+    impl Window {
+        /// Presses or lets go of the modifier keys.
+        fn hold(&mut self, modifiers: keyboard::Modifiers) {
+            let event = Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers));
+            self.run(|ui, renderer, actions| {
+                let cursor = mouse::Cursor::Unavailable;
+                let _ = ui.update(&[event], cursor, renderer, &mut clipboard::Null, actions);
+            });
+        }
+
+        fn click(&mut self, at: Point) {
+            self.drag(at, at);
+        }
+
+        fn caret_position(&self) -> Position {
+            self.content.cursor().position
+        }
+
+        fn text(&self) -> String {
+            self.content.text()
+        }
+    }
+
+    /// Shift and a click select from the caret to the pointer (#249).
+    #[test]
+    fn shift_and_a_click_select_from_the_caret_to_the_pointer() {
+        let mut window = Window::new("one two three\nfour five six");
+        window.line_numbers = false;
+        window.click(Point::new(6.0, 15.0));
+        window.hold(keyboard::Modifiers::SHIFT);
+        window.click(Point::new(390.0, 36.0));
+        let all = window.content.selection().expect("a selection");
+        assert_eq!(all, "one two three\nfour five six");
+        // A second click goes on from the same place, and selects no word.
+        window.click(Point::new(390.0, 15.0));
+        assert_eq!(window.content.selection().as_deref(), Some("one two three"));
+        window.hold(keyboard::Modifiers::empty());
+        window.click(Point::new(390.0, 15.0));
+        assert_eq!(window.content.selection(), None);
+    }
+
+    /// Ctrl+Backspace and Ctrl+Delete, with Option on macOS, delete as far as the arrow
+    /// keys go with the same key held, or only the selection if there is one (#249).
+    #[test]
+    fn a_word_is_deleted_with_the_key_that_moves_by_words() {
+        use keyboard::key::Named;
+        let jump = if cfg!(target_os = "macos") {
+            keyboard::Modifiers::ALT
+        } else {
+            keyboard::Modifiers::CTRL
+        };
+        let mut window = Window::new("one two three four");
+        window.line_numbers = false;
+        window.click(Point::new(390.0, 15.0));
+        window.press(keyboard::Key::Named(Named::Backspace), jump);
+        assert_eq!(window.text(), "one two three ");
+        window.press(
+            keyboard::Key::Named(Named::Home),
+            keyboard::Modifiers::empty(),
+        );
+        window.press(keyboard::Key::Named(Named::Delete), jump);
+        assert_eq!(window.text(), " two three ");
+        window.press(keyboard::Key::Named(Named::Delete), jump);
+        assert_eq!(window.text(), " three ");
+
+        let place = |column| Position { line: 0, column };
+        window.content.move_to(Cursor {
+            position: place(3),
+            selection: Some(place(2)),
+        });
+        window.press(keyboard::Key::Named(Named::Backspace), jump);
+        assert_eq!(window.text(), " tree ");
+
+        // At the ends of the text there is nothing to delete.
+        window.content.move_to(Cursor {
+            position: place(0),
+            selection: None,
+        });
+        window.press(keyboard::Key::Named(Named::Backspace), jump);
+        assert_eq!(window.text(), " tree ");
+    }
+
+    /// A drag past an edge of the text scrolls on and keeps selecting, up, down, and
+    /// sideways (#249).
+    #[test]
+    fn a_drag_past_an_edge_scrolls_on_and_selects() {
+        let line = "word ".repeat(100);
+        let mut window = Window::new(&format!("{line}\n").repeat(100));
+        window.line_numbers = false;
+        window.next_frame(false);
+        let pressed = mouse::Event::ButtonPressed(mouse::Button::Left);
+        let from = Point::new(100.0, 100.0);
+        window.mouse(&[(pressed, from)]);
+        let drag_to = |window: &mut Window, to: Point| {
+            let moved = mouse::Event::CursorMoved { position: to };
+            window.mouse(&[(moved, to)]);
+            let mut time = Instant::now();
+            for _ in 0..40 {
+                time += Duration::from_millis(100);
+                window.frame_at(time, false);
+            }
+        };
+        let scrolled = |window: &Window| {
+            let internal = window.content.0.borrow();
+            (internal.editor.scroll_top(), internal.horizontal_offset)
+        };
+
+        drag_to(&mut window, Point::new(100.0, 260.0));
+        let (down, _) = scrolled(&window);
+        assert!(down > 200.0, "it scrolled {down} down");
+        assert!(window.caret_position().line > 15);
+
+        drag_to(&mut window, Point::new(460.0, 100.0));
+        let (_, right) = scrolled(&window);
+        assert!(right > 200.0, "it scrolled {right} to the right");
+        assert!(window.caret_position().column > 60);
+
+        drag_to(&mut window, Point::new(-300.0, 100.0));
+        assert_eq!(scrolled(&window).1, 0.0);
+        drag_to(&mut window, Point::new(100.0, -60.0));
+        assert!(scrolled(&window).0 < down);
+
+        // After the button is let go, nothing moves on.
+        let released = mouse::Event::ButtonReleased(mouse::Button::Left);
+        window.mouse(&[(released, Point::new(100.0, -60.0))]);
+        let before = scrolled(&window);
+        window.frame_at(Instant::now() + Duration::from_secs(60), false);
+        assert_eq!(scrolled(&window), before);
+    }
+
+    /// The wheel with Shift, and a sideways wheel, scroll sideways (#249).
+    #[test]
+    fn the_wheel_scrolls_sideways_with_shift_or_if_it_is_a_sideways_one() {
+        let mut window = Window::new(&format!("{}\n", "word ".repeat(100)).repeat(100));
+        window.next_frame(false);
+        let turn = |window: &mut Window, x, y| {
+            let delta = mouse::ScrollDelta::Lines { x, y };
+            let wheel = mouse::Event::WheelScrolled { delta };
+            window.mouse(&[(wheel, Point::new(200.0, 20.0))]);
+            window.next_frame(false);
+            let internal = window.content.0.borrow();
+            (internal.editor.scroll_top(), internal.horizontal_offset)
+        };
+        let (top, right) = turn(&mut window, -1.0, 0.0);
+        assert!(
+            top == 0.0 && right > 0.0,
+            "a sideways wheel: {top}, {right}"
+        );
+        assert_eq!(turn(&mut window, 1.0, 0.0), (0.0, 0.0));
+        window.hold(keyboard::Modifiers::SHIFT);
+        let (top, right) = turn(&mut window, 0.0, -1.0);
+        assert!(top == 0.0 && right > 0.0, "Shift: {top}, {right}");
+        assert_eq!(turn(&mut window, 0.0, 10.0), (0.0, 0.0));
+        window.hold(keyboard::Modifiers::empty());
+        assert!(turn(&mut window, 0.0, -1.0).0 > 0.0);
+    }
+
     /// Dragging selects the text under the pointer, also when the lines on screen need
     /// less scrolling than the last position of the scrollbar (#228). The text is then
     /// drawn further to the right than that position says.
@@ -6478,7 +6804,7 @@ mod tests {
         }
     }
 
-    /// A click or a drag leaves the text under the pointer where it is, also at the edges
+    /// A click or a drag in the text leaves it under the pointer where it is, also at the edges
     /// and all the way to the right. Otherwise the second click of a double-click would hit
     /// something else (#229).
     #[test]
@@ -6506,7 +6832,8 @@ mod tests {
                 check(&[press(x), release], "click", x);
             }
             check(&[press(200.0)], "press", 200.0);
-            for x in [390.0, 600.0, 32.0, -100.0] {
+            // Past an edge of the text, a drag scrolls on (#249).
+            for x in [390.0, 60.0] {
                 let position = Point::new(x, 15.0);
                 let moved = mouse::Event::CursorMoved { position };
                 check(&[(moved, position)], "drag", x);

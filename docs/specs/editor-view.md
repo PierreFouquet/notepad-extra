@@ -38,7 +38,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   So the handle can move a little while you scroll. In a text that changes from one script to another, such
   as English and then Japanese, the estimate can be off by a third.
 - The mouse wheel moves the view by four rows for each step, except while a dropdown, the right-click
-  menu, the list of tabs or the About panel is open.
+  menu, the list of tabs or the About panel is open. With Shift held, and with a wheel or touchpad that
+  turns sideways, it moves the view sideways, as far for each step.
 - A key that acts at the caret brings it back into view, sideways too. That goes for typing, for Delete,
   and for Ctrl+Home when the caret is already at the start. Copying does not move the view.
 - What a command selects, such as a search result, comes into view in the same way, also if it was
@@ -117,6 +118,11 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   the find bar, for `Sel` in the status bar and for `Text ops…`.
 - A selected line break shows as a narrow block at the end of its line. So a selected empty line can be
   seen too.
+- Shift and a click select from the caret to the pointer. Dragging goes on from there.
+- A drag past an edge of the text scrolls on and keeps selecting, up, down and sideways, faster the
+  further away the pointer is.
+- Ctrl+Backspace and Ctrl+Delete, with Option on macOS, delete a word, as far as Ctrl and an arrow key
+  go. With text selected, they delete only that.
 - There is one selection at a time. Typing or pasting replaces it.
 - It stays visible while the search field is in use.
 - The caret blinks, half a second on and half a second off, while the cursor is in the text and the
@@ -183,10 +189,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 ## Out of scope
 
 - Several selections or carets at once, and selecting a rectangle.
-- Extending the selection with Shift and a click (#249).
-- Scrolling on when a drag leaves the text area (#249).
-- Scrolling sideways with the mouse wheel. Dragging the bottom scrollbar or moving the caret does
-  it.
 - Moving by a page with a click beside the handle of a scrollbar. That is a click in the text.
 - Showing spaces, tabs and line ends, indentation guides, folding, and an overview of the document.
 - A setting that turns off the current line or the bracket marks.
@@ -210,6 +212,12 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::the_bottom_scrollbar_does_not_cover_the_last_row`,
   `text_editor::tests::movements_on_the_scrollbar_that_arrive_together_are_not_added_up`,
   `text_editor::tests::dragging_the_scrollbar_to_the_bottom_shows_the_whole_last_row`.
+- Selecting, deleting words and scrolling on:
+  `text_editor::tests::shift_and_a_click_select_from_the_caret_to_the_pointer`,
+  `text_editor::tests::a_word_is_deleted_with_the_key_that_moves_by_words`,
+  `text_editor::tests::a_drag_past_an_edge_scrolls_on_and_selects`,
+  `text_editor::tests::the_wheel_scrolls_sideways_with_shift_or_if_it_is_a_sideways_one`,
+  `keyboard::tests::shift_and_a_click_select_and_a_word_can_be_deleted`.
 - The view follows the caret: `text_editor::tests::a_caret_that_has_moved_comes_into_view_sideways`,
   `text_editor::tests::the_caret_behind_a_line_that_just_fits_is_in_view`,
   `text_editor::tests::a_new_selection_comes_into_view_sideways`,

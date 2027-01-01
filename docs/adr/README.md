@@ -312,5 +312,5 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0316](0316-the-pair-beside-the-caret-is-remembered.md) | The pair of brackets beside the caret is remembered until the caret or the text changes | accepted |
 | [0317](0317-slow-painting-shows-new-colours-less-often.md) | When painting is slow, new colours are shown less often | accepted |
 | [0318](0318-lines-out-of-sight-lose-their-colours-too.md) | Lines out of sight lose their colours, too | accepted |
-| [0356](0356-the-app-copies-the-crash-report-itself.md) | The app copies a crash report itself, and on Linux a second process holds the copy | proposed |
-| [0357](0357-a-folder-named-data-makes-the-app-portable.md) | A folder named `data` beside the app makes it portable | proposed |
+| [0356](0356-the-app-copies-the-crash-report-itself.md) | The app copies a crash report itself, and its message stays open | accepted |
+| [0357](0357-a-folder-named-data-makes-the-app-portable.md) | A folder named `data` beside the app makes it portable | accepted |

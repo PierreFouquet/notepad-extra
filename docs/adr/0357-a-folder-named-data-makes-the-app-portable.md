@@ -1,6 +1,6 @@
 # ADR-0357: A folder named `data` beside the app makes it portable
 
-Status: proposed
+Status: accepted
 Date: 2027-01-01
 Issue: #24
 Governs: crates/iced/src/prefs_file.rs

@@ -118,6 +118,9 @@ mod status_bar;
 // The menu that a right click on the text opens.
 mod context_menu;
 
+// What Copy and Cut put on the clipboard (#358).
+mod clipboard_text;
+
 // The About panel and the links of the project (#40).
 mod about;
 

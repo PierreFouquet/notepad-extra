@@ -95,6 +95,8 @@ use std::ops;
 use std::ops::DerefMut;
 use std::sync::Arc;
 
+// NOTEPAD-EXTRA(#358)
+use crate::clipboard_text::for_clipboard;
 // NOTEPAD-EXTRA(#381)
 use iced_graphics::text::cosmic_text::{BufferLine, LayoutGlyph, LayoutLine, LayoutRun, ShapeLine};
 // NOTEPAD-EXTRA(#79)
@@ -2408,11 +2410,15 @@ where
                             }
                             Binding::Copy => {
                                 if let Some(selection) = content.selection() {
+                                    // NOTEPAD-EXTRA(#358)
+                                    let selection = for_clipboard(selection, cfg!(windows));
                                     clipboard.write(clipboard::Kind::Standard, selection);
                                 }
                             }
                             Binding::Cut => {
                                 if let Some(selection) = content.selection() {
+                                    // NOTEPAD-EXTRA(#358)
+                                    let selection = for_clipboard(selection, cfg!(windows));
                                     clipboard.write(clipboard::Kind::Standard, selection);
 
                                     publish(Action::Edit(Edit::Delete));
@@ -3604,12 +3610,12 @@ mod tests {
         // (#658), how strong the boxes behind brackets are (#666), list numbers in Markdown
         // (#667), how thick the line under a bracket is (#668), what a movement of the pointer
         // costs (#670), keeping where the lines start (#704), the lines that a frame colours
-        // (#710), lines that have lost their colours (#721), the licence text (#77) and these
-        // tests (#78).
+        // (#710), lines that have lost their colours (#721), the line breaks of what is copied on
+        // Windows (#358), the licence text (#77) and these tests (#78).
         for expected in [
             25u32, 33, 34, 41, 77, 78, 79, 126, 137, 138, 144, 153, 161, 162, 220, 228, 229, 239,
             251, 283, 284, 285, 290, 307, 318, 322, 325, 374, 381, 411, 420, 427, 461, 658, 666,
-            667, 668, 670, 704, 710, 721,
+            667, 668, 670, 704, 710, 721, 358,
         ] {
             assert!(
                 issues.contains(&expected),

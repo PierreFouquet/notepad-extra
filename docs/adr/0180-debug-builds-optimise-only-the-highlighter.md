@@ -21,7 +21,7 @@ languages use (#730). Everything else, our own crates above all, keeps the defau
 
 - Highlighting in a debug build is about as fast as in a release. Other timings from a debug build
   still say little about a release.
-- The tests that go through all languages take about half the time in a debug build (#730). A release
-  build does not change.
+- In a debug build, the slowest of the tests that go through all languages takes about half the time, and
+  another one about a fifth to two fifths less (#730). A release build does not change.
 - The three crates take longer to compile, but only the first time.
 - Release builds are not affected (ADR-0094).

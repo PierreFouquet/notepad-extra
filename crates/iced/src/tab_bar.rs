@@ -234,9 +234,9 @@ impl Shell {
 /// Decide which tabs go on the strip and which into the overflow menu (#70, ADR-0055).
 /// Returns their indices as `(strip, menu)`. If all tabs fit into `avail`, all are on
 /// the strip. If not, the strip is filled from the left up to `avail - reserve`, where
-/// `reserve` is the room for the `▾` button. The `active` tab always gets a place, if
-/// need be that of the last one that fitted. Only numbers go in and come out, so tests
-/// need no window.
+/// `reserve` is the room for the `▾` button. The `active` tab always gets a place: if it
+/// does not fit after the tabs on the left, the tabs at the end make room for it. Only
+/// numbers go in and come out, so tests need no window.
 fn split_tabs_for_width(
     widths: &[f32],
     avail: f32,
@@ -259,10 +259,13 @@ fn split_tabs_for_width(
             break;
         }
     }
-    // The active tab has to be visible. If it did not fit, it takes the place of the
-    // last one that did.
+    // The active tab has to be visible. If it does not fit after the tabs on the left, the
+    // tabs at the end give up their places until it does.
     if !visible.contains(&active) {
-        visible.pop();
+        while used + widths[active] > budget {
+            let Some(last) = visible.pop() else { break };
+            used -= widths[last];
+        }
         visible.push(active);
     }
     let shown: HashSet<usize> = visible.iter().copied().collect();
@@ -274,6 +277,7 @@ fn split_tabs_for_width(
 mod tests {
     use super::*;
     use crate::test_support::*;
+    use proptest::prelude::*;
 
     // ---- Tab-strip overflow (#70) ----
 
@@ -293,8 +297,8 @@ mod tests {
             "the rest collapse into the dropdown"
         );
 
-        // The active tab does not fit. It has to take the place of the last one that
-        // did (1). Otherwise nobody could see which tab is active.
+        // The active tab does not fit after tab 0. Tab 1 gives up its place to it, as
+        // the tabs at the end do. Otherwise nobody could see which tab is active.
         let (visible, overflow) = split_tabs_for_width(&widths, 250.0, 40.0, 4);
         assert!(visible.contains(&4), "the active tab is always kept inline");
         assert_eq!(visible, vec![0, 4]);
@@ -310,6 +314,46 @@ mod tests {
         let (visible, overflow) = split_tabs_for_width(&widths, 500.0, 40.0, 3);
         assert_eq!(visible, vec![0, 1, 2, 3, 4]);
         assert!(overflow.is_empty(), "no dropdown when the tabs all fit");
+    }
+
+    proptest! {
+        /// Whatever the widths, the window and the active tab, every tab is in one list, the
+        /// active one is on the strip, and the strip fits unless it holds the active tab
+        /// only. No tab is left out while the next one in order would still fit (#648).
+        #[test]
+        fn the_strip_keeps_the_active_tab_and_as_many_others_as_fit(
+            widths in prop::collection::vec((20u32..=400).prop_map(|w| w as f32), 1..=12),
+            avail in (0u32..=1500).prop_map(|w| w as f32),
+            reserve in (0u32..=200).prop_map(|w| w as f32),
+            pick in any::<prop::sample::Index>(),
+        ) {
+            let n = widths.len();
+            let active = pick.index(n);
+            let (visible, overflow) = split_tabs_for_width(&widths, avail, reserve, active);
+
+            let mut all: Vec<usize> = visible.iter().chain(&overflow).copied().collect();
+            all.sort_unstable();
+            prop_assert_eq!(all, (0..n).collect::<Vec<_>>(), "each tab is in one list");
+            prop_assert!(visible.contains(&active), "the active tab is on the strip");
+
+            let total: f32 = widths.iter().sum();
+            let budget = (avail - reserve).max(0.0);
+            let shown: f32 = visible.iter().map(|&i| widths[i]).sum();
+            if total > avail {
+                prop_assert!(
+                    shown <= budget || visible == [active],
+                    "the strip is {shown} wide, the budget {budget}: {visible:?}"
+                );
+                // The first tab left out, with the next one in order added, would not fit.
+                // (A single tab wider than the window has nothing left out.)
+                if let Some(&next) = overflow.first() {
+                    prop_assert!(
+                        shown + widths[next] > budget,
+                        "tab {next} was left out although it fits: {visible:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
@@ -458,6 +502,50 @@ mod ui_tests {
         assert!(
             button.width > 40.0 && button.x + button.width <= size.width,
             "{button:?}"
+        );
+    }
+
+    /// The active tab is wide and comes last. It takes the room of the tabs in front of it,
+    /// and its `×` stays in the window, with the button for the others (#648).
+    #[test]
+    fn a_wide_active_tab_takes_the_room_of_as_many_tabs_as_it_needs() {
+        use iced_test::selector::Candidate;
+
+        let mut shell = Shell::new().0;
+        for i in 0..9 {
+            let _ = shell.update(file_read(format!("/tmp/short-{i}.txt"), read_as(b"text")));
+        }
+        let name = format!("/tmp/{}.txt", "\u{6f22}\u{5b57}".repeat(7));
+        let _ = shell.update(file_read(name, read_as(b"text")));
+        let size = iced::Size::new(1024.0, 768.0);
+        let _ = shell.update(Message::WindowResized(size.width));
+        let more = format!("\u{25be} {} more", shell.tab_split().overflow.len());
+        let mut ui = Simulator::with_size(iced::Settings::default(), size, shell.view());
+        let button = ui.find(more.as_str()).expect("the button").bounds();
+        // The `×` of the active tab is the rightmost one on the strip.
+        let mut closes = Vec::new();
+        let _ = ui.find(|found: Candidate<'_>| {
+            if let Candidate::Text {
+                content: "\u{00d7}",
+                bounds,
+                ..
+            } = found
+            {
+                closes.push(bounds);
+            }
+            None::<()>
+        });
+        let close = closes
+            .into_iter()
+            .max_by(|a, b| a.x.total_cmp(&b.x))
+            .expect("a close button");
+        assert!(
+            button.width > 40.0 && button.x + button.width <= size.width,
+            "the button: {button:?}"
+        );
+        assert!(
+            close.width > 0.0 && close.x >= 0.0 && close.x + close.width <= size.width,
+            "the close button of the active tab: {close:?}"
         );
     }
 

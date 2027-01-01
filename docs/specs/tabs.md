@@ -82,8 +82,9 @@ belongs to its file, so switching away and back changes nothing.
   number of tabs left out (ADR-0055).
 - Which tabs fit follows from the width of each name as it is drawn, in every script and font
   (ADR-0326).
-- The active tab is always on the strip. If it would not fit, the last tab before it goes into the
-  menu instead.
+- The active tab is always on the strip. If it would not fit after the tabs on its left, the tabs at
+  the end of the strip go into the menu until it fits, so a wide active tab can take the room of
+  several others.
 - The button stands in the middle of the strip's height and stays on one line.
 - The button opens a menu with the tabs that are left out. Each entry shows the name, the ` •` if it
   is unsaved, and a `×`.
@@ -158,6 +159,8 @@ belongs to its file, so switching away and back changes nothing.
   `tab_bar::ui_tests::the_same_holds_in_the_menu_of_the_other_tabs`.
 - Tabs that do not fit: `tab_bar::tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`,
   `tab_bar::ui_tests::with_long_chinese_names_the_button_for_more_tabs_stays_in_the_window`,
+  `tab_bar::ui_tests::a_wide_active_tab_takes_the_room_of_as_many_tabs_as_it_needs`,
+  `tab_bar::tests::the_strip_keeps_the_active_tab_and_as_many_others_as_fit`,
   `tab_bar::ui_tests::the_button_for_more_tabs_is_in_line_with_the_tabs`,
   `tab_bar::ui_tests::the_scroll_bar_of_the_menu_covers_no_close_button`,
   `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,

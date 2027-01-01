@@ -398,3 +398,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #704 | In text with single carriage returns, the editor remembers where its lines start until the next edit. So moving the caret there no longer goes through all lines. Every position stays the same (ADR-0027) | accepted |
 | #719 | A text with one endlessly long syllable of an Indic script no longer crashes the app | accepted |
 | #720 | With wrapping on, a text with 125 direction signs, one inside the other, no longer crashes the app | accepted |
+| #677 | After a word from an input method, such as Chinese, Japanese or Korean, the caret starts blinking anew, as after a key. So it is no longer dark for up to half a second | proposed |

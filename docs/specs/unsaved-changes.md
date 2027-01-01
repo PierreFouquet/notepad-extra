@@ -111,6 +111,18 @@ The app shows which files have unsaved edits and asks before it throws any of th
   one is unsaved by then, which can happen in a busy app, the app asks again, even if the number is the same.
 - `Cancel` leaves everything as it was.
 
+### Waiting to close
+
+- If the app or a tab has waited 1 second for a save before it closes, a card under the tabs says so
+  (ADR-0345): `Saving “notes.txt”. The app closes when it is done.`, or
+  `Saving “notes.txt”. Its tab closes when it is done.` With more files, the app's card says
+  `Saving “notes.txt” and 1 more file.` (or `2 more files.`).
+- After 10 seconds of waiting to close, the app's card adds
+  `If you quit now, your changes may be lost.` and the red button `Quit anyway`, which closes the app
+  at once. It can be pressed once it has been on the screen for half a second (ADR-0273). A tab's card
+  has no button.
+- There is no time limit. While the app waits for an answer, it shows the question and no card for it.
+
 ### Several questions
 
 - A question's answers stand beside its words. If there is no room for that, they all move to a new
@@ -137,8 +149,6 @@ The app shows which files have unsaved edits and asks before it throws any of th
 - #465: if two tabs have the same file by different paths, which happens with hard links or after
   `Save As` onto a link to an open file, one does not know that the other is being saved. `Save all`
   can lose one of the two texts. If the two writes overlap, the file ends up with a mix of both.
-- #452: nothing says that the app or a tab waits for a save before it closes. If the drive never
-  answers, the app can only be ended from outside.
 - #217: on a Mac, the system may end the app on Cmd+Q before the question can be asked.
 - #233: with several `Untitled` tabs, `Save all` asks for all places at once, and nothing
   says which file picker belongs to which tab.
@@ -246,6 +256,14 @@ The app shows which files have unsaved edits and asks before it throws any of th
   `questions::tests::quitting_clean_exits_without_a_prompt`, `questions::tests::discarding_all_on_quit_exits`,
   `questions::tests::saving_all_on_quit_writes_each_dirty_doc`,
   `questions::tests::cancelling_a_save_picker_during_quit_keeps_the_app`.
+- While the app or a tab waits: `app::closing::tests::the_app_says_which_files_it_waits_for_before_it_quits`,
+  `app::closing::tests::a_tab_says_which_file_it_waits_for_before_it_closes`,
+  `app::closing::tests::quit_anyway_quits_at_once_and_only_while_the_app_waits`,
+  `waiting::tests::the_app_says_after_a_while_what_it_waits_for_and_offers_to_quit_later`,
+  `waiting::tests::the_card_appears_by_itself`, `waiting::tests::an_app_that_waits_for_nothing_has_no_timer`,
+  `waiting::tests::a_tab_says_what_it_waits_for_and_has_no_button`,
+  `waiting::tests::the_timer_of_a_wait_that_is_over_counts_for_nothing`,
+  `waiting::tests::the_card_counts_the_other_files_and_keeps_directions_to_the_names`.
 - Saving new tabs, with late file pickers:
   `saving::tests::pickers::no_text_is_lost_with_new_tabs_and_late_file_pickers` (random orders).
 - Several questions:

@@ -10,8 +10,36 @@
 use super::Message;
 use super::saving::{confirm_overwrite, file_of, needs_an_answer, save};
 use super::{Document, Effect, State, TabId, about, remove_doc, resync_find_after_doc_change};
+use std::path::Path;
+
+/// What is waited for before something closes (#452).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Waiting<'a> {
+    /// The app closes once these files are written, each named once.
+    App(Vec<&'a Path>),
+    /// This tab closes once its file is written.
+    Tab(TabId, &'a Path),
+}
 
 impl State {
+    /// What the app, or else a tab, waits for before it closes. `None` if nothing does, or
+    /// what closes waits for the user.
+    pub fn waiting(&self) -> Option<Waiting<'_>> {
+        if self.pending_quit.is_some() && !self.saves.is_empty() {
+            let mut files: Vec<&Path> = Vec::new();
+            for save in &self.saves {
+                if !files.contains(&save.path.as_path()) {
+                    files.push(&save.path);
+                }
+            }
+            return Some(Waiting::App(files));
+        }
+        self.pending_close.iter().find_map(|&id| {
+            let path = self.saving_to(id)?;
+            Some(Waiting::Tab(id, path))
+        })
+    }
+
     /// Whether a tab or the app is about to close and waits for a save first.
     pub fn closing_waits_for_save(&self) -> bool {
         self.pending_quit.is_some() || !self.pending_close.is_empty()
@@ -83,6 +111,15 @@ pub(super) fn quit_save_all(state: &mut State) -> Vec<Effect> {
     state.pending_quit = Some(pending);
     state.saves_all = true;
     effects
+}
+
+/// [`Message::QuitAnyway`].
+pub(super) fn quit_anyway(state: &mut State) -> Vec<Effect> {
+    // A click can come when quitting has been called off meanwhile (ADR-0007).
+    match state.pending_quit.take() {
+        Some(_) => vec![Effect::Quit],
+        None => vec![],
+    }
 }
 
 /// The tab of document `id` does not close any more when a save of it is done.
@@ -196,6 +233,47 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
     use std::collections::{HashMap, HashSet};
+
+    #[test]
+    fn the_app_says_which_files_it_waits_for_before_it_quits() {
+        let mut s = State::default();
+        load(&mut s, "/t/a.txt", "a");
+        let first = s.active_doc().id;
+        load(&mut s, "/t/b.txt", "b");
+        let second = s.active_doc().id;
+        assert_eq!(s.waiting(), None);
+        // Two saves of one file, and one of another.
+        update(&mut s, Message::SaveRequested);
+        update(&mut s, Message::SaveRequested);
+        update(&mut s, Message::TabSelected(0));
+        update(&mut s, Message::SaveRequested);
+        assert_eq!(s.waiting(), None, "nothing closes");
+        assert_eq!(update(&mut s, Message::QuitRequested), []);
+        let files = vec![Path::new("/t/b.txt"), Path::new("/t/a.txt")];
+        assert_eq!(s.waiting(), Some(Waiting::App(files)));
+        assert!(first != second);
+    }
+
+    #[test]
+    fn a_tab_says_which_file_it_waits_for_before_it_closes() {
+        let mut s = State::default();
+        load(&mut s, "/t/a.txt", "a");
+        let id = s.active_doc().id;
+        update(&mut s, Message::SaveRequested);
+        update(&mut s, Message::TabClosed(id));
+        assert_eq!(s.waiting(), Some(Waiting::Tab(id, Path::new("/t/a.txt"))));
+    }
+
+    #[test]
+    fn quit_anyway_quits_at_once_and_only_while_the_app_waits() {
+        let mut s = State::default();
+        load(&mut s, "/t/a.txt", "a");
+        update(&mut s, Message::SaveRequested);
+        assert_eq!(update(&mut s, Message::QuitAnyway), [], "nothing was asked");
+        update(&mut s, Message::QuitRequested);
+        assert_eq!(update(&mut s, Message::QuitAnyway), [Effect::Quit]);
+        assert_eq!(update(&mut s, Message::QuitAnyway), [], "once");
+    }
 
     #[test]
     fn closing_asks_again_about_what_was_typed_during_its_save() {

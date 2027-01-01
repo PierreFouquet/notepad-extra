@@ -143,6 +143,7 @@ pub use crate::document::Document;
 
 mod about;
 mod closing;
+pub use closing::Waiting;
 mod find_bar;
 mod language_and_encoding;
 mod opening;
@@ -419,6 +420,9 @@ pub enum Message {
     /// unsaved by then. If one save is cancelled or fails ([`Message::SaveAbandoned`],
     /// [`Message::SaveFailed`]), the app stays open.
     QuitSaveAll,
+    /// The user does not want to wait for the saves any longer (#452): [`Effect::Quit`]
+    /// follows at once. It does nothing if the app is not waiting to quit.
+    QuitAnyway,
 
     // ---- Find / Replace / Go-to-line (#33) ----
     /// Open the find bar and count the matches. The caret stays where it is, also
@@ -678,8 +682,8 @@ pub enum Effect {
     /// (ADR-0346).
     ShowError { file: PathBuf, message: String },
     /// The app can exit now: nothing is unsaved, the user chose to discard the
-    /// changes, or every save before quitting is done, and no file is being written. The
-    /// shell closes the window (#69). The core never ends the program itself.
+    /// changes, or every save before quitting is done, and no file is being written.
+    /// [`Message::QuitAnyway`] is the one way past that. The shell closes the window (#69). The core never ends the program itself.
     Quit,
     /// Save the settings of the app (#38). Emitted when a saved setting changes;
     /// the shell writes the JSON and does not report a write error (ADR-0051).
@@ -791,6 +795,8 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
         Message::QuitDiscardAll { counted } => closing::quit_discard_all(state, counted),
 
         Message::QuitSaveAll => closing::quit_save_all(state),
+
+        Message::QuitAnyway => closing::quit_anyway(state),
 
         // ---- Find / Replace / Go-to-line (#33) ----
         Message::FindOpened => find_bar::open(state),
@@ -1280,6 +1286,7 @@ mod tests {
                 prop::collection::vec(1u64..6, 0..4)
                     .prop_map(|counted| Message::QuitDiscardAll { counted }),
                 Just(Message::QuitSaveAll),
+                Just(Message::QuitAnyway),
             ],
             // A file to open (#209). There are only a few names, so that some of the files
             // are open already.
@@ -1476,6 +1483,7 @@ mod tests {
         QuitRequested,
         QuitDiscardAll,
         QuitSaveAll,
+        QuitAnyway,
         FindOpened,
         FindOpenedWith,
         FindClosed,

@@ -15,6 +15,8 @@ Two small text files, open in the app.
 5. Write something in a new document, and something in another new document.
 6. Quit the app, but decide in the last moment to stay.
 7. Quit the app without keeping the two new documents.
+8. Open a file on a drive that answers slowly, such as a network drive or a slow stick. Change it,
+   save it and quit at once.
 
 ## Expected
 
@@ -26,3 +28,5 @@ Two small text files, open in the app.
 5. Both tabs have the dot.
 6. A question says that there are 2 unsaved documents. After cancelling, both are still there.
 7. The app closes, and no file was written.
+8. The app closes when the file is written. If that takes more than a second, the window says which
+   file it is saving and that it closes then. After ten seconds it also offers to quit anyway.

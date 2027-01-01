@@ -10,6 +10,7 @@ use super::test_support::{
 };
 use super::*;
 use crate::large_file::tests::many_lines;
+use crate::waiting::Waited;
 use iced::advanced::text::{self, Paragraph as _};
 use iced::widget::{button, text_input};
 use iced::{Padding, Rectangle, Size};
@@ -370,6 +371,18 @@ fn states() -> Vec<(String, Shell)> {
         let (mut unread, _) = open(vec![]);
         let gone = "Failed to read file: No such file or directory (os error 2)";
         unread.show_error(path.clone().into(), gone.into());
+        let waiting = |tab: bool, waited: Waited| {
+            let mut shell = open(vec![]).0;
+            let _ = shell.update(Message::Core(core::Message::SaveRequested));
+            let close = if tab {
+                close_tab(&shell, shell.core.active)
+            } else {
+                Message::Core(core::Message::QuitRequested)
+            };
+            let _ = shell.update(close);
+            let _ = shell.update(shell.timer(waited));
+            shell
+        };
         let large = file_read(&path, read_as(many_lines()));
         let twelve = (0..12).map(|i| file_read(format!("/tmp/{i} {name}.txt"), read_as("text")));
         let twelve = twelve.chain([Message::ToggleTabsMenu]).collect();
@@ -386,6 +399,9 @@ fn states() -> Vec<(String, Shell)> {
             ("deleted file", after_a_check(open(vec![]), None)),
             ("cut off file", cut_off),
             ("error about a file", unread),
+            ("waiting to quit", waiting(false, Waited::Card)),
+            ("offering to quit", waiting(false, Waited::Offer)),
+            ("waiting to close a tab", waiting(true, Waited::Card)),
             ("closing", closing),
             ("overwriting", overwriting),
             ("large file", after(vec![large])),
@@ -505,6 +521,9 @@ const CUT_OFF: &[(&str, &[&str], &[f32])] = &[
     ("closing, long name", &["×"], &[800.0]),
     ("overwriting, long name", &["×"], &[800.0]),
     ("error about a file, long name", &["×"], &[800.0]),
+    ("waiting to quit, long name", &["×"], &[800.0]),
+    ("offering to quit, long name", &["×"], &[800.0]),
+    ("waiting to close a tab, long name", &["×"], &[800.0]),
 ];
 
 /// The sizes that `label` has on its own if its rows may be `width` wide, one for each text size on

@@ -27,7 +27,7 @@ pub mod textops;
 
 pub use app::{
     DiskMeta, DiskStatus, Effect, Expected, FileToRead, FindOption, FindState, Look, Message,
-    State, TabId, update,
+    State, TabId, Waiting, update,
 };
 pub use brackets::{BracketMatch, is_list_number};
 pub use document::Document;

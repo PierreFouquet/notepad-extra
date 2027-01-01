@@ -163,6 +163,7 @@ const MESSAGES: &[Make] = &[
         })
     },
     |_| Ok(Message::QuitSaveAll),
+    |_| Ok(Message::QuitAnyway),
     // A file changed by another program (#51): it has other contents, the same ones or
     // is gone, and the answers are reload, keep mine and overwrite.
     |u| {

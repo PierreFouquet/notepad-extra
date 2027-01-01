@@ -144,7 +144,11 @@ mod questions;
 // The errors from opening and saving, and the card that shows them (#240).
 mod errors;
 use errors::FileError;
+
+// The card that says what the app waits for before it closes (#452).
+mod waiting;
 use questions::{PendingLoad, PendingOverwrite};
+use waiting::{Waited, Waits};
 
 // What build.rs embeds in the Windows exe (#193), included here for its tests.
 #[cfg(test)]
@@ -455,6 +459,9 @@ enum Message {
     /// Close the card of the oldest error, and show the next one (#240, ADR-0346).
     DismissError,
 
+    /// A timer of the wait with this number is over (#452).
+    Waited(u64, Waited),
+
     /// The mouse wheel was turned, over the editor or over an open dropdown. This
     /// carries nothing and changes nothing. It is there so that [`Shell::update`] runs
     /// and the whole window is drawn again. An open dropdown sends no message of its
@@ -624,6 +631,8 @@ struct Shell {
     buffers: Buffers,
     /// The errors from opening and saving that are not closed yet, oldest first (#240).
     errors: VecDeque<FileError>,
+    /// What the app or a tab waits for before it closes, and for how long (#452).
+    waits: Waits,
     /// The text of the go-to-line field. It becomes a number only when it is submitted.
     /// Everything else about finding is in the core.
     goto_input: String,
@@ -731,6 +740,7 @@ impl Shell {
                 core,
                 buffers,
                 errors: VecDeque::new(),
+                waits: Waits::default(),
                 goto_input: String::new(),
                 field_history: Default::default(),
                 replaced: None,
@@ -798,7 +808,10 @@ impl Shell {
                     | Message::Edit(text_editor::Action::Scroll { .. })
             );
         let notices = self.notices();
-        let task = self.dispatch(message);
+        let mut task = self.dispatch(message);
+        if let Some(timers) = self.count_the_wait() {
+            task = Task::batch([task, timers]);
+        }
         if changes_state {
             self.repaint_nudge = self.repaint_nudge.wrapping_add(1);
         }
@@ -850,6 +863,7 @@ impl Shell {
             self.questions.front().map(Question::key),
             self.announces_disk_change(),
             !self.errors.is_empty(),
+            self.waiting_shown(),
             self.drag_hover,
         )
     }
@@ -1039,6 +1053,10 @@ impl Shell {
             // again.
             Message::DismissError => {
                 self.errors.pop_front();
+                Task::none()
+            }
+            Message::Waited(round, waited) => {
+                self.waited(round, waited);
                 Task::none()
             }
 
@@ -1452,6 +1470,9 @@ impl Shell {
         let mut questions = column![].width(Fill);
         // An error is above any question (ADR-0346).
         if let Some(card) = self.error_card() {
+            questions = questions.push(card);
+        }
+        if let Some(card) = self.waiting_card() {
             questions = questions.push(card);
         }
         if let Some(question) = self.questions.front() {

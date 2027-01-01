@@ -45,6 +45,14 @@ the app has to end.
   where it happened is still shown.
 - On Windows and macOS the dialog is the system's own. On Linux it is shown with `zenity`, or
   `kdialog`, or as a notification, whichever works first.
+- The dialog has two buttons, `Copy` and `Close` (ADR-0356). `Copy` copies `Notepad Extra` with
+  its version, the system with its version and processor type, and the reason as the dialog shows
+  it. A rolling Linux system has no version to name. The dialog then shows again and says
+  `Copied. Paste it into your report before you close this message.` or `Could not copy.`
+- Windows, macOS and an X11 desktop copy. On a Wayland desktop `Copy` says `Could not copy.`: a
+  Wayland program can copy only while a window of its own has the focus, and the app has none then.
+  On Linux the copied text can be gone once the dialog is closed.
+- A notification has no button. Nothing is sent anywhere.
 - The reason is also written to the error output, in full, for someone who started the app in a
   terminal. On a Linux system with none of the three programs, that is the only place.
 - The exit code is 0 when the user closed the app. After a crash, and when no window can be opened,
@@ -91,6 +99,14 @@ the app has to end.
   `failure::tests::linux_asks_zenity_then_kdialog_then_a_notification`,
   `failure::tests::a_failing_zenity_is_followed_by_kdialog`,
   `failure::tests::dialog_programs_are_tried_until_one_shows_the_message`.
+- `Copy`: `failure::tests::the_message_shows_again_after_copy_until_it_is_closed`,
+  `failure::tests::the_report_names_the_app_the_system_and_the_reason`,
+  `failure::tests::an_os_release_file_names_its_system`,
+  `failure::tests::each_dialog_program_says_in_its_own_way_that_copy_was_chosen`,
+  `failure::tests::after_copy_the_message_shows_again_and_says_how_it_went` (also shows that
+  nothing is copied without a display),
+  `windows_resource::tests::the_manifest_asks_for_the_common_controls_6`.
+- No test: that the text reaches the clipboard. It needs a running desktop.
 - The window appears on every supported system: `packaging/smoke-linux.sh`,
   `packaging/smoke-desktop.sh`, `packaging/smoke-windows.ps1`, `packaging/smoke-macos.sh`.
 - No test: a second start opens a second window.

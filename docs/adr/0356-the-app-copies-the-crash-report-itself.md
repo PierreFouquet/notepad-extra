@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2027-01-01
 Issue: #711
-Governs: crates/iced/src/failure.rs
+Governs: crates/iced/src/failure.rs, crates/iced/windows_resource.rs
 
 ## Context
 
@@ -26,3 +26,11 @@ were the other way. For a button that is hardly ever needed, that is too much.
 - No new dependency, and no process stays behind.
 - On Linux the copied text can be gone once the message is closed.
 - Where the text cannot be copied without a window, `Copy` fails, and the message says so.
+- That is so on Wayland, where a program can copy only while a window of its own has the focus.
+  Through Xwayland, weston passes the text on and sway does not, and the app cannot tell which
+  desktop does. So on a Wayland desktop it does not copy.
+- `window_clipboard`, which iced uses, wants the handle of a display, so the app uses the crates below
+  it: `clipboard_x11`, `clipboard-win` and `clipboard_macos`.
+- Windows shows the labels `Copy` and `Close` only with common controls 6. `rfd` gets its feature for
+  them, and the exe a manifest that asks for them. A build with another toolchain than Microsoft's
+  has neither, shows `OK` and `Cancel`, and copies nothing.

@@ -146,7 +146,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   opened, or saved without a problem. Moving the caret does not remove it.
 - When a save fails, the text stays in the tab. The tab is unsaved until a save or `Reload` works, also
   if nothing was changed before or Undo brings the older text back, because the file can be empty or
-  cut off now. If another save of the same file was waiting, that one is done now.
+  cut off now. If another save of the same file was waiting, that one is done now. One of the same tab
+  is dropped if parts of the file could not be read: nobody was asked about losing them for it, so the
+  next `Save` asks (ADR-0224).
 - If a tab was closed with `Don’t Save`, or its file was loaded again, while a save was running, and that save
   does not work, the text comes back as a new tab. It does not matter if another program has changed the file,
   the disk is full, or the thread that writes breaks off or cannot start.
@@ -363,7 +365,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   `shortcuts::tests::shift_picks_the_second_command_of_a_key`.
 - A failed save: `app::saving::tests::after_a_save_that_failed_no_text_counts_as_saved`,
   `app::saving::tests::a_failed_save_that_nothing_has_asked_for_changes_nothing`,
-  `saving::tests::a_write_that_panics_has_failed`.
+  `saving::tests::a_write_that_panics_has_failed`,
+  `app::saving::tests::a_save_that_fails_drops_the_one_that_waits_for_unreadable_bytes`.
 - A text that comes back:
   `app::saving::tests::a_saved_text_that_no_tab_has_any_more_comes_back_as_an_unsaved_tab`,
   `app::saving::tests::a_saved_text_comes_back_only_if_it_would_be_lost`,

@@ -70,7 +70,8 @@ fn syntect_comes_to_an_end_in_every_line() {
 }
 
 /// Sublime Text takes 33 steps at one place, and the rules of the languages are written for it. With
-/// fewer, some lines could lose their colours.
+/// fewer, some lines could lose their colours. The first step here jumps over the blank and counts too.
+/// Without the blank, one step fewer would be left, because syntect takes one of its own at the start.
 #[test]
 fn rules_may_take_33_steps_at_one_place() {
     for step in ["push", "set"] {
@@ -91,7 +92,7 @@ fn rules_may_take_33_steps_at_one_place() {
             set.add(rules);
             let set = set.build();
             let mut state = ParseState::new(&set.syntaxes()[0]);
-            let changes = state.parse_line("x", &set).unwrap();
+            let changes = state.parse_line(" x", &set).unwrap();
             let has_the_letter = |(_, change): &(usize, ScopeStackOp)| matches!(change, ScopeStackOp::Push(scope) if scope.to_string() == "the.letter");
             assert_eq!(
                 changes.iter().any(has_the_letter),
@@ -100,4 +101,24 @@ fn rules_may_take_33_steps_at_one_place() {
             );
         }
     }
+}
+
+/// Without the rest of its line, syntect must still know where it is, or all that follows could lose its
+/// colours.
+#[test]
+fn behind_such_a_place_only_the_rest_of_the_line_has_one_colour() {
+    let scala = syntax_set().find_syntax_by_name("Scala").unwrap();
+    let line = "mail: me@- val y = 2";
+    goes_through(vec![scala], &[line.to_owned()]).unwrap();
+    let mut state = ParseState::new(scala);
+    let mut changes = |line| state.parse_line(line, syntax_set()).unwrap();
+
+    let stuck = changes(line);
+    let last = stuck.last().map(|(place, _)| *place);
+    assert_eq!(last, Some("mail: me".len()), "{stuck:?}");
+
+    let next = changes("val x = 1");
+    let mut usual = ParseState::new(scala);
+    usual.parse_line("", syntax_set()).unwrap();
+    assert_eq!(next, usual.parse_line("val x = 1", syntax_set()).unwrap());
 }

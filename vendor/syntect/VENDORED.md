@@ -7,12 +7,30 @@ ADR-0319.
 
 ## What differs from the release
 
+The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). Each change is marked
+`// NOTEPAD-EXTRA(#716)`, and all are in `src/parsing/parser.rs`.
+
+- **A limit for rules that get no further (#716).** The rules of a language can `push` or `set` a context without
+  reading a letter. Some do that in a circle, and then `parse_line` never came back. Now it counts such steps at each
+  place. After 33 of them it leaves the rest of the line alone, and the next line goes on from the context that was
+  reached. A `pop` does not count, because each one takes a level away, so they end by themselves. At the first letter
+  of a file, one of the 33 is syntect's own step into the language.
+  This is the limit of syntect's authors, from their
+  [change 705](https://github.com/trishume/syntect/pull/705) (`debf8875` on their main branch). Theirs also counts
+  `branch` and `fail`, and stops at a `pop` that takes nothing away. 5.3.0 has none of these. It turns an `embed`
+  into a `push`, so that one counts here too.
 - **Not copied** are `assets`, `benches`, `examples`, `tests`, and the files that only its authors need, such as
   the changelog. `assets` holds syntect's own languages and themes. Without it, the features `default-fancy`,
   `default-onig`, `default-syntaxes` and `default-themes` do not compile, so our crates name the features that
   they need one by one.
 - **Ours** are this file, `notepad-extra.patch` and `upstream.toml`, which holds the name, version and
   crates.io sha256 of the release.
+
+## When it can go
+
+With a release of syntect that has this limit, which should be 6.0.0. `two-face` has to be ready for that release too,
+because the app takes most of its languages from there. The tests in `crates/syntax/tests/every_line_ends.rs` stay, and
+have to pass with it.
 
 ## Checking and changing the copy
 

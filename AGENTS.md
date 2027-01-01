@@ -407,6 +407,8 @@ not fix one in passing without the numbers its issue asks for, and do not add an
 - #717: with `.*` on, a search such as `a(.*b)?` takes 4.4 s in a line of 80,000 bytes, and again after each key. Twice
   the length takes four times as long.
 - #718: in a line of endlessly joined emoji, a key takes 0.17 s at 16 KB and 0.66 s at 32 KB.
+- #728: some texts in D and JavaScript, made up for it, leave more and more open for the highlighter. 1,200 lines of 40
+  `[` in D (49 KB) take 38 s and 1.7 GB. Twice the lines take four times as long.
 
 ### Adding a cache or a fast path
 

@@ -37,4 +37,4 @@ The app is open and shows nothing but an empty document.
 8. The app asks nothing, the tab is gone, and the other files are still there.
 9. The shortcuts you know from a browser change and close tabs. Nothing is typed into a file.
 10. A question appears for each changed document before it closes. At the end an empty `Untitled` document
-   is left, and the window is still open.
+    is left, and the window is still open.

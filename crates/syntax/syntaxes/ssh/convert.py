@@ -37,6 +37,9 @@ MORE_NAMES = {
         "ssh_host_dsa_key",
         "ssh_host_mldsa44_ed25519_key",
         "ssh_host_mldsa87_p384_key",
+        # Keys and requests of certificates, which are plain PEM text too (#669).
+        "key",
+        "csr",
     ]
 }
 

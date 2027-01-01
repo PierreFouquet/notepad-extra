@@ -1,4 +1,5 @@
-//! The resources of the Windows exe: its icon and its version details (#193).
+//! The resources of the Windows exe: its icon and its version details (#193), and its
+//! manifest (#711).
 //!
 //! Explorer, the taskbar, "Open with" and Task Manager take an app's icon and name
 //! from the exe file, and a file without them gets a blank icon and its file name. The
@@ -12,6 +13,7 @@
 const RT_ICON: u16 = 3;
 const RT_GROUP_ICON: u16 = 14;
 const RT_VERSION: u16 = 16;
+const RT_MANIFEST: u16 = 24;
 const MOVEABLE_DISCARDABLE: u16 = 0x1010;
 const MOVEABLE_PURE_DISCARDABLE: u16 = 0x1030;
 const MOVEABLE_PURE: u16 = 0x0030;
@@ -53,6 +55,20 @@ pub fn compile(icon: &[u8], version: [u16; 3], strings: &[(&str, &str)]) -> Vec<
     let details = version_info(version, strings);
     res.extend(resource(RT_VERSION, 1, MOVEABLE_PURE, LANGUAGE, &details));
     res
+}
+
+/// The exe's manifest, to add to the `.res` file: it asks for the common controls 6, without
+/// which a message box has no buttons of our own, and the exe does not even start.
+pub fn manifest() -> Vec<u8> {
+    const MANIFEST: &str = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+        r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">"#,
+        r#"<dependency><dependentAssembly><assemblyIdentity type="win32" "#,
+        r#"name="Microsoft.Windows.Common-Controls" version="6.0.0.0" "#,
+        r#"processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>"#,
+        "</dependentAssembly></dependency></assembly>",
+    );
+    resource(RT_MANIFEST, 1, MOVEABLE_PURE, LANGUAGE, MANIFEST.as_bytes())
 }
 
 /// One resource: the sizes of its data and of this header, its type and name (numbers,
@@ -158,7 +174,19 @@ fn pad(out: &mut Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
-    use super::compile;
+    use super::{compile, manifest};
+
+    #[test]
+    fn the_manifest_asks_for_the_common_controls_6() {
+        let res = manifest();
+        // Type 24 and name 1 make it the manifest that Windows reads from an exe.
+        assert_eq!((res[10], res[14]), (24, 1));
+        let length = u32::from_le_bytes(res[..4].try_into().unwrap()) as usize;
+        let text = std::str::from_utf8(&res[32..32 + length]).unwrap();
+        assert!(text.contains(r#"name="Microsoft.Windows.Common-Controls" version="6.0.0.0""#));
+        assert!(text.ends_with("</assembly>"), "{text}");
+        assert_eq!(res.len() % 4, 0);
+    }
 
     /// What `llvm-rc` writes for the same icon and version, given as a resource script:
     /// `1 ICON "t.ico"`, and a `1 VERSIONINFO` with version 1,2,3,0, file flags mask

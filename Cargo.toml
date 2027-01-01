@@ -29,12 +29,19 @@ syntect = { path = "vendor/syntect" }
 version = "0.6.1"
 
 # The highlighting engine (#32) and its regex backend are optimised in debug builds
-# too; our own crates are not. Why: ADR-0180.
+# too, and so are the matchers that the tests of every language go through (#730);
+# our own crates are not. Why: ADR-0180.
 [profile.dev.package.syntect]
 opt-level = 3
 [profile.dev.package.fancy-regex]
 opt-level = 3
 [profile.dev.package.regex-automata]
+opt-level = 3
+[profile.dev.package.regex-syntax]
+opt-level = 3
+[profile.dev.package.aho-corasick]
+opt-level = 3
+[profile.dev.package.memchr]
 opt-level = 3
 
 # The shipped binary (#100, ADR-0094). Do not set `panic = "abort"`: the error dialog

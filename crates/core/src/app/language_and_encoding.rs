@@ -33,7 +33,13 @@ pub(super) fn set_encoding(state: &mut State, encoding: FileEncoding) -> Vec<Eff
     // another one. The save fails if the encoding has no way to write one of
     // the characters. The file is not read.
     let doc = &mut state.docs[state.active];
-    doc.encoding = encoding;
+    // The file's own encoding may say more than the list, such as the code of `€` (#451).
+    let own = doc.file_encoding();
+    doc.encoding = if own.listed() == encoding {
+        own
+    } else {
+        encoding
+    };
     doc.revision += 1;
     vec![]
 }
@@ -44,6 +50,23 @@ mod tests {
     use super::super::{Message, update};
     use super::*;
     use crate::text::EndOfLine;
+
+    #[test]
+    fn picking_gbk_for_a_file_in_it_keeps_its_euro() {
+        // #451: the list has one `GBK` for both codes of `€`.
+        let read = crate::Decode::Strict(enc("GBK")).decode(b"5\xA2\xE3".to_vec());
+        let (text, had, _) = read.unwrap();
+        let mut s = State::default();
+        load(&mut s, "/tmp/price.txt", &text);
+        let doc = &mut s.docs[0];
+        doc.load(text, EndOfLine::Lf, had, false, None);
+        for label in ["GBK", "UTF-8", "GBK"] {
+            update(&mut s, Message::SetEncoding(enc(label)));
+        }
+        assert!(!s.active_doc().dirty(), "the file has this encoding");
+        assert_eq!(s.active_doc().encoding, had);
+        assert!(crate::encoding::options().any(|entry| entry == had.listed()));
+    }
 
     #[test]
     fn set_language_overrides_detection_without_losing_it() {

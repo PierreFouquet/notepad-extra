@@ -23,19 +23,19 @@ pub(super) fn note(state: &mut State, id: TabId, meta: Result<DiskMeta, Look>) -
     let kept = matches!(doc.disk_status, DiskStatus::Kept(_));
     match meta {
         Err(_) if kept => {}
-        // The text stays in memory, and the shell offers Save As. The tab
-        // should count as unsaved then, but does not yet (#208, ADR-0133).
+        // The text stays in memory, the shell offers Save As, and the tab counts as
+        // unsaved (ADR-0133).
         Err(look) => {
-            let as_answered = DiskStatus::Gone {
-                answered: true,
-                look,
+            // An answer about a file that cannot be read holds, whatever its time and size
+            // are now.
+            let answered = match doc.disk_status {
+                DiskStatus::Gone {
+                    answered: true,
+                    look: then,
+                } => then == look || (then.is_ok() && look.is_ok()),
+                _ => false,
             };
-            if doc.disk_status != as_answered {
-                doc.disk_status = DiskStatus::Gone {
-                    answered: false,
-                    look,
-                };
-            }
+            doc.disk_status = DiskStatus::Gone { answered, look };
         }
         // Our own write, a file that is back, or only a new time (`touch`).
         // Clear any status and tell the user nothing. The time is remembered,
@@ -659,6 +659,30 @@ mod tests {
     }
 
     #[test]
+    fn a_tab_whose_file_is_gone_is_unsaved_until_the_file_is_back() {
+        // Regression (#208): closing the tab or quitting asked nothing, and the text,
+        // which was in no file, was gone.
+        let mut s = State::default();
+        let known = meta(1, 3);
+        load_with_meta(&mut s, "/t/a.txt", "abc", known);
+        let id = s.active_doc().id;
+
+        update(&mut s, disk_changed(id, GONE));
+        assert!(s.active_doc().dirty());
+        let fx = close_tab(&mut s, 0);
+        assert!(matches!(fx.as_slice(), [Effect::ConfirmClose { id: asked }] if *asked == id));
+        update(&mut s, Message::KeepMine { id });
+        assert!(s.active_doc().dirty(), "also after \"Keep in editor\"");
+        assert_eq!(
+            update(&mut s, Message::QuitRequested),
+            [Effect::ConfirmQuit]
+        );
+
+        update(&mut s, disk_changed(id, Ok(known)));
+        assert!(!s.active_doc().dirty(), "the file is back as it was");
+    }
+
+    #[test]
     fn keep_in_editor_remembers_that_the_file_is_gone() {
         // Regression (#278): the answer cleared the status, so the next report about the
         // missing file looked like news.
@@ -696,13 +720,12 @@ mod tests {
     }
 
     #[test]
-    fn keep_in_editor_holds_for_a_file_that_cannot_be_read_until_it_looks_different() {
+    fn keep_in_editor_is_about_what_was_seen_of_the_file() {
         // Regression (#431): the message came back with each change in the folder.
         let time = |s| SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s);
-        let looks: [Look; 5] = [
+        let looks: [Look; 4] = [
             Ok((Some(time(1)), 5)),
-            Ok((Some(time(2)), 5)),
-            Ok((Some(time(2)), 6)),
+            Err(ErrorKind::IsADirectory),
             Err(ErrorKind::TimedOut),
             Err(ErrorKind::NotFound),
         ];
@@ -725,6 +748,26 @@ mod tests {
             assert_eq!(written(&fx).is_empty(), !is_missing, "{look:?}");
             assert_eq!(asked(&fx).is_empty(), is_missing, "{look:?}");
         }
+    }
+
+    #[test]
+    fn keep_in_editor_holds_for_a_file_that_cannot_be_read_whatever_its_time_and_size() {
+        // Regression (#519): the message came back each time a log grew.
+        let time = |s| Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(s));
+        let mut s = State::default();
+        load_with_meta(&mut s, "/t/a.log", "abc", meta(1, 3));
+        let id = s.active_doc().id;
+        update(&mut s, disk_changed(id, Err(Ok((time(1), 5)))));
+        update(&mut s, Message::KeepMine { id });
+        for look in [Ok((time(2), 5)), Ok((time(3), 6)), Ok((None, 0))] {
+            update(&mut s, disk_changed(id, Err(look)));
+            let answered = true;
+            let kept = DiskStatus::Gone { answered, look };
+            assert_eq!(s.active_doc().disk_status, kept);
+            assert_eq!(asked(&update(&mut s.clone(), Message::SaveRequested)), [id]);
+        }
+        update(&mut s, disk_changed(id, GONE));
+        assert!(s.active_doc().disk_status.is_announced(), "it is gone now");
     }
 
     #[test]

@@ -8,7 +8,7 @@
 //! (ADR-0277).
 //!
 //! A Windows exe built with the Microsoft toolchain, as every released one is, also
-//! gets its icon and its version details here (#193).
+//! gets its icon, its version details (#193) and its manifest (#711) here.
 
 use flate2::Compression;
 use flate2::write::ZlibEncoder;
@@ -44,13 +44,13 @@ fn compress_licences() {
     std::fs::write(file, packed.finish().unwrap()).unwrap();
 }
 
-/// Give the Windows exe its icon and version details. The Microsoft linker, like LLVM's
+/// Give the Windows exe its icon, version details and manifest. The Microsoft linker, like LLVM's
 /// in its place, takes a `.res` file next to the object files.
 fn embed_windows_resource(version: &str) {
     const ICON: &str = "../../icons/icon.ico";
     println!("cargo:rerun-if-changed={ICON}");
     let number = |name: &str| env::var(name).unwrap().parse().unwrap();
-    let resource = windows_resource::compile(
+    let mut resource = windows_resource::compile(
         &std::fs::read(ICON).unwrap(),
         [
             number("CARGO_PKG_VERSION_MAJOR"),
@@ -72,6 +72,7 @@ fn embed_windows_resource(version: &str) {
             ("ProductVersion", version),
         ],
     );
+    resource.extend(windows_resource::manifest());
     let file = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("notepad-extra.res");
     std::fs::write(&file, resource).unwrap();
     println!("cargo:rustc-link-arg-bins={}", file.display());

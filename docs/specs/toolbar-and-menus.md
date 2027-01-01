@@ -46,8 +46,10 @@ the fonts and the language. There is no menu bar.
 
 - When the tabs do not fit, `▾ N more` at their end opens a list of the ones that are not shown
   (ADR-0055). Choosing one goes to it.
-- A long list scrolls. This holds for the tabs and for every dropdown.
-- Over a closed dropdown the mouse wheel does nothing, even while Ctrl (Cmd on a Mac) is held.
+- A long list scrolls. This holds for the tabs and for every dropdown. An entry that is cut in half at an
+  edge of the list stays inside it.
+- Over a closed dropdown the mouse wheel does not change its choice. With Ctrl (Cmd on a Mac) it changes
+  the text size, as everywhere else; see [Zoom and fonts](zoom-and-fonts.md#zoom).
 - A right-click in the text opens a menu for cutting, copying, pasting and selecting all.
 - A click anywhere outside an open dropdown, the right-click menu or the list of tabs closes it, with
   the left or the right button of the mouse. That click does nothing else, wherever it lands: no button
@@ -55,6 +57,8 @@ the fonts and the language. There is no menu bar.
 - While one of the three is open, nothing beside it reacts to the pointer: no button lights up, and the
   wheel does not scroll the text.
 - No part of the text is ever drawn over an open list.
+- Typing closes the right-click menu and the list of tabs, and goes where it would go without them, see
+  [Editor view](editor-view.md#right-click-menu). The list of a dropdown stays open and takes the keys.
 - A question or an error that appears closes an open dropdown, the right-click menu and the list of tabs,
   so one click is enough to answer it. Dragging a file over the window closes them too, and resizing the
   window closes the right-click menu and the list of tabs.
@@ -65,11 +69,6 @@ the fonts and the language. There is no menu bar.
 - The toolbar goes on in another row only when its buttons don't fit, as wide as they are drawn
   (ADR-0326).
 - A dropdown in the controls bar stays on one row with its name.
-
-### Known problems
-
-- #354: when an open dropdown is scrolled, the entry at the upper edge of its list is drawn over the
-  dropdown itself.
 
 ## Out of scope
 
@@ -95,7 +94,8 @@ the fonts and the language. There is no menu bar.
 - Controls bar: `controls_bar::tests::font_pickers_change_the_core_fonts_independently`,
   `controls_bar::tests::the_picker_says_whether_the_language_was_detected_or_chosen`, `controls_bar::tests::selecting_a_group_header_does_nothing`,
   `controls_bar::ui_tests::the_controls_bar_wraps_a_picker_instead_of_squeezing_it_off_the_edge`.
-- Every dropdown: `ui_tests::ctrl_and_the_wheel_only_ever_scroll`,
+- An entry that is cut in half: `chrome::tests::an_entry_that_is_cut_in_half_stays_inside_the_list`.
+- Every dropdown: `ui_tests::ctrl_and_the_wheel_only_change_the_text_size`,
   `ui_tests::a_click_opens_a_dropdown_and_the_wheel_scrolls_its_list`,
   `ui_tests::a_click_beside_an_open_dropdown_only_closes_it`,
   `ui_tests::the_wheel_does_not_scroll_the_text_beside_an_open_dropdown`,
@@ -133,3 +133,4 @@ the fonts and the language. There is no menu bar.
 | #257 | Each entry of the dropdowns for the text operations, the language and the encoding holds its value beside the text it shows, and the core gets that value, not the text. A heading and "Auto-detect" are kinds of entry of their own, and each encoding has its name in one table. The app looks and does the same as before | accepted |
 | #419 | When a question or an error appears, an open dropdown closes, as the right-click menu and the list of tabs do. The first click on an answer then answers it | accepted |
 | #254 | The toolbar, the tabs and the line numbers use the measured width of their text instead of a guess, all through one function. The toolbar moves buttons to a second row only when they don't fit, and otherwise looks as today (ADR-0326) | accepted |
+| #354 | In a scrolled dropdown list, an entry that is cut in half at the edge is no longer drawn over the closed dropdown or anything else outside the list. The fix is our own, in the copy of iced's painter in `vendor/iced_tiny_skia` (ADR-0309) | accepted |

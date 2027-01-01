@@ -23,19 +23,27 @@ belongs to its file, so switching away and back changes nothing.
   has changed the file, the tab says so; see [changes from outside](changes-from-outside.md).
 - If that tab was waiting for a save to close it, it stays open. A click on the tab does not count
   as opening the file.
+- A tab that is being saved has the file that it is saved to, also if that file does not exist yet.
+  Opening it goes to the tab. The file that the tab is leaving opens in a tab of its own, even if that
+  `Save As` then fails.
 - The app also finds the tab if the file is opened by another path: through a link to it or to its
   folder, with `..`, or with other capital letters on Windows and macOS. The tab keeps its name.
 - All this holds for one window. Starting the app again opens a second one, which knows nothing of the
   first.
-- Two tabs can still have one file: after `Save As` onto a file that is open in another tab, if the
-  file has hard links, or if it is opened by another path after another program has changed it. An
-  edit in one of the two does not show in the other. Both are told when the app notices that the file
-  has changed.
-- A tab shows the file name without its folder (ADR-0040), or `Untitled`. The tab of the licences
+- `Save As` onto a file that is open in another tab, or that another tab is being saved to, writes
+  nothing, also through a link. The app goes to that tab and shows
+  `Error: “a.txt” is already open in another tab, so nothing was saved.` A close or quit that waited
+  for the save is called off. To replace the file, close that tab first (ADR-0360).
+- Two tabs can still have one file: if the file has hard links, if it is opened by another path after
+  another program has changed it, or if it was opened again while a `Save As` that then failed was
+  taking its tab elsewhere. An edit in one of the two does not show in the other. Both are told when
+  the app notices that the file has changed.
+- A tab shows the file name without its folder (ADR-0339), or `Untitled`. The tab of the licences
   is called `THIRD-PARTY-LICENSES.txt`, although it has no file
   ([About and links](about-and-links.md), ADR-0277).
 - On Linux a name can hold bytes that are not valid UTF-8. The tab and the window show `�` where
-  it cannot be read. Some names in old encodings are also cut short (#515).
+  it cannot be read. Except on Windows, a `\` in such a name is part of it and does not end a folder,
+  because in `Shift_JIS`, `Big5` and `GBK` its byte is a half of many letters.
 - An unsaved tab shows ` •` after the name. The window title is the name of the active file, then
   ` — Notepad Extra`, with `• ` in front while that file is unsaved.
 
@@ -43,6 +51,8 @@ belongs to its file, so switching away and back changes nothing.
 
 - Clicking a tab switches to it. A click means that tab, also if another one closes before the app gets
   to it. If the tab itself is gone by then, nothing happens.
+- Ctrl+Tab switches to the next tab and Ctrl+Shift+Tab to the previous one, with Ctrl on a Mac too. They
+  go through all tabs, also those behind `▾ N more`, from the last one to the first and back.
 - Each tab keeps its own text, caret, selection, undo history, and scroll position, also sideways
   (ADR-0041, ADR-0301).
 - Each tab keeps its own language, encoding and line ending.
@@ -52,6 +62,7 @@ belongs to its file, so switching away and back changes nothing.
 
 ### Closing
 
+- Ctrl+W (Cmd+W on a Mac) does what the `×` of the active tab does.
 - Every tab has a `×`. It closes that tab, active or not. A busy app can get both clicks of a
   double-click on a `×` of the strip before it draws again. Only that tab closes then, and not the one
   that takes its place.
@@ -86,16 +97,11 @@ belongs to its file, so switching away and back changes nothing.
 
 ### Known problems
 
-- #244: in a narrow window the `×` of the active tab can be cut off.
-- #517: a file that is opened while it is being saved for the first time gets a second tab or an
-  error.
-- #515: on Linux, some Japanese and Chinese names that are not UTF-8 are cut off in the middle of a
-  letter, and the file gets no language.
+- #690: with a very long file name, the `×` of the tab can be cut off.
 
 ## Out of scope
 
 - Moving a tab by dragging it, pinning a tab, and two tabs side by side.
-- Switching to a tab or closing one from the keyboard (#248).
 - Opening the tabs of the last session again: #81.
 
 ## Acceptance
@@ -117,8 +123,14 @@ belongs to its file, so switching away and back changes nothing.
   `opening::tests::a_file_that_is_open_but_can_no_longer_be_read_goes_to_its_tab_too`,
   `opening::tests::boot_opens_a_file_that_is_named_twice_once`,
   `app::opening::tests::opening_a_file_whose_tab_waits_to_close_keeps_the_tab`,
-  `app::opening::tests::a_click_on_a_tab_and_another_file_do_not_keep_a_tab_that_waits_to_close`.
-- Names: `document::tests::title_is_the_basename_or_untitled`,
+  `app::opening::tests::a_click_on_a_tab_and_another_file_do_not_keep_a_tab_that_waits_to_close`,
+  `app::opening::tests::a_file_that_a_tab_is_being_saved_to_is_that_tabs`,
+  `opening::tests::opening_a_file_that_a_tab_is_being_saved_to_goes_to_that_tab`.
+- `Save As` onto a file of another tab:
+  `app::saving::tests::save_as_onto_the_file_of_another_tab_writes_nothing`,
+  `saving::tests::save_as_onto_a_file_of_another_tab_goes_to_that_tab`.
+- Names: `app::opening::tests::a_name_that_is_not_utf_8_is_not_cut_at_a_backslash` (not on Windows),
+  `document::tests::title_is_the_basename_or_untitled`,
   `app::tests::title_is_the_basename_not_the_full_path`,
   `tab_bar::tests::the_name_of_a_saved_tab_is_not_copied_and_an_unsaved_one_gets_a_dot`,
   `tests::title_keeps_dirty_marker_and_app_name_across_updates`,
@@ -139,6 +151,8 @@ belongs to its file, so switching away and back changes nothing.
   `app::closing::tests::closing_a_tab_left_of_the_active_one_keeps_the_same_tab_active`,
   `tests::closing_the_active_tab_keeps_the_caret_of_the_tab_that_stays`,
   `app::closing::tests::a_second_close_of_the_same_tab_closes_nothing`,
+  `keyboard::tests::ctrl_w_closes_the_active_tab_as_its_close_button_does`,
+  `keyboard::tests::ctrl_tab_goes_through_all_tabs_and_types_nothing`,
   `keyboard::tests::a_double_click_on_the_close_button_of_a_tab_closes_one_tab`,
   `tab_bar::ui_tests::a_second_click_on_a_close_button_in_the_same_place_does_nothing_for_a_moment`,
   `tab_bar::ui_tests::the_same_holds_in_the_menu_of_the_other_tabs`.
@@ -182,3 +196,6 @@ belongs to its file, so switching away and back changes nothing.
 | #542 | After a click on a `×`, another click on a `×` less than 6 px away does nothing for 300 ms, on the strip and in the menu of `▾ N more`. The 300 ms start when the next tab is on the screen, and an ignored click does not start them again. A `×` in another place works at once (ADR-0327) | accepted |
 | #543 | A click on a tab names its document, as a click on its `×` does. So the right tab comes to the front also if another one closes in the same moment, and a tab that is gone by then is left alone | accepted |
 | #648 | Which tabs fit follows from the measured width of each name, not from 9 px a letter. So with long Chinese or Japanese names, `▾ N more` and the `×` of the active tab stay inside the window (ADR-0326) | accepted |
+| #515 | On Linux and macOS, if a file name is not valid UTF-8, a `\` in it is part of the name and no longer counts as the end of a folder. So Japanese and Chinese names in `Shift_JIS`, `Big5` or `GBK` are not cut off, and the file gets its language (ADR-0339, which takes the place of ADR-0040) | accepted |
+| #422 | If the file picked in `Save As` is open in another tab, or another tab is being saved to it, nothing is written. The app goes to that tab and shows `Error: “a.txt” is already open in another tab, so nothing was saved.` A close or quit that waited for the save is called off | accepted |
+| #517 | Opening a file that a tab is being saved to goes to that tab, also if the file does not exist yet, and a tab that was going to close stays open. The file that the tab is leaving opens in a tab of its own, even if that `Save As` then fails | accepted |

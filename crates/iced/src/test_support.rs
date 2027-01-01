@@ -136,10 +136,10 @@ pub(crate) fn file_saved(
 /// the fingerprint of the file after that.
 pub(crate) fn saved(shell: &mut Shell, id: TabId, path: &str, disk: DiskMeta) {
     let path = PathBuf::from(path);
-    let _ = shell.update(Message::SavePicked {
+    let _ = shell.update(onto_an_open_file(Message::SavePicked {
         id,
         path: Some(path.clone()),
-    });
+    }));
     let doc = shell.core.docs.iter().find(|d| d.id == id);
     let doc = doc.expect("an open document");
     let (content, encoding) = (doc.content().to_string(), doc.encoding);
@@ -150,6 +150,18 @@ pub(crate) fn saved(shell: &mut Shell, id: TabId, path: &str, disk: DiskMeta) {
         encoding,
         result: Ok(disk),
     });
+}
+
+/// The same pick, but the core gets it at once. So a tab gets a file that another tab has,
+/// which "Save As" refuses (ADR-0360), as it can with a hard link.
+pub(crate) fn onto_an_open_file(picked: Message) -> Message {
+    match picked {
+        Message::SavePicked {
+            id,
+            path: Some(path),
+        } => Message::Core(core::Message::SavePathChosen { id, path }),
+        other => other,
+    }
 }
 
 /// What a click on the `×` of the tab at `index` sends.

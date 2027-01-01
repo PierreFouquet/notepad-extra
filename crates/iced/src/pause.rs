@@ -231,7 +231,7 @@ mod tests {
     use crate::large_file::tests::long_line;
     use crate::test_support::{enc, select_tab};
     use crate::test_support::{file_read, file_read_again, read_as};
-    use crate::test_support::{keep, overwrite_click, overwrite_question};
+    use crate::test_support::{keep, onto_an_open_file, overwrite_click, overwrite_question};
     use crate::{CloseChoice, Message, OverwriteChoice, QuitChoice};
     use iced::{Event, Point, Vector, window};
     use iced_test::simulator::click;
@@ -262,7 +262,7 @@ mod tests {
         fn saves_behind_another_tab(&mut self, name: &str) {
             let pick = |id| {
                 let path = Some(path(name).into());
-                Message::SavePicked { id, path }
+                onto_an_open_file(Message::SavePicked { id, path })
             };
             let ids = self.shell.core.docs.iter().map(|doc| doc.id);
             let (first, next) = (self.shell.core.docs[0].id, ids.max().unwrap() + 1);

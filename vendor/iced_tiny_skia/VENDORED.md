@@ -18,7 +18,12 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). Each ch
   order. Whole rows are not left out, because accents on top of each other can reach into the row above.
   `trim` forgets a letter that was not painted for 300 frames. It runs once for each frame, after all parts
   are painted, so a frame never loses a letter that it still needs.
-  The other changes, in `src/engine.rs` too, only pass the rectangle on.
+  The other changes of #708, in `src/engine.rs` too, only pass the rectangle on.
+- **An entry of a list that is cut in half (#354).** `draw_text` in `src/engine.rs` left out the cutting of a
+  `Text::Cached` if the area it may be drawn in (`clip_bounds` of the text) was inside the part being painted.
+  For an entry of a dropdown list that area is the whole list, so an entry that was cut in half at an edge was
+  drawn over the closed dropdown. Now it also looks at the row of the text itself, as high as one line. The
+  test is in `crates/iced/src/chrome.rs`.
 - **Only what has changed, on a Mac too (#707).** `present` in `src/window/compositor.rs` asks softbuffer how
   many frames old the picture in the window's memory is, and paints everything if there is none. On a Mac
   softbuffer 0.4.8 hands out empty memory for each frame. So the painter keeps the last picture there, paints
@@ -95,6 +100,7 @@ The new painter may need the same fixes:
 
 - #708: it still paints all letters of the rows on screen. The tests are in `crates/iced/src/text_editor.rs`,
   under "Painting a part of the window".
+- #354: look whether a scrolled list still cuts its entries off.
 - #707: it asks softbuffer in the same way. softbuffer reuses its memory on a Mac since its commit `cadb780`,
   which is in no release yet (2026-12-31). With a release that has it, our change can go. The tests are in the
   same file, in `with_empty_memory`.

@@ -132,6 +132,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   goes for a Hebrew or Arabic word in an English line. At the end of a wrapped row it is behind the last
   character.
 - Up and Down go to the row above or below. With none there, the caret stays where it is.
+- Pressed one after the other, Up, Down, Page Up and Page Down keep their column over short lines. Once
+  anything else has put the caret somewhere else, such as a click, typing or Find, they start from there.
 - Each tab keeps its own caret, selection, and scroll position, also sideways (ADR-0041, ADR-0301).
 
 ### Right-click menu
@@ -289,6 +291,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::a_key_right_after_the_wheel_brings_the_caret_into_view`,
   `text_editor::tests::the_caret_stays_in_view_when_the_text_around_it_changes`.
 - Up and Down: `text_editor::tests::up_in_the_first_row_and_down_in_the_last_one_leave_the_caret_alone`,
+  `text_editor::tests::down_starts_from_the_column_where_the_caret_was_put`,
   `text_editor::tests::a_key_goes_on_from_the_row_and_the_place_of_the_caret`,
   `text_editor::tests::a_key_goes_on_from_its_row_where_no_glyph_starts_or_ends`,
   `text_editor::tests::down_and_up_keep_the_place_in_a_word_that_runs_against_its_line`,
@@ -403,6 +406,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #704 | In text with single carriage returns, the editor remembers where its lines start until the next edit. So moving the caret there no longer goes through all lines. Every position stays the same (ADR-0027) | accepted |
 | #719 | A text with one endlessly long syllable of an Indic script no longer crashes the app | accepted |
 | #720 | With wrapping on, a text with 125 direction signs, one inside the other, no longer crashes the app | accepted |
+| #557 | Up, Down, Page Up and Page Down start from the column where the caret is after a click, a drag, typing, pasting, deleting, or a command such as Find, Go to Line or Undo, and no longer go back to an older column. Pressed one after the other, they still keep their column over short lines | accepted |
 | #312 | While the right-click menu or the list of `▾ N more` is open, a key closes it and then does what it always does, so what you type is no longer lost. It goes into the text, or into the field of the find bar if the cursor is there. Shift, Ctrl, Alt or Cmd alone close nothing, shortcuts and Escape do what they do today, and the list of a dropdown stays as it is (ADR-0332) | accepted |
 | #676 | On Linux, holding down a key that types two letters, such as `لا` on an Arabic keyboard, repeats the same two letters as the first press. The repeats are no longer the single character `ﻻ`, which a search for `لا` does not find | accepted |
 | #677 | After a word from an input method, such as Chinese, Japanese or Korean, the caret starts blinking anew, as after a key. So it is no longer dark for up to half a second | accepted |

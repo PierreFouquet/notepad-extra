@@ -6,11 +6,38 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::{mem, ops::Range};
 use fontdb::Family;
-use unicode_script::Script;
+// NOTEPAD-EXTRA(#706): our test asks for the fonts of a script
+pub use unicode_script::Script;
 
 use crate::{
     BuildHasher, ClustersWithoutFont, Font, FontMatchKey, FontSystem, HashMap, ShapeBuffer,
 };
+
+// NOTEPAD-EXTRA(#706): the match of the commit 8306435 in unix.rs, for the other systems
+/// Whose forms of the Chinese characters a system with this language tag expects.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HanRegion {
+    Japan,
+    Korea,
+    HongKong,
+    Taiwan,
+    China,
+}
+
+/// Reads a tag such as `ja-JP`, `zh-Hant-TW`, or `ko_KR.UTF-8`.
+#[doc(hidden)]
+pub fn han_region(locale: &str) -> HanRegion {
+    let mut subtags = locale.split(['-', '_', '.', '@']);
+    let lang = subtags.next().unwrap_or(locale);
+    match (lang, subtags.next()) {
+        ("ja", _) => HanRegion::Japan,
+        ("ko", _) => HanRegion::Korea,
+        ("zh", Some("HK")) => HanRegion::HongKong,
+        ("zh", Some("TW" | "Hant")) => HanRegion::Taiwan,
+        _ => HanRegion::China,
+    }
+}
 
 #[cfg(not(any(all(unix, not(target_os = "android")), target_os = "windows")))]
 #[path = "other.rs"]

@@ -312,3 +312,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0316](0316-the-pair-beside-the-caret-is-remembered.md) | The pair of brackets beside the caret is remembered until the caret or the text changes | accepted |
 | [0317](0317-slow-painting-shows-new-colours-less-often.md) | When painting is slow, new colours are shown less often | accepted |
 | [0318](0318-lines-out-of-sight-lose-their-colours-too.md) | Lines out of sight lose their colours, too | accepted |
+| [0359](0359-mutation-testing-runs-by-hand-in-a-light-build.md) | Mutation testing runs by hand, in a lightly optimised build | proposed |

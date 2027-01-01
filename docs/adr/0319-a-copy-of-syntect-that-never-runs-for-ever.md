@@ -1,6 +1,6 @@
 # ADR-0319: We carry a copy of syntect that stops where it gets no further
 
-Status: proposed
+Status: accepted
 Date: 2027-01-01
 Issue: #716
 Governs: Cargo.toml, crates/syntax/Cargo.toml, crates/iced/Cargo.toml

@@ -285,6 +285,12 @@ impl Shell {
             ),
             option_button("W", find.options.whole_word, FindOption::WholeWord, chrome),
             option_button(".*", find.options.regex, FindOption::Regex, chrome),
+            option_button(
+                "\\1",
+                find.options.backreferences,
+                FindOption::Backreferences,
+                chrome,
+            ),
             chrome.text(readout),
             chrome
                 .button("\u{00d7}", theme::ghost(t))
@@ -896,6 +902,41 @@ mod ui_tests {
     use crate::test_support::ui::*;
     use iced_test::simulator;
     use std::collections::HashSet;
+
+    /// #64. The button `\1` switches backreferences on, and `.*` with them.
+    #[test]
+    fn the_button_for_backreferences_finds_a_doubled_word() {
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::Edit(crate::test_support::paste("the the end")));
+        let _ = shell.update(Message::OpenFind(FindField::Find));
+        let click = |shell: &mut Shell, label: &str| {
+            let mut ui = simulator(shell.view());
+            ui.click(label).expect("the button");
+            send(ui.into_messages(), shell);
+        };
+        click(&mut shell, "\\1");
+        assert!(shell.core.find.options.regex && shell.core.find.options.backreferences);
+        let _ = shell.update(Message::FindQueryChanged(r"(\w+) \1".into()));
+        assert!(simulator(shell.view()).find("1 / 1").is_ok());
+        click(&mut shell, ".*");
+        assert!(!shell.core.find.options.regex && !shell.core.find.options.backreferences);
+        assert!(simulator(shell.view()).find("No matches").is_ok());
+    }
+
+    /// #64. A search that reaches its limit says so in place of the count.
+    #[test]
+    fn a_search_that_takes_too_long_says_so() {
+        let (mut shell, _) = Shell::new();
+        let text = format!("{}b", "a".repeat(60));
+        let _ = shell.update(Message::Edit(crate::test_support::paste(&text)));
+        let _ = shell.update(Message::OpenFind(FindField::Find));
+        let option = core::FindOption::Backreferences;
+        let toggle = core::Message::FindOptionToggled(option);
+        let _ = shell.update(Message::Core(toggle));
+        let _ = shell.update(Message::FindQueryChanged(r"^(?:(a)\1|aa?)+$".into()));
+        let shown = "\u{26a0} The search takes too long";
+        assert!(simulator(shell.view()).find(shown).is_ok());
+    }
 
     #[test]
     fn find_button_reveals_the_find_bar() {

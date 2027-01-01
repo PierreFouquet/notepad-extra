@@ -2627,6 +2627,7 @@ DEALINGS IN THE SOFTWARE.
 ================================================================================
 For:
   fancy-regex 0.16.2: LICENSE
+  fancy-regex 0.20.2: LICENSE
 
 The MIT License
 

@@ -38,6 +38,7 @@ Provides: bundled(crate(downcast-rs)) = 1.2.1
 Provides: bundled(crate(dpi)) = 0.1.2
 Provides: bundled(crate(encoding_rs)) = 0.8.44
 Provides: bundled(crate(fancy-regex)) = 0.16.2
+Provides: bundled(crate(fancy-regex)) = 0.20.2
 Provides: bundled(crate(fastrand)) = 2.5.0
 Provides: bundled(crate(fdeflate)) = 0.3.7
 Provides: bundled(crate(find-msvc-tools)) = 0.1.18

@@ -12,7 +12,8 @@ Notepad++.
 - **Syntax highlighting for 200+ languages**, for example C, C++, C#, Java, JavaScript, TypeScript,
   Python, Go, Rust, Ruby, PHP, Swift, Kotlin, HTML, CSS, Markdown, SQL, YAML, TOML, shell, and
   PowerShell. The app picks the language from the file name, and you can choose another one.
-- **Find, replace, and go to line**, with options for case, whole words, and regular expressions.
+- **Find, replace, and go to line**, with options for case, whole words, and regular expressions,
+  with backreferences and looking around if you switch them on.
 - **Encodings:** detected when you open a file. You can convert a file, or reopen it if the guess was
   wrong. A save that would lose characters is refused.
 - **Line endings** (LF or CRLF) stay as they were in the file. A file that mixes both is saved with CRLF.

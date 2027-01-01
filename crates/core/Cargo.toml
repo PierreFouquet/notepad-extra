@@ -21,6 +21,8 @@ notepad-syntax = { path = "../syntax" }
 
 # Find / Replace (#33): ADR-0030.
 regex = { version = "1", default-features = false, features = ["std", "unicode"] }
+# Backreferences and looking around, only as an option (ADR-0355).
+fancy-regex = "0.20"
 
 # Saving the preferences (#38): ADR-0157.
 serde = { version = "1", features = ["derive"] }

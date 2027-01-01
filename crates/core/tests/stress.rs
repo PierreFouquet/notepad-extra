@@ -1107,3 +1107,65 @@ fn a_bracket_beside_its_partner_is_found_without_reading_the_whole_line() {
     let elapsed = started.elapsed();
     assert!(elapsed < Duration::from_secs(2), "it took {elapsed:?}");
 }
+
+/// A tab with `text` and the find bar open, with backreferences, searching for `query`.
+fn searching_with_backreferences(text: &str, query: &str) -> State {
+    let mut s = State::default();
+    update(&mut s, file_loaded("/tmp/slow.txt", text));
+    update(&mut s, Message::FindOpened);
+    update(
+        &mut s,
+        Message::FindOptionToggled(FindOption::Backreferences),
+    );
+    update(&mut s, Message::FindQueryChanged(query.into()));
+    s
+}
+
+/// The bar says that the search took too long, shows no match, and neither `Next` nor a
+/// replacement does anything.
+fn assert_gave_up(s: &mut State, text: &str) {
+    assert_eq!(s.find.error.as_deref(), Some("The search takes too long"));
+    assert_eq!((s.find.count, s.find.ordinal, s.find.current), (0, 0, None));
+    update(s, Message::ReplaceTextChanged("X".into()));
+    let selection = (0, 0);
+    for message in [
+        Message::FindNext { selection },
+        Message::FindPrev { selection },
+        Message::ReplaceNext { selection },
+        Message::ReplaceAll { selection },
+    ] {
+        assert_eq!(update(s, message.clone()), vec![], "{message:?}");
+        assert_eq!(s.active_doc().content(), text, "{message:?}");
+        assert!(s.find.error.is_some(), "{message:?}");
+    }
+}
+
+#[test]
+fn a_search_with_backreferences_that_backtracks_for_ever_stops() {
+    // Each further `a` doubles the ways to read the line. With 60 of them, a search without
+    // a limit on its steps does not end (ADR-0355).
+    let text = format!("{}b", "a".repeat(60));
+    let started = Instant::now();
+    let mut s = searching_with_backreferences(&text, r"^(?:(a)\1|aa?)+$");
+    assert_gave_up(&mut s, &text);
+    let elapsed = started.elapsed();
+    assert!(elapsed < Duration::from_secs(30), "it took {elapsed:?}");
+}
+
+#[test]
+fn a_search_with_backreferences_for_very_many_slow_matches_stops() {
+    // Every `!` is a match, and stays within the steps of one look. But the line before it
+    // costs some ten milliseconds, so all of them take minutes (ADR-0355).
+    let text = format!("{}!\n", "a".repeat(16)).repeat(2_000);
+    let started = Instant::now();
+    let mut s = searching_with_backreferences(&text, r"^(?:(a)\1|aa?)+$|!");
+    assert_eq!(s.find.error.as_deref(), Some("The search takes too long"));
+    assert_eq!(s.find.count, 0);
+    update(&mut s, Message::ReplaceTextChanged("X".into()));
+    let selection = (0, 0);
+    update(&mut s, Message::ReplaceAll { selection });
+    assert_eq!(s.active_doc().content(), text);
+    // Two searches of two seconds each, with room for a slow computer.
+    let elapsed = started.elapsed();
+    assert!(elapsed < Duration::from_secs(30), "it took {elapsed:?}");
+}

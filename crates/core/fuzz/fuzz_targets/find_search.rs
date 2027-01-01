@@ -4,7 +4,8 @@
 //!
 //! * compiling never panics (an invalid or empty pattern returns `Err`);
 //! * every match lies inside the text, on UTF-8 character boundaries;
-//! * finding, going to a line and replacing never panic or leave the text.
+//! * finding, going to a line and replacing never panic or leave the text;
+//! * the same holds with backreferences, where a search may also give up (ADR-0355).
 
 use arbitrary::{Arbitrary, Unstructured};
 use libfuzzer_sys::fuzz_target;
@@ -17,6 +18,7 @@ struct Input {
     case_sensitive: bool,
     whole_word: bool,
     regex: bool,
+    backreferences: bool,
     text: String,
     replacement: String,
     offset: usize,
@@ -31,6 +33,7 @@ impl<'a> Arbitrary<'a> for Input {
             case_sensitive: bool::arbitrary(u)?,
             whole_word: bool::arbitrary(u)?,
             regex: bool::arbitrary(u)?,
+            backreferences: bool::arbitrary(u)?,
             text: String::arbitrary(u)?,
             replacement: String::arbitrary(u)?,
             offset: usize::arbitrary(u)?,
@@ -56,6 +59,7 @@ fuzz_target!(|input: Input| {
         case_sensitive: input.case_sensitive,
         whole_word: input.whole_word,
         regex: input.regex,
+        backreferences: input.backreferences,
     };
     // An empty or invalid pattern gives a normal `Err`, not a crash.
     let Ok(m) = Matcher::new(&input.pattern, options) else {

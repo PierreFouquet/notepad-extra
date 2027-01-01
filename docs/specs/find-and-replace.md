@@ -56,11 +56,17 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   a line, and `.` stands for any character but those that end one. A line ends at `\n`, at `\r` and
   at `\r\n` (ADR-0223). Where a `\n\r` is one line ending, an empty match between its two characters
   is left out, so `^$` finds no empty line there (ADR-0134).
+- With `\1`, which is off at first, a regular expression also knows references to earlier groups,
+  such as `\1`, and looking around: `(?=…)`, `(?!…)`, `(?<=…)` and `(?<!…)` (ADR-0031). Switching
+  `\1` on also switches `.*` on, and switching `.*` off switches `\1` off. With it on, each key in
+  the text searches the whole text again.
+- With `\1`, a search that takes too long stops. It shows `⚠ The search takes too long` in place of
+  the count, and nothing is found or replaced (ADR-0355).
 - Each option can be combined with the others, and a change searches again at once.
 - A regular expression that is not valid shows `⚠` and the reason in place of the count. Nothing is
   found or replaced, and the text stays.
-- No regular expression can make the app hang: the time grows only with the length of the text
-  (ADR-0030). An expression that is too large, above 1 MiB in its prepared form, is an error
+- Without `\1`, no regular expression can make the app hang: the time grows only with the length
+  of the text (ADR-0030). An expression that is too large, above 1 MiB in its prepared form, is an error
   (ADR-0032).
 
 ### Replacing
@@ -88,7 +94,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   [keyboard shortcuts](keyboard-shortcuts.md#in-the-find-bar)). The `Undo` button still takes back the
   replacement, and so does Ctrl+Z after Escape or a click in the text. Going to the next match or saving
   does not end it.
-- With `.*`, `$1` or `${name}` in the replacement stands for a group of the search text. Without it,
+- With `.*`, with or without `\1`, `$1` or `${name}` in the replacement stands for a group of the search text. Without it,
   `$` is an ordinary character.
 - Without a match, nothing changes and the tab does not become unsaved. The same is true when the
   replacement equals the match.
@@ -109,6 +115,10 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - #245: one match reads `1 matches`.
 - #714: the bar still says `2 / 9` after the caret has moved away from the match.
 - #717: with `.*` on, a search such as `a(.*b)?` takes seconds in a very long line, after each key.
+- #64: with `\1` on, the limit on the steps of one look (ADR-0355) is low for some ordinary searches
+  that find nothing for a long stretch. `(\w+)\s+\1` in an English text without a doubled word stops
+  from about 350 KB on, and `(?<!lazy )dog`, if every `dog` is a lazy one, from about 1 MB on, both
+  within a tenth of a second.
 - #679: a mark that is typed onto a letter in the middle of a field, such as an Arabic vowel sign, moves the
   caret one letter too far.
 - With Enter pressed right before or right after a `\r`, the editor shows an empty line. But the text
@@ -118,7 +128,6 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 ## Out of scope
 
 - Finding in several files: #52.
-- References to earlier groups and looking around, such as `\1` and `(?=…)`: #64 (ADR-0031).
 - Marking all matches at once, searching only in the selection, and a list of earlier searches.
 
 ## Acceptance
@@ -154,6 +163,17 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `keyboard::tests::a_drag_in_the_text_goes_on_after_a_letter`,
   `keyboard::tests::a_click_counts_when_the_button_is_let_go_and_not_at_a_letter_before_that`,
   `keyboard::tests::a_key_during_a_drag_in_a_field_is_like_one_after_it`.
+- Backreferences and looking around: `app::find_bar::tests::backreferences_and_regex_are_switched_together`,
+  `app::find_bar::tests::backreferences_and_looking_around_find_what_they_describe`,
+  `app::find_bar::tests::replacing_with_backreferences_expands_the_groups`,
+  `app::find_bar::tests::without_the_option_a_backreference_is_still_an_error`,
+  `find::tests::both_engines_agree_on_line_endings_and_empty_matches`,
+  `find::tests::both_engines_agree_without_backreferences`,
+  `find::tests::a_replacement_is_read_alike_with_and_without_backreferences`,
+  `find_bar::ui_tests::the_button_for_backreferences_finds_a_doubled_word`.
+- A search that takes too long: `find_bar::ui_tests::a_search_that_takes_too_long_says_so`,
+  `stress::a_search_with_backreferences_that_backtracks_for_ever_stops`,
+  `stress::a_search_with_backreferences_for_very_many_slow_matches_stops`.
 - Finding: `app::find_bar::tests::incremental_find_reveals_first_match_and_counts`,
   `find_bar::tests::find_query_selects_the_match_in_the_editor`,
   `find_bar::tests::find_next_scrolls_back_to_the_only_match`,

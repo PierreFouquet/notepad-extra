@@ -1278,6 +1278,7 @@ mod tests {
                 Just(FindOption::CaseSensitive),
                 Just(FindOption::WholeWord),
                 Just(FindOption::Regex),
+                Just(FindOption::Backreferences),
             ]
             .prop_map(Message::FindOptionToggled),
             (0usize..500).prop_map(Message::GoToLine),
@@ -1625,6 +1626,7 @@ mod tests {
             1 => "[a-c]{1,2}".prop_map(Message::FindQueryChanged),
             1 => "[a-c]\n[a-c]?".prop_map(Message::FindQueryChanged),
             1 => Just(Message::FindOptionToggled(FindOption::Regex)),
+            1 => Just(Message::FindOptionToggled(FindOption::Backreferences)),
             2 => arb_regex().prop_map(Message::FindQueryChanged),
             1 => "[a-c]{0,3}".prop_map(Message::ReplaceTextChanged),
             1 => Just(Message::FindOpened),

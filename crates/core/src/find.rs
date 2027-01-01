@@ -5,7 +5,12 @@
 //! `Message` asks for it.
 //!
 //! Searching takes **linear time**, so no pattern can hang the app (ADR-0030).
-//! Backreferences and lookaround are not supported (ADR-0031).
+//! The one exception is the option for backreferences and lookaround (ADR-0031): it uses
+//! an engine that backtracks, and gives up after a limit (ADR-0355).
+
+use std::borrow::Cow;
+use std::cell::Cell;
+use std::time::{Duration, Instant};
 
 use regex::{Regex, RegexBuilder, Replacer};
 
@@ -40,6 +45,10 @@ pub struct SearchOptions {
     /// Read the pattern as a regular expression. Otherwise it is plain text, and
     /// every character stands for itself.
     pub regex: bool,
+    /// With [`SearchOptions::regex`], the expression can also use backreferences such as `\1`
+    /// and look around, as in `(?=…)`. The search can then give up, see [`Matcher::gave_up`]
+    /// (ADR-0031, ADR-0355).
+    pub backreferences: bool,
 }
 
 /// Why a pattern could not become a [`Matcher`]. Wrong input is normal here, so it
@@ -78,7 +87,7 @@ pub struct Replacement {
 /// whether the text has a `\r`.
 pub(crate) fn in_one_line(pattern: &str, options: SearchOptions, has_cr: bool) -> bool {
     if options.regex {
-        !has_cr && stays_in_its_line(pattern)
+        !has_cr && !options.backreferences && stays_in_its_line(pattern)
     } else {
         !pattern.contains('\n')
     }
@@ -115,21 +124,50 @@ fn stays_in_its_line(pattern: &str) -> bool {
 /// instead of eating the memory (ADR-0032).
 const COMPILE_SIZE_LIMIT: usize = 1 << 20; // 1 MiB
 
+/// How long a search of all matches with backreferences may take (ADR-0355).
+const SEARCH_TIME: Duration = Duration::from_secs(2);
+
+/// The steps that one look for a match with backreferences may take, besides one for each
+/// byte of the text (ADR-0355).
+const STEPS_PER_LOOK: usize = 1_000_000;
+
+/// What runs a search: the second one only for [`SearchOptions::backreferences`].
+#[derive(Debug, Clone)]
+enum Engine {
+    Linear(Regex),
+    Backtracking(fancy_regex::Regex),
+}
+
 /// A compiled search. For a regular expression, a replacement can use groups such
 /// as `$1`; for plain text it is inserted as it is.
 ///
 /// No method gives or replaces an empty match inside a `\n\r` that is one line ending
 /// (ADR-0134).
+///
+/// A search with backreferences can reach its limit. From then on the matcher finds and
+/// replaces nothing, and [`Matcher::gave_up`] says so: what it returned before that is not
+/// the whole answer.
 #[derive(Debug, Clone)]
 pub struct Matcher {
-    re: Regex,
+    re: Engine,
     expand: bool,
+    gave_up: Cell<bool>,
 }
 
 impl Matcher {
     /// Compile `pattern`. An empty pattern, or a regex that does not compile, gives
     /// a [`SearchError`]. Never panics.
     pub fn new(pattern: &str, options: SearchOptions) -> Result<Matcher, SearchError> {
+        Matcher::for_text(pattern, options, 0)
+    }
+
+    /// Like [`Matcher::new`], for a text of `len` bytes: with backreferences, one look for
+    /// a match may take a step more for each of them.
+    pub fn for_text(
+        pattern: &str,
+        options: SearchOptions,
+        len: usize,
+    ) -> Result<Matcher, SearchError> {
         if pattern.is_empty() {
             return Err(SearchError::EmptyPattern);
         }
@@ -147,18 +185,58 @@ impl Matcher {
         } else {
             core
         };
-        let re = RegexBuilder::new(&full)
-            .case_insensitive(!options.case_sensitive)
-            // `^` and `$` match at every line (ADR-0134), and a `\r` ends one
-            // too, also for `.` (ADR-0223).
-            .multi_line(true)
-            .crlf(true)
-            .size_limit(COMPILE_SIZE_LIMIT)
-            .build()
-            .map_err(|e| SearchError::InvalidRegex(e.to_string()))?;
+        let invalid = |e: String| SearchError::InvalidRegex(e);
+        // `^` and `$` match at every line (ADR-0134), and a `\r` ends one too, also for
+        // `.` (ADR-0223). Both engines are told the same.
+        let re = if options.regex && options.backreferences {
+            fancy_regex::RegexBuilder::new(&full)
+                .case_insensitive(!options.case_sensitive)
+                .multi_line(true)
+                .crlf(true)
+                .delegate_size_limit(COMPILE_SIZE_LIMIT)
+                .backtrack_limit(STEPS_PER_LOOK.saturating_add(len))
+                .build()
+                .map(Engine::Backtracking)
+                .map_err(|e| invalid(e.to_string()))?
+        } else {
+            RegexBuilder::new(&full)
+                .case_insensitive(!options.case_sensitive)
+                .multi_line(true)
+                .crlf(true)
+                .size_limit(COMPILE_SIZE_LIMIT)
+                .build()
+                .map(Engine::Linear)
+                .map_err(|e| invalid(e.to_string()))?
+        };
         Ok(Matcher {
             re,
             expand: options.regex,
+            gave_up: Cell::new(false),
+        })
+    }
+
+    /// Whether a search with backreferences has reached its limit (ADR-0355).
+    pub fn gave_up(&self) -> bool {
+        self.gave_up.get()
+    }
+
+    /// What one look of the backtracking engine has found. Its error is the limit.
+    fn looked<T>(&self, found: fancy_regex::Result<Option<T>>) -> Option<T> {
+        self.gave_up.set(self.gave_up.get() || found.is_err());
+        found.ok().flatten()
+    }
+
+    /// The matches of the backtracking engine, up to where it gives up. The time is checked
+    /// between two of them.
+    fn in_time<'a, T: 'a>(
+        &'a self,
+        found: impl Iterator<Item = fancy_regex::Result<T>> + 'a,
+    ) -> impl Iterator<Item = T> + 'a {
+        let start = Instant::now();
+        found.map_while(move |next| {
+            let next = next.ok().filter(|_| start.elapsed() < SEARCH_TIME);
+            self.gave_up.set(next.is_none());
+            next
         })
     }
 
@@ -168,7 +246,15 @@ impl Matcher {
         let mut from = floor_boundary(text, from);
         let mut lf_cr = LfCr::new(text);
         loop {
-            let found = to_match(self.re.find_at(text, from)?);
+            if self.gave_up() {
+                return None;
+            }
+            let found = match &self.re {
+                Engine::Linear(re) => to_match(re.find_at(text, from)?),
+                Engine::Backtracking(re) => {
+                    to_fancy_match(self.looked(re.find_from_pos(text, from))?)
+                }
+            };
             if !lf_cr.holds(found) {
                 return Some(found);
             }
@@ -181,7 +267,13 @@ impl Matcher {
     /// match takes it from here (#231).
     pub fn matches<'a>(&'a self, text: &'a str) -> impl Iterator<Item = Match> + 'a {
         let mut lf_cr = LfCr::new(text);
-        let all = self.re.find_iter(text).map(to_match);
+        let all: Box<dyn Iterator<Item = Match> + 'a> = match &self.re {
+            Engine::Linear(re) => Box::new(re.find_iter(text).map(to_match)),
+            Engine::Backtracking(_) if self.gave_up() => Box::new(std::iter::empty()),
+            Engine::Backtracking(re) => {
+                Box::new(self.in_time(re.find_iter(text)).map(to_fancy_match))
+            }
+        };
         all.filter(move |&found| !lf_cr.holds(found))
     }
 
@@ -220,14 +312,37 @@ impl Matcher {
         let floor = |place| floor_boundary(text, place);
         *selection = (floor(selection.0), floor(selection.1));
         let mut expander = Expander {
-            matcher: self,
-            replacement,
             count: 0,
             old: *selection,
             new: selection,
             lf_cr: LfCr::new(text),
         };
-        let out = self.re.replace_all(text, expander.by_ref()).into_owned();
+        let out = match &self.re {
+            Engine::Linear(re) => {
+                let replacer = |caps: &regex::Captures| {
+                    let mut new = String::new();
+                    self.expand_into(caps, replacement, &mut new);
+                    new
+                };
+                re.replace_all(text, LinearReplacer(&mut expander, replacer))
+                    .into_owned()
+            }
+            Engine::Backtracking(re) => {
+                let replacement = braced(replacement);
+                let mut out = String::with_capacity(text.len());
+                let mut copied = 0;
+                for caps in self.in_time(re.captures_iter(text)) {
+                    let m = to_fancy_match(caps.get(0).expect("group 0 always present on a match"));
+                    out.push_str(&text[copied..m.start]);
+                    copied = m.end;
+                    expander.take(m, &mut out, |dst| {
+                        caps.expand(&replacement, dst);
+                    });
+                }
+                out.push_str(&text[copied..]);
+                out
+            }
+        };
         (out, expander.count)
     }
 
@@ -239,11 +354,19 @@ impl Matcher {
             .find_from(text, from)
             .or_else(|| self.find_from(text, 0))?;
         // Again from where it starts, for its groups.
-        let caps = self.re.captures_at(text, found.start)?;
-        let m = caps.get(0).expect("group 0 always present on a match");
-        let (start, end) = (m.start(), m.end());
         let mut new = String::with_capacity(replacement.len());
-        self.expand_into(&caps, replacement, &mut new);
+        let Match { start, end } = match &self.re {
+            Engine::Linear(re) => {
+                let caps = re.captures_at(text, found.start)?;
+                self.expand_into(&caps, replacement, &mut new);
+                to_match(caps.get(0).expect("group 0 always present on a match"))
+            }
+            Engine::Backtracking(re) => {
+                let caps = self.looked(re.captures_from_pos(text, found.start))?;
+                caps.expand(&braced(replacement), &mut new);
+                to_fancy_match(caps.get(0).expect("group 0 always present on a match"))
+            }
+        };
         let range = Match {
             start,
             end: start + new.len(),
@@ -270,11 +393,35 @@ impl Matcher {
     }
 }
 
-/// Writes the replacements for [`Matcher::replace_all`] into the new text
-/// (ADR-0136), counts them and moves the selection along.
+/// `replacement` with braces around each name behind a `$`. Without them the backtracking
+/// engine reads `$1é` as a group `1é`, and the other one as group 1 and an `é`.
+fn braced<'a>(replacement: &'a str) -> Cow<'a, str> {
+    if !replacement.contains('$') {
+        return Cow::Borrowed(replacement);
+    }
+    let mut out = String::with_capacity(replacement.len() + 8);
+    let mut rest = replacement;
+    while let Some(at) = rest.find('$') {
+        out.push_str(&rest[..=at]);
+        rest = &rest[at + 1..];
+        let name = rest
+            .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .unwrap_or(rest.len());
+        if name > 0 {
+            out.extend(["{", &rest[..name], "}"]);
+            rest = &rest[name..];
+        } else if let Some(behind) = rest.strip_prefix('$') {
+            out.push('$');
+            rest = behind;
+        }
+    }
+    out.push_str(rest);
+    Cow::Owned(out)
+}
+
+/// Counts the replacements of [`Matcher::replace_all`] and moves the selection along
+/// (ADR-0136).
 struct Expander<'a> {
-    matcher: &'a Matcher,
-    replacement: &'a str,
     count: usize,
     /// The selection in the old text.
     old: (usize, usize),
@@ -283,24 +430,35 @@ struct Expander<'a> {
     lf_cr: LfCr<'a>,
 }
 
-impl Replacer for Expander<'_> {
-    fn replace_append(&mut self, caps: &regex::Captures<'_>, dst: &mut String) {
-        let m = caps.get(0).expect("group 0 always present on a match");
+impl Expander<'_> {
+    /// Write the replacement for the match `m` into `dst`, the new text up to there.
+    fn take(&mut self, m: Match, dst: &mut String, expand: impl FnOnce(&mut String)) {
         // It is empty, so writing nothing leaves the text as it is.
-        if self.lf_cr.holds(to_match(m)) {
+        if self.lf_cr.holds(m) {
             return;
         }
         self.count += 1;
-        self.matcher.expand_into(caps, self.replacement, dst);
+        expand(dst);
         let (a, b) = self.old;
-        let selects_this = a != b && m.start() <= a.min(b) && a.max(b) <= m.end();
-        let moved = |old: usize| dst.len() + old.saturating_sub(m.end());
-        if a > m.start() || selects_this {
+        let selects_this = a != b && m.start <= a.min(b) && a.max(b) <= m.end;
+        let moved = |old: usize| dst.len() + old.saturating_sub(m.end);
+        if a > m.start || selects_this {
             self.new.0 = moved(a);
         }
-        if b > m.start() || selects_this {
+        if b > m.start || selects_this {
             self.new.1 = moved(b);
         }
+    }
+}
+
+/// [`Expander`] for the linear engine, with what writes one replacement.
+struct LinearReplacer<'a, 'b, F>(&'a mut Expander<'b>, F);
+
+impl<F: Fn(&regex::Captures<'_>) -> String> Replacer for LinearReplacer<'_, '_, F> {
+    fn replace_append(&mut self, caps: &regex::Captures<'_>, dst: &mut String) {
+        let m = to_match(caps.get(0).expect("group 0 always present on a match"));
+        let LinearReplacer(expander, replacement) = self;
+        expander.take(m, dst, |dst| dst.push_str(&replacement(caps)));
     }
 }
 
@@ -463,6 +621,13 @@ pub fn offset_at(text: &str, line: usize, column: usize) -> usize {
     floor_boundary(text, line_start.saturating_add(column).min(line_end))
 }
 
+fn to_fancy_match(m: fancy_regex::Match) -> Match {
+    Match {
+        start: m.start(),
+        end: m.end(),
+    }
+}
+
 fn to_match(m: regex::Match) -> Match {
     Match {
         start: m.start(),
@@ -506,6 +671,15 @@ mod tests {
             case_sensitive,
             whole_word,
             regex,
+            ..SearchOptions::default()
+        }
+    }
+
+    /// The engine of a search without backreferences.
+    fn linear(m: &Matcher) -> &Regex {
+        match &m.re {
+            Engine::Linear(re) => re,
+            Engine::Backtracking(_) => panic!("no backreferences"),
         }
     }
 
@@ -579,6 +753,89 @@ mod tests {
             r"a\",
         ] {
             assert!(!stays_in_its_line(pattern), "{pattern}");
+        }
+        // With backreferences, every edit searches the whole text again (ADR-0355).
+        let options = SearchOptions {
+            backreferences: true,
+            ..opts(false, false, true)
+        };
+        assert!(!in_one_line("a", options, false));
+        assert!(in_one_line("a", opts(false, false, true), false));
+    }
+
+    /// Patterns without backreferences or looking around, which both engines read alike.
+    const FOR_BOTH: [&str; 11] = [
+        "a+", "a*", "b?", ".", "[^a]", r"\b", "^", "$", "^$", "(a)|b", r"\s+",
+    ];
+
+    /// The matches and what `All` makes of the text, with the engine of `backreferences`.
+    /// The look ahead that is always true makes that one backtrack.
+    fn results(text: &str, pattern: &str, backreferences: bool) -> (Vec<Match>, String) {
+        let pattern = if backreferences {
+            format!(r"(?!\x00){pattern}")
+        } else {
+            pattern.to_string()
+        };
+        let options = SearchOptions {
+            backreferences,
+            ..opts(false, false, true)
+        };
+        let m = Matcher::new(&pattern, options).expect("compiles");
+        let found = m.matches(text).collect();
+        let (new, _) = m.replace_all(text, "<$0$1>", &mut (0, 0));
+        assert!(!m.gave_up());
+        (found, new)
+    }
+
+    #[test]
+    fn both_engines_agree_on_line_endings_and_empty_matches() {
+        for pattern in FOR_BOTH {
+            let text = "ab a\r\n\n\rb\n\r\rÉa\n";
+            assert_eq!(
+                results(text, pattern, true),
+                results(text, pattern, false),
+                "{pattern:?}"
+            );
+        }
+    }
+
+    /// `\1` and `é` behind it are a group and a letter for both engines.
+    #[test]
+    fn a_replacement_is_read_alike_with_and_without_backreferences() {
+        let templates = [
+            "$1é",
+            "$1a",
+            "${1}a",
+            "$$1",
+            "$$$1",
+            "$",
+            "a$",
+            "$-",
+            "$9",
+            "$name!",
+            "${name}é",
+            "${",
+            "é$0",
+        ];
+        for replacement in templates {
+            let new = |backreferences| {
+                let options = SearchOptions {
+                    backreferences,
+                    ..opts(false, false, true)
+                };
+                let pattern = r"(?!\x00)(?<name>b)";
+                let pattern = if backreferences {
+                    pattern
+                } else {
+                    "(?<name>b)"
+                };
+                let m = Matcher::new(pattern, options).expect("compiles");
+                let all = m.replace_all("abc", replacement, &mut (0, 0)).0;
+                let next = m.replace_next("abc", 0, replacement).expect("a match");
+                assert_eq!(replaced("abc", &next), all, "{replacement}");
+                all
+            };
+            assert_eq!(new(true), new(false), "{replacement}");
         }
     }
 
@@ -1002,7 +1259,7 @@ mod tests {
                 let two = rest.starts_with(b"\r\n") || rest.starts_with(b"\n\r");
                 at += if two { 2 } else { 1 };
             }
-            let all = m.re.find_iter(text).map(super::super::to_match);
+            let all = super::linear(m).find_iter(text).map(super::super::to_match);
             all.filter(|h| !(h.is_empty() && inside.contains(&h.start)))
                 .collect()
         }
@@ -1107,6 +1364,14 @@ mod tests {
     // ---- property-based invariants (ADR-0103) -------------------------------
 
     proptest! {
+        #[test]
+        fn both_engines_agree_without_backreferences(
+            text in "[ab é\\n\\r]{0,40}",
+            pattern in proptest::sample::select(&FOR_BOTH[..]),
+        ) {
+            prop_assert_eq!(results(&text, pattern, true), results(&text, pattern, false));
+        }
+
         /// No pattern and no text may cause a panic, and every match must be a
         /// valid range of the text, on character boundaries.
         #[test]
@@ -1192,7 +1457,7 @@ mod tests {
             let hits = find_all(&m, &text);
             for hit in &hits {
                 expected.push_str(&text[last..hit.start]);
-                let caps = m.re.captures_at(&text, hit.start).unwrap();
+                let caps = linear(&m).captures_at(&text, hit.start).unwrap();
                 m.expand_into(&caps, &replacement, &mut expected);
                 last = hit.end;
             }
@@ -1203,7 +1468,7 @@ mod tests {
             );
             if let Some(first) = hits.first() {
                 let rep = m.replace_next(&text, 0, &replacement).unwrap();
-                let caps = m.re.captures_at(&text, first.start).unwrap();
+                let caps = linear(&m).captures_at(&text, first.start).unwrap();
                 let mut new = String::new();
                 m.expand_into(&caps, &replacement, &mut new);
                 let end = first.start + new.len();

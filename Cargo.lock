@@ -631,6 +631,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "fancy-regex"
+version = "0.20.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0a2e16b9a584b602f1e0e5e22c30ca0906786088c27500653e432d086def8b53"
+dependencies = [
+ "bit-set 0.8.0",
+ "regex-automata",
+ "regex-syntax",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1417,6 +1428,7 @@ version = "0.6.1"
 dependencies = [
  "chardetng",
  "encoding_rs",
+ "fancy-regex 0.20.2",
  "notepad-syntax",
  "proptest",
  "regex",
@@ -2567,7 +2579,7 @@ name = "syntect"
 version = "5.3.0"
 dependencies = [
  "bincode",
- "fancy-regex",
+ "fancy-regex 0.16.2",
  "flate2",
  "fnv",
  "once_cell",

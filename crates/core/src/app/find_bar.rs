@@ -17,6 +17,9 @@ pub enum FindOption {
     WholeWord,
     /// The query is a regular expression (by default it is plain text).
     Regex,
+    /// The regular expression can use backreferences and look around
+    /// (see [`SearchOptions::backreferences`]).
+    Backreferences,
 }
 
 /// The state of the find bar (#33), for find, replace and go to line. There is one
@@ -100,7 +103,15 @@ pub(super) fn toggle(state: &mut State, option: FindOption) -> Vec<Effect> {
     match option {
         FindOption::CaseSensitive => options.case_sensitive = !options.case_sensitive,
         FindOption::WholeWord => options.whole_word = !options.whole_word,
-        FindOption::Regex => options.regex = !options.regex,
+        // The one needs the other, so they are switched together (ADR-0355).
+        FindOption::Regex => {
+            options.regex = !options.regex;
+            options.backreferences &= options.regex;
+        }
+        FindOption::Backreferences => {
+            options.backreferences = !options.backreferences;
+            options.regex |= options.backreferences;
+        }
     }
     refresh_find(state, true);
     reveal_match(state)
@@ -121,8 +132,8 @@ pub(super) fn go_to_line(state: &State, line: usize) -> Vec<Effect> {
 /// Compile the query. Returns `None` if it is empty or invalid, and keeps the error
 /// of an invalid one in `find`. All find and replace messages use this, so they all
 /// show a bad pattern in the same way and none of them panics.
-fn compile_query(find: &mut FindState) -> Option<Matcher> {
-    match Matcher::new(&find.query, find.options) {
+fn compile_query(find: &mut FindState, text_len: usize) -> Option<Matcher> {
+    match Matcher::for_text(&find.query, find.options, text_len) {
         Ok(matcher) => {
             find.error = None;
             Some(matcher)
@@ -138,6 +149,17 @@ fn compile_query(find: &mut FindState) -> Option<Matcher> {
     }
 }
 
+/// Whether a search with backreferences has reached its limit. Then the bar says so in place
+/// of the count, and nothing it has found counts (ADR-0355).
+fn gave_up(find: &mut FindState, matcher: &Matcher) -> bool {
+    let gave_up = matcher.gave_up();
+    if gave_up {
+        find.error = Some("The search takes too long".into());
+        find.set_readout(0, None, 0);
+    }
+    gave_up
+}
+
 /// Count the matches in the active document again, after the query, an option or
 /// the text changed. With `select_first`, the first match becomes the highlighted one
 /// (for searching while the user types). Otherwise `current` stays as it is. The matches
@@ -149,7 +171,8 @@ fn refresh_find(state: &mut State, select_first: bool) {
     if !state.find.open {
         return;
     }
-    let Some(matcher) = compile_query(&mut state.find) else {
+    let len = state.docs[state.active].content().len();
+    let Some(matcher) = compile_query(&mut state.find, len) else {
         state.find.set_readout(0, None, 0);
         return;
     };
@@ -161,7 +184,9 @@ fn refresh_find(state: &mut State, select_first: bool) {
     };
     // Get both numbers in one pass over the text (#126), and not in one pass each.
     let (count, ordinal) = matcher.count_and_ordinal(content, current.map(|h| h.start));
-    state.find.set_readout(count, current, ordinal);
+    if !gave_up(&mut state.find, &matcher) {
+        state.find.set_readout(count, current, ordinal);
+    }
 }
 
 /// Select the highlighted match in the editor, if there is one.
@@ -189,7 +214,10 @@ pub(super) fn recount_after(state: &mut State, edit: &Edit) {
     let has_cr = doc.has_cr() || edit.removed.contains('\r');
     let find = &mut state.find;
     let in_one_line = find.open && find::in_one_line(&find.query, find.options, has_cr);
-    let Some(matcher) = in_one_line.then(|| compile_query(find)).flatten() else {
+    let Some(matcher) = in_one_line
+        .then(|| compile_query(find, doc.content().len()))
+        .flatten()
+    else {
         return resync_find_after_doc_change(state);
     };
     let end = edit.at + edit.inserted.len();
@@ -212,7 +240,8 @@ pub(super) fn recount(state: &mut State, highlight: Option<Match>) {
 /// direction, from the last one on to the first and the other way round. Updates the
 /// count and reveals the new match, if there is one.
 pub(super) fn navigate(state: &mut State, selection: (usize, usize), forward: bool) -> Vec<Effect> {
-    let Some(matcher) = compile_query(&mut state.find) else {
+    let len = state.docs[state.active].content().len();
+    let Some(matcher) = compile_query(&mut state.find, len) else {
         // Empty or invalid pattern: nothing to move to.
         state.find.set_readout(0, None, 0);
         return vec![];
@@ -238,6 +267,9 @@ pub(super) fn navigate(state: &mut State, selection: (usize, usize), forward: bo
         }
     }
     // Without one in that direction, go on at the other end.
+    if gave_up(&mut state.find, &matcher) {
+        return vec![];
+    }
     let next = found.or(if forward { first } else { last });
     let ordinal = next.map_or(0, |(_, ordinal)| ordinal);
     let next = next.map(|(hit, _)| hit);
@@ -257,7 +289,8 @@ fn in_order((a, b): (usize, usize)) -> find::Match {
 /// This can be undone. A replacement that contains the query makes the text grow with
 /// each press, but not endlessly in one call.
 pub(super) fn replace_current(state: &mut State, selection: (usize, usize)) -> Vec<Effect> {
-    let Some(matcher) = compile_query(&mut state.find) else {
+    let len = state.docs[state.active].content().len();
+    let Some(matcher) = compile_query(&mut state.find, len) else {
         return vec![];
     };
     let replaced = {
@@ -282,6 +315,7 @@ pub(super) fn replace_current(state: &mut State, selection: (usize, usize)) -> V
         from.and_then(|from| matcher.replace_next(content, from, &state.find.replacement))
     };
     let Some(rep) = replaced else {
+        gave_up(&mut state.find, &matcher);
         return vec![];
     };
     // The place of the match is known. A comparison of the texts could name another one
@@ -314,14 +348,15 @@ pub(super) fn replace_current(state: &mut State, selection: (usize, usize)) -> V
 /// shell cannot work that out from the edit, which reaches from the first change to the
 /// last (#281, #331).
 pub(super) fn replace_all_matches(state: &mut State, mut selection: (usize, usize)) -> Vec<Effect> {
-    let Some(matcher) = compile_query(&mut state.find) else {
+    let len = state.docs[state.active].content().len();
+    let Some(matcher) = compile_query(&mut state.find, len) else {
         return vec![];
     };
     let (new_content, replaced) = {
         let content = state.docs[state.active].content();
         matcher.replace_all(content, &state.find.replacement, &mut selection)
     };
-    if replaced == 0 {
+    if gave_up(&mut state.find, &matcher) || replaced == 0 {
         return vec![];
     }
     let edit = history::diff(state.docs[state.active].content(), &new_content);
@@ -349,6 +384,90 @@ mod tests {
     fn find_prev(s: &mut State) -> Vec<Effect> {
         let selection = selected(s);
         update(s, Message::FindPrev { selection })
+    }
+
+    /// The find bar with the option on, over `text`.
+    fn backtracking(text: &str, query: &str) -> State {
+        let mut s = State::default();
+        load(&mut s, "/tmp/back.txt", text);
+        update(&mut s, Message::FindOpened);
+        update(
+            &mut s,
+            Message::FindOptionToggled(FindOption::Backreferences),
+        );
+        update(&mut s, Message::FindQueryChanged(query.into()));
+        s
+    }
+
+    #[test]
+    fn backreferences_and_regex_are_switched_together() {
+        let mut s = State::default();
+        let mut toggle = |option| {
+            update(&mut s, Message::FindOptionToggled(option));
+            (s.find.options.regex, s.find.options.backreferences)
+        };
+        assert_eq!(toggle(FindOption::Backreferences), (true, true));
+        assert_eq!(toggle(FindOption::Backreferences), (true, false));
+        assert_eq!(toggle(FindOption::Backreferences), (true, true));
+        assert_eq!(toggle(FindOption::Regex), (false, false));
+    }
+
+    #[test]
+    fn backreferences_and_looking_around_find_what_they_describe() {
+        let cases: [(&str, &str, &[&str]); 7] = [
+            (
+                "the the cat sat sat",
+                r"\b(\w+)\s+\1\b",
+                &["the the", "sat sat"],
+            ),
+            ("<a>x</a> <b>y</c>", r"<(\w+)>.*?</\1>", &["<a>x</a>"]),
+            ("ab ac", r"a(?=b)", &["a"]),
+            ("ab ac ad", r"a(?!b)\w", &["ac", "ad"]),
+            ("$5 and 6", r"(?<=\$)\d", &["5"]),
+            ("$5 and 6", r"(?<![$])\b\d", &["6"]),
+            ("aa\r\nbb\rcc", r"(\w)\1$", &["aa", "bb", "cc"]),
+        ];
+        for (text, query, expected) in cases {
+            let s = backtracking(text, query);
+            assert_eq!(s.find.error, None, "{query}");
+            let matcher = Matcher::new(query, s.find.options).expect("compiles");
+            let found = matcher.matches(text).map(|m| &text[m.start..m.end]);
+            assert_eq!(found.collect::<Vec<_>>(), expected, "{query}");
+            assert_eq!(
+                (s.find.ordinal, s.find.count),
+                (1, expected.len()),
+                "{query}"
+            );
+        }
+    }
+
+    #[test]
+    fn replacing_with_backreferences_expands_the_groups() {
+        let mut s = backtracking("the the cat sat sat.", r"\b(\w+) \1\b");
+        update(&mut s, Message::ReplaceTextChanged("$1".into()));
+        update(&mut s, Message::ReplaceNext { selection: (0, 7) });
+        assert_eq!(s.active_doc().content(), "the cat sat sat.");
+        assert_eq!((s.find.ordinal, s.find.count), (1, 1));
+        update(&mut s, Message::Undo);
+        // The selection stays on the same letters.
+        let effects = update(&mut s, Message::ReplaceAll { selection: (8, 11) });
+        assert_eq!(s.active_doc().content(), "the cat sat.");
+        assert!(
+            effects.contains(&Effect::RevealRange { start: 4, end: 7 }),
+            "{effects:?}"
+        );
+    }
+
+    #[test]
+    fn without_the_option_a_backreference_is_still_an_error() {
+        let mut s = backtracking("the the", r"(\w+) \1");
+        assert_eq!(s.find.count, 1);
+        update(
+            &mut s,
+            Message::FindOptionToggled(FindOption::Backreferences),
+        );
+        assert!(s.find.error.is_some());
+        assert_eq!(s.find.count, 0);
     }
 
     #[test]

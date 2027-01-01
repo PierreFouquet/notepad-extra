@@ -8,7 +8,7 @@ Gentoo #13) and for the plan for dependencies (#17). Make this file again with
 
 - **Listed for:** `x86_64-unknown-linux-gnu`, which the Linux distributions build for. Crates that only
   Windows or macOS use are left out.
-- **External crates:** 237. Our own three crates are not counted; they are GPL-3.0-or-later.
+- **External crates:** 238. Our own three crates are not counted; they are GPL-3.0-or-later.
 - **Copied code, languages and a font** (our copy of iced's `text_editor`, MIT; the language Racket,
   MIT; the languages of the SSH files, GPL-3.0; DejaVu Sans Mono) are not crates. See
   [THIRD-PARTY.md](../THIRD-PARTY.md) (#77).
@@ -25,7 +25,7 @@ in `wayland-protocols-plasma` is LGPL-2.1-or-later only (ADR-0278).
 | SPDX expression | Crates |
 | --- | ---: |
 | MIT OR Apache-2.0 | 96 |
-| MIT | 63 |
+| MIT | 64 |
 | Apache-2.0 OR MIT | 19 |
 | MIT/Apache-2.0 | 10 |
 | Apache-2.0 | 8 |
@@ -105,6 +105,7 @@ in `wayland-protocols-plasma` is LGPL-2.1-or-later only (ADR-0278).
 | equivalent | 1.0.3 | Apache-2.0 OR MIT |
 | errno | 0.3.15 | MIT OR Apache-2.0 |
 | fancy-regex | 0.16.2 | MIT |
+| fancy-regex | 0.20.2 | MIT |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT |
 | fdeflate | 0.3.7 | MIT OR Apache-2.0 |
 | find-msvc-tools | 0.1.18 | MIT OR Apache-2.0 |

@@ -33,6 +33,8 @@ Price: 25 euro
 11. Press Ctrl+F and type `mat` straight away.
 12. With the find bar open, double-click the last `cat` in the text, press Ctrl+H, type
     `cow` and choose `Replace`.
+13. Type a new line `it was the the end`. Find every word that is written twice in a row, and replace
+    each such pair with one of the two.
 
 ## Expected
 
@@ -52,3 +54,5 @@ Price: 25 euro
 10. Two lines begin with `Cost`, and `naps` is still selected.
 11. The app searches for `mat` and finds it once. What was in the field before is gone.
 12. `cat` is in the search field, and exactly the one that was double-clicked has become `cow`.
+13. The user finds the `\1` button, which also switches regular expressions on, and an expression such
+    as `\b(\w+) \1\b` finds `the the`. With `$1` as the replacement, the line says `it was the end`.

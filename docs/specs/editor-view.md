@@ -116,7 +116,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   The exception is a field of the find bar while the cursor is in it; see
   [Find and replace](find-and-replace.md).
 - A key that types two letters at once, such as `لا` on an Arabic keyboard, types both, in the text and in
-  the fields of the find bar.
+  the fields of the find bar. While it is held down, each repeat types the same two letters.
 - While the right-click menu, the list of tabs or the list of a dropdown is open, typing does not reach
   the text. The same goes for the About panel; see [About and links](about-and-links.md).
 - A click in the text puts the caret there. A click on a line number puts it at
@@ -158,8 +158,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   brings a wider line into view. When making the window higher does that, the text can also jump back to
   the caret.
 - #351: on a touch screen, a tap into the text may not put the caret there.
-- #676: on Linux with Wayland, the Arabic key for `لا` types both letters once. While it is held down, it
-  goes on with a single character that looks the same, but is another one.
 - #677: after a word from an input method, or a key that types two letters, the caret can stay dark for up
   to half a second.
 - #382: with wrapping on, the caret is out of sight behind a space at the end of a full row, and hardly
@@ -316,6 +314,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `keyboard::tests::what_comes_and_goes_around_the_text_does_not_reset_the_editor`.
 - A key that types two letters: `keyboard::tests::a_key_that_types_two_letters_types_both`,
   `keyboard::tests::a_key_that_types_two_letters_types_both_in_a_field_of_the_find_bar`,
+  `keyboard::tests::a_key_that_types_two_letters_types_the_same_while_it_is_held`,
   `keyboard::tests::a_key_that_types_two_letters_types_nothing_where_a_letter_does_not`,
   `keyboard::tests::a_control_character_is_not_one_of_the_letters_of_a_key`.
 - Typing behind something that is open:

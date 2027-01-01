@@ -13,9 +13,11 @@ use iced::advanced::widget::operation::{Focusable, focusable::focus};
 use iced::advanced::widget::{Id, Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Overlay, Shell, Widget, clipboard};
 use iced::advanced::{input_method, layout, mouse, overlay, renderer};
-use iced::keyboard::{self, Key, Modifiers, key::Named};
+use iced::keyboard::key::{Named, Physical};
+use iced::keyboard::{self, Key, Modifiers};
 use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
 use iced::{touch, window};
+use iced_core::SmolStr;
 use notepad_core::{self as core, TabId};
 use std::env::consts::OS;
 
@@ -107,6 +109,39 @@ struct State {
     /// How far the wheel has turned with Ctrl or Cmd held, and has not changed the text
     /// size yet.
     turned: f32,
+    /// The key of the last first press and what it typed, if that was more than one letter.
+    two_letters: Option<(Physical, SmolStr)>,
+}
+
+impl State {
+    /// On Wayland only the first press of the key for `لا` types both letters, and each
+    /// repeat a single character that looks the same (#676). So a repeat types what the
+    /// first press has typed: `Some` is that repeat with the first text.
+    fn as_the_first_press(&mut self, event: &Event) -> Option<Event> {
+        let Event::Keyboard(keyboard::Event::KeyPressed {
+            physical_key,
+            repeat,
+            text,
+            ..
+        }) = event
+        else {
+            return None;
+        };
+        if !repeat {
+            let two = text.clone().filter(|text| letters(text).nth(1).is_some());
+            self.two_letters = two.map(|text| (*physical_key, text));
+            return None;
+        }
+        let (_, first) = self
+            .two_letters
+            .as_ref()
+            .filter(|(key, _)| key == physical_key)?;
+        let mut event = event.clone();
+        if let Event::Keyboard(keyboard::Event::KeyPressed { text, .. }) = &mut event {
+            *text = Some(first.clone());
+        }
+        Some(event)
+    }
 }
 
 /// The way on a touchpad that is one step of a mouse wheel, as in the lists of iced.
@@ -230,6 +265,8 @@ impl Keyboard<'_> {
         let content = self.content.as_widget_mut();
         let state = tree.state.downcast_mut::<State>();
         let inner = &mut tree.children[0];
+        let repeated = state.as_the_first_press(event);
+        let event = repeated.as_ref().unwrap_or(event);
         if let Event::Keyboard(keyboard::Event::ModifiersChanged(held)) = event {
             state.held = *held;
             if !held.command() {
@@ -1787,6 +1824,38 @@ pub(crate) mod tests {
                 assert_eq!(size(&app), usual, "{what}, {place:?}");
             }
         }
+    }
+
+    /// The repeat of the key at `place`, which is held down and types `c`.
+    fn held_down(place: Code, c: &str) -> Event {
+        let mut press = at_key(place, c);
+        if let Event::Keyboard(KeyEvent::KeyPressed { repeat, .. }) = &mut press {
+            *repeat = true;
+        }
+        press
+    }
+
+    /// #676. As on Wayland: only the first press types both letters, and each repeat the one
+    /// character that looks the same.
+    #[test]
+    fn a_key_that_types_two_letters_types_the_same_while_it_is_held() {
+        let (two, one) = ("\u{644}\u{627}", "\u{fefb}");
+        let press = || at_key(Code::KeyB, two);
+        let repeat = || held_down(Code::KeyB, one);
+        let mut app = App::start();
+        app.events(&[press(), repeat()]);
+        app.event(repeat());
+        assert_eq!(app.text(), two.repeat(3));
+
+        app.shortcut("f");
+        app.events(&[press(), repeat()]);
+        assert_eq!(app.shell.core.find.query, two.repeat(2));
+
+        // Another key, and what is then held down, are left as they are.
+        let mut app = App::start();
+        app.events(&[press(), at_key(Code::KeyX, "x"), held_down(Code::KeyX, "x")]);
+        app.event(held_down(Code::KeyB, one));
+        assert_eq!(app.text(), format!("{two}xx{one}"));
     }
 
     /// Each message would build the window again and paint all of the text (#670).

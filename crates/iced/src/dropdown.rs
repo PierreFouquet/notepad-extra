@@ -6,7 +6,8 @@ use iced::advanced::{Clipboard, Layout, Overlay, Shell, Widget};
 use iced::advanced::{layout, mouse, overlay, renderer};
 use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
 
-/// `list` as a widget whose open list keeps the pointer and its clicks from what is beside it (#292).
+/// `list` as a widget whose open list keeps the pointer and its clicks from what is beside
+/// it (#292).
 pub fn guarded<'a, Message: 'static>(
     list: impl Widget<Message, Theme, Renderer> + 'a,
 ) -> Element<'a, Message> {

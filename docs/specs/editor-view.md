@@ -116,7 +116,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   The exception is a field of the find bar while the cursor is in it; see
   [Find and replace](find-and-replace.md).
 - A key that types two letters at once, such as `لا` on an Arabic keyboard, types both, in the text and in
-  the fields of the find bar. While it is held down, each repeat types the same two letters.
+  the fields of the find bar. While it is held down, each repeat types the same two letters. After a dead key such as `'` before a letter, each repeat types only the letter.
 - While the right-click menu, the list of tabs or the list of a dropdown is open, typing does not reach
   the text. The same goes for the About panel; see [About and links](about-and-links.md).
 - A click in the text puts the caret there. A click on a line number puts it at

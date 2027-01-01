@@ -116,7 +116,9 @@ struct State {
 impl State {
     /// On Wayland only the first press of the key for `لا` types both letters, and each
     /// repeat a single character that looks the same (#676). So a repeat types what the
-    /// first press has typed: `Some` is that repeat with the first text.
+    /// first press has typed: `Some` is that repeat with the first text. A dead key before a
+    /// letter also gives two letters, `'m` for example. There the repeat has the last of them
+    /// and stays.
     fn as_the_first_press(&mut self, event: &Event) -> Option<Event> {
         let Event::Keyboard(keyboard::Event::KeyPressed {
             physical_key,
@@ -136,6 +138,9 @@ impl State {
             .two_letters
             .as_ref()
             .filter(|(key, _)| key == physical_key)?;
+        if text.as_deref().is_some_and(|text| first.contains(text)) {
+            return None;
+        }
         let mut event = event.clone();
         if let Event::Keyboard(keyboard::Event::KeyPressed { text, .. }) = &mut event {
             *text = Some(first.clone());
@@ -1865,6 +1870,11 @@ pub(crate) mod tests {
         app.shortcut("f");
         app.events(&[press(), repeat()]);
         assert_eq!(app.shell.core.find.query, two.repeat(2));
+
+        // A dead key and a letter come as one press, and the repeat is the letter alone.
+        let mut app = App::start();
+        app.events(&[at_key(Code::KeyM, "'m"), held_down(Code::KeyM, "m")]);
+        assert_eq!(app.text(), "'mm");
 
         // Another key, and what is then held down, are left as they are.
         let mut app = App::start();

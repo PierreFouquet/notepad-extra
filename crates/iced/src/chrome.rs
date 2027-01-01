@@ -49,8 +49,8 @@ impl Chrome {
             .style(theme::input(self.tokens))
     }
 
-    /// A dropdown with the look of the app. While its list is open, nothing beside the list reacts to the pointer, and a
-    /// click there only closes the list (#292).
+    /// A dropdown with the look of the app. While its list is open, nothing beside the list
+    /// reacts to the pointer, and a click there only closes the list (#292).
     pub fn dropdown<'a, T, Message>(
         self,
         list: PickList<'a, T, &'a [T], impl Borrow<T> + 'a, Message>,

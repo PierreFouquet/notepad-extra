@@ -3126,7 +3126,7 @@ mod tests {
         /// picker (see `pickers` in `saving.rs`), so one must not be asked for.
         fn run(&mut self, task: Task<Message>) {
             let (messages, closes) = outcome(task);
-            let picks = |m: &Message| matches!(m, Message::SavePicked { .. });
+            let picks = |m: &Message| matches!(m, Message::PickerAnswered { .. });
             assert!(!messages.iter().any(picks), "a file picker was asked for");
             self.results.extend(messages);
             self.has_quit |= closes;

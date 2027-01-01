@@ -1792,8 +1792,53 @@ pub(crate) mod tests {
         }
     }
 
+    /// #337. The window that picks a file can crash and never answer.
+    #[test]
+    fn a_click_into_the_text_ends_the_wait_for_a_file_picker() {
+        for ask in ["o", "s"] {
+            let mut app = App::start();
+            app.shortcut("f");
+            app.send(Message::Core(core::Message::NewTab));
+            app.shortcut(ask);
+            // Clicks beside the text leave the wait as it is.
+            app.clicks_at(BESIDE_THE_BUTTONS);
+            app.clicks("Untitled");
+            app.types("a");
+            app.shortcut("f");
+            app.types("b");
+            assert_eq!(app.shell.core.find.query, "", "Ctrl+{ask}");
+            assert_eq!(app.text(), "", "Ctrl+{ask}");
+            let click: Vec<_> = click_at(IN_THE_TEXT).collect();
+            app.events(&[click, vec![character("c")]].concat());
+            assert_eq!(app.text(), "c", "Ctrl+{ask}");
+        }
+    }
+
     /// What is on its way to the text or a field while the window that picks a file has
     /// been asked for (#337).
+    /// The window that picks a file answers. It was asked for after `round` clicks into the
+    /// text had ended a wait.
+    fn answered(round: u64, answer: Message) -> Message {
+        let answer = Box::new(answer);
+        Message::PickerAnswered { round, answer }
+    }
+
+    /// #337
+    #[test]
+    fn a_late_answer_does_not_end_the_wait_for_a_later_file_picker() {
+        let mut app = App::start();
+        app.shortcut("o");
+        app.clicks_at(IN_THE_TEXT);
+        app.shortcut("o");
+        app.send(answered(0, opened("/tmp/late.txt", "late")));
+        assert_eq!(app.text(), "late", "a late answer is handled as ever");
+        app.types("x");
+        assert_eq!(app.text(), "late", "the second window is still open");
+        app.send(answered(1, Message::OpenPicked(None)));
+        app.types("x");
+        assert_eq!(app.text(), "xlate");
+    }
+
     fn tries_to_type(app: &mut App) {
         app.types("my");
         app.event(Event::InputMethod(input_method::Event::Commit("n".into())));
@@ -1828,7 +1873,7 @@ pub(crate) mod tests {
                 },
                 _ => Message::OpenPicked(None),
             };
-            app.send(cancelled);
+            app.send(answered(0, cancelled));
             app.types("d");
             assert_eq!(app.text(), "d", "after Ctrl+{ask} was cancelled");
         }
@@ -1841,13 +1886,11 @@ pub(crate) mod tests {
         app.events(&presses);
         assert_eq!(app.text(), "", "the same batch as Ctrl+S");
         app.shortcut("o");
-        app.send(Message::OpenPicked(None));
+        app.send(answered(0, Message::OpenPicked(None)));
         app.types("x");
         assert_eq!(app.text(), "", "the first window is still open");
-        app.send(Message::SavePicked {
-            id: app.shell.core.active_doc().id,
-            path: None,
-        });
+        let id = app.shell.core.active_doc().id;
+        app.send(answered(0, Message::SavePicked { id, path: None }));
         app.types("d");
         assert_eq!(app.text(), "d");
         app.clicks("Save");

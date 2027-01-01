@@ -937,7 +937,10 @@ mod tests {
                     match message {
                         // No picker opens in a test (see `pick_save`), so it is open from
                         // now on, and answered by a step.
-                        Message::SavePicked { id, .. } => self.pickers.push(id),
+                        Message::PickerAnswered { answer, .. } => match *answer {
+                            Message::SavePicked { id, .. } => self.pickers.push(id),
+                            other => panic!("another picker than for saving: {other:?}"),
+                        },
                         message => self.results.push(message),
                     }
                 }

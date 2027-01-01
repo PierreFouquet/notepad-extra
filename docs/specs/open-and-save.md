@@ -34,6 +34,9 @@ How files are opened and saved. The app changes nothing in them that the user di
 - From the moment a file picker is asked for, for `Open`, `Save` or `Save As`, until a file is picked or
   it is cancelled, nothing that is typed or pasted reaches the text or the find bar. The app's
   shortcuts still work, and so do Copy and Select All.
+- A click into the text ends that wait, so you can type again even if the system's file picker has
+  crashed and never answers. A click elsewhere, such as on the toolbar, the find bar or a tab, does not.
+  If the file picker does answer later, the file is opened or saved as always.
 - `Save As`, or Ctrl+Shift+S, always shows the file picker. Afterwards the tab belongs to the new
   file: its name, and the language that goes with its name and folder.
 - The file picker of `Save As` starts in the folder of the file, with the name of the file filled in. The
@@ -225,6 +228,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Typing before the file picker is there:
   `keyboard::tests::nothing_is_typed_while_a_file_is_being_picked`,
   `keyboard::tests::letters_right_after_save_wait_for_every_file_picker`.
+- A file picker that never answers: `keyboard::tests::a_click_into_the_text_ends_the_wait_for_a_file_picker`,
+  `keyboard::tests::a_late_answer_does_not_end_the_wait_for_a_later_file_picker`.
 - Saving: `app::saving::tests::save_without_path_asks_for_one_then_writes`,
   `saving::tests::a_save_writes_what_the_editor_shows`,
   `saving::tests::closing_asks_about_what_only_the_editor_shows`,

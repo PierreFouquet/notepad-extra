@@ -355,6 +355,12 @@ enum Message {
     QuitChoiceMade(QuitChoice),
     /// The `text_editor` widget reported an action (typing, moving the caret, …).
     Edit(text_editor::Action),
+    /// A window that picks a file has answered. `answer` is [`Message::OpenPicked`] or
+    /// [`Message::SavePicked`], and `round` is [`Shell::picker_round`] when it was asked for.
+    PickerAnswered {
+        round: u64,
+        answer: Box<Message>,
+    },
     /// The open dialog was closed (`None` = cancelled).
     OpenPicked(Option<PathBuf>),
     /// A file was dropped onto the window (#42). It opens in a tab, like a file picked
@@ -626,9 +632,12 @@ struct Shell {
     /// Whether a dragged file is over the window (#42). [`Shell::view`] then shows the
     /// "drop to open" overlay.
     drag_hover: bool,
-    /// How many windows that pick a file have been asked for and have not answered yet.
-    /// Meanwhile nothing is typed or pasted (#337).
+    /// How many windows that pick a file typing waits for (#337): asked for, not answered,
+    /// and not given up with a click into the text.
     pickers: usize,
+    /// How often a click into the text has ended that wait. A window that was asked for before
+    /// the last time no longer counts in `pickers`, also if it still answers.
+    picker_round: u64,
     /// Where the editor's context menu is open, or `None` if it is closed (#97 item 3,
     /// ADR-0302). The place is counted from the editor's top left corner, so
     /// [`Shell::view`] does not need to know where the editor is in the window.
@@ -715,6 +724,7 @@ impl Shell {
                 next_load_id: 0,
                 drag_hover: false,
                 pickers: 0,
+                picker_round: 0,
                 context_menu: None,
                 prefs_file: PrefsFile::of_user(),
                 repaint_nudge: 0,
@@ -800,10 +810,14 @@ impl Shell {
         task
     }
 
-    /// A window that picks a file has answered. In a test, an answer can come without
-    /// having been asked for.
-    fn picker_answered(&mut self) {
-        self.pickers = self.pickers.saturating_sub(1);
+    /// Wait for the answer of the window that picks a file, which `picker` shows.
+    fn wait_for_picker(&mut self, picker: Task<Message>) -> Task<Message> {
+        self.pickers += 1;
+        let round = self.picker_round;
+        picker.map(move |answer| Message::PickerAnswered {
+            round,
+            answer: Box::new(answer),
+        })
     }
 
     /// Close the right-click menu and the list of tabs.
@@ -911,6 +925,17 @@ impl Shell {
                 if !matches!(action, text_editor::Action::Scroll { .. }) {
                     self.search_selected.remove(&self.core.active_doc().id);
                 }
+                // A click into the text. The window that picks a file may have crashed, and
+                // then it never answers (#337).
+                if matches!(
+                    action,
+                    text_editor::Action::Click(_)
+                        | text_editor::Action::SelectWord
+                        | text_editor::Action::SelectLine
+                ) {
+                    self.pickers = 0;
+                    self.picker_round += 1;
+                }
                 if !is_edit {
                     self.active_editor_mut().perform(action);
                     return Task::none();
@@ -932,10 +957,13 @@ impl Shell {
             // `FileRead`. If the read fails, because the file is missing or is a folder,
             // that shows the error and opens no tab. #42 wants that for a dropped folder.
             // Binary files do open (ADR-0034).
-            Message::OpenPicked(path) => {
-                self.picker_answered();
-                path.map_or_else(Task::none, |path| self.open(path))
+            Message::PickerAnswered { round, answer } => {
+                if round == self.picker_round {
+                    self.pickers -= 1;
+                }
+                self.dispatch(*answer)
             }
+            Message::OpenPicked(path) => path.map_or_else(Task::none, |path| self.open(path)),
             Message::FileDropped(path) => {
                 // The files have been dropped, so hide the overlay. With several files
                 // this comes once for each, which does no harm.
@@ -964,13 +992,10 @@ impl Shell {
                 Task::none()
             }
 
-            Message::SavePicked { id, path } => {
-                self.picker_answered();
-                match path {
-                    Some(path) => self.save_picked(id, path),
-                    None => self.save_cancelled(id),
-                }
-            }
+            Message::SavePicked { id, path } => match path {
+                Some(path) => self.save_picked(id, path),
+                None => self.save_cancelled(id),
+            },
 
             Message::Saved {
                 id,
@@ -1187,13 +1212,12 @@ impl Shell {
     fn run_effect(&mut self, effect: Effect, by_itself: bool) -> Task<Message> {
         match effect {
             Effect::PickOpenPath => {
-                self.pickers += 1;
-                Task::perform(pick_open(), Message::OpenPicked)
+                self.wait_for_picker(Task::perform(pick_open(), Message::OpenPicked))
             }
             Effect::ReadFile(file) => Self::read_file(file),
             Effect::PickSavePath { id } => {
-                self.pickers += 1;
-                self.pick_save_path(id)
+                let picker = self.pick_save_path(id);
+                self.wait_for_picker(picker)
             }
             Effect::WriteFile {
                 id,

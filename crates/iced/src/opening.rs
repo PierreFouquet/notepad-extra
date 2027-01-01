@@ -435,7 +435,7 @@ mod tests {
         // reads the file again and replaces the text.
         update_and_finish(
             &mut shell,
-            Message::Core(core::Message::ReopenAs("Windows-1252".into())),
+            Message::Core(core::Message::ReopenAs(enc("Windows-1252"))),
         );
         assert_eq!(shell.core.active_doc().content(), "Ã©");
         assert_eq!(shell.active_editor().text(), "Ã©");
@@ -840,9 +840,7 @@ mod tests {
         std::fs::write(&path, "abc").expect("write the file");
         let (mut shell, _) = Shell::new();
         drop_file(&mut shell, &path);
-        let _ = shell.update(Message::Core(core::Message::SetEncoding(
-            "UTF-16 LE".to_string(),
-        )));
+        let _ = shell.update(Message::Core(core::Message::SetEncoding(enc("UTF-16 LE"))));
         std::fs::write(&path, "abcd").expect("change the file");
         let id = shell.core.active_doc().id;
         update_and_finish(
@@ -865,7 +863,7 @@ mod tests {
         drop_file(&mut shell, &path);
         update_and_finish(
             &mut shell,
-            Message::Core(core::Message::ReopenAs("ISO-8859-2".to_string())),
+            Message::Core(core::Message::ReopenAs(enc("ISO-8859-2"))),
         );
         std::fs::write(&path, "changed").expect("change the file");
         let id = shell.core.active_doc().id;

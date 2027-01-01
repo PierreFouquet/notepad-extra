@@ -55,8 +55,9 @@ the fonts and the language. There is no menu bar.
 - While one of the three is open, nothing beside it reacts to the pointer: no button lights up, and the
   wheel does not scroll the text.
 - No part of the text is ever drawn over an open list.
-- A question or an error that appears closes the right-click menu and the list of tabs too, so one click
-  is enough to answer it. Dragging a file over the window or resizing the window also closes them.
+- A question or an error that appears closes an open dropdown, the right-click menu and the list of tabs,
+  so one click is enough to answer it. Dragging a file over the window closes them too, and resizing the
+  window closes the right-click menu and the list of tabs.
 
 ### Narrow windows
 
@@ -67,8 +68,6 @@ the fonts and the language. There is no menu bar.
 
 - #354: when an open dropdown is scrolled, the entry at the upper edge of its list is drawn over the
   dropdown itself.
-- #419: a question that appears while a dropdown is open takes two clicks to answer. The first one only
-  closes the dropdown.
 
 ## Out of scope
 
@@ -97,6 +96,7 @@ the fonts and the language. There is no menu bar.
   `ui_tests::a_click_beside_an_open_dropdown_only_closes_it`,
   `ui_tests::the_wheel_does_not_scroll_the_text_beside_an_open_dropdown`,
   `ui_tests::a_right_click_on_a_dropdown_or_its_list_does_nothing`,
+  `dropdown::tests::a_question_closes_an_open_dropdown`,
   `ui_tests::the_pointer_is_a_hand_over_an_open_list_and_an_arrow_beside_it`.
 - The text stays below an open list: `text_editor::tests::a_row_of_text_is_cut_off_at_the_edge_of_the_text_area`.
 - The list of tabs: `tab_bar::tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`.

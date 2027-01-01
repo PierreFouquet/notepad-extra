@@ -4709,8 +4709,8 @@ mod tests {
         let scrolled = frame(&mut shell);
         for step in [
             Message::ReplaceAll,
-            Message::SelectTextOp("UPPERCASE".into()),
-            Message::SelectTextOp("Reverse Lines".into()),
+            crate::test_support::text_op("UPPERCASE"),
+            crate::test_support::text_op("Reverse Lines"),
         ] {
             let shown = format!("{step:?}");
             let _ = shell.update(step);
@@ -4727,7 +4727,7 @@ mod tests {
         };
         shell.buffers.get_mut(id).move_to(upwards);
         for label in ["lowercase", "Reverse Lines"] {
-            let _ = shell.update(Message::SelectTextOp(label.into()));
+            let _ = shell.update(crate::test_support::text_op(label));
             assert_eq!(frame(&mut shell), scrolled, "the view moved after {label}");
             assert_eq!(shell.buffers.get(id).cursor(), upwards, "after {label}");
         }

@@ -144,8 +144,8 @@ const MESSAGES: &[Make] = &[
             &["Rust", "Plain Text"],
         )?)))
     },
-    |u| Ok(Message::SetEncoding(arb_name(u, encoding::options())?)),
-    |u| Ok(Message::ReopenAs(arb_name(u, encoding::options())?)),
+    |u| Ok(Message::SetEncoding(arb_encoding(u)?)),
+    |u| Ok(Message::ReopenAs(arb_encoding(u)?)),
     // Quitting with unsaved files (#69): ask, discard all, save all.
     |_| Ok(Message::QuitRequested),
     |u| {
@@ -216,6 +216,11 @@ fn arb_path(u: &mut Unstructured) -> arbitrary::Result<PathBuf> {
 
 /// One of the `known` names, or any other text, which the core must ignore. Random
 /// bytes alone would hardly ever spell a known one.
+fn arb_encoding(u: &mut Unstructured) -> arbitrary::Result<FileEncoding> {
+    let all: Vec<FileEncoding> = encoding::options().collect();
+    Ok(*u.choose(&all)?)
+}
+
 fn arb_name(u: &mut Unstructured, known: &[&str]) -> arbitrary::Result<String> {
     if bool::arbitrary(u)? {
         Ok(u.choose(known)?.to_string())

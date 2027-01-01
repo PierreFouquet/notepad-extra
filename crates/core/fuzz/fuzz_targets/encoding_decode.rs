@@ -51,15 +51,14 @@ fuzz_target!(|bytes: &[u8]| {
 
     // Reloading a changed file that had any encoding of the list: any bytes are read
     // without a panic, and that text can be saved as UTF-8 too.
-    for &opt in encoding::options() {
-        let want = FileEncoding::from_label(opt).expect("options() label must parse");
+    for want in encoding::options() {
         let (reloaded, got, lossy) = Decode::Keep(want)
             .decode(bytes.to_vec())
             .expect("every file opens");
         assert_eq!(lossy, strict(got).is_err());
         assert!(
             encoding::encode_for_save(&reloaded, FileEncoding::default()).is_ok(),
-            "text of a file that was in {opt} failed to re-encode as UTF-8",
+            "text of a file that was in {want} failed to re-encode as UTF-8",
         );
 
         // Reopening in another encoding (#50): either text or an error, never a
@@ -67,7 +66,7 @@ fuzz_target!(|bytes: &[u8]| {
         if let Ok((reopened, ..)) = strict(want) {
             assert!(
                 encoding::encode_for_save(&reopened, FileEncoding::default()).is_ok(),
-                "strict-decoded text ({opt}) failed to re-encode as UTF-8",
+                "strict-decoded text ({want}) failed to re-encode as UTF-8",
             );
         }
     }

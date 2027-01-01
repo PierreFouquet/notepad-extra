@@ -781,7 +781,7 @@ mod tests {
 
         // A text operation and `All` keep something selected, but the user has not selected it.
         let unindent = || Message::TabKeyPressed { shift: true };
-        let upper = || Message::SelectTextOp("UPPERCASE".into());
+        let upper = || text_op("UPPERCASE");
         for (message, query, still) in [
             (unindent(), "d.g", "dog"),
             (upper(), "d.g", "DOG"),

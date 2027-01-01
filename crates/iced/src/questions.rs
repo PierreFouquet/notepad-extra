@@ -1391,7 +1391,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("cafe.txt");
         let mut shell = edited_file(&path, b"caf\xe9");
-        let reopen = Message::Core(core::Message::ReopenAs("ISO-8859-2".to_string()));
+        let reopen = Message::Core(core::Message::ReopenAs(enc("ISO-8859-2")));
         update_and_finish(&mut shell, reopen.clone());
         assert_eq!(shell.core.active_doc().content(), "mine café");
         let _ = shell.update(Message::LoadCancelled(front_id(&shell)));
@@ -1419,7 +1419,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("cafe.txt");
         let mut shell = edited_file(&path, b"caf\xe9");
-        let reopen = Message::Core(core::Message::ReopenAs("ISO-8859-2".to_string()));
+        let reopen = Message::Core(core::Message::ReopenAs(enc("ISO-8859-2")));
         update_and_finish(&mut shell, reopen.clone());
         assert_eq!(queued(&shell), [path.as_path()]);
         assert!(!update_and_finish(
@@ -1446,12 +1446,10 @@ mod tests {
         std::fs::write(&path, "abc").expect("write the file");
         let (mut shell, _) = Shell::new();
         drop_file(&mut shell, &path);
-        let _ = shell.update(Message::Core(core::Message::SetEncoding(
-            "UTF-16 LE".to_string(),
-        )));
+        let _ = shell.update(Message::Core(core::Message::SetEncoding(enc("UTF-16 LE"))));
         update_and_finish(
             &mut shell,
-            Message::Core(core::Message::ReopenAs("Windows-1252".to_string())),
+            Message::Core(core::Message::ReopenAs(enc("Windows-1252"))),
         );
         assert_eq!(shell.status().encoding, "UTF-16 LE");
         assert_eq!(queued(&shell), [path.as_path()]);
@@ -1466,7 +1464,7 @@ mod tests {
         let _ = shell.update(keep(&shell));
         update_and_finish(
             &mut shell,
-            Message::Core(core::Message::ReopenAs("Windows-1252".to_string())),
+            Message::Core(core::Message::ReopenAs(enc("Windows-1252"))),
         );
         assert_eq!(shell.core.active_doc().content(), "hello");
         assert_eq!(queued(&shell), [path.as_path()]);
@@ -1502,7 +1500,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("cafe.txt");
         let mut shell = edited_file(&path, b"caf\xe9");
-        let reopen = Message::Core(core::Message::ReopenAs("UTF-8".to_string()));
+        let reopen = Message::Core(core::Message::ReopenAs(enc("UTF-8")));
         update_and_finish(&mut shell, reopen.clone());
         assert!(shell.asks_to_load().is_empty());
         assert!(shell.error.is_some(), "the refusal is shown");
@@ -1526,7 +1524,7 @@ mod tests {
         std::fs::write(&path, long_line("a")).expect("change the file");
         update_and_finish(
             &mut shell,
-            Message::Core(core::Message::ReopenAs("UTF-8".to_string())),
+            Message::Core(core::Message::ReopenAs(enc("UTF-8"))),
         );
         assert_eq!(queued(&shell), [path.as_path()]);
         assert!(
@@ -1549,7 +1547,7 @@ mod tests {
         for encoding in ["ISO-8859-2", "ISO-8859-15"] {
             update_and_finish(
                 &mut shell,
-                Message::Core(core::Message::ReopenAs(encoding.to_string())),
+                Message::Core(core::Message::ReopenAs(enc(encoding))),
             );
             assert_eq!(queued(&shell), [&path, Path::new("/tmp/many.log")]);
         }
@@ -3182,9 +3180,7 @@ mod tests {
                     let text = many_lines();
                     reload_result(id, path.to_str().unwrap(), &text, true)
                 }
-                37 if active.path.is_some() => {
-                    Message::Core(core::Message::ReopenAs("UTF-8".into()))
-                }
+                37 if active.path.is_some() => Message::Core(core::Message::ReopenAs(enc("UTF-8"))),
                 38 if doc.disk_status.is_announced() => {
                     Message::Core(core::Message::ReloadFromDisk { id })
                 }

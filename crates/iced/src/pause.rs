@@ -229,6 +229,7 @@ mod tests {
     use super::PAUSE;
     use crate::keyboard::tests::{App, changed_on_disk, click_at, moved, opened, tap};
     use crate::large_file::tests::long_line;
+    use crate::test_support::enc;
     use crate::test_support::{file_read, file_read_again, read_as};
     use crate::test_support::{keep, overwrite_click, overwrite_question};
     use crate::{CloseChoice, Message, OverwriteChoice, QuitChoice};
@@ -775,7 +776,7 @@ mod tests {
         let asked = app.shell.asks_to_quit();
         let changes_a = [
             Message::TabSelected(0),
-            Message::Core(core::Message::SetEncoding("UTF-16 LE".into())),
+            Message::Core(core::Message::SetEncoding(enc("UTF-16 LE"))),
         ];
         let undoes_b = [Message::TabSelected(1), Message::Core(core::Message::Undo)];
         app.carry_out([changes_a, undoes_b].concat());
@@ -852,9 +853,9 @@ mod tests {
                 ask(app);
             });
             for encoding in ["UTF-16 LE", "UTF-8"] {
-                app.carry_out(vec![Message::Core(core::Message::SetEncoding(
-                    encoding.into(),
-                ))]);
+                app.carry_out(vec![Message::Core(core::Message::SetEncoding(enc(
+                    encoding,
+                )))]);
             }
             app.draws();
             assert!(!app.shell.core.active_doc().dirty());

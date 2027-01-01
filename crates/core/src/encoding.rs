@@ -44,12 +44,19 @@ impl Default for FileEncoding {
 }
 
 /// One encoding in the list: its label, the encoding, and whether it writes a BOM.
-/// `label` and `from_label` both read [`ENCODINGS`], and `options_match_table`
-/// checks that [`options`] fits too.
 struct Entry {
     label: &'static str,
     enc: &'static Encoding,
     bom: bool,
+}
+
+impl Entry {
+    fn encoding(&self) -> FileEncoding {
+        FileEncoding {
+            enc: self.enc,
+            bom: self.bom,
+        }
+    }
 }
 
 /// The encodings in the list, in this order. More are to come (#299, ADR-0143).
@@ -103,20 +110,6 @@ static ENCODINGS: &[Entry] = &[
     },
 ];
 
-/// The labels in the list, in this order. The test `options_match_table` checks
-/// that they are the same as in [`ENCODINGS`].
-static OPTIONS: &[&str] = &[
-    "UTF-8",
-    "UTF-8 BOM",
-    "UTF-16 LE",
-    "UTF-16 BE",
-    "Windows-1252",
-    "ISO-8859-2",
-    "ISO-8859-15",
-    "Shift_JIS",
-    "GBK",
-];
-
 impl FileEncoding {
     /// The label in the status bar. An encoding that was guessed and is not in the
     /// list is shown by its official name (WHATWG).
@@ -134,16 +127,20 @@ impl FileEncoding {
         ENCODINGS
             .iter()
             .find(|e| e.label == label)
-            .map(|e| FileEncoding {
-                enc: e.enc,
-                bom: e.bom,
-            })
+            .map(Entry::encoding)
     }
 }
 
-/// The labels in the list, in this order.
-pub fn options() -> &'static [&'static str] {
-    OPTIONS
+/// Its [`FileEncoding::label`].
+impl std::fmt::Display for FileEncoding {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.label())
+    }
+}
+
+/// The encodings in the list, in this order.
+pub fn options() -> impl Iterator<Item = FileEncoding> {
+    ENCODINGS.iter().map(Entry::encoding)
 }
 
 /// How many bytes the encoding is guessed from. Words that are only ASCII do not count, and
@@ -840,7 +837,7 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
                 let bytes = &text.as_bytes()[..end];
                 assert_eq!(decode(bytes), expected);
                 for had in options() {
-                    let kept = Decode::Keep(fe(had)).decode(bytes.to_vec());
+                    let kept = Decode::Keep(had).decode(bytes.to_vec());
                     assert_eq!(kept.as_ref(), Ok(&expected), "{had}");
                 }
             }
@@ -1020,26 +1017,14 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
     }
 
     #[test]
-    fn options_match_table() {
-        assert_eq!(OPTIONS.len(), ENCODINGS.len());
-        for (opt, entry) in OPTIONS.iter().zip(ENCODINGS.iter()) {
-            assert_eq!(*opt, entry.label);
-        }
-    }
-
-    #[test]
     fn label_from_label_round_trip() {
         // Check first that the list is not empty. Otherwise the loop below would
         // run zero times and the test would pass.
-        //
-        // Leave both messages plain. An `options()` inside them would only run when
-        // the test fails, and the coverage check would count it as a line that is
-        // never reached.
-        assert!(!options().is_empty(), "the picker needs some options");
-        assert!(options().contains(&"UTF-8"), "UTF-8 must be offered");
-        for label in options() {
-            let enc = FileEncoding::from_label(label).expect("known label");
-            assert_eq!(enc.label(), *label);
+        let labels: Vec<String> = options().map(|enc| enc.to_string()).collect();
+        assert!(!labels.is_empty(), "the picker needs some options");
+        assert_eq!(labels[0], "UTF-8", "UTF-8 must be offered");
+        for enc in options() {
+            assert_eq!(FileEncoding::from_label(enc.label()), Some(enc));
         }
         assert_eq!(FileEncoding::from_label("nonsense"), None);
     }
@@ -1555,8 +1540,7 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
         #[test]
         fn decode_never_panics(bytes in proptest::collection::vec(any::<u8>(), 0..512)) {
             let _ = decode(&bytes);
-            for label in options() {
-                let want = FileEncoding::from_label(label).unwrap();
+            for want in options() {
                 let _ = decode_owned(bytes.clone(), Some(want));
                 let _ = decode_strict(&bytes, want); // Ok or Err, never a panic
             }
@@ -1594,8 +1578,7 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
         ) {
             let bytes: Vec<u8> = prefix.into_iter().chain(body).collect();
             prop_assert_eq!(decode(&bytes), reference::decode(&bytes));
-            for label in options() {
-                let want = FileEncoding::from_label(label).unwrap();
+            for want in options() {
                 for had in [want, FileEncoding { bom: false, ..want }] {
                     prop_assert_eq!(
                         decode_owned(bytes.clone(), Some(had)),
@@ -1619,11 +1602,11 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
             let bytes = [if bom { &b"\xEF\xBB\xBF"[..] } else { b"" }, &body].concat();
             let (text, enc, lossy) = decode(&bytes);
             prop_assert_eq!(decode_strict(&bytes, enc).ok(), (!lossy).then_some((text, enc)));
-            for label in options() {
-                let had = FileEncoding { bom: false, ..fe(label) };
+            for listed in options() {
+                let had = FileEncoding { bom: false, ..listed };
                 let (text, enc, lossy) = Decode::Keep(had).decode(bytes.clone()).unwrap();
                 let strict = decode_strict(&bytes, enc).ok();
-                prop_assert_eq!(strict, (!lossy).then_some((text, enc)), "{}", label);
+                prop_assert_eq!(strict, (!lossy).then_some((text, enc)), "{}", listed);
             }
         }
 
@@ -1651,7 +1634,7 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
             text in "[a\\\\~é¥‾−－日ア€😀\u{E78D}\u{E000}丂ÊÀ\u{304}\u{FFFD}]{0,8}",
         ) {
             let others = [EUC_JP, BIG5].map(|enc| FileEncoding { enc, bom: false });
-            for encoding in options().iter().map(|label| fe(label)).chain(others) {
+            for encoding in options().chain(others) {
                 let label = encoding.label();
                 let missing = match label {
                     "Windows-1252" => "‾−－日ア😀\u{E78D}\u{E000}丂\u{304}\u{FFFD}",

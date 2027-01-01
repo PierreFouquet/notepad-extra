@@ -88,14 +88,11 @@ pub(super) fn reloaded(
 }
 
 /// [`Message::ReopenAs`].
-pub(super) fn reopen_as(state: &mut State, label: String) -> Vec<Effect> {
+pub(super) fn reopen_as(state: &mut State, encoding: FileEncoding) -> Vec<Effect> {
     // "Reopen as…": read the active file again and decode it strictly with the
     // chosen encoding, to correct a wrongly detected one. Bytes that are not
-    // valid in it are refused. An unknown label is ignored, and so is an
-    // untitled tab, because it has no file.
-    let Some(encoding) = FileEncoding::from_label(&label) else {
-        return vec![];
-    };
+    // valid in it are refused. An untitled tab is left alone, because it has no
+    // file.
     read_again(state.active_doc(), Decode::Strict(encoding))
 }
 
@@ -216,7 +213,7 @@ mod tests {
         let mut s = State::default();
         load_with_meta(&mut s, "/t/a.txt", "old", meta(1, 3));
         update(&mut s, Message::Edited("mine".into()));
-        update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
+        update(&mut s, Message::SetEncoding(enc("UTF-16 LE")));
         load(&mut s, "/t/b.txt", "bee");
         let before = s.docs.clone();
         let a = || PathBuf::from("/t/a.txt");
@@ -415,7 +412,7 @@ mod tests {
             "a new tab counts as untouched"
         );
 
-        update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
+        update(&mut s, Message::SetEncoding(enc("UTF-16 LE")));
         assert!(
             s.active_doc().dirty(),
             "picking an encoding marks the tab unsaved"
@@ -459,7 +456,7 @@ mod tests {
         let mut s = State::default();
         load(&mut s, "/t/mojibake.txt", "text"); // clean, has a path
         let id = s.active_doc().id;
-        let fx = update(&mut s, Message::ReopenAs("Windows-1252".into()));
+        let fx = update(&mut s, Message::ReopenAs(enc("Windows-1252")));
         assert_eq!(
             fx,
             vec![Effect::ReadFile(FileToRead {
@@ -482,17 +479,9 @@ mod tests {
         // encoding stay as they are.
         let mut s = State::default();
         update(&mut s, Message::Edited("scratch".into())); // untitled
-        let fx = update(&mut s, Message::ReopenAs("Windows-1252".into()));
+        let fx = update(&mut s, Message::ReopenAs(enc("Windows-1252")));
         assert!(fx.is_empty(), "no path means no reopen");
         assert_eq!(s.active_doc().encoding, FileEncoding::default());
-    }
-
-    #[test]
-    fn reopen_as_ignores_an_unknown_label() {
-        let mut s = State::default();
-        load(&mut s, "/t/a.txt", "plain");
-        let fx = update(&mut s, Message::ReopenAs("Not An Encoding".into()));
-        assert!(fx.is_empty(), "an unknown label does nothing");
     }
 
     #[test]

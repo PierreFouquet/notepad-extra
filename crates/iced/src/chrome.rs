@@ -17,11 +17,22 @@ use std::borrow::Borrow;
 pub struct Chrome {
     font: Font,
     pub tokens: Tokens,
+    closes: u64,
 }
 
 impl Chrome {
     pub fn new(font: Font, tokens: Tokens) -> Self {
-        Self { font, tokens }
+        let closes = 0;
+        Self {
+            font,
+            tokens,
+            closes,
+        }
+    }
+
+    /// Open dropdowns close when `closes` changes (#419).
+    pub fn closing_lists(self, closes: u64) -> Self {
+        Self { closes, ..self }
     }
 
     /// A piece of text of the interface.
@@ -65,6 +76,7 @@ impl Chrome {
                 .menu_style(theme::picker_menu(self.tokens))
                 .font(self.font)
                 .text_size(14),
+            self.closes,
         )
     }
 
@@ -104,12 +116,6 @@ fn dismissing<'a, Message: Clone + 'a>(
 /// nothing (ADR-0168).
 pub fn group_header(name: &str) -> String {
     format!("──  {name}  ──")
-}
-
-/// Whether a picker label is a group heading, which does nothing when it is chosen.
-/// Headings begin with the `──` from [`group_header`], and no syntax name does.
-pub fn is_group_header(label: &str) -> bool {
-    label.starts_with("──")
 }
 
 /// Move the card of a menu `by` so much, and lift it above the whole window. There it is

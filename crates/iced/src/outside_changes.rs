@@ -554,9 +554,7 @@ mod tests {
         update_and_finish(&mut shell, Message::FileDropped(path.clone()));
         let _ = shell.update(Message::Edit(paste("oh ")));
         // In this encoding the file has other bytes than the text in the app.
-        let _ = shell.update(Message::Core(core::Message::SetEncoding(
-            "UTF-16 LE".into(),
-        )));
+        let _ = shell.update(Message::Core(core::Message::SetEncoding(enc("UTF-16 LE"))));
         // The write is done, and the tab remembers the file as it is now...
         update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
         let saved = fingerprint(&path, &std::fs::read(&path).unwrap());
@@ -1273,7 +1271,7 @@ mod tests {
                 })
             }),
             ("Reopen as", |_, _| {
-                Message::Core(core::Message::ReopenAs("Windows-1252".into()))
+                Message::Core(core::Message::ReopenAs(enc("Windows-1252")))
             }),
         ];
         for (what, load) in loads {

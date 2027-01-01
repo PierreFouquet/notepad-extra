@@ -54,6 +54,10 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 - `(ignore case)` only affects the order. The lines keep their capitals.
 - If the text ends with a line ending, it still does afterwards. That last line ending does not
   count as an empty line.
+- At the end of a text without a final line ending, an empty line that an operation leaves there counts as
+  the line ending of the line before it (ADR-0146). So a second operation can leave that empty line out, and
+  it does not come back to the top, as `Reverse Lines` run twice shows. A selection that reaches the end of
+  such a text works the same way.
 - A single carriage return ends a line too, as in files from the classic Mac OS. The lines are those
   that the editor shows when the file is opened (ADR-0223).
 - No line ending is converted. When lines change places, the line endings stay where they are. A line
@@ -82,8 +86,6 @@ Fourteen ready-made changes to text, such as sorting lines or changing capitals,
 
 - #300: the width of four cannot be changed, neither here nor for a tab on the screen (ADR-0266). It
   should be a preference (ADR-0148).
-- #507: if an operation puts an empty line at the end of a text without a final line ending, the next
-  operation leaves that one out. So `Reverse Lines` twice does not always bring the old order back.
 - #357: in a text with both kinds of line endings, an operation can put an empty line between a
   carriage return and a line break. That line is gone when the file is saved and opened again. An
   `LF` file then also counts as `CRLF`, so the next save changes every line ending.

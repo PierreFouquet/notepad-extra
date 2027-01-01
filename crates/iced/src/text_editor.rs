@@ -2379,6 +2379,10 @@ where
                     }
                     Ime::Commit(text) => {
                         shell.publish(on_edit(Action::Edit(Edit::Paste(Arc::new(text)))));
+                        // NOTEPAD-EXTRA(#677)
+                        if let Some(focus) = &mut state.focus {
+                            focus.updated_at = Instant::now();
+                        }
                     }
                 },
                 Update::Binding(binding) => {
@@ -3604,12 +3608,12 @@ mod tests {
         // (#658), how strong the boxes behind brackets are (#666), list numbers in Markdown
         // (#667), how thick the line under a bracket is (#668), what a movement of the pointer
         // costs (#670), keeping where the lines start (#704), the lines that a frame colours
-        // (#710), lines that have lost their colours (#721), the licence text (#77) and these
+        // (#710), lines that have lost their colours (#721), the caret after a word of an input method (#677), the licence text (#77) and these
         // tests (#78).
         for expected in [
             25u32, 33, 34, 41, 77, 78, 79, 126, 137, 138, 144, 153, 161, 162, 220, 228, 229, 239,
             251, 283, 284, 285, 290, 307, 318, 322, 325, 374, 381, 411, 420, 427, 461, 658, 666,
-            667, 668, 670, 704, 710, 721,
+            667, 668, 670, 677, 704, 710, 721,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -4016,6 +4020,39 @@ mod tests {
         assert!(
             differs.iter().all(|&pixel| caret.contains(pixel)),
             "{differs:?}"
+        );
+    }
+
+    /// A word from an input method starts the blink of the caret anew, as a key does (#677).
+    /// The click gave the focus 400 ms before the word. The caret is lit 250 ms after the word
+    /// and dark 650 ms after the click, so it is lit only if the word started the blink.
+    #[test]
+    fn a_word_from_an_input_method_starts_the_blink_anew() {
+        use iced_core::input_method;
+        let mut window = Window::new("some text");
+        let in_the_text = Point::new(100.0, 15.0);
+        assert!(window.drag(in_the_text, in_the_text) > 0, "no focus");
+        std::thread::sleep(Duration::from_millis(400));
+        window.run(|ui, renderer, actions| {
+            let commit = Event::InputMethod(input_method::Event::Commit("字".to_owned()));
+            let cursor = mouse::Cursor::Unavailable;
+            let _ = ui.update(&[commit], cursor, renderer, &mut clipboard::Null, actions);
+        });
+        let time = Instant::now() + Duration::from_millis(250);
+        let caret = window
+            .frame_at(time, true)
+            .expect("the editor has the focus");
+        let caret = caret.expand(1.0);
+        let lit = rectangles(&mut window.renderer)
+            .iter()
+            .flatten()
+            .any(|(quad, background)| {
+                quad.bounds.is_within(&caret)
+                    && matches!(background, iced::Background::Color(color) if color.a > 0.0)
+            });
+        assert!(
+            lit,
+            "the caret is dark right after a word from an input method"
         );
     }
 

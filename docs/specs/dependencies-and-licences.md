@@ -58,7 +58,8 @@ Which code from others the project uses, under which conditions, and how that is
   fix of its authors (ADR-0098). The copy of cosmic-text also holds small ones of our own, which can be
   offered to them (ADR-0263), and two changes that are no fixes: how wide a tab is drawn (ADR-0266), and how
   many rows a line counts for that was never on screen (ADR-0297). The copy
-  of iced's painter holds only small ones of our own (ADR-0309).
+  of iced's painter holds only small ones of our own (ADR-0309). The copy of syntect holds one change, a limit
+  from its authors' main branch, and one corrected line that stops a warning (ADR-0319).
 - Each copy under `vendor/` is exactly that release plus the recorded patch, and says when it can
   go.
 - The editor widget is a copy of iced's with every change marked (ADR-0068). A check compares it with
@@ -118,3 +119,5 @@ Which code from others the project uses, under which conditions, and how that is
 | #461 | Our copy of cosmic-text also estimates how many rows a line takes that was never on screen, for the scrollbar with wrapping on (ADR-0297) | accepted |
 | #707 | The app keeps a copy of iced's painter with small fixes of our own. The first one lets a Mac paint only what has changed (ADR-0309) | accepted |
 | #708 | Our copy of iced's painter also leaves out the letters that are far outside the part of the window that is painted (ADR-0309) | accepted |
+| #716 | The app keeps a copy of syntect with one change, a limit for rules that get no further in a line, and one corrected line that stops a warning. Its authors have both on their main branch. Nine crates that only read theme files are gone (ADR-0319) | accepted |
+| #129 | The note about `bincode` says that it goes when syntect stops using it. Until now it named bincode 2, but syntect's main branch uses another crate instead | accepted |

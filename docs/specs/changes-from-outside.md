@@ -64,6 +64,8 @@ decision to the user.
   look at, has the same message.
 - A file that is there but cannot be read: `“name” is there but cannot be read. Your text is kept here.`
   with the same two buttons.
+- A file that a failed save has left with only a part of the text: the words and the one button that
+  [opening and saving](open-and-save.md) names, in place of the announcements above.
 - If the file gets its old content back, the announcement goes away.
 - If several tabs have the file, each of them shows the announcement and is answered on its own.
 
@@ -106,6 +108,8 @@ decision to the user.
   the file is announced, not even that it was deleted. The tab counts as unsaved, and `Save` asks before
   it overwrites the file (ADR-0250). If the file gets its old content back, the tab is as it was before
   the change, and the next change is announced.
+- A tab whose file is gone counts as unsaved, so closing it or quitting asks first; see
+  [unsaved changes](unsaved-changes.md).
 - After `Keep in editor`, the next `Save` writes without asking, unless the file is there but cannot be
   read, or parts of it could not be read when it was opened; see [encodings](encodings.md).
 - `Keep in editor` holds until the file is there again, whatever else happens in its folder. If the
@@ -143,10 +147,13 @@ decision to the user.
 - If parts of the file could not be read, the question says that as well; see
   [encodings](encodings.md).
 - The question goes away when the file is read again, and then it counts as cancelled. It also goes
-  away when a save of the tab that was still running is done, and then closing or quitting goes on. That
-  is so even if it is a `Save As…` to another file, and nothing is written to the file of the question
-  then (#629). What was typed since that save began stays unsaved. The question stays if the tab had
-  already left the file of that save, and while another tab is about to write over the tab's file.
+  away when a save of the tab to the file of the question is done, and then closing or quitting goes on.
+  What was typed since that save began stays unsaved. The question stays while another tab is about to
+  write over that file.
+- When an earlier save to another file is done, such as a `Save As…`, the question stays until it is
+  answered (#629). It still goes if a newer save of the tab was started after the question came up.
+- Such a question goes after any save that leaves the app not waiting for the answer, also one that
+  was held back or has failed (#611).
 - The question has the name of the file that it is about. `Overwrite` writes the tab's text to that file,
   also if the tab goes to another one by then. After that the tab belongs to the file of the question.
 - Each answer is about the tab of the question, even if another one is active. `Overwrite` writes its
@@ -156,8 +163,9 @@ decision to the user.
   again since then, or has only touched it, the app asks again. So `Overwrite` does nothing for a file that
   changes faster than the user can answer, such as a log that gets a line each second. `Save As…` with the
   same name overwrites such a file.
-- For a file that is not the tab's, the save fails with a message instead (#628), and the tab stays unsaved.
-  If the app has not looked at such a file yet when `Overwrite` is chosen, it asks again.
+- That also holds for a file that is not the tab's (#628). The app only reports an error then if the tab
+  was closed or loaded again meanwhile. If the app has not looked at such a file yet when `Overwrite` is
+  chosen, it asks again.
 - If the tab was closed with `Don’t Save` during the save, was loaded again meanwhile, or has gone to
   another file, nobody can be asked. The file is left alone then, a message says so, and neither the tab
   closes nor the app quits. In the first two cases the text that the user had saved comes back as a new
@@ -211,8 +219,6 @@ decision to the user.
 - #314: if two open files have the same name, the question about overwriting does not say which one
   it is about.
 - #250: nothing marks a tab whose file changed until that tab is selected.
-- #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
-  exists nowhere else. It should count as unsaved (ADR-0133).
 - #462: if one byte that does not fit gets into a UTF-8 file, `Reload` shows wrong letters, and
   `Reopen as…` refuses `UTF-8`.
 - #244: in a narrow window, `Save As…` in the announcement can be cut off. At 1024 × 600 with a scaling of
@@ -410,7 +416,10 @@ decision to the user.
   `questions::tests::a_refused_reopen_leaves_the_overwrite_question`,
   `questions::tests::a_finished_save_takes_back_the_question_of_a_second_save`,
   `questions::tests::a_finished_save_as_takes_back_the_question_about_the_old_file`,
-  `questions::tests::a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question`.
+  `questions::tests::the_question_to_overwrite_stays_when_a_save_as_to_another_file_ends`,
+  `saving::tests::a_save_that_is_held_back_takes_back_the_question_that_nobody_waits_for`,
+  `questions::tests::a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question`,
+  `questions::tests::the_question_about_reopening_stays_when_a_save_to_the_file_the_tab_leaves_ends`.
 - Saving over a change when closing or quitting: see [unsaved changes](unsaved-changes.md).
 - The question: `questions::tests::one_question_names_both_reasons_not_to_overwrite_a_file`,
   `questions::tests::the_bar_speaks_of_the_file_that_overwrite_writes`,
@@ -484,3 +493,7 @@ decision to the user.
 | #506 | If the system reports that watching has failed, as Windows does when a network share goes away, the app starts a new watch two seconds later and looks at all open files. Until now it dropped the report, and could miss every later change in that folder | accepted |
 | #519 | A file that is there but cannot be read is announced as `“name” is there but cannot be read. Your text is kept here.`, with `Save As…` and `Keep in editor`. `Keep in editor` then holds until the file can be read again or is gone, whatever its time and size do. `Save` still asks before it writes over it. A folder in the place of the file, or a file the app cannot even look at, keeps the "deleted or moved" message | accepted |
 | #522 | On Linux, changes to a file in a folder that may be entered but not listed are announced. The system refuses to watch such a folder, so the app looks at the time and the size of the file every two seconds | accepted |
+| #587 | The question before `Reopen as…` or `Reload` throws away unsaved edits no longer goes away when an older save of the tab to another file ends. It goes only if the file that was written is the one that the tab has now | accepted |
+| #629 | The question about overwriting stays when an earlier `Save As…` to another file is done, until it is answered. It still goes if a newer save of the tab was started after the question came up | accepted |
+| #611 | A question about overwriting no longer stays open when there is nothing left to answer. It goes after any save that leaves the app not waiting for the answer, also one that was held back or has failed, and not only after one that wrote the file | accepted |
+| #628 | If the file has changed again after `Overwrite`, the app asks again also when it is not the tab’s own file, and does not only report an error. It still only reports it if the tab was closed or loaded again meanwhile | accepted |

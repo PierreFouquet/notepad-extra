@@ -64,7 +64,7 @@ window reacts late.
   on the screen for half a second. So a second click while the first file loads does not answer for the
   next one (ADR-0273).
 - The question about an open file goes away if its tab is closed or saved, or if its file is read
-  once more.
+  once more. When an older save to another file ends, the question stays (#587).
 
 ### What to expect
 

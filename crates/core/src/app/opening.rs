@@ -314,6 +314,29 @@ mod tests {
     }
 
     #[test]
+    fn a_file_that_a_tab_is_being_saved_to_is_that_tabs() {
+        // Regression (#517): it got a second tab, and the tab that was going to close went.
+        let mut s = State::default();
+        load(&mut s, "/t/a.txt", "a");
+        let id = s.active_doc().id;
+        update(&mut s, Message::Edited("mine".into()));
+        close_tab(&mut s, 0);
+        update(&mut s, Message::TabCloseSave(id));
+        save_as(&mut s, id, "/t/t.txt");
+
+        assert_eq!(
+            update(&mut s, Message::OpenPathChosen("/t/t.txt".into())),
+            []
+        );
+        assert!(s.pending_close.is_empty() && s.docs.len() == 1);
+        // The file that the tab is leaving is not its file any more.
+        let fx = update(&mut s, Message::OpenPathChosen("/t/a.txt".into()));
+        assert!(matches!(fx.as_slice(), [Effect::ReadFile(_)]), "{fx:?}");
+        load(&mut s, "/t/a.txt", "a");
+        assert_eq!(s.docs.len(), 2);
+    }
+
+    #[test]
     fn a_click_on_a_tab_and_another_file_do_not_keep_a_tab_that_waits_to_close() {
         let mut s = State::default();
         load(&mut s, "/t/a.txt", "a");

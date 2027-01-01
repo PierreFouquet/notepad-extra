@@ -80,15 +80,16 @@ impl Shell {
             return Some(path.to_path_buf());
         }
         let now = core::io::look_of(std::fs::metadata(path));
-        let docs = self.core.docs.iter();
-        let mut same = docs
-            .filter(|d| d.nothing_new(now))
-            .filter_map(|d| d.path.as_ref())
-            .peekable();
+        let file_of = |d: &core::Document| {
+            let (file, _) = self.core.save_target(d.id)?;
+            // While a tab is being saved elsewhere, it knows nothing about that file.
+            let can_be_it = d.path.as_deref() != Some(file) || d.nothing_new(now);
+            can_be_it.then(|| file.to_path_buf())
+        };
+        let mut same = self.core.docs.iter().filter_map(file_of).peekable();
         same.peek()?;
         let file = path.canonicalize().ok()?;
         same.find(|open| open.canonicalize().is_ok_and(|open| open == file))
-            .cloned()
     }
 
     /// The place of the question about opening the file at `path`, if there is one already
@@ -287,6 +288,28 @@ mod tests {
             ),
             "the file was read on iced's pool: {messages:?}",
         );
+    }
+
+    #[test]
+    fn opening_a_file_that_a_tab_is_being_saved_to_goes_to_that_tab() {
+        // Regression (#517), for a file that is there and one that is not yet.
+        for exists in [false, true] {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let path = dir.path().join("t.txt");
+            if exists {
+                std::fs::write(&path, "old").expect("write the file");
+            }
+            let (mut shell, _) = Shell::new();
+            let _ = shell.update(Message::Edit(paste("mine")));
+            let id = shell.core.active_doc().id;
+            // The write is not done, as on a slow drive.
+            let picked = Some(path.clone());
+            let _ = shell.update(Message::SavePicked { id, path: picked });
+            let _ = shell.update(Message::Core(core::Message::NewTab));
+            drop_file(&mut shell, &path);
+            assert_eq!(shell.core.active_doc().id, id, "exists: {exists}");
+            assert_eq!((shell.core.docs.len(), &shell.error), (2, &None));
+        }
     }
 
     #[test]

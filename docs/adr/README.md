@@ -317,3 +317,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0335](0335-config-d-in-ssh-is-told-by-the-folder-above.md) | Files in `config.d` inside `.ssh` are told by the folder above, too | accepted |
 | [0336](0336-a-pipe-keeps-its-text-while-the-question-waits.md) | A pipe or command keeps its text while the large-file question waits | accepted |
 | [0339](0339-a-backslash-is-part-of-a-name-that-is-not-utf-8.md) | A `\` is part of a file name that is not UTF-8, except on Windows | accepted |
+| [0360](0360-save-as-refuses-a-file-of-another-tab.md) | `Save As` writes nothing into a file that another tab has | accepted |

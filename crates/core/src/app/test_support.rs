@@ -197,7 +197,12 @@ pub(super) fn abandon(state: &mut State, id: TabId) -> Vec<Effect> {
 /// The shell could not carry out the first write in `fx`.
 pub(super) fn write_failed(fx: &[Effect]) -> Message {
     let (id, path, content, _) = first_write(fx);
-    Message::SaveFailed { id, path, content }
+    Message::SaveFailed {
+        id,
+        path,
+        content,
+        partly: None,
+    }
 }
 
 /// The file was not the expected one, but `found`, so the shell has left out the first

@@ -23,8 +23,8 @@ pub(super) fn note(state: &mut State, id: TabId, meta: Result<DiskMeta, Look>) -
     let kept = matches!(doc.disk_status, DiskStatus::Kept(_));
     match meta {
         Err(_) if kept => {}
-        // The text stays in memory, and the shell offers Save As. The tab
-        // should count as unsaved then, but does not yet (#208, ADR-0133).
+        // The text stays in memory, the shell offers Save As, and the tab counts as
+        // unsaved (ADR-0133).
         Err(look) => {
             // An answer about a file that cannot be read holds, whatever its time and size
             // are now.
@@ -656,6 +656,30 @@ mod tests {
         // "Save all" does not overwrite the file without asking.
         let fx = update(&mut s, Message::QuitSaveAll);
         assert_eq!(fx, [ask_to_overwrite(id, "a.txt")]);
+    }
+
+    #[test]
+    fn a_tab_whose_file_is_gone_is_unsaved_until_the_file_is_back() {
+        // Regression (#208): closing the tab or quitting asked nothing, and the text,
+        // which was in no file, was gone.
+        let mut s = State::default();
+        let known = meta(1, 3);
+        load_with_meta(&mut s, "/t/a.txt", "abc", known);
+        let id = s.active_doc().id;
+
+        update(&mut s, disk_changed(id, GONE));
+        assert!(s.active_doc().dirty());
+        let fx = close_tab(&mut s, 0);
+        assert!(matches!(fx.as_slice(), [Effect::ConfirmClose { id: asked }] if *asked == id));
+        update(&mut s, Message::KeepMine { id });
+        assert!(s.active_doc().dirty(), "also after \"Keep in editor\"");
+        assert_eq!(
+            update(&mut s, Message::QuitRequested),
+            [Effect::ConfirmQuit]
+        );
+
+        update(&mut s, disk_changed(id, Ok(known)));
+        assert!(!s.active_doc().dirty(), "the file is back as it was");
     }
 
     #[test]

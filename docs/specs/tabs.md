@@ -23,14 +23,21 @@ belongs to its file, so switching away and back changes nothing.
   has changed the file, the tab says so; see [changes from outside](changes-from-outside.md).
 - If that tab was waiting for a save to close it, it stays open. A click on the tab does not count
   as opening the file.
+- A tab that is being saved has the file that it is saved to, also if that file does not exist yet.
+  Opening it goes to the tab. The file that the tab is leaving opens in a tab of its own, even if that
+  `Save As` then fails.
 - The app also finds the tab if the file is opened by another path: through a link to it or to its
   folder, with `..`, or with other capital letters on Windows and macOS. The tab keeps its name.
 - All this holds for one window. Starting the app again opens a second one, which knows nothing of the
   first.
-- Two tabs can still have one file: after `Save As` onto a file that is open in another tab, if the
-  file has hard links, or if it is opened by another path after another program has changed it. An
-  edit in one of the two does not show in the other. Both are told when the app notices that the file
-  has changed.
+- `Save As` onto a file that is open in another tab, or that another tab is being saved to, writes
+  nothing, also through a link. The app goes to that tab and shows
+  `Error: “a.txt” is already open in another tab, so nothing was saved.` A close or quit that waited
+  for the save is called off. To replace the file, close that tab first (ADR-0360).
+- Two tabs can still have one file: if the file has hard links, if it is opened by another path after
+  another program has changed it, or if it was opened again while a `Save As` that then failed was
+  taking its tab elsewhere. An edit in one of the two does not show in the other. Both are told when
+  the app notices that the file has changed.
 - A tab shows the file name without its folder (ADR-0339), or `Untitled`. The tab of the licences
   is called `THIRD-PARTY-LICENSES.txt`, although it has no file
   ([About and links](about-and-links.md), ADR-0277).
@@ -83,8 +90,6 @@ belongs to its file, so switching away and back changes nothing.
   busy.
 - #244: in a narrow window the `×` of the active tab can be cut off.
 - #252: in the menu of `▾ N more`, the scroll bar covers the `×` of the entries.
-- #517: a file that is opened while it is being saved for the first time gets a second tab or an
-  error.
 
 ## Out of scope
 
@@ -111,7 +116,12 @@ belongs to its file, so switching away and back changes nothing.
   `opening::tests::a_file_that_is_open_but_can_no_longer_be_read_goes_to_its_tab_too`,
   `opening::tests::boot_opens_a_file_that_is_named_twice_once`,
   `app::opening::tests::opening_a_file_whose_tab_waits_to_close_keeps_the_tab`,
-  `app::opening::tests::a_click_on_a_tab_and_another_file_do_not_keep_a_tab_that_waits_to_close`.
+  `app::opening::tests::a_click_on_a_tab_and_another_file_do_not_keep_a_tab_that_waits_to_close`,
+  `app::opening::tests::a_file_that_a_tab_is_being_saved_to_is_that_tabs`,
+  `opening::tests::opening_a_file_that_a_tab_is_being_saved_to_goes_to_that_tab`.
+- `Save As` onto a file of another tab:
+  `app::saving::tests::save_as_onto_the_file_of_another_tab_writes_nothing`,
+  `saving::tests::save_as_onto_a_file_of_another_tab_goes_to_that_tab`.
 - Names: `app::opening::tests::a_name_that_is_not_utf_8_is_not_cut_at_a_backslash` (not on Windows),
   `document::tests::title_is_the_basename_or_untitled`,
   `app::tests::title_is_the_basename_not_the_full_path`,
@@ -168,3 +178,5 @@ belongs to its file, so switching away and back changes nothing.
 | #616 | The row of tabs and the menu of those that do not fit are in a file of their own, `crates/iced/src/tab_bar.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code. Two are new and one checks more, because no test noticed if the active tab was not on the strip, if the menu stayed open after a choice, or if there was no room for the button that opens it | accepted |
 | #356 | The menu of `▾ N more` closes when all tabs fit again, so it no longer opens by itself later | accepted |
 | #515 | On Linux and macOS, if a file name is not valid UTF-8, a `\` in it is part of the name and no longer counts as the end of a folder. So Japanese and Chinese names in `Shift_JIS`, `Big5` or `GBK` are not cut off, and the file gets its language (ADR-0339, which takes the place of ADR-0040) | accepted |
+| #422 | If the file picked in `Save As` is open in another tab, or another tab is being saved to it, nothing is written. The app goes to that tab and shows `Error: “a.txt” is already open in another tab, so nothing was saved.` A close or quit that waited for the save is called off | accepted |
+| #517 | Opening a file that a tab is being saved to goes to that tab, also if the file does not exist yet, and a tab that was going to close stays open. The file that the tab is leaving opens in a tab of its own, even if that `Save As` then fails | accepted |

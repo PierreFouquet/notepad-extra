@@ -308,7 +308,8 @@ impl Document {
     /// not converted yet. Changing the text back clears that (ADR-0019), but not while the
     /// changes are being saved, nor after a save that failed (#353). A text that was kept
     /// with "Keep mine" is unsaved as well, because the file has another one (ADR-0250),
-    /// and so is one that the app asks about writing over a file (#575).
+    /// and so is one whose file is gone (ADR-0133), or that the app asks about writing
+    /// over a file (#575).
     /// O(1) (#126, #140).
     pub fn dirty(&self) -> bool {
         self.asks_to_overwrite || self.has_changes()
@@ -330,7 +331,10 @@ impl Document {
         self.saved.text.is_some()
             || self.encoding != self.saved.encoding
             || self.outdated
-            || matches!(self.disk_status, DiskStatus::Kept(_))
+            || matches!(
+                self.disk_status,
+                DiskStatus::Kept(_) | DiskStatus::Gone { .. }
+            )
     }
 
     /// The encoding that the file had when it was last loaded or saved. Another one may

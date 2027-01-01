@@ -97,6 +97,8 @@ decision to the user.
   the file is announced, not even that it was deleted. The tab counts as unsaved, and `Save` asks before
   it overwrites the file (ADR-0250). If the file gets its old content back, the tab is as it was before
   the change, and the next change is announced.
+- A tab whose file is gone counts as unsaved, so closing it or quitting asks first; see
+  [unsaved changes](unsaved-changes.md).
 - After `Keep in editor`, the next `Save` writes without asking, unless the file is there but cannot be
   read, or parts of it could not be read when it was opened; see [encodings](encodings.md).
 - `Keep in editor` holds until the file is there again, whatever else happens in its folder. If the
@@ -207,8 +209,6 @@ decision to the user.
 - #314: if two open files have the same name, the question about overwriting does not say which one
   it is about.
 - #250: nothing marks a tab whose file changed until that tab is selected.
-- #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
-  exists nowhere else. It should count as unsaved (ADR-0133).
 - #462: if one byte that does not fit gets into a UTF-8 file, `Reload` shows wrong letters, and
   `Reopen as…` refuses `UTF-8`.
 - #244: in a narrow window, `Save As…` in the announcement can be cut off. At 1024 × 600 with a scaling of

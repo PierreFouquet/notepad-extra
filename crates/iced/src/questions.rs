@@ -2141,7 +2141,7 @@ mod tests {
     fn ask_behind_a_second_tab(shell: &mut Shell, index: usize, path: &Path) -> Vec<Message> {
         let (_, waiting) = save_new_tab_as(shell, path, "second");
         assert!(waiting.is_empty(), "it waits for the first one");
-        let _ = shell.update(select_tab(&shell, index));
+        let _ = shell.update(select_tab(shell, index));
         let id = shell.core.active_doc().id;
         let look = finish(shell.update(Message::Core(core::Message::SaveRequested)));
         assert_eq!(overwrite_question(shell), Some(id));
@@ -2599,7 +2599,7 @@ mod tests {
 
     fn select(shell: &mut Shell, id: TabId) {
         let index = shell.core.docs.iter().position(|doc| doc.id == id);
-        let _ = shell.update(select_tab(&shell, index.expect("an open tab")));
+        let _ = shell.update(select_tab(shell, index.expect("an open tab")));
     }
 
     /// `Reopen as…` has read the file of tab `id`.
@@ -3280,7 +3280,7 @@ mod ui_tests {
 
     /// Type a letter into the tab at `index`.
     fn type_into(shell: &mut Shell, index: usize) {
-        let _ = shell.update(select_tab(&shell, index));
+        let _ = shell.update(select_tab(shell, index));
         let letter = text_editor::Edit::Insert('x');
         let _ = shell.update(Message::Edit(text_editor::Action::Edit(letter)));
     }

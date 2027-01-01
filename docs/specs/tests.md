@@ -22,7 +22,7 @@ A change has every kind that applies to it (ADR-0103):
 | Kind | What it checks | Where |
 | --- | --- | --- |
 | Unit | One behaviour, as a message sent to the core and the state and effects that follow | `mod tests` in each file of `crates/core/src` and `crates/syntax/src` |
-| Property | A rule that holds for any input, on random input | the same places |
+| Property | A rule that holds for any input, on random input | the same places, `mod tests` in some files of `crates/iced/src`, and `crates/syntax/tests/every_line_ends.rs` |
 | Stress | Extreme use: millions of lines, thousands of tabs, hostile search patterns | `crates/core/tests/stress.rs` |
 | Edges and errors | Cancelled dialogs, missing files, input out of range, bytes that are no text | `mod tests` |
 | Fuzz | Nothing that parses or decodes crashes, whatever it is given (ADR-0106, ADR-0107) | `crates/core/fuzz/fuzz_targets` |

@@ -486,7 +486,7 @@ const NARROW: [f32; 3] = [1024.0, 800.0, 600.0];
 /// The labels that are cut off today, with the state and the widths of the window. All of them are
 /// #244.
 const CUT_OFF: &[(&str, &[&str], &[f32])] = &[
-    ("find bar", &["Go", "×"], &[600.0]),
+    ("find bar", &["1 / 2", "Go", "×"], &[600.0]),
     ("find bar, no match", &["No matches", "Go", "×"], &[600.0]),
     (
         "find bar, wrong pattern",

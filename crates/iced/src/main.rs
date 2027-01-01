@@ -3867,6 +3867,7 @@ mod ui_tests {
             ("Aa", "[Core(FindOptionToggled(CaseSensitive))]"),
             ("W", "[Core(FindOptionToggled(WholeWord))]"),
             (".*", "[Core(FindOptionToggled(Regex))]"),
+            ("\\1", "[Core(FindOptionToggled(Backreferences))]"),
             ("Prev", "[FindPrev]"),
             ("Next", "[FindNext]"),
             ("Replace", "[ReplaceOne]"),
@@ -3875,10 +3876,10 @@ mod ui_tests {
         ] {
             assert_eq!(on(&shell, label), message, "{label}");
         }
-        // The `\u{00d7}` of the find bar is right after `.*`.
+        // The `\u{00d7}` of the find bar is right after `\1`.
         let close = clicked(&shell, &|ui| {
-            let regex = ui.find(".*").expect(".*").bounds();
-            Point::new(regex.x + regex.width + 36.0, regex.center_y())
+            let last = ui.find("\\1").expect("\\1").bounds();
+            Point::new(last.x + last.width + 36.0, last.center_y())
         });
         assert_eq!(close, "[Core(FindClosed)]");
 

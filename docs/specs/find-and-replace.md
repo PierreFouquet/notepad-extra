@@ -111,7 +111,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 
 - #241: the message for an invalid regular expression covers several lines and shows `(?:`
   and `)` around the search text, which the user did not type.
-- #244: in a narrow window, `Go` and `×` are cut off.
+- #244: in a narrow window, `Go` and `×` are cut off, and the count can break into two lines.
 - #245: one match reads `1 matches`.
 - #714: the bar still says `2 / 9` after the caret has moved away from the match.
 - #717: with `.*` on, a search such as `a(.*b)?` takes seconds in a very long line, after each key.

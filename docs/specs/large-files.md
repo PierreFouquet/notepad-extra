@@ -107,9 +107,6 @@ window reacts late.
 
 ### Known problems
 
-- #366: a very large text from a command or a pipe, as with `notepad-extra <(some command)`, cannot
-  be opened. It can be read only once, and the app has done that before it asks. A yes shows an
-  error.
 - #323: `Load anyway` while the tab is still being saved to the same file can read a file that is
   only half written. The tab then counts as unsaved, but the next save writes that half.
 - #718: a line of endlessly joined emoji makes the app slow, long before it is long enough for the question.

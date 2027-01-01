@@ -8,7 +8,7 @@
 
 use super::{Chrome, Message, PendingLoad, Question, Shell, core, look_at_file, on_own_thread};
 use crate::large_file::why_large;
-use crate::questions::loses_edits;
+use crate::questions::{is_pipe_like, loses_edits};
 use crate::theme;
 use iced::widget::container;
 use iced::{Element, Fill, Task};
@@ -189,11 +189,13 @@ impl Shell {
                         None => {}
                     }
                 }
+                let kept = is_pipe_like(&file.path).then(|| (content, encoding, lossy, disk));
                 let pending = PendingLoad {
                     id: self.next_load_id,
                     file,
                     large,
                     disk,
+                    kept,
                 };
                 self.next_load_id += 1;
                 self.questions.insert(place, Question::Load(pending));

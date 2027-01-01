@@ -12,7 +12,7 @@ display and no graphics card. Most tests are there.
 | Kind | Where | Run it |
 | --- | --- | --- |
 | Unit tests | `mod tests` in each file of `crates/core/src` | `cargo test -p notepad-core` |
-| Property tests (`proptest`) | the same `mod tests`, and the one in `crates/syntax/src/lib.rs` | `cargo test -p notepad-core -p notepad-syntax` |
+| Property tests (`proptest`) | the same `mod tests`, the one in `crates/syntax/src/lib.rs`, and `crates/syntax/tests/every_line_ends.rs` | `cargo test -p notepad-core -p notepad-syntax` |
 | Stress tests | `crates/core/tests/stress.rs` | `cargo test -p notepad-core --test stress` |
 | Fuzzing (`cargo-fuzz`) | `crates/core/fuzz/` | see below, needs nightly Rust |
 | The shell, without a window | `mod tests` and `mod ui_tests` in the files of `crates/iced/src` | `cargo test -p notepad-iced` |

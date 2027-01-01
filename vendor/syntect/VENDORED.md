@@ -34,7 +34,12 @@ crates that do not come from crates.io. We leave that code as it is, so that the
 
 With a release of syntect that has this limit, which should be 6.0.0. `two-face` has to be ready for that release too,
 because the app takes most of its languages from there. The tests in `crates/syntax/tests/every_line_ends.rs` stay, and
-have to pass with it.
+have to pass with it. Run them once with many random texts as well, because the usual 256 seldom find such a place. That
+takes about ten minutes:
+
+```sh
+PROPTEST_CASES=12000 cargo test --release -p notepad-syntax --test every_line_ends
+```
 
 There may be another 5.x before that, with newer dependencies ([their issue
 737](https://github.com/trishume/syntect/issues/737)). If it comes without the limit, the copy moves to it, because we

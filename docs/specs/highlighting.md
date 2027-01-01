@@ -142,7 +142,8 @@ name, and the user can choose another one.
   `the_numbered_parts_of_a_pattern_have_their_colours`,
   `a_line_that_is_not_finished_changes_no_colours_after_it`.
 - No line keeps the app busy for ever: `syntect_comes_to_an_end_in_every_line`,
-  `rules_may_take_33_steps_at_one_place`, `behind_such_a_place_only_the_rest_of_the_line_has_one_colour`.
+  `rules_may_take_33_steps_at_one_place`, `rules_may_leave_any_number_of_levels_at_one_place`,
+  `the_next_line_goes_on_from_such_a_place`.
 - A choice by hand: `app::language_and_encoding::tests::set_language_overrides_detection_without_losing_it`,
   `app::language_and_encoding::tests::set_language_none_reverts_to_auto_detect`,
   `app::language_and_encoding::tests::plain_text_override_disables_highlighting`,

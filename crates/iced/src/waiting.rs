@@ -187,8 +187,11 @@ mod tests {
         let mut ui = after_the_pause(Simulator::new(shell.view()));
         ui.click("Quit anyway").expect("the button");
         let messages: Vec<Message> = ui.into_messages().collect();
-        let quits = messages.into_iter().map(|message| shell.update(message));
-        assert!(quits.fold(false, |closes, task| outcome(task).1 || closes));
+        let mut closes = false;
+        for message in messages {
+            closes |= outcome(shell.update(message)).1;
+        }
+        assert!(closes);
         assert!(!shows(&shell, LOSE), "nothing waits any more");
     }
 

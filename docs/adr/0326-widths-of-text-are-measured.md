@@ -25,3 +25,4 @@ before layout calls it. Nothing counts letters and multiplies.
   locks all fonts, so each width is kept once measured, and so is the width of a digit of the line
   numbers.
 - ADR-0055 stays: tabs that do not fit still go into the menu. Only the estimate goes.
+- This replaces what ADR-0056 says about the toolbar: it still wraps, but with measured widths.

@@ -16,16 +16,15 @@ width iced measures while it lays the row out.
 ## Decision
 
 Toolbar, controls bar and status bar continue on another row when the window is too narrow. The
-controls bar uses the measured widths, and so does the toolbar, which measures the text of its
-controls before the layout (ADR-0326). The status bar uses an estimate.
+controls bar uses the measured widths. The toolbar and the status bar use estimates.
 
 ## Consequences
 
 - Every control stays reachable in a small window, and the editor gets less height there.
 - The toolbar and the status bar push their second group to the right edge while everything fits on
-  one row. Whether it fits has to be known before the layout.
+  one row. Whether it fits has to be known before the layout, so they need the estimates.
 - An estimate that is too small lets a control be squeezed. That happened on the controls bar: the
   language dropdown with its label was taken for 240 px wide and is 406, so it was cut off even at
   the default window width (#169). No fixed number can be right there, because the dropdown is as wide as its
   longest language name and the font is the user's choice.
-- The estimate of the status bar is generous, so its row can wrap a little before it has to.
+- The remaining estimates are generous, so a row can wrap a little before it has to.

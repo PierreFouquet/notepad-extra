@@ -129,12 +129,13 @@ impl Shell {
             // another program (ADR-0044).
             Ok(disk) => {
                 self.error = None;
-                // The file now has the text of the tab, so nobody has to be asked any
-                // more whether to load it again (#214). The core ends what waited for
-                // the save itself.
-                let loads =
-                    |q: &Question| matches!(q, Question::Load(load) if load.file.tab == Some(id));
-                self.questions.retain(|q| !loads(q));
+                // If this is still the file of the tab, it now has its text, so nobody has
+                // to be asked any more whether to load it again (#214). The core ends
+                // what waited for the save itself.
+                if (self.core.save_target(id)).is_some_and(|(file, _)| file == path) {
+                    let loads = |q: &Question| matches!(q, Question::Load(load) if load.file.tab == Some(id));
+                    self.questions.retain(|q| !loads(q));
+                }
                 // If another tab asks about this file, the answer covers this save too.
                 for question in &mut self.questions {
                     if let Question::Overwrite(other) = question

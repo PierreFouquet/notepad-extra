@@ -1439,6 +1439,28 @@ mod tests {
     }
 
     #[test]
+    fn the_question_about_reopening_stays_when_a_save_to_the_file_the_tab_leaves_ends() {
+        // Regression (#587): the question went away without an answer.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let [path, other] = ["a.txt", "b.txt"].map(|name| dir.path().join(name));
+        let mut shell = edited_file(&path, b"abc");
+        let id = shell.core.active_doc().id;
+        // Neither of the two writes is done, as on a slow drive.
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        let _ = shell.update(Message::SavePicked {
+            id,
+            path: Some(other),
+        });
+        let _ = shell.update(Message::Edit(paste("more ")));
+        let reopen = Message::Core(core::Message::ReopenAs("ISO-8859-2".to_string()));
+        update_and_finish(&mut shell, reopen);
+        assert_eq!(queued(&shell), [path.as_path()]);
+        let done = file_saved(id, &path, "mine abc", Ok(fingerprint(&path, b"mine abc")));
+        let _ = shell.update(done);
+        assert_eq!(queued(&shell), [path.as_path()]);
+    }
+
+    #[test]
     fn reopening_asks_about_an_encoding_that_was_picked_and_not_saved() {
         // That makes a tab unsaved without an edit, and closing the tab asks too.
         let dir = tempfile::tempdir().expect("tempdir");

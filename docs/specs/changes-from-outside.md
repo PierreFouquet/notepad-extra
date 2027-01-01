@@ -401,7 +401,8 @@ decision to the user.
   `questions::tests::a_refused_reopen_leaves_the_overwrite_question`,
   `questions::tests::a_finished_save_takes_back_the_question_of_a_second_save`,
   `questions::tests::a_finished_save_as_takes_back_the_question_about_the_old_file`,
-  `questions::tests::a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question`.
+  `questions::tests::a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question`,
+  `questions::tests::the_question_about_reopening_stays_when_a_save_to_the_file_the_tab_leaves_ends`.
 - Saving over a change when closing or quitting: see [unsaved changes](unsaved-changes.md).
 - The question: `questions::tests::one_question_names_both_reasons_not_to_overwrite_a_file`,
   `questions::tests::the_bar_speaks_of_the_file_that_overwrite_writes`,

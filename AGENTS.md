@@ -392,6 +392,9 @@ avoided. None is a bug to fix in passing. A change to one of them is a separate 
 - With the caret inside a Hebrew or Arabic line, or a line with such a word, every frame goes through its
   row to find the next letter (`caret_x`, #381): 1.4 to 1.7 ms in the middle of a line of 500 KB without
   wrapping, 1.6 µs in one of 1,800 bytes.
+- While something is selected, every frame looks for the end of the selection that moves, in its row
+  (`follow_caret`, #348). Without wrapping, a frame with a line of 500 KB takes 1.5 ms, no more than the 1.8 ms with
+  only the caret in it.
 - After a text operation without a selection, the caret's line is looked for from the top, in the old and in
   the new text (#344): 10 ms with the caret at the end of 200,000 lines, and 30 ms if they end in `\r`. In the
   caret's own line, an operation on lines counts the letters, and any other one runs a second time on what is

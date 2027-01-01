@@ -243,12 +243,12 @@ impl State {
         &self.docs[self.active]
     }
 
-    /// The index in `docs` of the tab that has the file at `path`, if it is open. Paths
-    /// are only compared, so the caller has to give the full path (ADR-0221).
+    /// The index in `docs` of the tab that has the file at `path`, if it is open. A tab
+    /// that is being saved has the file that it is saved to. Paths are only compared, so
+    /// the caller has to give the full path (ADR-0221).
     pub fn tab_of(&self, path: &Path) -> Option<usize> {
-        self.docs
-            .iter()
-            .position(|d| d.path.as_deref() == Some(path))
+        let has = |d: &Document| saving::file_of(self, d).is_some_and(|file| file == path);
+        self.docs.iter().position(has)
     }
 
     fn doc_mut(&mut self, id: TabId) -> Option<&mut Document> {
@@ -1714,7 +1714,8 @@ mod tests {
 
         /// Whatever messages come, there is always a document, `active` is always
         /// inside the list, and nothing panics. Opening a file never gives it a second
-        /// tab, and its tab is then the active one (#209).
+        /// tab, and its tab is then the active one (#209). A tab's file is the one that
+        /// it is being saved to, if it is (#517).
         #[test]
         fn there_is_always_a_tab_and_the_active_one_exists(seq in prop::collection::vec(arb_message(), 0..80)) {
             let mut s = State::default();
@@ -1725,8 +1726,8 @@ mod tests {
                     _ => (None, false),
                 };
                 let tabs = |s: &State| {
-                    let with_path = s.docs.iter().filter(|d| d.path.is_some());
-                    with_path.filter(|d| d.path == opened).count()
+                    let with_path = s.docs.iter().filter(|d| saving::file_of(s, d).is_some());
+                    with_path.filter(|d| saving::file_of(s, d) == opened.as_ref()).count()
                 };
                 let before = tabs(&s);
                 let _ = update(&mut s, m);
@@ -1735,7 +1736,7 @@ mod tests {
                 let expected = if loaded { before.max(1) } else { before };
                 prop_assert_eq!(tabs(&s), expected, "tabs with {:?}", opened);
                 prop_assert!(
-                    tabs(&s) == 0 || s.active_doc().path == opened,
+                    tabs(&s) == 0 || saving::file_of(&s, s.active_doc()) == opened.as_ref(),
                     "the tab with {:?} is not the active one",
                     opened
                 );

@@ -23,6 +23,9 @@ belongs to its file, so switching away and back changes nothing.
   has changed the file, the tab says so; see [changes from outside](changes-from-outside.md).
 - If that tab was waiting for a save to close it, it stays open. A click on the tab does not count
   as opening the file.
+- A tab that is being saved has the file that it is saved to, also if that file does not exist yet.
+  Opening it goes to the tab. The file that the tab is leaving opens in a tab of its own, even if that
+  `Save As` then fails.
 - The app also finds the tab if the file is opened by another path: through a link to it or to its
   folder, with `..`, or with other capital letters on Windows and macOS. The tab keeps its name.
 - All this holds for one window. Starting the app again opens a second one, which knows nothing of the
@@ -86,8 +89,6 @@ belongs to its file, so switching away and back changes nothing.
   busy.
 - #244: in a narrow window the `×` of the active tab can be cut off.
 - #252: in the menu of `▾ N more`, the scroll bar covers the `×` of the entries.
-- #517: a file that is opened while it is being saved for the first time gets a second tab or an
-  error.
 - #515: on Linux, some Japanese and Chinese names that are not UTF-8 are cut off in the middle of a
   letter, and the file gets no language.
 
@@ -116,7 +117,9 @@ belongs to its file, so switching away and back changes nothing.
   `opening::tests::a_file_that_is_open_but_can_no_longer_be_read_goes_to_its_tab_too`,
   `opening::tests::boot_opens_a_file_that_is_named_twice_once`,
   `app::opening::tests::opening_a_file_whose_tab_waits_to_close_keeps_the_tab`,
-  `app::opening::tests::a_click_on_a_tab_and_another_file_do_not_keep_a_tab_that_waits_to_close`.
+  `app::opening::tests::a_click_on_a_tab_and_another_file_do_not_keep_a_tab_that_waits_to_close`,
+  `app::opening::tests::a_file_that_a_tab_is_being_saved_to_is_that_tabs`,
+  `opening::tests::opening_a_file_that_a_tab_is_being_saved_to_goes_to_that_tab`.
 - `Save As` onto a file of another tab:
   `app::saving::tests::save_as_onto_the_file_of_another_tab_writes_nothing`,
   `saving::tests::save_as_onto_a_file_of_another_tab_goes_to_that_tab`.

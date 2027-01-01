@@ -2,7 +2,7 @@
 
 Status: accepted
 Date: 2026-12-26
-Issue: #209, #422
+Issue: #209, #422, #517
 Governs: crates/core/src/app.rs, crates/core/src/app/saving.rs, crates/core/src/app/opening.rs, crates/iced/src/main.rs, crates/iced/src/opening.rs
 
 ## Context
@@ -15,7 +15,7 @@ saved, without a question.
 
 Opening a file that is already open goes to its tab, as Notepad++ does. `Save As` onto a file that
 another tab has is refused for the same reason: nothing is written, and the app goes to that tab and
-says why. If two tabs still end up with one file, both are told about changes.
+says why. A tab that is being saved has the file that it is saved to. If two tabs still end up with one file, both are told about changes.
 
 ## Consequences
 

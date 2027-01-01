@@ -209,12 +209,17 @@ mod tests {
     fn line_endings_are_read_from_the_start() {
         let eol = |text: &str| EndOfLine::normalize(text.to_string());
         // #653: two `\n\r`, and three. There is no `\r\n` in them.
+        // The simple check (`reference::holds_crlf`) is run on the same texts, so this
+        // test reaches it on every run, whatever the proptest seed (ADR-0105).
         for text in ["a\n\r\n\rb", "\n\r\n\r\n\r", "a\n\r\n"] {
+            assert!(!reference::holds_crlf(text), "{text:?}");
             assert_eq!(eol(text), (EndOfLine::Lf, text.to_string()));
         }
         // One that is read as it is, before or after those, still counts.
         for text in ["\r\n\r", "a\n\r\r\nb", "\n\r\n\rx\r\n"] {
+            assert!(reference::holds_crlf(text), "{text:?}");
             assert_eq!(eol(text).0, EndOfLine::Crlf, "{text:?}");
+            assert_eq!(eol(text).1, reference::to_lf(text), "{text:?}");
         }
     }
 

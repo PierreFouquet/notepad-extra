@@ -819,6 +819,7 @@ mod tests {
     /// `Open anyway` opens it, and the pipe is not read again (#366, ADR-0336). The writer
     /// is a real named pipe, as `notepad-extra <(seq 1 500001)` gives the app. A text of this
     /// many lines is large (ADR-0298).
+    #[cfg(unix)]
     #[test]
     fn a_pipe_keeps_its_text_while_the_question_waits() {
         let dir = tempfile::tempdir().expect("tempdir");

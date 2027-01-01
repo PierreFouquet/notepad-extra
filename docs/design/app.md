@@ -131,6 +131,16 @@ Each is a function in `theme.rs`. Styles are written there and nowhere else.
 | Bar | `bar`, `status_bar` | A full-width strip, or a thin dividing line |
 | Pill | `pill` | A short state that cannot be clicked |
 
+### Proposed elements
+
+These are proposed, and not part of the list until the maintainer accepts them.
+
+- **Hover text** (#246): a short text in a card that appears below a button that shows only a symbol,
+  while the pointer rests on it. It says in words what the button does, with its shortcut if it has one.
+- **Switch with three places** (#472): one rounded outline with three pictures side by side, for one
+  setting with three values. A filled round knob in `accent` lies behind the one that is on, so that
+  its shape says so and not only its colour. Each place has its name as hover text.
+
 ## Questions and messages
 
 - A question appears in the window, as a card under the tabs. Only the system's own file pickers open

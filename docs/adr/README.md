@@ -314,3 +314,6 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0318](0318-lines-out-of-sight-lose-their-colours-too.md) | Lines out of sight lose their colours, too | accepted |
 | [0326](0326-widths-of-text-are-measured.md) | The app measures the width of a text and does not guess it | proposed |
 | [0327](0327-a-second-click-on-a-close-button-is-ignored.md) | A second click in the same place does not close the next tab | proposed |
+| [0348](0348-on-linux-the-system-theme-comes-from-the-desktop-portal.md) | On Linux the system theme comes from the desktop portal | proposed |
+| [0349](0349-a-new-user-starts-with-the-system-theme.md) | A new user starts with the system theme | proposed |
+| [0350](0350-the-theme-is-a-switch-with-three-places.md) | The theme is a switch with three places | proposed |

@@ -628,22 +628,92 @@ index 69d4230..0f1188b 100644
          if old_cursor != self.cursor {
              self.cursor_moved = true;
              self.with_buffer_mut(|buffer| buffer.set_redraw(true));
-diff --git a/src/font/fallback/mod.rs b/src/font/fallback/mod.rs
-index 00b7218..a79c351 100644
---- a/src/font/fallback/mod.rs
-+++ b/src/font/fallback/mod.rs
-@@ -8,7 +8,9 @@ use core::{mem, ops::Range};
- use fontdb::Family;
+diff --git a/src/font/fallback/macos.rs b/src/font/fallback/macos.rs
+index 7eddd48..152bf5d 100644
+--- a/src/font/fallback/macos.rs
++++ b/src/font/fallback/macos.rs
+@@ -2,7 +2,8 @@
+ 
  use unicode_script::Script;
  
--use crate::{BuildHasher, Font, FontMatchKey, FontSystem, HashMap, ShapeBuffer};
+-use super::Fallback;
++// NOTEPAD-EXTRA(#706)
++use super::{Fallback, HanRegion, han_region};
+ 
+ /// A platform-specific font fallback list, for `MacOS`.
+ #[derive(Debug)]
+@@ -42,18 +43,14 @@ fn forbidden_fallback() -> &'static [&'static str] {
+     &[".LastResort"]
+ }
+ 
++// NOTEPAD-EXTRA(#706)
+ fn han_unification(locale: &str) -> &'static [&'static str] {
+-    match locale {
+-        // Japan
+-        "ja" => &["Hiragino Sans"],
+-        // Korea
+-        "ko" => &["Apple SD Gothic Neo"],
+-        // Hong Kong
+-        "zh-HK" => &["PingFang HK"],
+-        // Taiwan
+-        "zh-TW" => &["PingFang TC"],
+-        // Simplified Chinese is the default (also catches "zh-CN" for China)
+-        _ => &["PingFang SC"],
++    match han_region(locale) {
++        HanRegion::Japan => &["Hiragino Sans"],
++        HanRegion::Korea => &["Apple SD Gothic Neo"],
++        HanRegion::HongKong => &["PingFang HK"],
++        HanRegion::Taiwan => &["PingFang TC"],
++        HanRegion::China => &["PingFang SC"],
+     }
+ }
+ 
+diff --git a/src/font/fallback/mod.rs b/src/font/fallback/mod.rs
+index 00b7218..5624067 100644
+--- a/src/font/fallback/mod.rs
++++ b/src/font/fallback/mod.rs
+@@ -6,9 +6,38 @@ use alloc::sync::Arc;
+ use alloc::vec::Vec;
+ use core::{mem, ops::Range};
+ use fontdb::Family;
+-use unicode_script::Script;
++// NOTEPAD-EXTRA(#706): our test asks for the fonts of a script
++pub use unicode_script::Script;
++
 +use crate::{
 +    BuildHasher, ClustersWithoutFont, Font, FontMatchKey, FontSystem, HashMap, ShapeBuffer,
 +};
++
++// NOTEPAD-EXTRA(#706): the match of the commit 8306435 in unix.rs, for the other systems
++/// Whose forms of the Chinese characters a system with this language tag expects.
++#[doc(hidden)]
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum HanRegion {
++    Japan,
++    Korea,
++    HongKong,
++    Taiwan,
++    China,
++}
+ 
+-use crate::{BuildHasher, Font, FontMatchKey, FontSystem, HashMap, ShapeBuffer};
++/// Reads a tag such as `ja-JP`, `zh-Hant-TW`, or `ko_KR.UTF-8`.
++#[doc(hidden)]
++pub fn han_region(locale: &str) -> HanRegion {
++    let mut subtags = locale.split(['-', '_', '.', '@']);
++    let lang = subtags.next().unwrap_or(locale);
++    match (lang, subtags.next()) {
++        ("ja", _) => HanRegion::Japan,
++        ("ko", _) => HanRegion::Korea,
++        ("zh", Some("HK")) => HanRegion::HongKong,
++        ("zh", Some("TW" | "Hant")) => HanRegion::Taiwan,
++        _ => HanRegion::China,
++    }
++}
  
  #[cfg(not(any(all(unix, not(target_os = "android")), target_os = "windows")))]
  #[path = "other.rs"]
-@@ -269,6 +271,11 @@ impl<'a> FontFallbackIter<'a> {
+@@ -269,6 +298,11 @@ impl<'a> FontFallbackIter<'a> {
          &mut self.font_system.shape_buffer
      }
  
@@ -655,11 +725,131 @@ index 00b7218..a79c351 100644
      fn face_contains_family(&self, id: fontdb::ID, family_name: &str) -> bool {
          self.font_system
              .db()
+diff --git a/src/font/fallback/unix.rs b/src/font/fallback/unix.rs
+index ecd99aa..5a0e19d 100644
+--- a/src/font/fallback/unix.rs
++++ b/src/font/fallback/unix.rs
+@@ -53,16 +53,26 @@ const fn forbidden_fallback() -> &'static [&'static str] {
+     &[]
+ }
+ 
++// NOTEPAD-EXTRA(#706)
+ fn han_unification(locale: &str) -> &'static [&'static str] {
+-    match locale {
++    // The locale comes from `sys_locale`, which reports BCP-47 tags that
++    // usually carry a region ("ja-JP", "ko-KR", "zh-TW"); other callers may
++    // hand in POSIX-style tags ("ja_JP", "ja_JP.UTF-8"). Matching the whole
++    // tag against bare language codes meant e.g. "ja-JP" fell through to the
++    // Simplified Chinese default, so Japanese systems rendered Han with SC
++    // glyph forms. Compare subtags instead, keeping the zh distinctions.
++    let mut subtags = locale.split(['-', '_', '.', '@']);
++    let lang = subtags.next().unwrap_or(locale);
++    let subtag = subtags.next();
++    match (lang, subtag) {
+         // Japan
+-        "ja" => &["Noto Sans CJK JP"],
++        ("ja", _) => &["Noto Sans CJK JP"],
+         // Korea
+-        "ko" => &["Noto Sans CJK KR"],
++        ("ko", _) => &["Noto Sans CJK KR"],
+         // Hong Kong
+-        "zh-HK" => &["Noto Sans CJK HK"],
+-        // Taiwan
+-        "zh-TW" => &["Noto Sans CJK TC"],
++        ("zh", Some("HK")) => &["Noto Sans CJK HK"],
++        // Taiwan, and Traditional-script tags like "zh-Hant(-…)"
++        ("zh", Some("TW")) | ("zh", Some("Hant")) => &["Noto Sans CJK TC"],
+         // Simplified Chinese is the default (also catches "zh-CN" for China)
+         _ => &["Noto Sans CJK SC"],
+     }
+@@ -127,3 +137,31 @@ fn script_fallback(script: Script, locale: &str) -> &'static [&'static str] {
+         _ => &[],
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::han_unification;
++
++    #[test]
++    fn han_unification_handles_locales_with_region_subtags() {
++        // Bare language codes (previous behavior, still supported)
++        assert_eq!(han_unification("ja"), &["Noto Sans CJK JP"]);
++        assert_eq!(han_unification("ko"), &["Noto Sans CJK KR"]);
++        // BCP-47 tags as reported by sys_locale
++        assert_eq!(han_unification("ja-JP"), &["Noto Sans CJK JP"]);
++        assert_eq!(han_unification("ko-KR"), &["Noto Sans CJK KR"]);
++        assert_eq!(han_unification("zh-HK"), &["Noto Sans CJK HK"]);
++        assert_eq!(han_unification("zh-TW"), &["Noto Sans CJK TC"]);
++        assert_eq!(han_unification("zh-Hant"), &["Noto Sans CJK TC"]);
++        assert_eq!(han_unification("zh-Hant-TW"), &["Noto Sans CJK TC"]);
++        // POSIX-style tags
++        assert_eq!(han_unification("ja_JP"), &["Noto Sans CJK JP"]);
++        assert_eq!(han_unification("ja_JP.UTF-8"), &["Noto Sans CJK JP"]);
++        assert_eq!(han_unification("zh_HK.UTF-8"), &["Noto Sans CJK HK"]);
++        // Simplified Chinese default
++        assert_eq!(han_unification("zh"), &["Noto Sans CJK SC"]);
++        assert_eq!(han_unification("zh-CN"), &["Noto Sans CJK SC"]);
++        assert_eq!(han_unification("zh-Hans"), &["Noto Sans CJK SC"]);
++        assert_eq!(han_unification("en-US"), &["Noto Sans CJK SC"]);
++    }
++}
+diff --git a/src/font/fallback/windows.rs b/src/font/fallback/windows.rs
+index 0737263..8bf1bfe 100644
+--- a/src/font/fallback/windows.rs
++++ b/src/font/fallback/windows.rs
+@@ -2,7 +2,8 @@
+ 
+ use unicode_script::Script;
+ 
+-use super::Fallback;
++// NOTEPAD-EXTRA(#706)
++use super::{Fallback, HanRegion, han_region};
+ 
+ /// A platform-specific font fallback list, for Windows.
+ #[derive(Debug)]
+@@ -43,19 +44,15 @@ fn forbidden_fallback() -> &'static [&'static str] {
+     &[]
+ }
+ 
++// NOTEPAD-EXTRA(#706)
+ fn han_unification(locale: &str) -> &'static [&'static str] {
+     //TODO!
+-    match locale {
+-        // Japan
+-        "ja" => &["Yu Gothic"],
+-        // Korea
+-        "ko" => &["Malgun Gothic"],
+-        // Hong Kong"
+-        "zh-HK" => &["MingLiU_HKSCS"],
+-        // Taiwan
+-        "zh-TW" => &["Microsoft JhengHei UI"],
+-        // Simplified Chinese is the default (also catches "zh-CN" for China)
+-        _ => &["Microsoft YaHei UI"],
++    match han_region(locale) {
++        HanRegion::Japan => &["Yu Gothic"],
++        HanRegion::Korea => &["Malgun Gothic"],
++        HanRegion::HongKong => &["MingLiU_HKSCS"],
++        HanRegion::Taiwan => &["Microsoft JhengHei UI"],
++        HanRegion::China => &["Microsoft YaHei UI"],
+     }
+ }
+ 
 diff --git a/src/font/mod.rs b/src/font/mod.rs
-index 869833e..1486d3d 100644
+index 869833e..48b6e59 100644
 --- a/src/font/mod.rs
 +++ b/src/font/mod.rs
-@@ -85,6 +85,12 @@ impl Font {
+@@ -19,7 +19,8 @@ use alloc::vec::Vec;
+ use self_cell::self_cell;
+ 
+ pub mod fallback;
+-pub use fallback::{Fallback, PlatformFallback};
++// NOTEPAD-EXTRA(#706): all but the first two, for our tests
++pub use fallback::{Fallback, HanRegion, PlatformFallback, Script, han_region};
+ 
+ pub use self::system::*;
+ mod system;
+@@ -85,6 +86,12 @@ impl Font {
              .map_or(&[], |x| &x.unicode_codepoints)
      }
  

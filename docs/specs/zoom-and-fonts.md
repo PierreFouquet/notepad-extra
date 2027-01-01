@@ -35,6 +35,8 @@ window use.
 - A font installed while the app runs appears after the next start.
 - If a remembered font is no longer installed, its name stays in the dropdown and the text is shown
   in another font. Once it is installed again, it is used from the next start on.
+- Chinese characters that the chosen font lacks are taken from the font for the language of the system:
+  Japanese, Korean, Traditional Chinese for Taiwan (also `zh-Hant`) or Hong Kong, and else Simplified Chinese.
 
 ### Known problems
 
@@ -81,6 +83,9 @@ window use.
   `chrome::tests::only_this_file_makes_a_control_that_needs_the_font`,
   `chrome::tests::a_control_that_is_made_by_hand_is_noticed`.
 - No test: which font is shown when the remembered one is missing.
+- The font for Chinese characters:
+  `text_editor::tests::the_font_for_chinese_characters_follows_the_language_of_the_system`.
+- Not tried: what it looks like on a Japanese or Korean system.
 - No test: `UI font:` leaves the editor alone on screen, and the size leaves the toolbar alone.
 - First contact: `evals/zoom-and-fonts.md`.
 

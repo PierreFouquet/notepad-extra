@@ -1,6 +1,6 @@
 # Vendored crate: `vendor/cosmic-text`
 
-This is **cosmic-text 0.15.0** with five changes by its own authors that are not in 0.15, eleven small ones of
+This is **cosmic-text 0.15.0** with six changes by its own authors that are not in 0.15, twelve small ones of
 our own (ADR-0263, ADR-0296, ADR-0308, ADR-0314, ADR-0318), an estimate for the scrollbar (ADR-0297), and tabs of four columns (ADR-0266).
 `[patch.crates-io]` in the root `Cargo.toml` makes the workspace use it instead of the release on
 crates.io. It is a dependency and not a member of the workspace (`exclude = ["vendor"]`), so our
@@ -59,6 +59,12 @@ in one byte and panics if there are more than 256, which a made-up text in an In
 [`eebdd01`](https://github.com/pop-os/cosmic-text/commit/eebdd01a8e0c4298d316c893e8ada683d396bec9) and
 [`7051682`](https://github.com/pop-os/cosmic-text/commit/7051682e70defcab6b683d6e9db07124a6de0df7), which are in 0.16.0.
 Only the numbers in `Cargo.toml` change. skrifa, which reads the fonts for both, goes from 0.37 to 0.39 with it.
+
+The sixth one is the font for Chinese characters (#706). It is chosen by the language of the system, but cosmic-text
+compared the whole tag with `ja` and `ko`. A system reports `ja-JP` and `ko-KR`, so Japanese and Korean ones got the
+font for Simplified Chinese. The authors compare the parts of the tag since
+[`8306435`](https://github.com/pop-os/cosmic-text/commit/83064353f0694def476c1236d07c981375eb5b51)
+("fix(fallback): match Han unification locale by language subtag"). It cures only the file for Linux.
 
 ### Our own fixes
 
@@ -175,9 +181,13 @@ Only the numbers in `Cargo.toml` change. skrifa, which reads the fonts for both,
   after everything but a movement and a scroll. If `set_cursor` leaves the caret where it is, the column stays:
   that is what iced does when Down only ends a selection that was made with Shift and Down.
 
-Its authors have solved only one of these twelve by themselves: since their change #483, which is in 0.19.0, a new
+- **The same font on Windows and macOS (#706).** `windows.rs` and `macos.rs` compare the whole tag too. They now ask
+  `han_region` in `font/fallback/mod.rs`, which reads the tag as `8306435` does. It is a function of its own, and
+  public, so that our test can try it on every system. `unix.rs` stays as the authors wrote it.
+
+Its authors have solved only one of these thirteen by themselves: since their change #483, which is in 0.19.0, a new
 size lays out only the lines on screen (#139). iced 0.14 cannot use that, because the functions it calls have
-changed (ADR-0296). The other eleven are neither in 0.19.0 nor on the main branch (`f9a7e68`, still the newest commit
+changed (ADR-0296). The other twelve are neither in 0.19.0 nor on the main branch (`f9a7e68`, still the newest commit
 on 2026-12-31). Two of them are known there, and both were open on that day:
 
 - [#568](https://github.com/pop-os/cosmic-text/issues/568) reports the direction in the memory for words, the first of
@@ -223,6 +233,10 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). In word
 - **`src/shape.rs`**: `reorder` returns the row as it is if there is no level from right to left (#720).
 - **`src/shape_run_cache.rs`**, **`src/shape.rs`** and **`src/font/system.rs`**: `ShapeRunKey` has the field `rtl`, and
   `ShapeRunCache` has a limit, a table with a random seed, and the function `clear` (#436).
+- **`src/font/fallback/unix.rs`** has the commit `8306435`, unchanged, with a `NOTEPAD-EXTRA(#706)` comment.
+- **`src/font/fallback/windows.rs`** and **`macos.rs`** choose by `han_region`, which is in
+  **`src/font/fallback/mod.rs`**. That file and **`src/font/mod.rs`** also make `han_region`, `HanRegion` and
+  `Script` public, for our test (#706).
 - **`src/lib.rs`** has the type `HashSet`, from the commit `2b4c6be`.
 - **`src/edit/editor.rs`**: `delete_range` takes the lines out with one `drain`, and `insert_at` puts
   them in with one `splice` (#469). `Action::Scroll` skips whole lines on a long way (#284). `set_cursor` and
@@ -284,10 +298,10 @@ The top-level `THIRD-PARTY.md` lists this copy, for people who check the licence
 ## When to drop it
 
 Delete `vendor/cosmic-text` and the `[patch.crates-io]` entry as soon as the iced we use depends on a
-cosmic-text release with `1e0074c`, `2b4c6be`, `83e8bd2`, `5651c2d`, `7051682`, and #483, and with fixes for #469, #321,
-#284, #499, #486, #436, #557, and #720, gives a text its size before it lays it out and forgets lines out of sight (#162), lays out as many rows as iced asks for (#162), and lets the app choose how wide a tab
+cosmic-text release with `1e0074c`, `2b4c6be`, `83e8bd2`, `5651c2d`, `7051682`, `8306435`, and #483, and with fixes for #469, #321,
+#284, #499, #486, #436, #557, #706, and #720, gives a text its size before it lays it out and forgets lines out of sight (#162), lays out as many rows as iced asks for (#162), and lets the app choose how wide a tab
 is. iced's main branch still lays out a new text without a size (2026-12-31). Something else then has to switch on
 `shape-run-cache`, for example a line for cosmic-text in `crates/iced/Cargo.toml`. The estimate of `rows_of` has to
 move into the app, and a long scroll has to count in the same way. Then regenerate `Cargo.lock` and run
 `scripts/packaging-deps.sh`. The tests for #149, #294, #469, #321, #284, #499, #486, #470, #162, #139, #461, #436,
-#719, #720, and #557 in `crates/iced/src/text_editor.rs` must still pass.
+#719, #720, #557, and #706 in `crates/iced/src/text_editor.rs` must still pass.

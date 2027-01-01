@@ -8048,6 +8048,74 @@ mod tests {
         }
     }
 
+    /// A system reports its language with a region, as in `ja-JP`. Chinese characters then come
+    /// from the font of that language, and not from the one for Simplified Chinese (#706).
+    #[test]
+    fn the_font_for_chinese_characters_follows_the_language_of_the_system() {
+        use iced_graphics::text::cosmic_text::{
+            Fallback, HanRegion, PlatformFallback, Script, han_region,
+        };
+        let regions = [
+            HanRegion::Japan,
+            HanRegion::Korea,
+            HanRegion::HongKong,
+            HanRegion::Taiwan,
+            HanRegion::China,
+        ];
+        // Japan, Korea, Hong Kong, Taiwan and China.
+        let fonts = if cfg!(target_os = "windows") {
+            [
+                "Yu Gothic",
+                "Malgun Gothic",
+                "MingLiU_HKSCS",
+                "Microsoft JhengHei UI",
+                "Microsoft YaHei UI",
+            ]
+        } else if cfg!(target_os = "macos") {
+            [
+                "Hiragino Sans",
+                "Apple SD Gothic Neo",
+                "PingFang HK",
+                "PingFang TC",
+                "PingFang SC",
+            ]
+        } else {
+            [
+                "Noto Sans CJK JP",
+                "Noto Sans CJK KR",
+                "Noto Sans CJK HK",
+                "Noto Sans CJK TC",
+                "Noto Sans CJK SC",
+            ]
+        };
+        for (locale, region) in LANGUAGES_OF_SYSTEMS {
+            let chosen = PlatformFallback.script_fallback(Script::Han, locale);
+            assert_eq!(chosen, [fonts[region]], "{locale}");
+            // Windows and macOS ask this, so their match is tried on every system.
+            assert_eq!(han_region(locale), regions[region], "{locale}");
+        }
+    }
+
+    /// What a system can report, and which of the five above it leads to.
+    const LANGUAGES_OF_SYSTEMS: [(&str, usize); 16] = [
+        ("ja", 0),
+        ("ja-JP", 0),
+        ("ja_JP.UTF-8", 0),
+        ("ko", 1),
+        ("ko-KR", 1),
+        ("zh-HK", 2),
+        ("zh_HK.UTF-8", 2),
+        ("zh-TW", 3),
+        ("zh-Hant", 3),
+        ("zh-Hant-TW", 3),
+        ("zh", 4),
+        ("zh-CN", 4),
+        ("zh-Hans", 4),
+        ("zh-Hans-HK", 4),
+        ("en-US", 4),
+        ("", 4),
+    ];
+
     /// With less than a page left, a page key goes as far as it can. A short row in between does not
     /// change the column.
     #[test]

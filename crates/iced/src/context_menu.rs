@@ -66,7 +66,8 @@ impl Shell {
     /// the clipboard is empty or cannot be read, there is nothing to paste.
     pub(super) fn context_paste(&mut self, text: Option<String>) -> Task<Message> {
         self.context_menu = None;
-        match text.filter(|text| !text.is_empty()) {
+        let may_paste = self.pickers == 0;
+        match text.filter(|text| may_paste && !text.is_empty()) {
             Some(text) => self.dispatch(Message::Edit(text_editor::Action::Edit(
                 text_editor::Edit::Paste(std::sync::Arc::new(text)),
             ))),

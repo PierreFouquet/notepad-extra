@@ -79,6 +79,9 @@ pub(super) struct Save {
     /// does not, because its dialog has asked (ADR-0271). Nor does a save that waited for a
     /// "Save As" which failed, because nothing is known about the file.
     looks: bool,
+    /// Whether the user has answered `Overwrite` for it. If its file has changed once more,
+    /// the app asks again, also if that is not the tab's file (#628).
+    answers_overwrite: bool,
     /// What it expects to find. The shell gets it with the write.
     expected: Option<Expected>,
     /// The [`Effect::WriteFile`] for the shell, with the text of the moment when the user
@@ -258,7 +261,10 @@ pub(super) fn save_held_back(
     if has_newer {
         return fx; // that one asks if it has to
     }
-    let doc = state.docs.iter().find(is_its_file);
+    // After "Overwrite" the question can be about another file than the tab's.
+    let answered = held_back.answers_overwrite;
+    let asks_about = |d: &&Document| d.id == id && (answered || d.path.as_ref() == Some(&path));
+    let doc = state.docs.iter().find(asks_about);
     let can_ask = |d: &&Document| d.loaded <= held_back.revision && !state.is_being_saved(id);
     let Some(doc) = doc.filter(can_ask) else {
         // There is no tab to ask about, or the text that was saved is not in it any more,
@@ -361,7 +367,12 @@ pub(super) fn overwrite_confirmed(
     } else {
         look.map(|look| Expected { look, hash: None })
     };
-    Vec::from_iter(write(state, id, path, true, expected))
+    let fx = write(state, id, path.clone(), true, expected);
+    let is_it = |save: &&mut Save| save.id == Some(id) && save.path == path;
+    if let Some(save) = state.saves.iter_mut().rfind(is_it) {
+        save.answers_overwrite = true;
+    }
+    Vec::from_iter(fx)
 }
 
 /// What has to happen to save document `id`: [`write`] it, ask for a path if it has
@@ -466,6 +477,7 @@ fn write(
         eol: doc.eol,
         encoding: doc.encoding,
         looks,
+        answers_overwrite: false,
         expected,
         waiting: Some(Effect::WriteFile {
             id,
@@ -1209,6 +1221,27 @@ mod tests {
         let other = save_as(&mut s, id, "/t/c.txt");
         update(&mut s, partly(&other));
         assert_eq!(s.active_doc().partly_saved(), None);
+    }
+
+    #[test]
+    fn overwrite_of_another_file_that_has_changed_again_asks_again() {
+        // Regression (#628): the app only said that the save had failed.
+        let mut s = State::default();
+        load_lossy(&mut s, "/t/own.txt");
+        let id = s.active_doc().id;
+        let elsewhere = save_as(&mut s, id, "/t/elsewhere.txt");
+        save_as(&mut s, id, "/t/own.txt");
+        update(&mut s, write_done(&elsewhere));
+        let answered = Message::OverwriteConfirmed {
+            id,
+            path: PathBuf::from("/t/own.txt"),
+            look: Some(meta(1, 6).look()),
+        };
+        let save = update(&mut s, answered);
+        let fx = update(&mut s, held_back(&save, Ok(meta(9, 9))));
+        assert_eq!((writes(&fx), asked(&fx)), (vec![], vec![id]));
+        let fails = |e: &Effect| matches!(e, Effect::ShowError(_));
+        assert!(!fx.iter().any(fails), "{fx:?}");
     }
 
     #[test]

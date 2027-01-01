@@ -2274,7 +2274,7 @@ mod tests {
     }
 
     #[test]
-    fn overwrite_leaves_another_file_alone_that_has_changed_since_the_question() {
+    fn overwrite_asks_again_about_another_file_that_has_changed_since_the_question() {
         // The question is about b.txt, and the tab is at its own file again, because the
         // "Save As" has failed (#538). All that the app knows of b.txt is how it looked.
         let (mut shell, _, dir) = open_a_real_file();
@@ -2291,8 +2291,8 @@ mod tests {
         let written = finish(answer_overwrite(&mut shell, OverwriteChoice::Overwrite));
         hear_all(&mut shell, written);
         assert_eq!(std::fs::read_to_string(&b).expect("b.txt"), "theirs");
-        let error = shell.error.as_deref().expect("a message");
-        assert!(error.contains("another program has changed"), "{error}");
+        // The app asks once more, and does not only report an error (#628).
+        assert_eq!((overwrite_question(&shell), &shell.error), (Some(id), &None));
     }
 
     #[test]

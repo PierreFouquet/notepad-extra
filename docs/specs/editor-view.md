@@ -30,7 +30,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   the caret behind it.
 - Both lie in the empty edge around the text and cover no letters.
 - Dragging the handle of a scrollbar moves the view and leaves the caret where it is. The pointer
-  becomes a hand over the handle.
+  becomes a hand over the handle. While the app is busy, the view still goes only as far as the pointer:
+  several movements that arrive together lead where the last one alone leads. Without wrapping, the handle at
+  the bottom shows the last row as a whole.
 - The handle gets shorter as the text gets longer, but never shorter than 24 pixels.
 - With wrapping on, the rows of lines that were not on screen yet are estimated from their length (ADR-0297).
   So the handle can move a little while you scroll. In a text that changes from one script to another, such
@@ -43,6 +45,15 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   selected already. Without wrapping, a selection within one line is shown from end to end. If it is
   wider than the window, its end is shown, and as much of the rest as fits.
 - A click with the left button or a drag in the text does not move it sideways.
+- Turning on the line numbers, zooming, another font, or a narrower window does not push the caret or the
+  selection out of view. If it was in view before, the view follows it sideways. If you had scrolled away
+  from it, the view stays.
+- With wrapping on, the caret at the end of a full row is in view, also behind a space. It is drawn no
+  further right than just inside the edge, and so is the block of a selected line break there. The text
+  does not move.
+- When the text area gets lower, as when a message or a question appears above the text, and the end of
+  the text was in view, it stays in view. So you can keep watching the end of a growing log. If the end was
+  not in view, the view does not move.
 - With wrapping on, the text moves sideways only for the caret in a word wider than the window. When the
   caret goes to a row that fits, all rows are shown from their start again.
 - The view is never further to the right than the longest line on screen and the caret behind it need.
@@ -159,16 +170,11 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   goes on with a single character that looks the same, but is another one.
 - #677: after a word from an input method, or a key that types two letters, the caret can stay dark for up
   to half a second.
-- #382: with wrapping on, the caret is out of sight behind a space at the end of a full row, and hardly
-  visible behind a letter that ends right at the edge. The block of a selected line break is cut off or
-  missing there in the same way.
 - #383: with wrapping on, the end of a Hebrew or Arabic word that is wider than the window is out of
   sight at the left edge, and the view cannot go there.
 - #665: with wrapping on and the caret more than about two window widths into a very long word, the text
   is not drawn.
 - #531: while the app is busy, a turn of the mouse wheel right after a key or a click is lost.
-- #532: while the app is busy, the handle of the scrollbar runs ahead of the pointer until its next move.
-- #715: without wrapping, dragging the scrollbar to the bottom can leave the last row cut in half.
 - #722: without wrapping, the end of a very long Hebrew or Arabic line, from about 12,000 letters on, can be out of
   view at the left edge, and the caret there from about 3,000 on. What is typed there is in the file all the same.
 - #723: with wrapping on, in a line of 1 MB or more, the caret is drawn too far down, and a click goes to a
@@ -201,10 +207,15 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `geometry::tests::thumb_geometry_is_exact`,
   `geometry::tests::dragging_the_thumb_scrolls_to_where_scroll_thumb_would_put_it`,
   `text_editor::tests::vertical_extent_matches_the_per_line_walk_in_both_wrap_modes`,
-  `text_editor::tests::the_bottom_scrollbar_does_not_cover_the_last_row`.
+  `text_editor::tests::the_bottom_scrollbar_does_not_cover_the_last_row`,
+  `text_editor::tests::movements_on_the_scrollbar_that_arrive_together_are_not_added_up`,
+  `text_editor::tests::dragging_the_scrollbar_to_the_bottom_shows_the_whole_last_row`.
 - The view follows the caret: `text_editor::tests::a_caret_that_has_moved_comes_into_view_sideways`,
   `text_editor::tests::the_caret_behind_a_line_that_just_fits_is_in_view`,
   `text_editor::tests::a_new_selection_comes_into_view_sideways`,
+  `text_editor::tests::a_caret_that_was_in_view_stays_in_view_when_the_room_for_it_changes`,
+  `text_editor::tests::the_caret_at_the_end_of_a_full_wrapped_row_is_inside_the_edge`,
+  `text_editor::tests::the_end_of_the_text_stays_in_view_when_the_text_area_gets_lower`,
   `text_editor::tests::a_key_that_does_not_move_the_caret_brings_it_into_view_too`,
   `text_editor::tests::showing_the_caret_does_not_take_it_to_another_row`,
   `text_editor::tests::a_key_at_the_edge_of_a_wrapped_row_stays_there_and_shows_that_row`,

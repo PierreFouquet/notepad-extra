@@ -52,7 +52,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0037](0037-reopen-refused-if-bytes-do-not-fit.md) | Reopening in another encoding is refused if the bytes do not fit | accepted |
 | [0038](0038-two-encoding-controls.md) | Changing the encoding and reopening are separate controls | accepted |
 | [0039](0039-opening-replaces-an-untouched-untitled-tab.md) | Opening a file replaces an untouched Untitled tab | accepted |
-| [0040](0040-title-is-the-file-name.md) | A tab and the window show the file name, not its path | accepted |
+| [0040](0040-title-is-the-file-name.md) | A tab and the window show the file name, not its path | superseded by ADR-0339 |
 | [0041](0041-one-editor-buffer-per-tab.md) | Each tab keeps its own editor buffer | accepted |
 | [0042](0042-a-cancelled-save-cancels-quitting.md) | A cancelled save cancels quitting | accepted |
 | [0043](0043-outside-changes-are-announced.md) | A change made outside the app is announced, never just loaded | accepted |
@@ -237,7 +237,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0223](0223-a-single-cr-ends-a-line.md) | A single `\r` ends a line everywhere | accepted |
 | [0224](0224-ask-before-saving-over-unreadable-bytes.md) | The app asks before it saves over bytes it could not read | accepted |
 | [0225](0225-a-chosen-encoding-survives-reload.md) | A chosen encoding survives Reload, a recognised one is recognised again | superseded by ADR-0247 |
-| [0226](0226-one-widget-gives-out-the-keyboard.md) | One widget around the window gives out the keyboard | accepted |
+| [0226](0226-one-widget-gives-out-the-keyboard.md) | One widget around the window gives out the keyboard | superseded by ADR-0332 |
 | [0227](0227-keys-with-ctrl-or-alt-lose-their-character.md) | A key pressed with Ctrl or Alt loses its character before a widget sees it | accepted |
 | [0233](0233-own-colours-that-can-be-read.md) | The interface uses its own colours, chosen so that text can be read | accepted |
 | [0234](0234-dependency-lists-are-for-linux-on-x86-64.md) | The licence and dependency lists are for Linux on x86_64, wherever they are made | superseded by ADR-0246 |
@@ -313,3 +313,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0317](0317-slow-painting-shows-new-colours-less-often.md) | When painting is slow, new colours are shown less often | accepted |
 | [0318](0318-lines-out-of-sight-lose-their-colours-too.md) | Lines out of sight lose their colours, too | accepted |
 | [0319](0319-a-copy-of-syntect-that-never-runs-for-ever.md) | We carry a copy of syntect that stops where it gets no further | accepted |
+| [0332](0332-typing-closes-a-menu.md) | Typing closes the right-click menu and the list of tabs | accepted |
+| [0335](0335-config-d-in-ssh-is-told-by-the-folder-above.md) | Files in `config.d` inside `.ssh` are told by the folder above, too | accepted |
+| [0336](0336-a-pipe-keeps-its-text-while-the-question-waits.md) | A pipe or command keeps its text while the large-file question waits | accepted |
+| [0339](0339-a-backslash-is-part-of-a-name-that-is-not-utf-8.md) | A `\` is part of a file name that is not UTF-8, except on Windows | accepted |

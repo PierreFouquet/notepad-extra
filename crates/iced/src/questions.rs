@@ -12,14 +12,14 @@
 #[cfg(doc)]
 use super::Effect;
 use super::{CloseChoice, Message, OverwriteChoice, Question, QuitChoice, Shell, core, theme};
-use crate::opening::decode;
+use crate::opening::{FileText, decode};
 use crate::pause::pause;
 use iced::widget::{container, row};
 use iced::{Element, Task};
 use notepad_core::{DiskMeta, FileToRead, Look, TabId};
 use std::borrow::Cow;
 use std::mem::{Discriminant, discriminant};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 impl Question {
     /// What tells one question from another: its kind, and the tab or the file it is about.
@@ -58,6 +58,15 @@ pub(super) struct PendingLoad {
     pub(super) large: Option<String>,
     /// The file as it was read, to tell whether it is opened again (#410).
     pub(super) disk: DiskMeta,
+    /// The text that was read, if the file is a pipe or a command, which gives its text only
+    /// once (#366, ADR-0336). `Open anyway` opens this, and no file is read again.
+    pub(super) kept: Option<FileText>,
+}
+
+/// Whether `path` is not a normal file, such as a pipe from a command (#366). Such a file
+/// gives its text only once, and reading it again can hang the window.
+pub(super) fn is_pipe_like(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| !m.is_file())
 }
 
 /// A document whose save waits for an answer. The file has changed on disk since we
@@ -138,10 +147,13 @@ impl Shell {
     pub(super) fn load_answered(&mut self, id: u64) -> Task<Message> {
         match self.take_load(id) {
             Some(p) => {
+                if let Some(text) = p.kept {
+                    return self.load_file(p.file, Ok(text), true);
+                }
                 let path = &p.file.path;
                 // A pipe gives its text only once, and reading it again can hang the
-                // window.
-                let result = if std::fs::metadata(path).is_ok_and(|m| !m.is_file()) {
+                // window. Only a pipe that has turned up since the question came stays here.
+                let result = if is_pipe_like(path) {
                     Err(format!(
                         "\u{201c}{}\u{201d} cannot be read a second time. Save its text to \
                          a file and open that.",
@@ -772,17 +784,17 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_yes_never_reads_what_is_no_normal_file() {
+    fn a_yes_never_reads_what_is_no_normal_file_again() {
         // A pipe gives its text only once, and reading it again can hang the window
-        // (#210). `/dev/null` is no normal file either, but reading it ends at once. So
-        // this fails without the check, where a pipe would hang the test.
+        // (#210). `/dev/null` is no normal file either, but reading it ends at once, and it
+        // holds nothing. So a yes must open the text that was read before the question, and
+        // not what `/dev/null` holds now (#366, ADR-0336). Without the check the tab is empty.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(file_read("/dev/null", read_as(long_line("a"))));
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
         assert!(shell.asks_to_load().is_empty());
-        assert!(shell.error.is_some(), "the error is shown");
-        assert_eq!(shell.core.docs.len(), 1);
-        assert_eq!(shell.core.active_doc().title(), "Untitled");
+        assert!(shell.error.is_none(), "{:?}", shell.error);
+        assert!(shell.core.active_doc().content() == long_line("a"));
     }
 
     #[test]
@@ -803,11 +815,51 @@ mod tests {
         assert!(shell.core.active_doc().lossy());
     }
 
+    /// A pipe gives its text only once. The text that was read for the question stays, so
+    /// `Open anyway` opens it, and the pipe is not read again (#366, ADR-0336). The writer
+    /// is a real named pipe, as `notepad-extra <(seq 1 500001)` gives the app. A text of this
+    /// many lines is large (ADR-0298).
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_keeps_its_text_while_the_question_waits() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("seq");
+        let made = std::process::Command::new("mkfifo").arg(&path).status();
+        assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+        let to_write = path.clone();
+        let writer = std::thread::spawn(move || {
+            use std::io::Write;
+            let mut pipe = std::fs::OpenOptions::new()
+                .write(true)
+                .open(to_write)
+                .expect("pipe");
+            for line in 1..=500_001 {
+                writeln!(pipe, "{line}").expect("write");
+            }
+        });
+        let file = FileToRead::opening(&path);
+        let result = decode(&file, core::io::read_file_bytes(&path));
+        writer.join().expect("the writer ends");
+
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::FileRead { file, result });
+        assert_eq!(
+            queued(&shell).len(),
+            1,
+            "the large text waits for the answer"
+        );
+        let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
+        assert!(shell.asks_to_load().is_empty());
+        assert!(shell.error.is_none(), "{:?}", shell.error);
+        assert_eq!(shell.core.active_doc().content().lines().count(), 500_001);
+    }
+
     #[test]
     fn cancelling_a_large_open_loads_nothing() {
         let (mut shell, _) = Shell::new();
         shell.ask(
             Question::Load(PendingLoad {
+                kept: None,
                 id: 0,
                 file: FileToRead::opening("/tmp/huge.log"),
                 large: why_large(&many_lines()),
@@ -929,6 +981,7 @@ mod tests {
         // The bar comes back for each waiting file. The first one says so, so that this
         // surprises nobody (#148).
         let pending = PendingLoad {
+            kept: None,
             id: 0,
             file: FileToRead::opening("/tmp/huge.log"),
             large: why_large(&many_lines()),
@@ -954,6 +1007,7 @@ mod tests {
     #[test]
     fn the_prompt_fits_a_file_that_is_already_open() {
         let pending = PendingLoad {
+            kept: None,
             id: 0,
             file: FileToRead {
                 tab: Some(1),
@@ -991,6 +1045,7 @@ mod tests {
         for (id, name) in (0..).zip(["a.txt", "a.txt", "sub/../a.txt"]) {
             shell.ask(
                 Question::Load(PendingLoad {
+                    kept: None,
                     id,
                     file: FileToRead::opening(dir.path().join(name)),
                     large: why_large(&many_lines()),

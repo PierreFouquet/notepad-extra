@@ -206,7 +206,9 @@ pub(super) fn save_failed(
     let Some(index) = state.saves.iter().position(|save| save.path == path) else {
         return vec![]; // nothing has asked for this write
     };
-    let failed = state.saves.remove(index);
+    let mut failed = state.saves.remove(index);
+    let mut content = content;
+    drop_unasked(state, id, &path, &mut failed, &mut content);
     if failed.id.is_some()
         && let Some(doc) = state.doc_mut(id)
     {
@@ -227,6 +229,29 @@ pub(super) fn save_failed(
     Vec::from_iter(next_write(state, &path))
 }
 
+/// `save` of tab `id` to `path` did not write the file. If that is still the tab's file and
+/// has bytes that could not be read, a newer save of the tab has not asked about them
+/// (ADR-0224). So that one is dropped too, and it and its text take the place of `save` and
+/// `content`.
+fn drop_unasked(
+    state: &mut State,
+    id: TabId,
+    path: &PathBuf,
+    save: &mut Save,
+    content: &mut Arc<String>,
+) {
+    let is_lossy = |d: &Document| d.id == id && d.path.as_ref() == Some(path) && d.lossy();
+    let is_newer = |other: &Save| other.id == Some(id) && other.path == *path;
+    if state.docs.iter().any(is_lossy)
+        && let Some(newer) = state.saves.iter().position(is_newer)
+    {
+        *save = state.saves.remove(newer);
+        if let Some(Effect::WriteFile { content: newer, .. }) = save.waiting.take() {
+            *content = newer;
+        }
+    }
+}
+
 /// [`Message::SaveHeldBack`].
 pub(super) fn save_held_back(
     state: &mut State,
@@ -245,17 +270,8 @@ pub(super) fn save_held_back(
     if state.docs.iter().any(|d| is_its_file(&d)) {
         fx = outside_changes::note(state, id, found);
     }
+    drop_unasked(state, id, &path, &mut held_back, &mut content);
     let is_newer = |save: &Save| save.id == Some(id) && save.path == path;
-    if state.docs.iter().any(|d| is_its_file(&d) && d.lossy())
-        && let Some(newer) = state.saves.iter().position(is_newer)
-    {
-        // The bytes that could not be read are still in the file, and the newer save has
-        // not asked about them (ADR-0224). So that one is held back too.
-        held_back = state.saves.remove(newer);
-        if let Some(Effect::WriteFile { content: newer, .. }) = held_back.waiting.take() {
-            content = newer;
-        }
-    }
     let has_newer = state.saves.iter().any(is_newer);
     fx.extend(next_write(state, &path));
     if has_newer {
@@ -1242,6 +1258,28 @@ mod tests {
         assert_eq!((writes(&fx), asked(&fx)), (vec![], vec![id]));
         let fails = |e: &Effect| matches!(e, Effect::ShowError(_));
         assert!(!fx.iter().any(fails), "{fx:?}");
+    }
+
+    #[test]
+    fn a_save_that_fails_drops_the_one_that_waits_for_unreadable_bytes() {
+        // Regression (#537): the second save wrote over the bytes, although nobody was asked.
+        let mut s = State::default();
+        load_with_meta(&mut s, "/t/a.txt", "old", meta(1, 3));
+        let id = s.active_doc().id;
+        let save = type_and_save(&mut s, "mine");
+        let reloaded = Message::FileReloaded {
+            id,
+            content: "theirs \u{FFFD}".into(),
+            encoding: FileEncoding::default(),
+            lossy: true,
+            disk: Some(meta(2, 8)),
+        };
+        update(&mut s, reloaded);
+        assert_eq!(type_and_save(&mut s, "theirs \u{FFFD} and mine"), []);
+        let fx = update(&mut s, write_failed(&save));
+        assert_eq!(writes(&fx), []);
+        assert!(s.saves.is_empty() && s.active_doc().dirty());
+        assert_eq!(asked(&update(&mut s, Message::SaveRequested)), [id]);
     }
 
     #[test]

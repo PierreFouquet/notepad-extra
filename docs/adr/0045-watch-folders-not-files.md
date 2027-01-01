@@ -56,9 +56,11 @@ resolved, so files opened through different spellings of a folder share one watc
 - The system reports that a drive is gone only when no program uses it any more. If a terminal is still
   in a folder on a memory stick that is pulled out, the app hears nothing, neither then nor when the
   stick is back (#521). Only a save notices it then (ADR-0271).
-- Linux watches only folders that the app may list (#522), and by its manual it does not report what
-  another computer changes on a network drive (#523). The app does not make up for either before the file is
-  saved.
+- Linux watches only folders that the app may list. The poller has to list them too. So in a folder that
+  may only be entered, the app looks at the time and the size of the open files every two seconds, on the
+  thread that looks for missing files (#522).
+- By its manual, Linux does not report what another computer changes on a network drive (#523). The app does
+  not make up for that before the file is saved.
 - Looking up the folders takes about 20 µs per file on Linux. With 50 files in 50 folders, that is about
   a millisecond when a watch starts, and 20 µs for a report about one of them.
 - If a folder further up is renamed, the system reports nothing about the watched folder, and the app

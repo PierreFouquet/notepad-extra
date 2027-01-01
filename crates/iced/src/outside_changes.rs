@@ -1474,6 +1474,22 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_change_in_a_folder_that_may_not_be_listed_is_announced() {
+        // Regression (#522): nothing was announced.
+        use std::os::unix::fs::PermissionsExt;
+        let (mut shell, path, dir) = open_a_real_file();
+        let mode = |mode| std::fs::set_permissions(dir.path(), PermissionsExt::from_mode(mode));
+        mode(0o311).expect("a folder that may not be listed");
+        let messages = watch_in_sync(&mut shell);
+        let change = || std::fs::write(&path, "changed").expect("change the file");
+        let announced = |now: DiskStatus| now.is_announced();
+        let seen = watch_until(&mut shell, &messages, change, announced);
+        mode(0o755).expect("so that it can be deleted");
+        assert!(seen);
+    }
+
     #[test]
     fn a_folder_that_was_deleted_and_made_again_is_watched_again() {
         // Regression (#414): `git checkout` of a branch without the folder, and back. The new

@@ -26,6 +26,8 @@ decision to the user.
   starts a new watch two seconds later and looks at all open files.
 - Where the system refuses to watch a folder, or cannot watch at all, the app looks at the files
   every two seconds instead (ADR-0046).
+- On Linux, the system refuses to watch a folder that may be entered but not listed. There the app looks
+  at the time and the size of each open file every two seconds.
 - The window does not wait while the app looks at the files, even if a drive answers slowly. Nor do
   other files wait that are opened, saved or looked at meanwhile.
 - A log that grows all the time costs little. Once its change is announced, it is not read again for each
@@ -180,8 +182,6 @@ decision to the user.
 - #521: if a drive is taken away while another program is still using it, for example a terminal in one of
   its folders, nothing is announced, neither then nor when the drive is back. The app only notices a change
   when the tab is saved.
-- #522: on Linux, if the app may enter the folder of a file but not list it, changes to the file are not
-  announced. The app only notices them when the tab is saved.
 - #523: on Linux, what another computer changes on a network drive may not be announced. The app notices it
   when the tab is saved, but Linux can remember the time and the size of such a file for up to a minute. A
   change that is newer than that can be overwritten without asking. A look at the opened file would find it.
@@ -263,6 +263,9 @@ decision to the user.
 - A folder with very many events a second:
   `watch::tests::a_folder_is_looked_up_for_the_report_and_not_for_each_event`.
 - Lost file events: `watch::tests::lost_events_lead_to_a_report_of_every_file`.
+- A folder that may not be listed: `watch::tests::a_file_in_a_folder_that_may_not_be_listed_is_looked_at`,
+  `watch::tests::a_change_is_reported_in_a_folder_with_the_mode_311`,
+  `outside_changes::tests::a_change_in_a_folder_that_may_not_be_listed_is_announced`.
 - A watch that failed: `watch::tests::a_watch_ends_when_the_system_says_that_it_failed`. No test with a
   real network share.
 - Links on the way to a file: `outside_changes::tests::the_file_that_a_link_leads_to_later_is_watched`,

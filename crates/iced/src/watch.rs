@@ -179,23 +179,27 @@ fn forward_to(
     }
 }
 
-/// Watch `dirs` with `watcher`, without their subfolders, and return those it refused
-/// because of a limit, for [`poll_dirs`]. A folder that cannot be watched for another
-/// reason, because it is gone or not readable, is left out. Changes in it are not
-/// noticed, but [`spawn_watch`] says when it is there again.
+/// Watch `dirs` with `watcher`, without their subfolders, and return those it refused:
+/// first those over a limit, for [`poll_dirs`], then those that it may not read. A folder
+/// that cannot be watched for another reason, because it is gone, is left out, but
+/// [`spawn_watch`] says when it is there again.
 fn watch_dirs<'a, W: Watcher>(
     watcher: &mut W,
     dirs: impl IntoIterator<Item = &'a PathBuf>,
-) -> Vec<PathBuf> {
-    dirs.into_iter()
-        .filter(|dir| {
-            matches!(
-                watcher.watch(dir, RecursiveMode::NonRecursive),
-                Err(err) if matches!(err.kind, ErrorKind::MaxFilesWatch)
-            )
-        })
-        .cloned()
-        .collect()
+) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let (mut over_limit, mut not_allowed) = (Vec::new(), Vec::new());
+    for dir in dirs {
+        if let Err(err) = watcher.watch(dir, RecursiveMode::NonRecursive) {
+            match err.kind {
+                ErrorKind::MaxFilesWatch => over_limit.push(dir.clone()),
+                ErrorKind::Io(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                    not_allowed.push(dir.clone());
+                }
+                _ => {}
+            }
+        }
+    }
+    (over_limit, not_allowed)
 }
 
 /// A [`PollWatcher`] that looks through `dirs` every [`POLL_INTERVAL`]. `None` if there
@@ -220,6 +224,9 @@ fn poll_dirs(dirs: &[PathBuf], raw_tx: Sender<notify::Result<Event>>) -> Option<
 }
 
 /// Watch `files` for changes by other programs.
+///
+/// In a folder that the app may enter but not list, a file is only looked at every
+/// [`POLL_INTERVAL`], and counts as changed when its time or size does (#522).
 ///
 /// The receiver gets lists of files that **may** have changed, by the paths given here.
 /// A list holds every file of a folder in which something happened, so the caller has to
@@ -270,9 +277,9 @@ fn spawn_watch_with<W: Watcher>(
     // Poll what the system's watcher refuses because of a limit (#171), or everything if
     // it cannot start (#175).
     let mut native = W::new(forward_to(raw_tx.clone()), Config::default()).ok();
-    let to_poll = match native.as_mut() {
+    let (to_poll, not_allowed) = match native.as_mut() {
         Some(native) => watch_dirs(native, by_dir.keys()),
-        None => by_dir.keys().cloned().collect(),
+        None => (by_dir.keys().cloned().collect(), Vec::new()),
     };
     let poll = poll_dirs(&to_poll, raw_tx);
     if native.is_none() && poll.is_none() {
@@ -280,6 +287,13 @@ fn spawn_watch_with<W: Watcher>(
     }
 
     let (batch_tx, batch_rx) = iced::futures::channel::mpsc::unbounded::<Vec<PathBuf>>();
+
+    // A folder that may be entered but not listed cannot be watched or polled (#522). Only the
+    // time and size of its files tell whether they have changed.
+    let look = |file: &Path| core::io::look_of(std::fs::metadata(file));
+    let in_those = not_allowed.iter().flat_map(|dir| &by_dir[dir]);
+    let mut unlisted: HashMap<PathBuf, Look> =
+        in_those.map(|file| (file.clone(), look(file))).collect();
 
     // Nothing reports that a missing folder is there again, or that a drive was mounted on a
     // folder that stays. So this thread looks for the files that are missing now. If one went
@@ -289,13 +303,24 @@ fn spawn_watch_with<W: Watcher>(
     missing.retain(|file, _| !file.exists());
     let lookout = batch_tx.clone();
     std::thread::spawn(move || {
-        while !missing.is_empty() && !lookout.is_closed() {
+        while !(missing.is_empty() && unlisted.is_empty()) && !lookout.is_closed() {
             std::thread::sleep(POLL_INTERVAL);
             if missing
                 .iter()
                 .any(|(file, then)| file.exists() || place_of(file) != *then)
             {
                 lookout.close_channel();
+            }
+            let changed: Vec<PathBuf> = unlisted
+                .iter_mut()
+                .filter_map(|(file, then)| {
+                    let now = look(file);
+                    (std::mem::replace(then, now) != now).then(|| file.clone())
+                })
+                .collect();
+            if !changed.is_empty() {
+                // This fails only when nobody is waiting for reports any more.
+                let _ = lookout.unbounded_send(changed);
             }
         }
     });
@@ -1067,6 +1092,65 @@ mod tests {
         assert!(!ended);
     }
 
+    /// Stands in for a system's watcher that may not read any folder.
+    struct NotAllowed(#[expect(dead_code)] Box<dyn notify::EventHandler>);
+
+    impl Watcher for NotAllowed {
+        fn new<F: notify::EventHandler>(handler: F, _: Config) -> notify::Result<Self> {
+            // The watch would end if nobody could send it an event.
+            Ok(Self(Box::new(handler)))
+        }
+        fn watch(&mut self, _: &Path, _: RecursiveMode) -> notify::Result<()> {
+            let refused = std::io::ErrorKind::PermissionDenied;
+            Err(notify::Error::io(refused.into()))
+        }
+        fn unwatch(&mut self, _: &Path) -> notify::Result<()> {
+            Ok(())
+        }
+        fn kind() -> notify::WatcherKind {
+            notify::WatcherKind::NullWatcher
+        }
+    }
+
+    /// The system's watcher and the poller both have to list a folder. So the app looks at the
+    /// files in one that it may only enter (#522).
+    #[test]
+    fn a_file_in_a_folder_that_may_not_be_listed_is_looked_at() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("a.txt");
+        std::fs::write(&file, "hello").expect("write the file");
+        let (mut rx, _watchers) =
+            spawn_watch_with::<NotAllowed>(vec![file.clone()]).expect("the watchers");
+        let any = |_: &[PathBuf]| true;
+        assert!(!batch_where(&mut rx, POLL_INTERVAL * 2, any), "no change");
+
+        for text in ["another", "one more text"] {
+            std::fs::write(&file, text).expect("change the file");
+            assert!(batch_names(&mut rx, &file, POLL_INTERVAL * 5), "{text}");
+        }
+        std::fs::remove_file(&file).expect("delete the file");
+        assert!(batch_names(&mut rx, &file, POLL_INTERVAL * 5), "deleted");
+        std::fs::write(&file, "back").expect("make it again");
+        assert!(batch_names(&mut rx, &file, POLL_INTERVAL * 5), "back");
+    }
+
+    /// The same with the system's own watcher and a folder with the mode `311`.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_change_is_reported_in_a_folder_with_the_mode_311() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("a.txt");
+        std::fs::write(&file, "hello").expect("write the file");
+        let mode = |mode| std::fs::set_permissions(dir.path(), PermissionsExt::from_mode(mode));
+        mode(0o311).expect("a folder that may not be listed");
+        let (mut rx, _watchers) = spawn_watch(vec![file.clone()]).expect("the watchers");
+        std::fs::write(&file, "another text").expect("change the file");
+        let seen = batch_names(&mut rx, &file, POLL_INTERVAL * 5);
+        mode(0o755).expect("so that it can be deleted");
+        assert!(seen);
+    }
+
     /// Stands in for a system's watcher whose folders are deleted right before it can watch
     /// them.
     struct TooLate(#[expect(dead_code)] ByHand);
@@ -1135,7 +1219,8 @@ mod tests {
         let mut native = Budget::<2> {
             watched: Vec::new(),
         };
-        let refused = watch_dirs(&mut native, &dirs);
+        let (refused, not_allowed) = watch_dirs(&mut native, &dirs);
+        assert!(not_allowed.is_empty());
         assert_eq!(native.watched, [PathBuf::from("/a"), PathBuf::from("/b")]);
         assert_eq!(refused, [PathBuf::from("/c"), PathBuf::from("/d")]);
     }

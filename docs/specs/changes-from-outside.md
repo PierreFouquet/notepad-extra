@@ -420,7 +420,8 @@ decision to the user.
   `questions::tests::the_question_about_reopening_stays_when_a_save_to_the_file_the_tab_leaves_ends`.
 - Saving over a change when closing or quitting: see [unsaved changes](unsaved-changes.md).
 - Arabic and Hebrew names: `look::an_arabic_or_hebrew_name_turns_no_sentence_and_no_tab_around`,
-  `text::tests::a_name_that_is_not_ascii_is_kept_to_itself`.
+  `text::tests::a_name_that_is_not_ascii_is_kept_to_itself`,
+  `app::saving::tests::a_message_keeps_the_direction_of_a_file_name_to_itself`.
 - Two files with the same name:
   `questions::tests::the_overwrite_question_names_the_folder_if_two_open_files_have_the_same_name`,
   `questions::tests::every_form_of_the_overwrite_question_can_name_the_folder`.

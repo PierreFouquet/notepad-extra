@@ -1059,13 +1059,21 @@ mod tests {
         let about: fn(&mut App) = |app| app.send(Message::ToggleAbout);
         let by_mouse: fn(Point) -> Vec<Event> = |place| click_at(place).collect();
         let by_finger: fn(Point) -> Vec<Event> = |place| tap(place).to_vec();
-        for (opens, closes) in [(list, "SetLanguage"), (about, "AboutClosed")] {
+        // A question that appears closes an open list (#419), so the list is opened over it.
+        for (opens, closes, is_first) in
+            [(list, "SetLanguage", false), (about, "AboutClosed", true)]
+        {
             for clicks in [by_mouse, by_finger] {
                 let mut app = App::start();
                 app.opens("minutes of the meeting.txt");
-                opens(&mut app);
+                if is_first {
+                    opens(&mut app);
+                }
                 app.send(changed_on_disk(&app));
                 app.pauses();
+                if !is_first {
+                    opens(&mut app);
+                }
                 let reload = app.place_of("Reload");
                 let first = app.messages(&clicks(reload));
                 assert!(format!("{first:?}").contains(closes), "{first:?}");

@@ -214,7 +214,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::dragging_the_scrollbar_to_the_bottom_shows_the_whole_last_row`.
 - Selecting, deleting words and scrolling on:
   `text_editor::tests::shift_and_a_click_select_from_the_caret_to_the_pointer`,
-  `text_editor::tests::a_word_is_deleted_with_the_key_that_moves_by_words`,
+  `keyboard::tests::a_word_is_deleted_with_the_key_that_moves_by_words`,
+  `keyboard::tests::a_word_key_right_after_a_selecting_key_deletes_only_the_selection`,
   `text_editor::tests::a_drag_past_an_edge_scrolls_on_and_selects`,
   `text_editor::tests::the_wheel_scrolls_sideways_with_shift_or_if_it_is_a_sideways_one`,
   `keyboard::tests::shift_and_a_click_select_and_a_word_can_be_deleted`.

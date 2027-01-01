@@ -524,6 +524,11 @@ enum Message {
     TabKeyPressed {
         shift: bool,
     },
+    /// Ctrl+Backspace or Ctrl+Delete, with Option on macOS (#249): delete the selection,
+    /// or else the word before or after the caret.
+    WordKeyPressed {
+        forward: bool,
+    },
 
     // ---- About dialog + external links (#40) ----
     /// Show or hide the About panel.
@@ -1070,6 +1075,24 @@ impl Shell {
                     let tab = text_editor::Edit::Insert('\t');
                     self.dispatch(Message::Edit(text_editor::Action::Edit(tab)))
                 }
+            }
+
+            // Looked up here for the same reason.
+            Message::WordKeyPressed { forward } => {
+                let editor = self.active_editor();
+                editor.show_caret();
+                let (motion, delete) = if forward {
+                    (text_editor::Motion::WordRight, text_editor::Edit::Delete)
+                } else {
+                    (text_editor::Motion::WordLeft, text_editor::Edit::Backspace)
+                };
+                let select = if editor.selection_bounds().is_none() {
+                    self.dispatch(Message::Edit(text_editor::Action::Select(motion)))
+                } else {
+                    Task::none()
+                };
+                let delete = self.dispatch(Message::Edit(text_editor::Action::Edit(delete)));
+                Task::batch([select, delete])
             }
 
             // ---- About dialog + external links (#40) ----

@@ -169,7 +169,7 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   `tests::on_event_leaves_keys_and_window_events_alone`,
   `keyboard::tests::a_shortcut_works_once_whatever_is_open`,
   `keyboard::tests::no_shortcut_does_anything_behind_the_about_panel`.
-- Deleting a word: `text_editor::tests::a_word_is_deleted_with_the_key_that_moves_by_words`.
+- Deleting a word: `keyboard::tests::a_word_is_deleted_with_the_key_that_moves_by_words`.
 - What was typed before it: `keyboard::tests::a_letter_typed_right_after_undo_is_not_what_it_takes_back`,
   `keyboard::tests::undo_and_redo_right_after_escape_are_for_the_text`,
   `keyboard::tests::keys_right_after_the_escape_that_closes_the_about_panel_are_not_lost`.

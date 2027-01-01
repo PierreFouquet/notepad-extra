@@ -2679,17 +2679,6 @@ where
                             Binding::Delete => {
                                 publish(Action::Edit(Edit::Delete));
                             }
-                            // NOTEPAD-EXTRA(#249)
-                            Binding::DeleteWord(motion) => {
-                                if content.selection_bounds().is_none() {
-                                    publish(Action::Select(motion.widen()));
-                                }
-                                publish(Action::Edit(if motion == Motion::Left {
-                                    Edit::Backspace
-                                } else {
-                                    Edit::Delete
-                                }));
-                            }
                             Binding::Sequence(sequence) => {
                                 for binding in sequence {
                                     apply_binding(
@@ -3283,9 +3272,6 @@ pub enum Binding<Message> {
     Backspace,
     /// Delete the next character.
     Delete,
-    // NOTEPAD-EXTRA(#249)
-    /// Delete the selection, or else as far as this motion goes by words.
-    DeleteWord(Motion),
     /// A sequence of bindings to execute.
     Sequence(Vec<Self>),
     /// Produce the given message.
@@ -3348,20 +3334,11 @@ impl<Message> Binding<Message> {
 
         match modified_key.as_ref() {
             keyboard::Key::Named(key::Named::Enter) => Some(Self::Enter),
-            // NOTEPAD-EXTRA(#249)
-            keyboard::Key::Named(key::Named::Backspace) if modifiers.jump() => {
-                Some(Self::DeleteWord(Motion::Left))
-            }
             keyboard::Key::Named(key::Named::Backspace) => Some(Self::Backspace),
             keyboard::Key::Named(key::Named::Delete)
                 if text.is_none() || text.as_deref() == Some("\u{7f}") =>
             {
-                // NOTEPAD-EXTRA(#249)
-                Some(if modifiers.jump() {
-                    Self::DeleteWord(Motion::Right)
-                } else {
-                    Self::Delete
-                })
+                Some(Self::Delete)
             }
             keyboard::Key::Named(key::Named::Escape) => Some(Self::Unfocus),
             _ => {
@@ -3891,7 +3868,7 @@ mod tests {
         // (#667), how thick the line under a bracket is (#668), what a movement of the pointer
         // costs (#670), keeping where the lines start (#704), the lines that a frame colours
         // (#710), lines that have lost their colours (#721), movements on the
-        // scrollbar that arrive together (#532), the last row at the end of that scrollbar (#715), the end of the text under a message (#724), Shift and a click, deleting words, scrolling on
+        // scrollbar that arrive together (#532), the last row at the end of that scrollbar (#715), the end of the text under a message (#724), Shift and a click, scrolling on
         // in a drag and sideways with the wheel (#249), the licence text (#77) and these
         // tests (#78).
         for expected in [
@@ -5533,10 +5510,6 @@ mod tests {
         fn caret_position(&self) -> Position {
             self.content.cursor().position
         }
-
-        fn text(&self) -> String {
-            self.content.text()
-        }
     }
 
     /// Shift and a click select from the caret to the pointer (#249).
@@ -5555,47 +5528,6 @@ mod tests {
         window.hold(keyboard::Modifiers::empty());
         window.click(Point::new(390.0, 15.0));
         assert_eq!(window.content.selection(), None);
-    }
-
-    /// Ctrl+Backspace and Ctrl+Delete, with Option on macOS, delete as far as the arrow
-    /// keys go with the same key held, or only the selection if there is one (#249).
-    #[test]
-    fn a_word_is_deleted_with_the_key_that_moves_by_words() {
-        use keyboard::key::Named;
-        let jump = if cfg!(target_os = "macos") {
-            keyboard::Modifiers::ALT
-        } else {
-            keyboard::Modifiers::CTRL
-        };
-        let mut window = Window::new("one two three four");
-        window.line_numbers = false;
-        window.click(Point::new(390.0, 15.0));
-        window.press(keyboard::Key::Named(Named::Backspace), jump);
-        assert_eq!(window.text(), "one two three ");
-        window.press(
-            keyboard::Key::Named(Named::Home),
-            keyboard::Modifiers::empty(),
-        );
-        window.press(keyboard::Key::Named(Named::Delete), jump);
-        assert_eq!(window.text(), " two three ");
-        window.press(keyboard::Key::Named(Named::Delete), jump);
-        assert_eq!(window.text(), " three ");
-
-        let place = |column| Position { line: 0, column };
-        window.content.move_to(Cursor {
-            position: place(3),
-            selection: Some(place(2)),
-        });
-        window.press(keyboard::Key::Named(Named::Backspace), jump);
-        assert_eq!(window.text(), " tree ");
-
-        // At the ends of the text there is nothing to delete.
-        window.content.move_to(Cursor {
-            position: place(0),
-            selection: None,
-        });
-        window.press(keyboard::Key::Named(Named::Backspace), jump);
-        assert_eq!(window.text(), " tree ");
     }
 
     /// A drag past an edge of the text scrolls on and keeps selecting, up, down, and

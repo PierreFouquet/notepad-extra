@@ -2095,6 +2095,8 @@ where
         let end = (viewport.height < old_height)
             .then(|| internal.editor.end_in_view(old_height))
             .flatten();
+        // A caret that is in view must stay there.
+        let keep_caret = end.is_some() && internal.editor.rows_to_caret() == 0;
 
         // NOTEPAD-EXTRA(#34)
         internal.editor.update(
@@ -2130,7 +2132,9 @@ where
         // cosmic-text scrolls up or down to the caret only after it has moved. How many rows a
         // line has is known only once it is laid out, and until then it is estimated (ADR-0297).
         // The first time brings the caret's line on screen, and the second time its row.
-        if internal.show_caret {
+        // NOTEPAD-EXTRA(#724)
+        // The same takes back what would push out a caret that was in view.
+        if internal.show_caret || keep_caret {
             for _ in 0..2 {
                 let lines = internal.editor.rows_to_caret();
                 if lines == 0 {
@@ -5460,6 +5464,40 @@ mod tests {
         }
     }
 
+    /// When the text area gets lower, a caret that was in view stays in view, also if the end
+    /// of the text then does not (#724).
+    #[test]
+    fn a_lower_text_area_does_not_push_the_caret_out_at_the_top() {
+        let text = format!("{}end", "a line of the log\n".repeat(9));
+        for wrapping in [Wrapping::None, Wrapping::Word] {
+            for line in [0, 3] {
+                let mut window = Window::new(&text);
+                window.height = 300.0;
+                window.wrapping = wrapping;
+                window.next_frame(false);
+                for _ in 0..line {
+                    window.content.perform(Action::Move(Motion::Down));
+                }
+                window.next_frame(false);
+                window.height = 60.0;
+                window.next_frame(false);
+                let internal = window.content.0.borrow();
+                let editor = &internal.editor;
+                let case = format!("{wrapping:?}, line {line}");
+                assert_eq!(
+                    editor.rows_to_caret(),
+                    0,
+                    "{case}: the caret is out of view"
+                );
+                // As far down as that allows, by whole rows.
+                let top = editor.vertical_extent().scroll_top;
+                let spare = line as f32 * editor.line_height() - top;
+                let range = -0.5..editor.line_height();
+                assert!(range.contains(&spare), "{case}: scrolled {top} px");
+            }
+        }
+    }
+
     /// When the text area gets lower, as when a message appears above it, the end of the
     /// text stays in view if it was in view (#724). Otherwise the view does not move.
     #[test]
@@ -5480,6 +5518,16 @@ mod tests {
             window.next_frame(false);
             assert!(view(&window).1 < 0.5, "the end is not in view");
             window.height = 150.0;
+            window.next_frame(false);
+            let below = view(&window).1;
+            assert!(below < 0.5, "{wrapping:?}: {below} px are below the view");
+
+            // The caret is not in view, and the end is.
+            window.content.perform(Action::Move(Motion::DocumentStart));
+            window.next_frame(false);
+            window.content.perform(Action::Scroll { lines: 1_000 });
+            window.next_frame(false);
+            window.height = 130.0;
             window.next_frame(false);
             let below = view(&window).1;
             assert!(below < 0.5, "{wrapping:?}: {below} px are below the view");

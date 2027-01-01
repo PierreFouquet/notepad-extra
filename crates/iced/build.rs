@@ -8,7 +8,7 @@
 //! (ADR-0277).
 //!
 //! A Windows exe built with the Microsoft toolchain, as every released one is, also
-//! gets its icon and its version details here (#193).
+//! gets its icon, its version details (#193) and its manifest (#711) here.
 
 use flate2::Compression;
 use flate2::write::ZlibEncoder;

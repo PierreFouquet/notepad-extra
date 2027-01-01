@@ -8,6 +8,7 @@ use crate::chrome::lifted;
 use iced::widget::{Space, column, container, row, scrollable};
 use iced::{Element, Fill, Length, Vector};
 use notepad_core::TabId;
+use notepad_core::text::isolated;
 use std::borrow::Cow;
 use std::collections::HashSet;
 
@@ -85,11 +86,11 @@ impl Shell {
             .iter()
             .map(|doc| {
                 // `dirty()` only reads flags (#126). Only the marker, and a name that
-                // is not UTF-8, need a new string.
+                // is not ASCII (#319), need a new string.
                 if doc.dirty() {
-                    Cow::Owned(format!("{} \u{2022}", doc.title()))
+                    Cow::Owned(format!("{} \u{2022}", isolated(doc.title())))
                 } else {
-                    doc.title()
+                    isolated(doc.title())
                 }
             })
             .collect();
@@ -99,7 +100,10 @@ impl Shell {
         const OVERFLOW_W: f32 = 130.0;
         let widths: Vec<f32> = names
             .iter()
-            .map(|s| s.chars().count() as f32 * GLYPH_W + TAB_CHROME_W)
+            .map(|s| {
+                let seen = s.chars().filter(|c| !matches!(c, '\u{2068}' | '\u{2069}'));
+                seen.count() as f32 * GLYPH_W + TAB_CHROME_W
+            })
             .collect();
         let (visible, overflow) =
             split_tabs_for_width(&widths, self.window_width, OVERFLOW_W, self.core.active);
@@ -125,7 +129,7 @@ impl Shell {
         let mut tabs = row![].spacing(0);
         for &i in &split.visible {
             // Cloning a borrowed name only copies a pointer. Only the name of a tab
-            // with unsaved changes, or one that is not UTF-8, is a real `String` clone
+            // with unsaved changes, or one that is not ASCII, is a real `String` clone
             // (#126).
             tabs = tabs.push(Self::tab_widget(
                 i,
@@ -287,7 +291,7 @@ mod tests {
     fn the_name_of_a_saved_tab_is_not_copied_and_an_unsaved_one_gets_a_dot() {
         // `tab_split` runs once per frame (#126). The name of a tab without unsaved
         // changes has to be the document's own title, borrowed. Only a name with the
-        // "•", or one that is not UTF-8, may be a new string. The `Cow` variant tells
+        // "•", or one that is not ASCII, may be a new string. The `Cow` variant tells
         // which it is.
         let (mut shell, _) = Shell::new();
         open_file(&mut shell, "/tmp/clean.txt", "clean");

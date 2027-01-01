@@ -136,6 +136,8 @@ Each is a function in `theme.rs`. Styles are written there and nowhere else.
 - A question appears in the window, as a card under the tabs. Only the system's own file pickers open
   a separate window.
 - It says what happened and names the file in curly quotes. Each answer says what it does.
+- A file name keeps its direction to itself, in a sentence and in a tab, so an Arabic or Hebrew name
+  turns nothing around it.
 - The answers are in this order: the recommended one first, as the main button; then the one that
   loses something, in red; then the others, plain, with Cancel last.
 - The window shows one question at a time. What the user has just asked for comes first, and a question

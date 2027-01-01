@@ -206,7 +206,11 @@ impl Buffers {
     /// through the line index in O(log n) (#126), but if the text holds a `\r`, through the
     /// editor's lines (#153). Then only the editor knows its lines, so their numbers come
     /// from there (ADR-0223), and so does where they start (ADR-0027).
-    pub(crate) fn readouts(&self, doc: &core::Document) -> Readouts {
+    pub(crate) fn readouts(
+        &self,
+        doc: &core::Document,
+        found: Option<core::find::Match>,
+    ) -> Readouts {
         let editor = self.get(doc.id);
         let (caret, selection) = caret_and_selection(doc, editor);
         let to_pos = |off: usize| editor_position(doc, editor, off, Round::Back);
@@ -228,8 +232,15 @@ impl Buffers {
             None => doc.bracket_pair(caret),
             Some(_) => None,
         };
+        // The match is selected in either direction. An empty one is if the caret is at it
+        // and nothing else is selected. One that ends inside a `\r\n`, where the caret
+        // cannot be, is selected as `reveal` leaves it (#714).
+        let on_match = found.is_some_and(|m| {
+            selection == Some((m.start, m.end)) || self.is_selected(doc, m.start, m.end)
+        });
         Readouts {
             status,
+            on_match,
             bracket: bracket.map(|m| BracketHighlight {
                 here: to_pos(m.here),
                 partner: to_pos(m.partner),
@@ -270,6 +281,9 @@ pub(crate) struct Readouts {
     /// The bracket pair next to the caret (#41), in the widget's coordinates. `None` if
     /// [`core::Document::bracket_pair`] gives none, or if something is selected (#363).
     pub(crate) bracket: Option<BracketHighlight>,
+    /// Whether the current match of the find bar is what is selected. Only then does the
+    /// bar show its number (#714).
+    pub(crate) on_match: bool,
     /// Where the editor's lines start in the text, if it holds a `\r`. Otherwise `None`: then the
     /// document has the same lines.
     line_starts: Option<Arc<[usize]>>,
@@ -693,7 +707,7 @@ pub(crate) mod tests {
             let _ = core::update(&mut state, core::Message::Edited(text.into()));
             let mut buffers = Buffers::default();
             buffers.sync(&state.docs);
-            let readouts = buffers.readouts(state.active_doc());
+            let readouts = buffers.readouts(state.active_doc(), state.find.current);
             assert_eq!(readouts.line_starts.as_deref(), listed, "{text:?}");
         }
     }

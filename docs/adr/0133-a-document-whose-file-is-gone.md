@@ -17,7 +17,7 @@ and the text is gone.
 ## Decision
 
 A document counts as unsaved for as long as its file is gone, as #51 says. The app asks before its tab
-is closed and before it quits. The code does not do this yet (#208).
+is closed and before it quits.
 
 ## Consequences
 
@@ -25,5 +25,3 @@ is closed and before it quits. The code does not do this yet (#208).
 - If you deleted the file on purpose, you are asked once more when you close its tab.
 - The exact comparison with the saved text stays as it is (ADR-0019). A missing file is a second
   reason to count as unsaved.
-- Until #208 is done, the bar with `Save As…` and `Keep in editor` is the only warning, and it is only
-  seen in the tab that is in front.

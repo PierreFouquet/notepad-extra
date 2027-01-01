@@ -2,7 +2,8 @@
 
 use unicode_script::Script;
 
-use super::Fallback;
+// NOTEPAD-EXTRA(#706)
+use super::{Fallback, HanRegion, han_region};
 
 /// A platform-specific font fallback list, for Windows.
 #[derive(Debug)]
@@ -43,19 +44,15 @@ fn forbidden_fallback() -> &'static [&'static str] {
     &[]
 }
 
+// NOTEPAD-EXTRA(#706)
 fn han_unification(locale: &str) -> &'static [&'static str] {
     //TODO!
-    match locale {
-        // Japan
-        "ja" => &["Yu Gothic"],
-        // Korea
-        "ko" => &["Malgun Gothic"],
-        // Hong Kong"
-        "zh-HK" => &["MingLiU_HKSCS"],
-        // Taiwan
-        "zh-TW" => &["Microsoft JhengHei UI"],
-        // Simplified Chinese is the default (also catches "zh-CN" for China)
-        _ => &["Microsoft YaHei UI"],
+    match han_region(locale) {
+        HanRegion::Japan => &["Yu Gothic"],
+        HanRegion::Korea => &["Malgun Gothic"],
+        HanRegion::HongKong => &["MingLiU_HKSCS"],
+        HanRegion::Taiwan => &["Microsoft JhengHei UI"],
+        HanRegion::China => &["Microsoft YaHei UI"],
     }
 }
 

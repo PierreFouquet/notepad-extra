@@ -16,6 +16,7 @@ use std::env::consts::OS;
 /// * **F3 / Shift+F3**: find the next / previous match.
 /// * **Escape**: close the About panel or the find bar. [`crate::Shell::dispatch`] looks which
 ///   is open.
+/// * **Ctrl+Tab / Ctrl+Shift+Tab**: the next / previous tab, with Ctrl on a Mac too (#248).
 /// * Ctrl or Cmd with another key: see [`command_shortcut`]. If `key` is no shortcut,
 ///   `modified_key` counts, which is what it types with Shift and Num Lock (#367). A
 ///   French keyboard types 0 only with Shift.
@@ -38,6 +39,13 @@ pub fn on_key(
             });
         }
         Key::Named(Named::Escape) => return Some(Message::Escape),
+        Key::Named(Named::Tab)
+            if modifiers - iced::keyboard::Modifiers::SHIFT == iced::keyboard::Modifiers::CTRL =>
+        {
+            return Some(Message::NextTab {
+                back: modifiers.shift(),
+            });
+        }
         _ => {}
     }
     let message = command_shortcut(key, physical_key, modifiers, OS)
@@ -60,6 +68,7 @@ pub fn on_key(
 /// * **Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z / Ctrl/Cmd+Y**: undo, redo, redo.
 /// * **Ctrl/Cmd+F / H / G**: open the find bar with the caret in the find, replace or
 ///   go-to-line field (#128, ADR-0164).
+/// * **Ctrl/Cmd+W**: close the active tab (#248).
 /// * **Ctrl/Cmd+ = / + / - / _ / 0**: zoom in, in, out, out, back to normal.
 /// * **Ctrl/Cmd+Q**: quit, but ask about unsaved changes first (#69).
 ///
@@ -93,6 +102,7 @@ fn command_shortcut(
         'f' => Some(Message::OpenFind(FindField::Find)),
         'h' => Some(Message::OpenFind(FindField::Replace)),
         'g' => Some(Message::OpenFind(FindField::GoTo)),
+        'w' => Some(Message::CloseActiveTab),
         '=' | '+' => Some(Message::Core(core::Message::ZoomIn)),
         '-' | '_' => Some(Message::Core(core::Message::ZoomOut)),
         '0' => Some(Message::Core(core::Message::ZoomReset)),
@@ -267,6 +277,32 @@ pub(crate) mod tests {
         format!("{:?}", super::on_key(None, &key, &modified, place, cmd()))
     }
 
+    /// #248
+    #[test]
+    fn ctrl_tab_changes_tabs_and_uses_ctrl_on_a_mac_too() {
+        let tab = || Key::Named(Named::Tab);
+        for (held, back) in [
+            (Modifiers::CTRL, false),
+            (Modifiers::CTRL | Modifiers::SHIFT, true),
+        ] {
+            let got = on_key(tab(), held);
+            assert!(matches!(got, Some(Message::NextTab { back: b }) if b == back));
+        }
+        for held in [
+            Modifiers::empty(),
+            Modifiers::ALT,
+            Modifiers::LOGO,
+            Modifiers::CTRL | Modifiers::ALT,
+            Modifiers::CTRL | Modifiers::LOGO,
+        ] {
+            assert!(on_key(tab(), held).is_none(), "{held:?}");
+        }
+        assert!(matches!(
+            on_key(ch("w"), cmd()),
+            Some(Message::CloseActiveTab)
+        ));
+    }
+
     /// #389. Of several shortcuts for the same thing, one is enough.
     #[test]
     fn the_man_page_names_every_shortcut() {
@@ -288,7 +324,15 @@ pub(crate) mod tests {
         assert!(found.contains_key("Core(QuitRequested)"));
         let missing: Vec<_> = found.iter().filter(|(_, named)| !**named).collect();
         assert!(missing.is_empty(), "{missing:?}");
-        for shortcut in ["F3", "Shift+F3", "Esc", "Tab", "Shift+Tab"] {
+        for shortcut in [
+            "F3",
+            "Shift+F3",
+            "Esc",
+            "Tab",
+            "Shift+Tab",
+            "Ctrl+Tab",
+            "Ctrl+Shift+Tab",
+        ] {
             assert!(names(shortcut), "{shortcut}");
         }
     }
@@ -327,7 +371,7 @@ pub(crate) mod tests {
     fn a_latin_letter_or_a_sign_counts_wherever_its_key_is() {
         for (keyboard, place, c, wanted) in [
             ("French", Code::KeyW, "z", "Some(Core(Undo))"),
-            ("French", Code::KeyZ, "w", "None"),
+            ("French", Code::KeyZ, "w", "Some(CloseActiveTab)"),
             ("French", Code::KeyA, "q", "Some(Core(QuitRequested))"),
             ("French", Code::KeyQ, "a", "None"),
             ("French", Code::Digit6, "-", "Some(Core(ZoomOut))"),

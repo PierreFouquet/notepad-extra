@@ -31,6 +31,12 @@ How files are opened and saved. The app changes nothing in them that the user di
   to draw it. Right before a save it compares the two, and if they ever differ, the one on the screen
   counts. It does the same before a tab or the app closes (ADR-0299).
 - An `Untitled` tab has no file, so `Save` shows the system's file picker first.
+- From the moment a file picker is asked for, for `Open`, `Save` or `Save As`, until a file is picked or
+  it is cancelled, nothing that is typed or pasted reaches the text or the find bar. The app's
+  shortcuts still work, and so do Copy and Select All.
+- A click into the text ends that wait, so you can type again even if the system's file picker has
+  crashed and never answers. A click elsewhere, such as on the toolbar, the find bar or a tab, does not.
+  If the file picker does answer later, the file is opened or saved as always.
 - `Save As`, or Ctrl+Shift+S, always shows the file picker. Afterwards the tab belongs to the new
   file: its name, and the language that goes with its name and folder.
 - The file picker of `Save As` starts in the folder of the file, with the name of the file filled in. The
@@ -128,7 +134,9 @@ How files are opened and saved. The app changes nothing in them that the user di
 ### Line endings
 
 - A file with at least one Windows line ending counts as `CRLF`, any other as `LF`. The status bar
-  shows which.
+  shows which. Line endings are read from the start of the text, and `\n\r`, a line feed and then a
+  carriage return, is one ending too. So a file that ends every line with `\n\r` counts as `LF`, also if
+  it has empty lines, and is saved as it was.
 - Saving gives every line that ending (ADR-0021). A file that mixed the two is therefore written
   entirely as `CRLF` (ADR-0131).
 - Text that is pasted with Windows line endings takes on the ending of the file.
@@ -146,7 +154,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   opened, or saved without a problem. Moving the caret does not remove it.
 - When a save fails, the text stays in the tab. The tab is unsaved until a save or `Reload` works, also
   if nothing was changed before or Undo brings the older text back, because the file can be empty or
-  cut off now. If another save of the same file was waiting, that one is done now.
+  cut off now. If another save of the same file was waiting, that one is done now. One of the same tab
+  is dropped if parts of the file could not be read: nobody was asked about losing them for it, so the
+  next `Save` asks (ADR-0224).
 - If a tab was closed with `Don’t Save`, or its file was loaded again, while a save was running, and that save
   does not work, the text comes back as a new tab. It does not matter if another program has changed the file,
   the disk is full, or the thread that writes breaks off or cannot start.
@@ -158,8 +168,12 @@ How files are opened and saved. The app changes nothing in them that the user di
   The older one is gone if its save does not work.
 - If the tab is still open and was not loaded again, nothing comes back, also if the user has undone the saved
   text in the meantime and typed something else.
-- If a failed save has left something else in the file, the app says that the file has changed, and the next
-  save asks first, because the app cannot tell whose text that is; see
+- If a save to the tab's own file fails after the app has started to write into the old file, the tab
+  says `The disk is full, so “a.txt” was only partly saved. Save it somewhere else, or your changes will
+  be lost.` For another error, the first words are what went wrong. The only button is `Save As…`, with
+  no `Reload`, and this stays until the tab is saved (#503). The next `Save` to the same file asks first.
+- If a failed save has left something else in the file in another way, the app says that the file has
+  changed, and the next save asks first, because the app cannot tell whose text that is; see
   [changes from outside](changes-from-outside.md).
 - When one of several files cannot be read, the others still open.
 
@@ -195,10 +209,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   that the other is saving it; see [unsaved changes](unsaved-changes.md).
 - #424: if a file is on a drive that hangs, the window can stand still; see [changes from
   outside](changes-from-outside.md).
-- #396: if as many files are being read from a slow drive as the computer has processors, the
-  keyboard shortcuts do nothing until one of them is read.
 - #452: nothing says that a tab or the app waits for a save before it closes.
-- #337: letters that are typed before the file picker has appeared go into the text.
 
 ## Out of scope
 
@@ -220,6 +231,11 @@ How files are opened and saved. The app changes nothing in them that the user di
 - What cannot be opened: `io::tests::read_file_bytes_still_errors_on_io_failure`,
   `opening::tests::dropping_a_directory_is_skipped_not_opened`,
   `opening::tests::a_failed_read_shows_an_error_without_touching_docs`.
+- Typing before the file picker is there:
+  `keyboard::tests::nothing_is_typed_while_a_file_is_being_picked`,
+  `keyboard::tests::letters_right_after_save_wait_for_every_file_picker`.
+- A file picker that never answers: `keyboard::tests::a_click_into_the_text_ends_the_wait_for_a_file_picker`,
+  `keyboard::tests::a_late_answer_does_not_end_the_wait_for_a_later_file_picker`.
 - Saving: `app::saving::tests::save_without_path_asks_for_one_then_writes`,
   `saving::tests::a_save_writes_what_the_editor_shows`,
   `saving::tests::closing_asks_about_what_only_the_editor_shows`,
@@ -335,7 +351,7 @@ How files are opened and saved. The app changes nothing in them that the user di
   `app::saving::tests::overwrite_of_another_file_is_about_the_look_of_its_question`,
   `app::saving::tests::overwrite_counts_only_once_against_another_tab`,
   `questions::tests::overwrite_writes_the_file_of_the_question_and_not_the_one_the_tab_has`,
-  `questions::tests::overwrite_leaves_another_file_alone_that_has_changed_since_the_question`,
+  `questions::tests::overwrite_asks_again_about_another_file_that_has_changed_since_the_question`,
   `questions::tests::overwrite_asks_again_about_another_file_that_the_app_has_not_looked_at`,
   `app::saving::tests::overwrite_without_a_look_at_another_file_asks_again`,
   `app::saving::tests::one_overwrite_is_enough_while_the_first_save_as_of_a_tab_runs`,
@@ -351,6 +367,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   `encoding::tests::valid_utf8_round_trips_byte_identically`.
 - Line endings: `text::tests::a_text_with_any_crlf_counts_as_crlf`,
   `text::tests::crlf_round_trips_through_lf_and_join`, `text::tests::joining_with_lf_changes_nothing`,
+  `text::tests::line_endings_are_read_from_the_start`,
+  `app::opening::tests::a_file_with_lf_cr_and_an_empty_line_is_saved_as_it_was`,
   `app::saving::tests::crlf_document_is_written_back_with_crlf`,
   `saving::tests::text_pasted_with_windows_line_endings_is_saved_with_the_files_own`,
   `tests::a_paste_with_windows_line_endings_over_a_selection_is_one_step`,
@@ -363,7 +381,11 @@ How files are opened and saved. The app changes nothing in them that the user di
   `shortcuts::tests::shift_picks_the_second_command_of_a_key`.
 - A failed save: `app::saving::tests::after_a_save_that_failed_no_text_counts_as_saved`,
   `app::saving::tests::a_failed_save_that_nothing_has_asked_for_changes_nothing`,
-  `saving::tests::a_write_that_panics_has_failed`.
+  `saving::tests::a_write_that_panics_has_failed`,
+  `io::tests::a_save_into_an_old_file_that_fails_says_that_only_a_part_is_there`,
+  `app::saving::tests::a_tab_says_that_its_file_holds_a_part_of_the_text_until_it_is_saved`,
+  `outside_changes::ui_tests::a_file_that_was_only_partly_saved_is_not_offered_to_reload`,
+  `app::saving::tests::a_save_that_fails_drops_the_one_that_waits_for_unreadable_bytes`.
 - A text that comes back:
   `app::saving::tests::a_saved_text_that_no_tab_has_any_more_comes_back_as_an_unsaved_tab`,
   `app::saving::tests::a_saved_text_comes_back_only_if_it_would_be_lost`,
@@ -468,3 +490,9 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #147 | A save no longer copies the text. The app and the save share it until the next edit. The file gets the text of the moment you saved, as before (ADR-0307) | accepted |
 | #147 | If a tab was closed with `Don’t Save` while a save was running, its text also comes back if the thread that writes breaks off or cannot start (ADR-0274) | accepted |
 | #240 | An error gets a row of its own, a card under the tabs and above any question, and the status bar stays. The row begins with the name of the file, as in `“missing.txt”: Failed to read file: …`, and ends with a `×`. Opening or saving another file no longer removes it: it goes with `×`, or when the same file is then opened or saved without a problem. Typing does not close it. With several errors, the row shows the oldest, and `×` shows the next (ADR-0346) | accepted |
+| #653 | Line endings are read from the start of the text, so `\n\r\n\r` is two `\n\r` and holds no `\r\n`. A file that ends every line with `\n\r` then opens as `LF`, also if it has empty lines, and a save keeps its endings as they are | accepted |
+| #337 | After you ask for the window that picks a file (`Open`, `Save` or `Save As`), nothing you type or paste reaches the text or the find bar until you have picked a file or cancelled. So letters typed before that window appears no longer change the document. Shortcuts still work | accepted |
+| #337 | A click into the text ends the wait for the file picker, so you can type again even if the system's file picker has crashed and never answers. If it does answer later, the file is still opened or saved as before | accepted |
+| #396 | Opening, reloading or reopening a file reads it on a thread of its own, as saving does (#353). So a slow drive can no longer stop the shortcuts, such as Ctrl+N, on a computer with few processors, and files read together no longer wait for each other | accepted |
+| #537 | If a save fails and parts of the file could not be read, a second save of the tab that waited for it is dropped, so it no longer writes over those parts without asking. The tab stays unsaved, and the next `Save` asks | accepted |
+| #503 | If a save to the tab’s own file fails after the app has started to write into the old file, the tab says `The disk is full, so “a.txt” was only partly saved. Save it somewhere else, or your changes will be lost.` For another error, the first words are what went wrong. The only button is `Save As…`, with no `Reload`, and this stays until the tab is saved | accepted |

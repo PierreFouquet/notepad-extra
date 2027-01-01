@@ -26,11 +26,15 @@ use std::ops::Range;
 ///
 /// Only UTF-8 and UTF-16 can have a BOM. `bom` makes the difference between
 /// `"UTF-8"` and `"UTF-8 BOM"` in the list, and it remembers whether the file had
-/// one, so that a save writes it back (ADR-0139).
+/// one, so that a save writes it back (ADR-0139). A file in `GBK` also remembers which
+/// code its `€` had.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FileEncoding {
     enc: &'static Encoding,
     bom: bool,
+    /// Whether the file is read as `GBK` and has `A2 E3` for a `€`, which GB 18030 has
+    /// and `GBK` does not. A save then writes GB 18030 (#451).
+    long_euro: bool,
 }
 
 /// UTF-8 without a BOM (ADR-0140).
@@ -39,6 +43,7 @@ impl Default for FileEncoding {
         FileEncoding {
             enc: UTF_8,
             bom: false,
+            long_euro: false,
         }
     }
 }
@@ -137,7 +142,42 @@ impl FileEncoding {
             .map(|e| FileEncoding {
                 enc: e.enc,
                 bom: e.bom,
+                long_euro: false,
             })
+    }
+
+    /// `enc` without a BOM, as a guess finds it.
+    fn without_bom(enc: &'static Encoding) -> Self {
+        FileEncoding {
+            enc,
+            bom: false,
+            long_euro: false,
+        }
+    }
+
+    /// This encoding for a file with these `bytes` and this `text` (#451).
+    fn with_euro_of(self, bytes: &[u8], text: &str) -> Self {
+        FileEncoding {
+            long_euro: self.enc == GBK && text.contains('€') && has_long_euro(bytes),
+            ..self
+        }
+    }
+}
+
+/// Whether `bytes`, read as `GBK`, have the code `A2 E3`. The bytes of two codes side by
+/// side do not count, so this goes from one code to the next.
+fn has_long_euro(mut bytes: &[u8]) -> bool {
+    loop {
+        let len = match *bytes {
+            [] => return false,
+            [0xA2, 0xE3, ..] => return true,
+            // A code of four bytes, then one of two.
+            [0x81..=0xFE, 0x30..=0x39, 0x81..=0xFE, 0x30..=0x39, ..] => 4,
+            [0x81..=0xFE, 0x30..=0x39, ..] => 1,
+            [0x81..=0xFE, _, ..] => 2,
+            _ => 1,
+        };
+        bytes = &bytes[len..];
     }
 }
 
@@ -204,10 +244,15 @@ impl Decode {
 /// guess, and before UTF-8 if all bytes are ASCII ([`Decode::Keep`]).
 fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileEncoding, bool) {
     if bytes.is_empty() {
+        let had = had.map(|had| had.with_euro_of(&[], ""));
         return (String::new(), had.unwrap_or_default(), false);
     }
     if let Some((enc, bom_len)) = Encoding::for_bom(&bytes) {
-        let detected = FileEncoding { enc, bom: true };
+        let detected = FileEncoding {
+            enc,
+            bom: true,
+            long_euro: false,
+        };
         if enc == UTF_8 {
             bytes.drain(..bom_len);
             return match String::from_utf8(bytes) {
@@ -225,7 +270,10 @@ fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileE
         Ok(text) => match had.filter(|_| text.is_ascii()) {
             None => return (text, FileEncoding::default(), false),
             // ASCII is the same in all old encodings.
-            Some(had) if had.enc.is_ascii_compatible() => return (text, had, false),
+            Some(had) if had.enc.is_ascii_compatible() => {
+                let had = had.with_euro_of(&[], "");
+                return (text, had, false);
+            }
             // But in UTF-16 two bytes make one letter, so the bytes have to be decoded.
             Some(_) => text.into_bytes(),
         },
@@ -240,8 +288,16 @@ fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileE
             err.into_bytes()
         }
     };
+    let (text, encoding, lossy) = decode_old(&bytes, had);
+    let encoding = encoding.with_euro_of(&bytes, &text);
+    (text, encoding, lossy)
+}
+
+/// The rest of [`decode_owned`], for bytes that are no UTF-8 and have no BOM, or for
+/// ASCII in a file that was in UTF-16.
+fn decode_old(bytes: &[u8], had: Option<FileEncoding>) -> (String, FileEncoding, bool) {
     if let Some(had) = had
-        && let Some((text, cut_off)) = decode_up_to_a_cut(&bytes, had.enc)
+        && let Some((text, cut_off)) = decode_up_to_a_cut(bytes, had.enc)
     {
         return (text, had, cut_off);
     }
@@ -261,10 +317,10 @@ fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileE
         if part.len() >= GUESSED_FROM.max(fed) {
             detector.feed(&part, false);
             let enc = detector.guess(None, Utf8Detection::Allow);
-            if let Some((text, cut_off)) = decode_up_to_a_cut(&bytes, enc)
-                && (!cut_off || looks_cut_off(&bytes))
+            if let Some((text, cut_off)) = decode_up_to_a_cut(bytes, enc)
+                && (!cut_off || looks_cut_off(bytes))
             {
-                return (text, FileEncoding { enc, bom: false }, cut_off);
+                return (text, FileEncoding::without_bom(enc), cut_off);
             }
             fed += part.len();
             part.clear();
@@ -277,14 +333,14 @@ fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileE
     let enc = detector.guess(None, Utf8Detection::Allow);
     if enc == WINDOWS_1252
         && if_cut_off != enc
-        && looks_cut_off(&bytes)
-        && let Some((text, true)) = decode_up_to_a_cut(&bytes, if_cut_off)
+        && looks_cut_off(bytes)
+        && let Some((text, true)) = decode_up_to_a_cut(bytes, if_cut_off)
     {
         let enc = if_cut_off;
-        return (text, FileEncoding { enc, bom: false }, true);
+        return (text, FileEncoding::without_bom(enc), true);
     }
-    let (text, lossy) = enc.decode_without_bom_handling(&bytes);
-    (text.into_owned(), FileEncoding { enc, bom: false }, lossy)
+    let (text, lossy) = enc.decode_without_bom_handling(bytes);
+    (text.into_owned(), FileEncoding::without_bom(enc), lossy)
 }
 
 /// Decode `bytes` in `enc`, or return `None` if some of them are not valid in it. A letter
@@ -345,7 +401,11 @@ fn decode_strict_owned(
     want: FileEncoding,
 ) -> Result<(String, FileEncoding), String> {
     let (strip, bom) = matching_bom(&bytes, want);
-    let decoded = FileEncoding { enc: want.enc, bom };
+    let decoded = FileEncoding {
+        enc: want.enc,
+        bom,
+        long_euro: false,
+    };
     if want.enc == UTF_8 {
         let mut bytes = bytes;
         bytes.drain(..strip);
@@ -359,7 +419,10 @@ fn decode_strict_owned(
         .enc
         .decode_without_bom_handling_and_without_replacement(body)
     {
-        Some(text) => Ok((text.into_owned(), decoded)),
+        Some(text) => {
+            let decoded = decoded.with_euro_of(body, &text);
+            Ok((text.into_owned(), decoded))
+        }
         None => Err(reopen_refused(body, want)),
     }
 }
@@ -441,6 +504,7 @@ pub fn encode_for_save(text: &str, encoding: FileEncoding) -> Result<Vec<u8>, St
         }
         return Ok(out);
     }
+    let enc = if encoding.long_euro { GB18030 } else { enc };
     encode_exactly(text, enc).map_err(|missing| {
         format!(
             "Cannot save as {}: {missing} character(s) not representable",
@@ -530,7 +594,7 @@ mod tests {
 
     /// `text` saved in `enc`, also if that is not in the list.
     fn save(text: &str, enc: &'static Encoding) -> Result<Vec<u8>, String> {
-        encode_for_save(text, FileEncoding { enc, bom: false })
+        encode_for_save(text, FileEncoding::without_bom(enc))
     }
 
     /// For each encoding that can be guessed, except UTF-8 and ISO-2022-JP, its name and a
@@ -569,7 +633,7 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
             let enc = Encoding::for_label(name.as_bytes()).expect("known name");
             let text = format!("{text}\n");
             let bytes = save(&text, enc).expect("the encoding has these letters");
-            (FileEncoding { enc, bom: false }, text, bytes)
+            (FileEncoding::without_bom(enc), text, bytes)
         })
     }
 
@@ -592,10 +656,37 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
         use super::super::*;
         use std::collections::BTreeSet;
 
+        /// #451, said in another way: a text in `GBK` that ends in `A2 E3` ends in `€` only
+        /// if the two bytes are one code.
+        fn with_euro(mut encoding: FileEncoding, bytes: &[u8]) -> FileEncoding {
+            encoding.long_euro = encoding.enc == GBK
+                && (2..=bytes.len()).any(|end| {
+                    bytes[..end].ends_with(b"\xA2\xE3")
+                        && GBK
+                            .decode_without_bom_handling(&bytes[..end])
+                            .0
+                            .ends_with('€')
+                });
+            encoding
+        }
+
         pub fn decode(bytes: &[u8]) -> (String, FileEncoding, bool) {
+            let (text, encoding, lossy) = decode_without_euro(bytes);
+            (text, with_euro(encoding, bytes), lossy)
+        }
+
+        fn decode_without_euro(bytes: &[u8]) -> (String, FileEncoding, bool) {
             if let Some((enc, bom_len)) = Encoding::for_bom(bytes) {
                 let (text, lossy) = enc.decode_without_bom_handling(&bytes[bom_len..]);
-                return (text.into_owned(), FileEncoding { enc, bom: true }, lossy);
+                return (
+                    text.into_owned(),
+                    FileEncoding {
+                        enc,
+                        bom: true,
+                        long_euro: false,
+                    },
+                    lossy,
+                );
             }
             // With `false`, a letter that is cut off at the end is no error.
             let mut text = String::with_capacity(3 * bytes.len());
@@ -614,7 +705,7 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
                 detector.guess(None, Utf8Detection::Allow)
             });
             let (text, lossy) = enc.decode_without_bom_handling(bytes);
-            let first = (text.into_owned(), FileEncoding { enc, bom: false }, lossy);
+            let first = (text.into_owned(), FileEncoding::without_bom(enc), lossy);
             // The conditions of ADR-0267, one after the other.
             if enc != WINDOWS_1252 || bytes.last().is_none_or(u8::is_ascii) {
                 return first;
@@ -636,13 +727,13 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
                 return first;
             }
             let enc = if_cut_off;
-            (text.into_owned(), FileEncoding { enc, bom: false }, true)
+            (text.into_owned(), FileEncoding::without_bom(enc), true)
         }
 
         /// [`Decode::Keep`], word for word as in ADR-0247.
         pub fn keep(bytes: &[u8], had: FileEncoding) -> (String, FileEncoding, bool) {
             if bytes.is_empty() {
-                return (String::new(), had, false);
+                return (String::new(), with_euro(had, bytes), false);
             }
             let recognised = decode(bytes);
             let bom = had.bom || recognised.1.bom;
@@ -656,10 +747,18 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
                 return recognised;
             }
             let (text, lossy) = had.enc.decode_without_bom_handling(bytes);
-            (text.into_owned(), had, lossy)
+            (text.into_owned(), with_euro(had, bytes), lossy)
         }
 
         pub fn decode_strict(
+            bytes: &[u8],
+            want: FileEncoding,
+        ) -> Result<(String, FileEncoding), String> {
+            let (text, encoding) = decode_strict_without_euro(bytes, want)?;
+            Ok((text, with_euro(encoding, bytes)))
+        }
+
+        fn decode_strict_without_euro(
             bytes: &[u8],
             want: FileEncoding,
         ) -> Result<(String, FileEncoding), String> {
@@ -671,7 +770,14 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
                 .enc
                 .decode_without_bom_handling_and_without_replacement(body)
             {
-                Some(text) => Ok((text.into_owned(), FileEncoding { enc: want.enc, bom })),
+                Some(text) => Ok((
+                    text.into_owned(),
+                    FileEncoding {
+                        enc: want.enc,
+                        bom,
+                        long_euro: false,
+                    },
+                )),
                 None => {
                     let n = count_malformed(body, want.enc);
                     Err(format!(
@@ -1010,7 +1116,7 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
         ] {
             let enc = Encoding::for_label(encoding.as_bytes()).unwrap();
             let bytes = save(text, enc).unwrap();
-            let encoding = FileEncoding { enc, bom: false };
+            let encoding = FileEncoding::without_bom(enc);
             assert_eq!(decode(&bytes), (text.to_string(), encoding, false));
         }
         // GB 18030 has letters of four bytes. After two of them, the last byte is ASCII.
@@ -1248,7 +1354,7 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
         ] {
             for c in text.chars() {
                 assert_eq!(
-                    encode_for_save(&c.to_string(), FileEncoding { enc, bom: false }),
+                    encode_for_save(&c.to_string(), FileEncoding::without_bom(enc)),
                     Err(format!(
                         "Cannot save as {}: 1 character(s) not representable",
                         enc.name()
@@ -1294,7 +1400,7 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
             let file = [&*enc.encode(text).0, code].concat();
             let (mut text_read, encoding, _) = decode(&file);
             assert_eq!(text_read, format!("{text}{character}"));
-            assert_eq!(encoding, FileEncoding { enc, bom: false });
+            assert_eq!(encoding, FileEncoding::without_bom(enc));
 
             text_read.push('a');
             let saved = encode_for_save(&text_read, encoding);
@@ -1331,7 +1437,7 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
         // Regression (#425): the texts of 1,087,977 codes of GBK, 1,880 of Shift_JIS,
         // 5,786 of EUC-JP and 3,851 of Big5 could not be saved.
         for enc in [GBK, SHIFT_JIS, EUC_JP, BIG5] {
-            let encoding = FileEncoding { enc, bom: false };
+            let encoding = FileEncoding::without_bom(enc);
             let file = every_code(enc);
             let text = enc.decode_without_bom_handling(&file).0;
             // Leave out what is not valid. The same sign is also what one code of GBK is
@@ -1376,6 +1482,48 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
         // `�` is a character like any other here. If it stands for bytes that could not be
         // read, the app asks before it saves (#214).
         assert_eq!(save("�", GBK), Ok(b"\x84\x31\xA4\x37".to_vec()));
+    }
+
+    #[test]
+    fn a_file_that_has_the_euro_of_gb_18030_keeps_it() {
+        // #451: the text does not show which of the two codes the file had.
+        let chinese = save("价格已经更改了，价格是5", GBK).unwrap();
+        let file = |rest: &[u8]| [&chinese[..], rest].concat();
+        let long = file(b"\xA2\xE3\n");
+        let (text, detected, _) = decode(&long);
+        assert_eq!((detected.label(), text.ends_with("5€\n")), ("GBK", true));
+        assert_eq!(encode_for_save(&text, detected), Ok(long.clone()));
+        for how in [Decode::Strict(fe("GBK")), Decode::Keep(fe("GBK"))] {
+            let (text, read, _) = how.decode(long.clone()).unwrap();
+            assert_eq!(encode_for_save(&text, read), Ok(long.clone()), "{how:?}");
+        }
+        // Both codes in one file: the text has one `€`, so all are written the long way.
+        let (text, read, _) = decode(&file(b"\x80\xA2\xE3"));
+        assert_eq!(encode_for_save(&text, read), Ok(file(b"\xA2\xE3\xA2\xE3")));
+        // `81 A2` and `E3 80` are two other letters, and the `€` is an `80`.
+        let short = file(b"\x81\xA2\xE3\x80\x80");
+        let (text, read, _) = decode(&short);
+        assert_eq!((read.label(), text.ends_with('€')), ("GBK", true));
+        assert_eq!(encode_for_save(&text, read), Ok(short));
+        // A code of four bytes is one code, and a number that only starts like one is not.
+        assert!(has_long_euro(b"\x94\x39\xFC\x36\xA2\xE3"));
+        assert!(has_long_euro(b"\x81\x30\xA2\xE3"));
+        assert!(!has_long_euro(b"\x81\x30\x81\x30\x81"));
+        for bytes in [&long, &file(b"\x81\xA2\xE3\x80\x80")] {
+            assert_eq!(reference::decode(bytes), decode(bytes));
+            let gbk = fe("GBK");
+            assert_eq!(reference::keep(bytes, gbk).1, decode(bytes).1);
+            let strict = decode_strict(bytes, gbk);
+            assert_eq!(reference::decode_strict(bytes, gbk), strict);
+        }
+        // A file that is read again says it anew.
+        let (text, read, _) = Decode::Keep(read).decode(long.clone()).unwrap();
+        assert_eq!(encode_for_save(&text, read), Ok(long));
+        for now in [file(b"\x80"), b"5".to_vec(), vec![]] {
+            let (_, had, _) = decode(&file(b"\xA2\xE3"));
+            let (_, read, _) = Decode::Keep(had).decode(now.clone()).unwrap();
+            assert_eq!(encode_for_save("€", read), Ok(b"\x80".to_vec()), "{now:?}");
+        }
     }
 
     #[test]
@@ -1530,6 +1678,7 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
         let utf_16 = FileEncoding {
             enc: UTF_16LE,
             bom: false,
+            long_euro: false,
         };
         assert!(!lossy(b"a\0b\0", utf_16));
         assert!(lossy(b"a\0b", utf_16));
@@ -1650,7 +1799,7 @@ EUC-KR: 다른 프로그램이 파일을 변경했습니다. 다시 불러올까
         fn a_save_reads_back_as_the_same_text_or_is_refused(
             text in "[a\\\\~é¥‾−－日ア€😀\u{E78D}\u{E000}丂ÊÀ\u{304}\u{FFFD}]{0,8}",
         ) {
-            let others = [EUC_JP, BIG5].map(|enc| FileEncoding { enc, bom: false });
+            let others = [EUC_JP, BIG5].map(FileEncoding::without_bom);
             for encoding in options().iter().map(|label| fe(label)).chain(others) {
                 let label = encoding.label();
                 let missing = match label {

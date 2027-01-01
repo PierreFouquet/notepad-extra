@@ -97,8 +97,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   file had, so the save writes the one that ADR-0243 says. This is so for about 400 characters of
   `Shift_JIS`, 290 of `EUC-JP`, 100 of `Big5` and 20 of `GBK`. Not every program can read the code that is
   written then (#458).
-- `€` is one of them: it is `80` in GBK and `A2 E3` in GB 18030. A save in `GBK` writes the second code only
-  if it writes GB 18030.
+- `€` is `80` in GBK and `A2 E3` in GB 18030. The app remembers that a file in `GBK` had `A2 E3`, and
+  writes GB 18030 for it, so every `€` keeps or gets that code. So it does if the file had `80` for another
+  `€`. Any other file in `GBK` gets `80`, unless the text needs GB 18030.
 
 ### Reading the file again
 
@@ -142,8 +143,6 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - A large file can open in a wrong encoding if the letters that show the right one come late, for example
   after 1 MB of a table that has only a `°` in each row (ADR-0259). `Reopen as…` corrects it if the right one
   is in the list (#299).
-- #451: a file in GB 18030 that has a `€`, but no character that only GB 18030 has, is saved with the `80`
-  of GBK in the place of its `A2 E3`. `iconv` and Python cannot read that as GB 18030.
 - #458: for 13 characters of `Big5` and 280 of `EUC-JP`, a save writes a code that `iconv` and Python refuse,
   even if they could read the file before, and the app does not say so. `嘅`, the Cantonese word for "of",
   is one of them, and so are `№` and the names `鄧` and `煜`. The app itself reads the file as before.
@@ -220,6 +219,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::a_file_with_a_rare_character_is_saved_with_the_bytes_it_had`,
   `encoding::tests::a_save_writes_the_code_of_the_library_or_else_the_lowest`,
   `encoding::tests::a_text_with_more_than_gbk_has_is_written_as_gb_18030`,
+  `encoding::tests::a_file_that_has_the_euro_of_gb_18030_keeps_it`,
+  `app::language_and_encoding::tests::picking_gbk_for_a_file_in_it_keeps_its_euro`,
   `encoding::tests::big5_has_codes_for_two_characters_at_once`.
 - A refused save: `encoding::tests::lossy_legacy_save_is_blocked_with_a_named_error`,
   `encoding::tests::lossy_count_is_accurate`,

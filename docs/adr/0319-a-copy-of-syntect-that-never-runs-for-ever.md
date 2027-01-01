@@ -44,7 +44,9 @@ syntect itself, because the app has its own.
 
 - syntect comes to an end in every line, because each place now takes a limited number of steps. Only the search for
   one pattern can still take long (ADR-0303).
-- In such a line, everything behind that place has one colour. All other lines keep theirs.
+- In such a line, everything behind that place has one colour. The next line goes on from there, so the lines behind it
+  can have other colours than without it. After such a line in Scala, for example, the `foo` of `foo = 1` has the colour
+  of a type.
 - A test tries the known texts, an empty line, and random short ones in every language.
 - It is the third copy, with 420 KB. Debian has to apply the same patch to its own package of syntect.
 - Nine crates go, among them `plist` and `time`. syntect needs them to read theme files, and the app has none.

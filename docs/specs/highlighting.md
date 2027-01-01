@@ -86,8 +86,8 @@ name, and the user can choose another one.
   for that time (ADR-0311).
 - A line of more than 16 KB has no colours (ADR-0304).
 - No line keeps the app busy for ever. In a few odd ones, such as `mail: me@-` in Scala, the rules of the language get
-  no further at one place. Everything behind it in that line has one colour, and the next line goes on as usual
-  (ADR-0319).
+  no further at one place. Everything behind it in that line has one colour, and the next line goes on from there
+  (ADR-0319). So the lines behind it can have other colours than without it.
 
 ### Known problems
 

@@ -1,6 +1,6 @@
 # ADR-0355: The opt-in search uses fancy-regex 0.20 with a limit on its work
 
-Status: proposed
+Status: accepted
 Date: 2027-01-01
 Issue: #64
 Governs: crates/core/src/find.rs

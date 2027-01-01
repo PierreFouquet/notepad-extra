@@ -772,7 +772,7 @@ mod tests {
         std::fs::remove_file(&path).expect("delete the file");
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
         assert!(shell.asks_to_load().is_empty());
-        assert!(shell.error.is_some(), "the error is shown");
+        assert!(shell.error().is_some(), "the error is shown");
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.core.active_doc().title(), "Untitled");
 
@@ -783,7 +783,7 @@ mod tests {
         std::fs::write(&path, [0xFF]).expect("change the file");
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
         assert!(shell.asks_to_load().is_empty());
-        assert!(shell.error.is_some(), "the refusal is shown");
+        assert!(shell.error().is_some(), "the refusal is shown");
         assert_eq!(shell.core.docs[0].content(), "small");
         assert_eq!(shell.buffers.get(id).text(), "small");
     }
@@ -799,7 +799,7 @@ mod tests {
         let _ = shell.update(file_read("/dev/null", read_as(long_line("a"))));
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
         assert!(shell.asks_to_load().is_empty());
-        assert!(shell.error.is_none(), "{:?}", shell.error);
+        assert!(shell.error().is_none(), "{:?}", shell.error());
         assert!(shell.core.active_doc().content() == long_line("a"));
     }
 
@@ -813,11 +813,11 @@ mod tests {
         std::fs::write(&path, bytes).expect("write the file");
         drop_file(&mut shell, &path);
         assert_eq!(shell.asks_to_load().len(), 1);
-        assert!(shell.error.is_none(), "nothing is open yet");
+        assert!(shell.error().is_none(), "nothing is open yet");
         // The yes reads the file again. By now it is short, which is quicker to lay out.
         std::fs::write(&path, start).expect("change the file");
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
-        assert!(shell.error.is_some());
+        assert!(shell.error().is_some());
         assert!(shell.core.active_doc().lossy());
     }
 
@@ -856,7 +856,7 @@ mod tests {
         );
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
         assert!(shell.asks_to_load().is_empty());
-        assert!(shell.error.is_none(), "{:?}", shell.error);
+        assert!(shell.error().is_none(), "{:?}", shell.error());
         assert_eq!(shell.core.active_doc().content().lines().count(), 500_001);
     }
 
@@ -1433,7 +1433,7 @@ mod tests {
             Err("gone".to_string()),
         ));
         assert!(shell.asks_to_load().is_empty());
-        assert_eq!(shell.error.as_deref(), Some("gone"));
+        assert_eq!(shell.error(), Some("gone"));
     }
 
     /// A shell whose only tab has a file at `path` that holds `bytes`. The word "mine" was
@@ -1609,16 +1609,17 @@ mod tests {
         let reopen = Message::Core(core::Message::ReopenAs("UTF-8".to_string()));
         update_and_finish(&mut shell, reopen.clone());
         assert!(shell.asks_to_load().is_empty());
-        assert!(shell.error.is_some(), "the refusal is shown");
+        assert!(shell.error().is_some(), "the refusal is shown");
         assert_eq!(shell.core.active_doc().content(), "mine café");
 
         // The bytes fit, but not any more when the user says yes.
         std::fs::write(&path, "café").expect("change the file");
+        let _ = shell.update(Message::DismissError);
         update_and_finish(&mut shell, reopen);
-        assert!(shell.error.is_none());
+        assert!(shell.error().is_none());
         std::fs::write(&path, b"caf\xe9").expect("change the file");
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
-        assert!(shell.error.is_some(), "the refusal is shown");
+        assert!(shell.error().is_some(), "the refusal is shown");
         assert_eq!(shell.core.active_doc().content(), "mine café");
     }
 
@@ -1885,7 +1886,7 @@ mod tests {
         let id = open_unreadable(&mut shell, "/tmp/old.txt");
         assert!(shows(
             &shell,
-            "Error: Parts of \u{201c}old.txt\u{201d} could not be read and show as \u{FFFD}. If the \
+            "\u{201c}old.txt\u{201d}: Parts of \u{201c}old.txt\u{201d} could not be read and show as \u{FFFD}. If the \
              encoding is wrong, close this message and choose another one under \
              \u{201c}Reopen as\u{2026}\u{201d}."
         ));
@@ -1932,7 +1933,7 @@ mod tests {
         let id = open_unreadable(&mut shell, "/tmp/old.txt");
         checked(&mut shell, id, Some(changed_meta()));
         // The message about the bytes does not take the place of this one.
-        assert!(shell.error.is_some());
+        assert!(shell.error().is_some());
         assert!(shows(&shell, "\u{201c}old.txt\u{201d} changed on disk."));
         if kept {
             let _ = shell.update(keep(&shell));
@@ -2013,7 +2014,7 @@ mod tests {
             strict,
             read_as(b"a\xFFb"),
         ));
-        assert!(shell.error.is_some());
+        assert!(shell.error().is_some());
         assert_eq!(overwrite_question(&shell), Some(id));
     }
 
@@ -2394,7 +2395,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&b).expect("b.txt"), "theirs");
         // The app asks once more, and does not only report an error (#628).
         assert_eq!(
-            (overwrite_question(&shell), &shell.error),
+            (overwrite_question(&shell), &shell.error()),
             (Some(id), &None)
         );
     }
@@ -3260,7 +3261,7 @@ mod tests {
             prop_assert_eq!(&after, &expected, "after {}", sent);
 
             if let Some(id) = held_back
-                && self.shell.error.is_some()
+                && self.shell.error().is_some()
             {
                 self.may_stay_open(id); // there was no tab to ask about any more
             }
@@ -3802,7 +3803,7 @@ mod ui_tests {
         ui.click("Load anyway").expect("the Load anyway button");
         send(ui.into_messages(), &mut shell);
         assert_eq!(shell.active_editor().text(), "hello");
-        let error = format!("Error: {}", shell.error.as_ref().expect("an error"));
+        let error = shell.error_words();
         let mut ui = simulator(shell.view());
         assert!(ui.find("Load anyway").is_err(), "the question is gone");
         assert!(ui.find(error.as_str()).is_ok(), "the error is shown");

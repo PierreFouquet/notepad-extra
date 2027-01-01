@@ -316,7 +316,8 @@ fn states() -> Vec<(String, Shell)> {
     let search = |text: &str| Message::FindQueryChanged(text.into());
     let pattern = Message::Core(core::Message::FindOptionToggled(core::FindOption::Regex));
     let mut failed = after(vec![]);
-    failed.error = Some("Could not save \u{201c}notes.txt\u{201d}. The disk is full.".into());
+    let full = "Could not save the file. The disk is full.";
+    failed.show_error("/tmp/notes.txt".into(), full.into());
     let mut states = vec![
         ("new tab".to_owned(), after(vec![])),
         ("About".into(), after(vec![Message::ToggleAbout])),
@@ -366,8 +367,9 @@ fn states() -> Vec<(String, Shell)> {
             what: "The disk is full".into(),
         };
         let _ = cut_off.update(file_saved(id, &path, "xhello", Err(failed)));
-        // The error takes the place of the status bar. The bar is drawn without it too.
-        cut_off.error = None;
+        let (mut unread, _) = open(vec![]);
+        let gone = "Failed to read file: No such file or directory (os error 2)";
+        unread.show_error(path.clone().into(), gone.into());
         let large = file_read(&path, read_as(many_lines()));
         let twelve = (0..12).map(|i| file_read(format!("/tmp/{i} {name}.txt"), read_as("text")));
         let twelve = twelve.chain([Message::ToggleTabsMenu]).collect();
@@ -383,6 +385,7 @@ fn states() -> Vec<(String, Shell)> {
             ),
             ("deleted file", after_a_check(open(vec![]), None)),
             ("cut off file", cut_off),
+            ("error about a file", unread),
             ("closing", closing),
             ("overwriting", overwriting),
             ("large file", after(vec![large])),
@@ -501,6 +504,7 @@ const CUT_OFF: &[(&str, &[&str], &[f32])] = &[
     ("deleted file, long name", &["×"], &[800.0]),
     ("closing, long name", &["×"], &[800.0]),
     ("overwriting, long name", &["×"], &[800.0]),
+    ("error about a file, long name", &["×"], &[800.0]),
 ];
 
 /// The sizes that `label` has on its own if its rows may be `width` wide, one for each text size on
@@ -526,7 +530,8 @@ fn needs(label: &str, width: f32) -> Vec<Size> {
 
 /// Whether `label` may break into several rows, as a sentence and a very long name may.
 fn may_break(label: &str) -> bool {
-    label.contains("a long name") || label.ends_with(['.', '?'])
+    // An error of the system ends with its number.
+    label.contains("a long name") || label.ends_with(['.', '?']) || label.contains("(os error ")
 }
 
 #[test]

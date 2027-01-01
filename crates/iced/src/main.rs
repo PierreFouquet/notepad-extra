@@ -140,6 +140,10 @@ mod outside_changes;
 // The questions of the app: how each is drawn, the list of those that are open, and what
 // the answers do (#616).
 mod questions;
+
+// The errors from opening and saving, and the card that shows them (#240).
+mod errors;
+use errors::FileError;
 use questions::{PendingLoad, PendingOverwrite};
 
 // What build.rs embeds in the Windows exe (#193), included here for its tests.
@@ -448,8 +452,7 @@ enum Message {
         choice: OverwriteChoice,
     },
 
-    /// Close the banner with a read or save error (#97 item 7). The status bar that it
-    /// covered comes back at once, not only with the next edit (ADR-0166).
+    /// Close the card of the oldest error, and show the next one (#240, ADR-0346).
     DismissError,
 
     /// The mouse wheel was turned, over the editor or over an open dropdown. This
@@ -619,7 +622,8 @@ struct Shell {
     /// [`Shell::sync_editor_cache`] keeps one for each document in `core.docs`. So
     /// there is always one for the active tab, which [`Shell::active_editor`] relies on.
     buffers: Buffers,
-    error: Option<String>,
+    /// The errors from opening and saving that are not closed yet, oldest first (#240).
+    errors: VecDeque<FileError>,
     /// The text of the go-to-line field. It becomes a number only when it is submitted.
     /// Everything else about finding is in the core.
     goto_input: String,
@@ -726,7 +730,7 @@ impl Shell {
             Shell {
                 core,
                 buffers,
-                error: None,
+                errors: VecDeque::new(),
                 goto_input: String::new(),
                 field_history: Default::default(),
                 replaced: None,
@@ -845,7 +849,7 @@ impl Shell {
         (
             self.questions.front().map(Question::key),
             self.announces_disk_change(),
-            self.error.is_some(),
+            !self.errors.is_empty(),
             self.drag_hover,
         )
     }
@@ -952,9 +956,6 @@ impl Shell {
                     self.active_editor_mut().perform(action);
                     return Task::none();
                 }
-                // A real edit closes the error banner, and the status bar (Ln/Col, …) is
-                // back (#97 item 7, ADR-0166).
-                self.error = None;
                 let edit = self.buffers.edit(self.core.active_doc(), action);
                 let task = self.apply_core(edit);
                 debug_assert!(
@@ -1037,7 +1038,7 @@ impl Shell {
             // error, so the core is not asked. The next frame shows the status bar
             // again.
             Message::DismissError => {
-                self.error = None;
+                self.errors.pop_front();
                 Task::none()
             }
 
@@ -1286,8 +1287,8 @@ impl Shell {
                 }
                 Task::none()
             }
-            Effect::ShowError(message) => {
-                self.error = Some(message);
+            Effect::ShowError { file, message } => {
+                self.show_error(file, message);
                 Task::none()
             }
             // Ask about unsaved changes with a bar in the window. Its buttons send a
@@ -1449,6 +1450,10 @@ impl Shell {
         // shown. Otherwise what comes after them would move, and iced would forget its
         // state (ADR-0332).
         let mut questions = column![].width(Fill);
+        // An error is above any question (ADR-0346).
+        if let Some(card) = self.error_card() {
+            questions = questions.push(card);
+        }
         if let Some(question) = self.questions.front() {
             questions = questions.push(match question {
                 Question::Close(id) => self.confirm_bar(*id),
@@ -1745,7 +1750,7 @@ mod tests {
             "/tmp/abc\u{2029}\u{5e9}\u{5dc}\u{5d5}\u{5dd}.txt",
             read_as(text),
         ));
-        assert!(shell.error.is_none());
+        assert!(shell.error().is_none());
         assert_eq!(shell.core.active_doc().content(), text);
         assert_eq!(shell.active_editor().text(), text);
         let _ui = iced_test::simulator(shell.view());

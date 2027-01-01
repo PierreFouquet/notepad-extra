@@ -178,7 +178,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0163](0163-no-command-line-options.md) | The app has no command-line options and ignores what looks like one | accepted |
 | [0164](0164-find-shortcuts-open-one-bar.md) | The find shortcuts open one shared bar and never close it | accepted |
 | [0165](0165-find-bar-pushes-the-editor-down.md) | The find bar pushes the editor down instead of covering it | accepted |
-| [0166](0166-errors-take-the-status-row.md) | An error replaces the status row until it is dismissed or the user types | accepted |
+| [0166](0166-errors-take-the-status-row.md) | An error replaces the status row until it is dismissed or the user types | superseded by ADR-0346 |
 | [0167](0167-theme-button-names-the-other-theme.md) | The theme button names the theme it switches to | accepted |
 | [0168](0168-group-headings-are-entries.md) | Group headings in a dropdown are entries that do nothing | accepted |
 | [0169](0169-preferences-folder-from-the-environment.md) | The preferences folder is found without a crate | accepted |

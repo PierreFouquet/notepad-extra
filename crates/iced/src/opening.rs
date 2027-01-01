@@ -63,7 +63,6 @@ impl Shell {
     /// not see every change, so the file of that tab is checked now, as if the watch had
     /// reported it. Otherwise the tab could show an older text without saying so.
     pub(super) fn open(&mut self, path: PathBuf) -> Task<Message> {
-        self.error = None;
         let check = look_at_file(Some(path.clone()));
         let open = self.apply_core(core::Message::OpenPathChosen(path));
         // With `Task::batch` the file could be read on the window's thread, and a slow
@@ -160,11 +159,10 @@ impl Shell {
         let (content, encoding, lossy, disk) = match result {
             Ok(text) => text,
             Err(e) => {
-                self.error = Some(e);
+                self.show_error(file.path, e);
                 return Task::none();
             }
         };
-        self.error = None;
         // Ask first, before everything else that waits (ADR-0275). But several files that are
         // opened keep their order (#148). The text is dropped, and `LoadConfirmed` reads the
         // file again (#210).
@@ -203,6 +201,8 @@ impl Shell {
                 return Task::none();
             }
         }
+        // Before the core says what is wrong with what was read now.
+        self.drop_errors_about(&file.path);
         match file.tab {
             None => self.apply_core(core::Message::FileLoaded {
                 path: file.path,
@@ -308,7 +308,7 @@ mod tests {
             let _ = shell.update(Message::Core(core::Message::NewTab));
             drop_file(&mut shell, &path);
             assert_eq!(shell.core.active_doc().id, id, "exists: {exists}");
-            assert_eq!((shell.core.docs.len(), &shell.error), (2, &None));
+            assert_eq!((shell.core.docs.len(), &shell.error()), (2, &None));
         }
     }
 
@@ -372,7 +372,7 @@ mod tests {
         );
         assert_eq!(shell.core.active_doc().content(), "# ok");
         assert!(
-            shell.error.is_some(),
+            shell.error().is_some(),
             "the status bar shows that a file could not be read"
         );
     }
@@ -387,7 +387,7 @@ mod tests {
         );
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.core.active_doc().title(), "Untitled");
-        assert!(shell.error.is_some());
+        assert!(shell.error().is_some());
     }
 
     #[test]
@@ -418,9 +418,9 @@ mod tests {
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.core.active_doc().title(), "Untitled");
         assert!(
-            shell.error.is_none(),
+            shell.error().is_none(),
             "what a launcher adds must not show an error, got: {:?}",
-            shell.error
+            shell.error()
         );
     }
 
@@ -431,7 +431,7 @@ mod tests {
         assert_eq!(shell.core.active_doc().title(), "hello.rs");
         assert_eq!(shell.core.active_doc().language(), "Rust");
         assert_eq!(shell.active_editor().text().trim_end(), "fn main() {}");
-        assert!(shell.error.is_none());
+        assert!(shell.error().is_none());
     }
 
     #[test]
@@ -440,7 +440,7 @@ mod tests {
         let _ = shell.update(file_read("/tmp/nope", Err("boom".to_string())));
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.core.active_doc().title(), "Untitled");
-        assert_eq!(shell.error.as_deref(), Some("boom"));
+        assert_eq!(shell.error(), Some("boom"));
     }
 
     // ---- What was read, also in another encoding (#50, #59, #103) ----
@@ -453,7 +453,7 @@ mod tests {
         let _ = shell.update(file_read("/tmp/u16.txt", read_as(bytes)));
         assert_eq!(shell.core.active_doc().content(), "hi");
         assert_eq!(shell.status().encoding, "UTF-16 LE");
-        assert!(shell.error.is_none());
+        assert!(shell.error().is_none());
     }
 
     #[test]
@@ -465,7 +465,7 @@ mod tests {
         let bytes = vec![b'i', b't', 0x92, b's'];
         let _ = shell.update(file_read("/tmp/win.txt", read_as(bytes)));
         assert!(
-            shell.error.is_none(),
+            shell.error().is_none(),
             "a non-UTF-8 file opens, never errors"
         );
         assert_eq!(shell.core.active_doc().content(), "it’s");
@@ -519,7 +519,7 @@ mod tests {
             read_as(vec![0x00, 0x01, 0x02]),
         ));
         assert!(
-            shell.error.is_some(),
+            shell.error().is_some(),
             "a non-decodable reopen is blocked with an error"
         );
         assert_eq!(
@@ -544,7 +544,7 @@ mod tests {
         assert_eq!(picker.units(), 1, "the file picker opens");
         let _ = shell.update(Message::OpenPicked(None)); // user cancels
         assert_eq!(shell.core.docs.len(), 1);
-        assert!(shell.error.is_none());
+        assert!(shell.error().is_none());
         assert_eq!(shell.active_editor().text().trim_end(), "in progress");
         assert!(shell.core.active_doc().dirty());
     }
@@ -590,7 +590,7 @@ mod tests {
             drop_file(&mut shell, &path);
         }
         assert_eq!(shell.core.docs.len(), files.len());
-        assert!(shell.error.is_none());
+        assert!(shell.error().is_none());
         assert_eq!(shell.core.active_doc().title(), "c.md");
         assert_eq!(shell.active_editor().text().trim_end_matches('\n'), "# cee");
     }
@@ -763,11 +763,11 @@ mod tests {
             let (mut shell, _) = Shell::new();
             drop_file(&mut shell, &path);
             drop_file(&mut shell, dir.path());
-            assert!(shell.error.is_some(), "a folder cannot be opened");
+            assert!(shell.error().is_some(), "a folder cannot be opened");
 
             std::fs::write(&path, "from another program").expect("change the file");
             update_and_finish(&mut shell, message.clone());
-            assert_eq!(shell.error, None, "the error was not about this file");
+            assert!(shell.error().is_some(), "the folder's error stays (#240)");
             assert_eq!(shell.core.docs.len(), 1, "one tab after {message:?}");
             let doc = shell.core.active_doc();
             assert_eq!(doc.content(), "old", "the user decides");
@@ -798,7 +798,7 @@ mod tests {
         let _ = shell.update(Message::Core(core::Message::NewTab));
         let _ = shell.update(Message::FileDropped(gone.to_path_buf()));
         assert_eq!(shell.core.active_doc().id, id, "its tab is the active one");
-        assert_eq!(shell.error, None);
+        assert_eq!(shell.error(), None);
         // If it was being read a second time, the failure changes nothing in the tab.
         let _ = shell.update(file_read(gone, core::io::read_file_bytes(gone)));
         assert_eq!(shell.core.docs.len(), 2);
@@ -815,7 +815,7 @@ mod tests {
         assert_eq!(shell.core.docs.len(), 1, "still just the blank tab");
         assert_eq!(shell.core.active_doc().title(), "Untitled");
         assert!(
-            shell.error.is_some(),
+            shell.error().is_some(),
             "an error says that the folder was not opened"
         );
     }
@@ -828,7 +828,7 @@ mod tests {
         std::fs::write(&path, b"\x7FELF\0\xFF").expect("write bytes");
         let (mut shell, _) = Shell::new();
         drop_file(&mut shell, &path);
-        assert!(shell.error.is_none());
+        assert!(shell.error().is_none());
         assert_eq!(shell.core.active_doc().title(), "program");
         assert!(shell.active_editor().text().starts_with("\x7FELF\0"));
     }
@@ -845,7 +845,7 @@ mod tests {
             drop_file(&mut shell, &path);
         }
         assert_eq!(shell.core.docs.len(), 40);
-        assert!(shell.error.is_none());
+        assert!(shell.error().is_none());
     }
 
     // ---- Reading a file again ----
@@ -930,7 +930,7 @@ mod tests {
         // Another program has written the file only up to the middle of a letter (#387).
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/note.txt", "\u{fc} caf\u{e9}");
-        assert!(shell.error.is_none());
+        assert!(shell.error().is_none());
         let read = |decode| {
             let bytes = read_as(b"\xC3\xBC caf\xC3");
             file_read_again(id, "/tmp/note.txt", decode, bytes)
@@ -938,14 +938,14 @@ mod tests {
         let utf_8 = core::FileEncoding::default();
         let _ = shell.update(read(core::Decode::Keep(utf_8)));
         assert_eq!(shell.core.active_doc().content(), "\u{fc} caf\u{FFFD}");
-        assert!(shell.error.is_some());
+        assert!(shell.error().is_some());
         let _ = shell.update(Message::Core(core::Message::SaveRequested));
         assert_eq!(overwrite_question(&shell), Some(id));
         // "Reopen as…" with an encoding that has all of the bytes ends it.
         let latin = core::FileEncoding::from_label("Windows-1252").unwrap();
         let _ = shell.update(read(core::Decode::Strict(latin)));
         assert_eq!(shell.core.active_doc().content(), "Ã¼ cafÃ");
-        assert!(shell.error.is_none());
+        assert!(shell.error().is_none());
         assert_eq!(
             shell
                 .update(Message::Core(core::Message::SaveRequested))

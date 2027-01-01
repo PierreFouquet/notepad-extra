@@ -674,8 +674,9 @@ pub enum Effect {
         /// The file that the question is about, and is named after.
         path: PathBuf,
     },
-    /// Show this message where errors from reading and saving are shown (ADR-0166).
-    ShowError(String),
+    /// Show this message about `file` where errors from reading and saving are shown
+    /// (ADR-0346).
+    ShowError { file: PathBuf, message: String },
     /// The app can exit now: nothing is unsaved, the user chose to discard the
     /// changes, or every save before quitting is done, and no file is being written. The
     /// shell closes the window (#69). The core never ends the program itself.

@@ -124,12 +124,16 @@ pub(super) fn open_licences(state: &mut State, text: String) -> Vec<Effect> {
 /// be read (#214, ADR-0224).
 fn lossy_effect(doc: &Document) -> Option<Effect> {
     doc.lossy().then(|| {
-        Effect::ShowError(format!(
+        let message = format!(
             "Parts of \u{201c}{}\u{201d} could not be read and show as \u{FFFD}. If the encoding \
              is wrong, close this message and choose another one under \
              \u{201c}Reopen as\u{2026}\u{201d}.",
             text::isolated(doc.title())
-        ))
+        );
+        Effect::ShowError {
+            file: doc.path.clone().unwrap_or_default(),
+            message,
+        }
     })
 }
 
@@ -620,7 +624,7 @@ mod tests {
     fn errors(fx: &[Effect]) -> Vec<&str> {
         fx.iter()
             .filter_map(|e| match e {
-                Effect::ShowError(message) => Some(message.as_str()),
+                Effect::ShowError { message, .. } => Some(message.as_str()),
                 _ => None,
             })
             .collect()

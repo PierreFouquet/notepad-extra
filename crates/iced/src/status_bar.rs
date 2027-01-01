@@ -1,6 +1,6 @@
 //! The row at the bottom of the window (#37): where the caret is, how large the document
 //! is, its language, line ending and encoding with the two lists that change it (#50), or
-//! a read or save error in its place (#97).
+//! (#97).
 //!
 //! Not here: the values are worked out once per update by `Shell::refresh_readouts` in
 //! `main.rs`, because the bracket highlight needs them too. The language is picked on the
@@ -10,7 +10,6 @@ use super::{Chrome, Message, Shell, core, theme};
 #[cfg(doc)]
 use crate::buffers::Buffers;
 use crate::ends::ends;
-use crate::pause::pause;
 use iced::widget::{container, pick_list, row};
 use iced::{Element, Fill};
 use std::sync::OnceLock;
@@ -24,72 +23,56 @@ impl Shell {
     }
 
     /// The row at the bottom of the window: where the caret is, how large the document is,
-    /// its language, line ending and encoding, or in their place a read or save error.
+    /// its language, line ending and encoding.
     pub(super) fn status_bar(&self, chrome: Chrome) -> Element<'_, Message> {
         let t = chrome.tokens;
-        let status: Element<'_, Message> = match &self.error {
-            // A read or save error takes the place of the status bar, with a `×` to
-            // close it (#97 item 7, ADR-0166). An edit closes it too (see
-            // `Message::Edit` in `dispatch`).
-            Some(e) => {
-                let bar = row![
-                    chrome.text(format!("Error: {e}")).width(Fill),
-                    chrome
-                        .button("\u{00d7}", theme::ghost(t))
-                        .on_press(Message::DismissError),
-                ];
-                pause(e, bar.spacing(16).align_y(iced::Alignment::Center))
-            }
-            None => {
-                let s = self.status();
-                // On the left: where the caret is, how much is selected, and how large
-                // the document is.
-                //
-                // "Sel n" is only shown when something is selected (#97 item 8,
-                // ADR-0059). For an empty selection `core::status` gives 0, and the
-                // check below relies on that.
-                let mut cells: Vec<String> = vec![format!("Ln {}, Col {}", s.line, s.column)];
-                if s.selection > 0 {
-                    cells.push(format!("Sel {}", s.selection));
-                }
-                cells.push(format!("{} chars", s.chars));
-                cells.push(format!("{} words", s.words));
-                cells.push(format!("{} lines", s.lines));
-                let mut left = row![].spacing(16);
-                for c in cells {
-                    left = left.push(chrome.text(c));
-                }
-                // On the right: the language, the line endings, and two dropdowns for
-                // the encoding (#50, ADR-0038). The first one shows the document's
-                // encoding. Choosing another *converts*: the next save writes that one,
-                // unless characters would be lost. The detected encoding may be a rare
-                // one that is not in the list, but it is shown all the same, so this is
-                // never empty. The second one, "Reopen as…", reads the file again in
-                // the chosen encoding, if its bytes are valid in it. It never shows a
-                // choice.
-                let mode = container(chrome.text(s.language).size(11))
-                    .padding([1, 9])
-                    .style(theme::pill(t));
-                let right = row![
-                    mode,
-                    chrome.text(s.eol),
-                    chrome.dropdown(pick_list(encoding_options(), Some(&s.encoding), |label| {
-                        Message::Core(core::Message::SetEncoding(label))
-                    })),
-                    chrome.dropdown(
-                        pick_list(encoding_options(), None::<String>, |label| Message::Core(
-                            core::Message::ReopenAs(label)
-                        ))
-                        .placeholder("Reopen as…"),
-                    ),
-                ]
-                .spacing(16)
-                .align_y(iced::Alignment::Center);
-                // If the window is too narrow for both groups, the right one with its
-                // dropdowns gets its own row (ADR-0324).
-                ends(left, right, 16.0, 4.0)
-            }
-        };
+        let s = self.status();
+        // On the left: where the caret is, how much is selected, and how large
+        // the document is.
+        //
+        // "Sel n" is only shown when something is selected (#97 item 8,
+        // ADR-0059). For an empty selection `core::status` gives 0, and the
+        // check below relies on that.
+        let mut cells: Vec<String> = vec![format!("Ln {}, Col {}", s.line, s.column)];
+        if s.selection > 0 {
+            cells.push(format!("Sel {}", s.selection));
+        }
+        cells.push(format!("{} chars", s.chars));
+        cells.push(format!("{} words", s.words));
+        cells.push(format!("{} lines", s.lines));
+        let mut left = row![].spacing(16);
+        for c in cells {
+            left = left.push(chrome.text(c));
+        }
+        // On the right: the language, the line endings, and two dropdowns for
+        // the encoding (#50, ADR-0038). The first one shows the document's
+        // encoding. Choosing another *converts*: the next save writes that one,
+        // unless characters would be lost. The detected encoding may be a rare
+        // one that is not in the list, but it is shown all the same, so this is
+        // never empty. The second one, "Reopen as…", reads the file again in
+        // the chosen encoding, if its bytes are valid in it. It never shows a
+        // choice.
+        let mode = container(chrome.text(s.language).size(11))
+            .padding([1, 9])
+            .style(theme::pill(t));
+        let right = row![
+            mode,
+            chrome.text(s.eol),
+            chrome.dropdown(pick_list(encoding_options(), Some(&s.encoding), |label| {
+                Message::Core(core::Message::SetEncoding(label))
+            })),
+            chrome.dropdown(
+                pick_list(encoding_options(), None::<String>, |label| Message::Core(
+                    core::Message::ReopenAs(label)
+                ))
+                .placeholder("Reopen as…"),
+            ),
+        ]
+        .spacing(16)
+        .align_y(iced::Alignment::Center);
+        // If the window is too narrow for both groups, the right one with its
+        // dropdowns gets its own row (ADR-0324).
+        let status = ends(left, right, 16.0, 4.0);
         container(status)
             .width(Fill)
             .padding([4, 12])
@@ -193,43 +176,6 @@ mod tests {
     }
 
     #[test]
-    fn a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not() {
-        // The error banner covers the status bar. The next *real* edit closes it, so
-        // that Ln/Col and the rest are back. Only moving the caret leaves it open (#97
-        // item 7).
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(file_read("/tmp/nope", Err("boom".to_string())));
-        assert_eq!(shell.error.as_deref(), Some("boom"));
-
-        // Moving the caret is no edit, so the banner has to stay.
-        let _ = shell.update(Message::Edit(text_editor::Action::Move(
-            text_editor::Motion::Right,
-        )));
-        assert_eq!(
-            shell.error.as_deref(),
-            Some("boom"),
-            "a non-edit action must not clear the banner"
-        );
-
-        // After a real edit the banner has to be gone.
-        let _ = shell.update(Message::Edit(paste("typed")));
-        assert!(shell.error.is_none(), "an edit clears the banner");
-    }
-
-    #[test]
-    fn dismissing_the_error_restores_the_status_row_without_touching_the_doc() {
-        // The `×` closes the banner at once (#97 item 7), and leaves the text alone.
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Edit(paste("keep me")));
-        let _ = shell.update(file_read("/tmp/nope", Err("boom".to_string())));
-        assert_eq!(shell.error.as_deref(), Some("boom"));
-
-        let _ = shell.update(Message::DismissError);
-        assert!(shell.error.is_none(), "dismiss clears the banner");
-        assert_eq!(shell.active_editor().text().trim_end(), "keep me");
-    }
-
-    #[test]
     fn set_encoding_on_an_untitled_tab_converts_and_marks_dirty() {
         let (mut shell, _) = Shell::new();
         // The blank tab has no file. Choosing an encoding *converts* it all the same:
@@ -260,7 +206,7 @@ mod tests {
 #[cfg(test)]
 mod ui_tests {
     use super::*;
-    use crate::test_support::{file_read, paste, read_as, ui::*};
+    use crate::test_support::{file_read, paste, read_as};
     use crate::text_editor;
     use iced_test::simulator;
 
@@ -341,27 +287,5 @@ mod ui_tests {
                 "{width} px: {lines:?} and {language:?} are too close"
             );
         }
-    }
-
-    #[test]
-    fn a_long_error_leaves_room_for_its_close_button() {
-        // The text used to take the place of the `×` (#214).
-        let (mut shell, _) = Shell::new();
-        // Short words fill each line nearly to its end.
-        let error = "a ".repeat(200);
-        shell.error = Some(error.clone());
-        let size = iced::Size::new(600.0, 700.0);
-        let ui = iced_test::Simulator::with_size(iced::Settings::default(), size, shell.view());
-        let mut ui = after_the_pause(ui);
-        let shown = format!("Error: {error}");
-        let text = ui.find(shown.as_str()).expect("the error").bounds();
-        // The middle of the `×`: 12 px of padding, and half of the button.
-        ui.point_at(iced::Point::new(600.0 - 12.0 - 15.0, text.center_y()));
-        let _ = ui.simulate(iced_test::simulator::click());
-        let messages: Vec<Message> = ui.into_messages().collect();
-        assert!(
-            matches!(messages[..], [Message::DismissError]),
-            "a click on the `×` closes the error, got {messages:?}"
-        );
     }
 }

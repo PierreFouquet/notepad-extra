@@ -442,7 +442,7 @@ mod tests {
             // The toolbar has a `Save` too, and the tab a `×`.
             let place = match button {
                 "Save" => app.place_of("Don’t Save") - Vector::new(80.0, 0.0),
-                "×" => Point::new(1253.0, app.place_of("Error: it is gone").y),
+                "×" => app.close_of("“a.txt”: it is gone"),
                 _ => app.place_of(button),
             };
             app.event(moved(place));
@@ -902,10 +902,13 @@ mod tests {
             file: FileToRead::opening(path("a.txt")),
             result: Err(name.into()),
         };
-        let mut app = with_question(|app| app.send(fails("one")));
-        let close = Point::new(1253.0, app.place_of("Error: one").y);
+        let mut app = with_question(|app| {
+            app.send(fails("one"));
+            app.send(fails("two"));
+        });
+        let close = app.close_of("“a.txt”: one");
         assert_eq!(app.asks_for(close), "[DismissError]");
-        app.send(fails("two"));
+        app.send(Message::DismissError);
         assert_eq!(app.asks_for(close), "[]");
     }
 
@@ -961,12 +964,19 @@ mod tests {
             app.send(saved(app, id, "xtext"));
             assert_eq!(app.shell.questions.len(), 2);
         });
-        same("a message below it", &|app| {
-            app.send(Message::FileRead {
-                file: FileToRead::opening(path("b.txt")),
-                result: Err("it is gone".into()),
-            });
+    }
+
+    /// An error is above the question (ADR-0346), which moves down for it.
+    #[test]
+    fn a_question_that_an_error_moves_has_a_new_pause() {
+        let mut app = with_question(asks_to_overwrite);
+        app.send(Message::FileRead {
+            file: FileToRead::opening(path("b.txt")),
+            result: Err("it is gone".into()),
         });
+        assert!(!app.answers("Overwrite"));
+        app.pauses();
+        assert!(app.answers("Overwrite"));
     }
 
     /// Nobody can read a question while another window is above it. The click that brings the

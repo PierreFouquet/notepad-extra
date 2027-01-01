@@ -145,7 +145,7 @@ decision to the user.
   0.1 ms. Where the text goes straight into the old file, it is the whole time of the save; see [opening and
   saving](open-and-save.md).
 - If the time of the file is another one, the app reads the file before it writes, and looks again after
-  that. If the file was touched again each time, the save fails after the third time, with `Error: Failed to
+  that. If the file was touched again each time, the save fails after the third time, with `Failed to
   save file: another program keeps changing it`.
 - If parts of the file could not be read, the question says that as well; see
   [encodings](encodings.md).

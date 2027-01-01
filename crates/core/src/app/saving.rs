@@ -295,10 +295,14 @@ pub(super) fn save_held_back(
             doc.outdated = true; // the file does not have the text
         }
         bring_back(state, id, &held_back, content);
-        fx.push(Effect::ShowError(format!(
+        let message = format!(
             "Failed to save file: another program has changed {}",
             text::isolated(path.display().to_string().into())
-        )));
+        );
+        fx.push(Effect::ShowError {
+            file: path,
+            message,
+        });
         return fx;
     };
     let can_wait = state.saves_all && doc.dirty() && !state.pending_close.contains(&id);
@@ -347,10 +351,14 @@ pub(super) fn save_path_taken(
     };
     let mut fx = save_abandoned(state, id, asks_still);
     fx.extend(go_to_tab(state, index));
-    fx.push(Effect::ShowError(format!(
+    let message = format!(
         "\u{201c}{}\u{201d} is already open in another tab, so nothing was saved.",
         text::isolated(text::basename(&path))
-    )));
+    );
+    fx.push(Effect::ShowError {
+        file: path,
+        message,
+    });
     fx
 }
 
@@ -526,6 +534,13 @@ mod tests {
     use proptest::prelude::*;
     use proptest::test_runner::TestCaseError;
     use std::collections::HashSet;
+
+    fn show_error(file: &str, message: &str) -> Effect {
+        Effect::ShowError {
+            file: file.into(),
+            message: message.into(),
+        }
+    }
 
     #[test]
     fn save_without_path_asks_for_one_then_writes() {
@@ -948,7 +963,7 @@ mod tests {
             update(&mut s, Message::Edited("half a sen".into()));
             let fx = update(&mut s, held_back(&save, Ok(meta(found, 6))));
             let error = "Failed to save file: another program has changed /t/a.txt";
-            assert_eq!(fx, [Effect::ShowError(error.into())]);
+            assert_eq!(fx, [show_error("/t/a.txt", error)]);
             assert!(s.active_doc().dirty() && !s.closing_waits_for_save());
             // Nobody has asked for that write any more.
             assert_eq!(update(&mut s, held_back(&save, GONE)), []);
@@ -966,8 +981,12 @@ mod tests {
         update(&mut s, Message::Edited("mine again and half a sen".into()));
         let fx = update(&mut s, held_back(&running, Ok(meta(9, 6))));
         assert_eq!(writes(&fx), [("/t/a.txt", "yours")]);
-        let tells_the_user =
-            |e: &Effect| matches!(e, Effect::ShowError(_) | Effect::ConfirmOverwrite { .. });
+        let tells_the_user = |e: &Effect| {
+            matches!(
+                e,
+                Effect::ShowError { .. } | Effect::ConfirmOverwrite { .. }
+            )
+        };
         assert!(!fx.iter().any(tells_the_user), "the newer save decides");
         let fx = update(&mut s, write_done(&fx));
         assert_eq!(writes(&fx), [("/t/a.txt", "mine again")]);
@@ -1203,7 +1222,7 @@ mod tests {
             assert_eq!(writes(&fx), []);
             let says =
                 "\u{201c}a.txt\u{201d} is already open in another tab, so nothing was saved.";
-            assert!(fx.contains(&Effect::ShowError(says.into())), "{fx:?}");
+            assert!(fx.contains(&show_error("/t/a.txt", says)), "{fx:?}");
             assert_eq!(s.active_doc().id, first);
             assert!(s.pending_close.is_empty() && s.pending_quit.is_none());
             assert!(s.is_unsaved(id) && s.docs.len() == 2);
@@ -1217,7 +1236,7 @@ mod tests {
         let shown = |fx: &[Effect]| -> String {
             fx.iter()
                 .find_map(|e| match e {
-                    Effect::ShowError(message) => Some(message.clone()),
+                    Effect::ShowError { message, .. } => Some(message.clone()),
                     _ => None,
                 })
                 .expect("an error")
@@ -1315,7 +1334,7 @@ mod tests {
         let save = update(&mut s, answered);
         let fx = update(&mut s, held_back(&save, Ok(meta(9, 9))));
         assert_eq!((writes(&fx), asked(&fx)), (vec![], vec![id]));
-        let fails = |e: &Effect| matches!(e, Effect::ShowError(_));
+        let fails = |e: &Effect| matches!(e, Effect::ShowError { .. });
         assert!(!fx.iter().any(fails), "{fx:?}");
     }
 
@@ -1476,7 +1495,7 @@ mod tests {
             update(&mut s, Message::QuitSaveAll);
             let fx = update(&mut s, held_back(&last, Ok(meta(2, 9))));
             let error = "Failed to save file: another program has changed /t/a.txt";
-            assert_eq!(fx, [Effect::ShowError(error.into())]);
+            assert_eq!(fx, [show_error("/t/a.txt", error)]);
             assert!(!s.closing_waits_for_save(), "the app stays open");
             for doc in &s.docs {
                 let status = match &doc.path {

@@ -20,7 +20,8 @@ shows the folder. `two.txt` and the text on the clipboard have Windows line endi
 3. Add a line to `two.txt`, paste the text from the clipboard and save.
 4. Keep a copy of `two.txt` under the name `three.txt`.
 5. Write a few words in a new document, paste the text from the clipboard and save it as `four.txt`.
-6. Go one folder up, and try to bring the folder itself into the app.
+6. Go one folder up, and try to bring the folder itself into the app. Then open `one.txt` once more, and
+   type a word.
 7. Look at the four files in another program. To see the line endings of `two.txt` and `four.txt`,
    type `od -c two.txt` in the terminal, or `Format-Hex two.txt` in PowerShell.
 
@@ -33,7 +34,8 @@ shows the folder. `two.txt` and the text on the clipboard have Windows line endi
 4. The system's file dialog starts in the folder of `two.txt`, with that name filled in. Afterwards the
    tab is named `three.txt`.
 5. The file dialog asks for a place, because the document has none. The tab then has the new name.
-6. No tab opens. A message says that it could not be read, and it can be closed.
+6. No tab opens. A message names the folder and says that it could not be read. It is still there after
+   the other file and the typing, the line with the position and counts stays, and `×` closes it.
 7. `one.txt` is as it was. `two.txt` and `three.txt` have the new line and the pasted text, and
    `four.txt` has the few words and the pasted text. Every line break in `two.txt` is one `\r` and a
    `\n` (`0D 0A` in PowerShell). In `four.txt` it is only a `\n` (`0A`).

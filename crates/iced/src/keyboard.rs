@@ -1050,6 +1050,23 @@ pub(crate) mod tests {
                 .center()
         }
 
+        /// The middle of the `×` of the card that says `words` in one line.
+        pub(crate) fn close_of(&self, words: &str) -> Point {
+            let y = self.place_of(words).y;
+            let mut at = None;
+            let mut ui = Simulator::with_size(Settings::default(), SIZE, self.shell.view());
+            let _ = ui.find(|found: iced_test::selector::Candidate<'_>| {
+                let bounds = found.bounds();
+                let closes =
+                    matches!(found, iced_test::selector::Candidate::Text { content, .. } if content == "\u{d7}");
+                if closes && (bounds.center_y() - y).abs() < 2.0 {
+                    at = Some(bounds.center());
+                }
+                None::<()>
+            });
+            at.expect("a \u{d7} beside the words")
+        }
+
         /// The entry with this text in the right-click menu, which has to be open and to begin
         /// at the pointer.
         fn menu_entry(&self, label: &str) -> Point {

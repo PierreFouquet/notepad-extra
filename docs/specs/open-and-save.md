@@ -177,6 +177,18 @@ How files are opened and saved. The app changes nothing in them that the user di
   [changes from outside](changes-from-outside.md).
 - When one of several files cannot be read, the others still open.
 
+### Errors
+
+- An error has a card of its own under the tabs, above any question, and the status bar stays
+  (ADR-0346). It begins with the name of the file, as in `“missing.txt”: Failed to read file: …`,
+  unless its sentence begins with a quoted name.
+- It goes with its `×`, or when the same file, by its path, is then opened or saved without a problem.
+  Typing does not close it, and neither does another file. The `×` works when the message has been on
+  the screen for half a second (ADR-0273).
+- With several errors, the card shows the oldest, and `×` shows the next. The same error is not kept
+  twice.
+- An error never changes a document.
+
 ### Known problems
 
 - #664: on Linux with Wayland, dropping files on the window does nothing.
@@ -189,11 +201,6 @@ How files are opened and saved. The app changes nothing in them that the user di
 - #370: a line ending of the classic Mac OS that is cut or copied and pasted again becomes a `\n`.
 - #298: nothing tells the user that a file has both kinds of line ending and that a save changes
   one of them. It should (ADR-0131).
-- #240: when several files are opened together, a file that is read without a problem
-  removes the message about one that could not be read.
-- #240: a message stays when another tab is selected, and does not name the file it is about.
-  It also hides the status bar, so after a save was refused because of the encoding, the list that
-  changes the encoding cannot be reached until the message is closed.
 - #397: on macOS, a save empties the file and then fills it. If the disk is full or the app is ended in
   the middle of it, the file can be left incomplete (ADR-0236). On Windows, that can still happen where a
   save does not swap (ADR-0262).
@@ -374,8 +381,13 @@ How files are opened and saved. The app changes nothing in them that the user di
   `tests::a_paste_with_windows_line_endings_over_a_selection_is_one_step`,
   `saving::tests::a_document_is_written_with_its_line_ending_and_encoding`,
   `status_bar::tests::status_reflects_language_eol_and_encoding_after_load`.
-- Messages: `status_bar::tests::a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not`,
-  `status_bar::tests::dismissing_the_error_restores_the_status_row_without_touching_the_doc`,
+- Messages: `errors::tests::an_error_names_its_file_and_stays_while_other_files_open_and_the_user_types`,
+  `errors::tests::errors_are_shown_one_after_the_other_the_oldest_first`,
+  `errors::tests::an_error_goes_when_its_own_file_opens_or_is_saved`,
+  `errors::tests::a_sentence_that_begins_with_a_name_gets_none_before_it`,
+  `errors::tests::the_name_in_front_keeps_its_direction_to_itself`,
+  `errors::tests::a_long_error_leaves_room_for_its_close_button`,
+  `pause::tests::an_error_in_the_place_of_another_one_has_a_new_pause`,
   `io::tests::write_file_bytes_reports_an_error_when_the_write_itself_fails`.
 - Keys: `shortcuts::tests::letters_with_ctrl_or_cmd_send_their_commands`,
   `shortcuts::tests::shift_picks_the_second_command_of_a_key`.

@@ -27,7 +27,7 @@ From top to bottom:
 | Toolbar | File and edit actions on the left, view settings on the right |
 | Controls bar | Editor font, interface font, language |
 | Tabs | One per file. The active tab has the editor's colour, so the two look like one piece |
-| Question bars | Only while the app needs an answer |
+| Question bars | Only while the app needs an answer, or has an error to tell |
 | Find bar | On the right, only while it is open |
 | Editor | All the space that is left |
 | Status bar | Position and counts on the left, language, line ending and encoding on the right |
@@ -146,14 +146,12 @@ Each is a function in `theme.rs`. Styles are written there and nowhere else.
   does not answer it. It looks the same all the time (ADR-0273).
 - Escape means Cancel.
 - Elsewhere, Escape closes the topmost thing that is open: a menu, a panel, the find bar.
-- An error takes the place of the status bar and stays until it is dismissed or the user goes on
-  typing. It names the file and says what to do.
+- An error has a card of its own under the tabs, above the questions, with a `×`. It stays until it
+  is closed, or its file is opened or saved without a problem. Typing does not close it. It names the
+  file and says what to do (ADR-0346).
 
 Accepted in #240, #452 and #603, and part of the list once it is built:
 
-- An error has a card of its own under the tabs, above the questions, with a `×`, and typing does not
-  close it. The status bar stays (ADR-0346). This takes the place of the rule above that an error takes the
-  place of the status bar.
 - While the app or a tab waits to close, a card under the tabs says what it waits for. After 10
   seconds, the app's card has the red button `Quit anyway` (ADR-0345).
 

@@ -46,8 +46,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 
 ### Bytes that cannot be read
 
-- When a file with such bytes is read, a message says so in place of the status bar, for example
-  `Error: Parts of “notes.txt” could not be read and show as �. If the encoding is wrong, close this
+- When a file with such bytes is read, a message about the file says so (see
+  [open and save](open-and-save.md)), for example
+  `“notes.txt”: Parts of “notes.txt” could not be read and show as �. If the encoding is wrong, close this
   message and choose another one under “Reopen as…”.` This also holds for `Reload`.
 - A save would write the `�` into the file, and the bytes would be lost. So the first save asks:
   `Parts of “notes.txt” could not be read. Overwrite it and lose them?` with `Save As…`,
@@ -80,7 +81,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - If the text has characters that the encoding does not have, the save is refused (ADR-0036). The
   file stays untouched, the tab stays unsaved, and the message names the encoding and how many
   characters it is about, for example
-  `Error: Cannot save as Windows-1252: 2 character(s) not representable`.
+  `“notes.txt”: Cannot save as Windows-1252: 2 character(s) not representable`.
 - Characters that the encoding would replace with others count too. `Shift_JIS`, for example, would
   turn `¥` into `\`, `‾` into `~` and the minus sign `−` into `－`.
 - UTF-8 and UTF-16 have every character, so a save in one of them is never refused for this reason.
@@ -108,7 +109,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - It offers the same nine encodings.
 - If the bytes are not valid in the chosen encoding, it is refused and the text stays (ADR-0037).
   The message says so, for example
-  `Error: Cannot reopen as UTF-8: 1 byte sequence(s) not valid UTF-8`.
+  `“notes.txt”: Cannot reopen as UTF-8: 1 byte sequence(s) not valid UTF-8`.
 - `Windows-1252`, `ISO-8859-2` and `ISO-8859-15` have a meaning for every byte, so they are never
   refused.
 - If the tab has [unsaved edits](unsaved-changes.md), it asks first:
@@ -203,7 +204,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `questions::tests::one_question_names_both_reasons_not_to_overwrite_a_file`,
   `questions::tests::the_overwrite_question_says_what_is_true_of_its_own_file_and_not_of_the_active_tab`,
   `questions::ui_tests::a_narrow_window_shows_every_answer_of_the_overwrite_question`,
-  `status_bar::ui_tests::a_long_error_leaves_room_for_its_close_button`,
+  `errors::tests::a_long_error_leaves_room_for_its_close_button`,
   `opening::tests::a_reload_can_find_bytes_that_the_tab_could_not_have_before`. For an open question that goes
   away, see [changes from outside](changes-from-outside.md).
 - The list: `encoding::tests::options_match_table`.

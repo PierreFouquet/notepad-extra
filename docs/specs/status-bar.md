@@ -4,7 +4,7 @@ Status: accepted
 Issue: #157, #37, #50, #55, #97, #126
 
 The line at the bottom of the window. It says where the caret is, how long the text is, and how the
-file is stored. An error is shown there too.
+file is stored.
 
 ## Contract
 
@@ -41,15 +41,6 @@ file is stored. An error is shown there too.
 - The two are separate because one changes the file and the other only how it is read (ADR-0038).
   The rules for both are in the spec for encodings.
 - The language and the line ending are only shown. The language is changed in the controls bar.
-
-### Errors
-
-- When something fails, such as opening or saving a file, `Error: …` takes the place of the whole
-  bar, with `×` at the end.
-- It stays until the user presses `×`, or types, deletes or pastes in the text, or a later open, save
-  or reload works. Moving the caret, Undo and the text operations do not remove it.
-- The `×` works when the message has been on the screen for half a second (ADR-0273).
-- An error never changes a document.
 
 ### Known problems
 
@@ -90,14 +81,9 @@ file is stored. An error is shown there too.
   `status_bar::tests::status_reflects_language_eol_and_encoding_after_load`,
   `opening::tests::opening_utf16_le_bom_bytes_decodes_and_status_names_the_encoding`,
   `status_bar::tests::set_encoding_on_an_untitled_tab_converts_and_marks_dirty`.
-- Errors: `opening::tests::a_failed_read_shows_an_error_without_touching_docs`,
-  `status_bar::tests::a_real_edit_clears_the_error_banner_but_a_cursor_move_does_not`,
-  `status_bar::tests::dismissing_the_error_restores_the_status_row_without_touching_the_doc`.
 - After the start: `status_bar::ui_tests::the_status_bar_is_right_immediately_after_the_start`.
 - Each value in its place: `status_bar::ui_tests::the_status_bar_shows_each_value_in_its_place`.
 - In a narrow window: `status_bar::ui_tests::the_status_bar_has_two_rows_in_a_narrow_window`.
-- Half a second before the `×` works: `pause::tests::no_button_does_anything_before_the_pause_is_over`,
-  `pause::tests::an_error_in_the_place_of_another_one_has_a_new_pause`.
 - No test: the order of the values in the row.
 - First contact: `evals/status-bar.md`.
 

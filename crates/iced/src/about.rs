@@ -128,7 +128,7 @@ mod tests {
         let _ = shell.update(Message::LinkOpened);
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.core.active_doc().content().trim_end(), "body");
-        assert!(shell.error.is_none());
+        assert!(shell.error().is_none());
     }
 
     #[test]

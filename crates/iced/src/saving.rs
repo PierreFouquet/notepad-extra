@@ -159,7 +159,7 @@ impl Shell {
             // tab remembers it, so our own save is never taken for a change by
             // another program (ADR-0044).
             Ok(disk) => {
-                self.error = None;
+                self.drop_errors_about(&path);
                 // If this is still the file of the tab, it now has its text, so nobody has
                 // to be asked any more whether to load it again (#214). The core ends
                 // what waited for the save itself.
@@ -190,7 +190,7 @@ impl Shell {
                 content,
             },
             Err(NotSaved::Failed(e)) => {
-                self.error = Some(e);
+                self.show_error(path.clone(), e);
                 let partly = None;
                 core::Message::SaveFailed {
                     id,
@@ -200,7 +200,7 @@ impl Shell {
                 }
             }
             Err(NotSaved::Partly { message, what }) => {
-                self.error = Some(message);
+                self.show_error(path.clone(), message);
                 let partly = Some(what);
                 core::Message::SaveFailed {
                     id,
@@ -620,7 +620,7 @@ mod tests {
         update_and_finish(&mut shell, failed);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "two three hello");
         assert!(!shell.core.active_doc().dirty());
-        assert_eq!(shell.error, None);
+        assert_eq!(shell.error(), None);
     }
 
     #[test]
@@ -1251,7 +1251,7 @@ mod tests {
         // A file cannot be a folder.
         let picked = Some(path.join("b.txt"));
         update_and_finish(&mut shell, Message::SavePicked { id, path: picked });
-        assert!(shell.error.is_some(), "that save has failed");
+        assert!(shell.error().is_some(), "that save has failed");
         // Nothing waits for that answer any more (#611). The next "Save" asks again.
         assert_eq!(overwrite_question(&shell), None);
         update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
@@ -1309,7 +1309,7 @@ mod tests {
             update_and_finish(&mut shell, Message::SavePicked { id, path: picked });
             assert_eq!(text_in(&path).as_deref(), Some("hello"), "linked: {linked}");
             assert_eq!(shell.core.active_doc().id, first);
-            let error = shell.error.as_deref().expect("an error");
+            let error = shell.error().expect("an error");
             assert!(error.contains("is already open in another tab"), "{error}");
         }
     }
@@ -1496,7 +1496,7 @@ mod tests {
         assert_eq!(text_in(&path).as_deref(), Some("hello"));
         let back = shell.core.docs.last().expect("a tab");
         assert_eq!((back.content(), back.dirty()), ("mine, hello", true));
-        assert!(shell.error.is_some());
+        assert!(shell.error().is_some());
     }
 
     #[test]
@@ -1624,7 +1624,7 @@ mod tests {
             assert_eq!(text_in(&path), theirs, "{act}, {start}");
             let doc = shell.core.active_doc();
             assert!(doc.dirty() && doc.disk_status.is_announced());
-            assert_eq!(shell.error, None);
+            assert_eq!(shell.error(), None);
 
             let choice = OverwriteChoice::Overwrite;
             let click = overwrite_click(&shell, id, choice);
@@ -1676,7 +1676,7 @@ mod tests {
                 update_and_finish(&mut shell, message);
             }
             assert_eq!(text_in(&path).as_deref(), Some("their text"));
-            assert!(shell.error.is_some());
+            assert!(shell.error().is_some());
             let tabs = shell.core.docs.iter();
             let tabs: Vec<_> = tabs
                 .map(|d| (d.title(), d.dirty(), shell.buffers.get(d.id).text()))
@@ -1796,7 +1796,7 @@ mod ui_tests {
         )));
         update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
 
-        let error = format!("Error: {}", shell.error.as_ref().expect("an error"));
+        let error = shell.error_words();
         assert!(simulator(shell.view()).find(error.as_str()).is_ok());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello");
     }

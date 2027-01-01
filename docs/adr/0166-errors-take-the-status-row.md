@@ -1,6 +1,6 @@
 # ADR-0166: An error replaces the status row until it is dismissed or the user types
 
-Status: accepted
+Status: superseded by ADR-0346
 Date: 2026-07-11
 Issue: #97
 Governs: crates/iced/src/main.rs, crates/iced/src/status_bar.rs

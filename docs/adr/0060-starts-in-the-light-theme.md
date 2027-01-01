@@ -1,6 +1,6 @@
 # ADR-0060: The app starts in the light theme
 
-Status: accepted
+Status: superseded by ADR-0349
 Date: 2026-07-07
 Issue: #36
 Governs: crates/core/src/prefs.rs, crates/syntax/src/lib.rs

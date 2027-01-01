@@ -36,7 +36,7 @@ pub use find::{Match, Matcher, Replacement, SearchError, SearchOptions};
 pub use history::{Edit, History, diff};
 // So that the shell gets the theme type from this crate too (#36).
 pub use notepad_syntax::ThemeMode;
-pub use prefs::Preferences;
+pub use prefs::{Preferences, ThemeChoice};
 pub use status::{StatusBar, status};
 pub use text::EndOfLine;
 pub use textops::TextOp;

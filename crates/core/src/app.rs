@@ -7,7 +7,7 @@
 
 use crate::encoding::{Decode, FileEncoding};
 use crate::history::Edit;
-use crate::prefs::Preferences;
+use crate::prefs::{Preferences, ThemeChoice};
 use crate::text::EndOfLine;
 use std::io::ErrorKind;
 use std::ops::Range;
@@ -480,10 +480,10 @@ pub enum Message {
     /// Show or hide the line numbers, for all tabs.
     ToggleLineNumbers,
 
-    // ---- Light / Dark theme (#36) ----
-    /// Switch between the light and the dark theme. The shell then draws the
+    // ---- Theme (#36, #87) ----
+    /// Choose the light theme, the dark one, or the system's. The shell then draws the
     /// interface and the code in the new colours.
-    ToggleTheme,
+    SetTheme(ThemeChoice),
 
     // ---- Font family selection (#61) ----
     /// Set the font of the text. An empty name gives the default font.
@@ -809,7 +809,7 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
         Message::ZoomReset => settings::zoom_reset(state),
         Message::ToggleWordWrap => settings::toggle_word_wrap(state),
         Message::ToggleLineNumbers => settings::toggle_line_numbers(state),
-        Message::ToggleTheme => settings::toggle_theme(state),
+        Message::SetTheme(theme) => settings::set_theme(state, theme),
         Message::SetEditorFont(name) => settings::set_editor_font(state, name),
         Message::SetUiFont(name) => settings::set_ui_font(state, name),
 
@@ -1319,7 +1319,12 @@ mod tests {
             prop_oneof![
                 Just(Message::ToggleWordWrap),
                 Just(Message::ToggleLineNumbers),
-                Just(Message::ToggleTheme),
+                prop_oneof![
+                    Just(ThemeChoice::Light),
+                    Just(ThemeChoice::System),
+                    Just(ThemeChoice::Dark),
+                ]
+                .prop_map(Message::SetTheme),
             ],
             // Fonts (#61): known names, the empty name, which must become the
             // default, and any other text, which must be kept.
@@ -1487,7 +1492,7 @@ mod tests {
         ZoomReset,
         ToggleWordWrap,
         ToggleLineNumbers,
-        ToggleTheme,
+        SetTheme,
         SetEditorFont,
         SetUiFont,
         SetLanguage,

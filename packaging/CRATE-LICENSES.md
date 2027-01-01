@@ -8,7 +8,7 @@ Gentoo #13) and for the plan for dependencies (#17). Make this file again with
 
 - **Listed for:** `x86_64-unknown-linux-gnu`, which the Linux distributions build for. Crates that only
   Windows or macOS use are left out.
-- **External crates:** 237. Our own three crates are not counted; they are GPL-3.0-or-later.
+- **External crates:** 273. Our own three crates are not counted; they are GPL-3.0-or-later.
 - **Copied code, languages and a font** (our copy of iced's `text_editor`, MIT; the language Racket,
   MIT; the languages of the SSH files, GPL-3.0; DejaVu Sans Mono) are not crates. See
   [THIRD-PARTY.md](../THIRD-PARTY.md) (#77).
@@ -24,11 +24,11 @@ in `wayland-protocols-plasma` is LGPL-2.1-or-later only (ADR-0278).
 
 | SPDX expression | Crates |
 | --- | ---: |
-| MIT OR Apache-2.0 | 96 |
-| MIT | 63 |
-| Apache-2.0 OR MIT | 19 |
+| MIT OR Apache-2.0 | 107 |
+| MIT | 72 |
+| Apache-2.0 OR MIT | 34 |
 | MIT/Apache-2.0 | 10 |
-| Apache-2.0 | 8 |
+| Apache-2.0 | 9 |
 | Unicode-3.0 | 4 |
 | MIT OR Apache-2.0 OR Zlib | 4 |
 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 4 |
@@ -60,9 +60,21 @@ in `wayland-protocols-plasma` is LGPL-2.1-or-later only (ADR-0278).
 | adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 |
 | ahash | 0.8.17 | MIT OR Apache-2.0 |
 | aho-corasick | 1.1.5 | Unlicense OR MIT |
+| android-build | 0.1.4 | MIT |
 | arrayref | 0.3.9 | BSD-2-Clause |
 | arrayvec | 0.7.9 | MIT OR Apache-2.0 |
 | as-raw-xcb-connection | 1.0.1 | MIT OR Apache-2.0 |
+| async-broadcast | 0.7.2 | MIT OR Apache-2.0 |
+| async-channel | 2.5.0 | Apache-2.0 OR MIT |
+| async-executor | 1.14.1 | Apache-2.0 OR MIT |
+| async-io | 2.6.0 | Apache-2.0 OR MIT |
+| async-lock | 3.4.2 | Apache-2.0 OR MIT |
+| async-process | 2.5.0 | Apache-2.0 OR MIT |
+| async-recursion | 1.1.1 | MIT OR Apache-2.0 |
+| async-signal | 0.2.14 | Apache-2.0 OR MIT |
+| async-task | 4.7.1 | Apache-2.0 OR MIT |
+| async-trait | 0.1.91 | MIT OR Apache-2.0 |
+| atomic-waker | 1.1.2 | Apache-2.0 OR MIT |
 | autocfg | 1.5.2 | Apache-2.0 OR MIT |
 | bincode | 1.3.3 | MIT |
 | bit-set | 0.11.1 | Apache-2.0 OR MIT |
@@ -71,6 +83,7 @@ in `wayland-protocols-plasma` is LGPL-2.1-or-later only (ADR-0278).
 | bit-vec | 0.8.0 | Apache-2.0 OR MIT |
 | bitflags | 2.13.2 | MIT OR Apache-2.0 |
 | block-buffer | 0.10.4 | MIT OR Apache-2.0 |
+| blocking | 1.6.2 | Apache-2.0 OR MIT |
 | borsh | 1.9.0 | MIT OR Apache-2.0 |
 | borsh-derive | 1.9.0 | Apache-2.0 |
 | bytemuck | 1.25.2 | Zlib OR Apache-2.0 OR MIT |
@@ -87,12 +100,14 @@ in `wayland-protocols-plasma` is LGPL-2.1-or-later only (ADR-0278).
 | chardetng | 1.0.0 | Apache-2.0 OR MIT |
 | clipboard_wayland | 0.2.2 | Apache-2.0 |
 | clipboard_x11 | 0.4.3 | MIT |
+| concurrent-queue | 2.5.0 | Apache-2.0 OR MIT |
 | core_detect | 1.0.0 | MIT/Apache-2.0 |
 | core_maths | 0.1.1 | MIT |
 | cosmic-text | 0.15.0 | MIT OR Apache-2.0 |
 | cpufeatures | 0.2.17 | MIT OR Apache-2.0 |
 | cpufeatures | 0.3.2 | MIT OR Apache-2.0 |
 | crc32fast | 1.5.6 | MIT OR Apache-2.0 |
+| crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 |
 | crypto-common | 0.1.7 | MIT OR Apache-2.0 |
 | ctor | 0.10.1 | Apache-2.0 OR MIT |
 | cursor-icon | 1.2.0 | MIT OR Apache-2.0 OR Zlib |
@@ -102,8 +117,13 @@ in `wayland-protocols-plasma` is LGPL-2.1-or-later only (ADR-0278).
 | dpi | 0.1.2 | Apache-2.0 AND MIT |
 | dtor | 0.8.1 | Apache-2.0 OR MIT |
 | encoding_rs | 0.8.44 | (Apache-2.0 OR MIT) AND BSD-3-Clause |
+| endi | 1.1.1 | MIT |
+| enumflags2 | 0.7.12 | MIT OR Apache-2.0 |
+| enumflags2_derive | 0.7.12 | MIT OR Apache-2.0 |
 | equivalent | 1.0.3 | Apache-2.0 OR MIT |
 | errno | 0.3.15 | MIT OR Apache-2.0 |
+| event-listener | 5.4.2 | Apache-2.0 OR MIT |
+| event-listener-strategy | 0.5.4 | Apache-2.0 OR MIT |
 | fancy-regex | 0.16.2 | MIT |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT |
 | fdeflate | 0.3.7 | MIT OR Apache-2.0 |
@@ -120,6 +140,7 @@ in `wayland-protocols-plasma` is LGPL-2.1-or-later only (ADR-0278).
 | futures-core | 0.3.34 | MIT OR Apache-2.0 |
 | futures-executor | 0.3.34 | MIT OR Apache-2.0 |
 | futures-io | 0.3.34 | MIT OR Apache-2.0 |
+| futures-lite | 2.6.1 | Apache-2.0 OR MIT |
 | futures-macro | 0.3.34 | MIT OR Apache-2.0 |
 | futures-sink | 0.3.34 | MIT OR Apache-2.0 |
 | futures-task | 0.3.34 | MIT OR Apache-2.0 |
@@ -131,6 +152,7 @@ in `wayland-protocols-plasma` is LGPL-2.1-or-later only (ADR-0278).
 | half | 2.7.1 | MIT OR Apache-2.0 |
 | harfrust | 0.4.1 | MIT |
 | hashbrown | 0.17.2 | MIT OR Apache-2.0 |
+| hex | 0.4.3 | MIT OR Apache-2.0 |
 | iced | 0.14.0 | MIT |
 | iced_core | 0.14.0 | MIT |
 | iced_debug | 0.14.0 | MIT |
@@ -165,14 +187,18 @@ in `wayland-protocols-plasma` is LGPL-2.1-or-later only (ADR-0278).
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 |
 | mio | 1.2.6 | MIT |
 | multiversion_no_op | 1.0.0 | Apache-2.0 OR MIT |
+| mundy | 0.2.3 | Apache-2.0 |
 | nom | 8.0.0 | MIT |
 | notify | 9.0.1 | CC0-1.0 |
 | notify-types | 2.3.1 | MIT OR Apache-2.0 |
 | num-traits | 0.2.19 | MIT OR Apache-2.0 |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 |
+| ordered-stream | 0.2.0 | MIT OR Apache-2.0 |
 | owned_ttf_parser | 0.25.3 | Apache-2.0 |
+| parking | 2.2.1 | Apache-2.0 OR MIT |
 | percent-encoding | 2.3.2 | MIT OR Apache-2.0 |
 | pin-project-lite | 0.2.19 | Apache-2.0 OR MIT |
+| piper | 0.2.5 | MIT OR Apache-2.0 |
 | pkg-config | 0.3.34 | MIT OR Apache-2.0 |
 | png | 0.18.1 | MIT OR Apache-2.0 |
 | polling | 3.12.0 | Apache-2.0 OR MIT |
@@ -210,8 +236,10 @@ in `wayland-protocols-plasma` is LGPL-2.1-or-later only (ADR-0278).
 | serde_core | 1.0.230 | MIT OR Apache-2.0 |
 | serde_derive | 1.0.230 | MIT OR Apache-2.0 |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 |
+| serde_repr | 0.1.21 | MIT OR Apache-2.0 |
 | sha2 | 0.10.9 | MIT OR Apache-2.0 |
 | shlex | 2.0.1 | MIT OR Apache-2.0 |
+| signal-hook-registry | 1.4.9 | MIT OR Apache-2.0 |
 | simd-adler32 | 0.3.10 | MIT |
 | simdutf8 | 0.1.5 | MIT OR Apache-2.0 |
 | skrifa | 0.39.0 | MIT OR Apache-2.0 |
@@ -256,6 +284,7 @@ in `wayland-protocols-plasma` is LGPL-2.1-or-later only (ADR-0278).
 | unicode-linebreak | 0.1.5 | Apache-2.0 |
 | unicode-script | 0.5.9 | MIT OR Apache-2.0 |
 | unicode-segmentation | 1.14.0 | MIT OR Apache-2.0 |
+| uuid | 1.24.0 | Apache-2.0 OR MIT |
 | version_check | 0.9.5 | MIT/Apache-2.0 |
 | wait-timeout | 0.2.1 | MIT/Apache-2.0 |
 | walkdir | 2.5.1 | Unlicense/MIT |
@@ -285,6 +314,10 @@ in `wayland-protocols-plasma` is LGPL-2.1-or-later only (ADR-0278).
 | yazi | 0.2.2 | Apache-2.0 OR MIT |
 | yoke | 0.8.4 | Unicode-3.0 |
 | yoke-derive | 0.8.4 | Unicode-3.0 |
+| zbus | 5.19.3 | MIT |
+| zbus_macros | 5.19.3 | MIT |
+| zbus_names | 4.3.4 | MIT |
+| zcheapstr | 1.4.0 | MIT |
 | zeno | 0.3.3 | Apache-2.0 OR MIT |
 | zerocopy | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |
 | zerocopy-derive | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |
@@ -292,3 +325,6 @@ in `wayland-protocols-plasma` is LGPL-2.1-or-later only (ADR-0278).
 | zerofrom-derive | 0.1.8 | Unicode-3.0 |
 | zlib-rs | 0.6.10 | Zlib |
 | zmij | 1.0.23 | MIT |
+| zvariant | 5.15.3 | MIT |
+| zvariant_derive | 5.15.1 | MIT |
+| zvariant_utils | 4.2.2 | MIT |

@@ -6,7 +6,8 @@
 use arbitrary::{Arbitrary, Unstructured};
 use libfuzzer_sys::fuzz_target;
 use notepad_core::{
-    DiskMeta, FileEncoding, FindOption, Look, Message, State, TabId, TextOp, encoding, update,
+    DiskMeta, FileEncoding, FindOption, Look, Message, State, TabId, TextOp, ThemeChoice, encoding,
+    update,
 };
 use std::io::ErrorKind;
 use std::path::PathBuf;
@@ -143,7 +144,10 @@ const MESSAGES: &[Make] = &[
     // The other settings, and the language and the encoding of a tab.
     |_| Ok(Message::ToggleWordWrap),
     |_| Ok(Message::ToggleLineNumbers),
-    |_| Ok(Message::ToggleTheme),
+    |u| {
+        let theme = [ThemeChoice::Light, ThemeChoice::System, ThemeChoice::Dark];
+        Ok(Message::SetTheme(*u.choose(&theme)?))
+    },
     |u| Ok(Message::SetEditorFont(String::arbitrary(u)?)),
     |u| Ok(Message::SetUiFont(String::arbitrary(u)?)),
     |_| Ok(Message::SetLanguage(None)),

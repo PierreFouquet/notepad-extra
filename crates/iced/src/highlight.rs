@@ -1709,6 +1709,7 @@ mod in_the_window {
     use super::*;
     use crate::keyboard::tests::App;
     use crate::test_support::open_file;
+    use crate::test_support::other_theme;
     use crate::text_editor::{Action, Cursor, Edit, Motion, Position};
     use crate::{Message, core};
     use iced_core::text::highlighter::Highlighter as _;
@@ -1735,7 +1736,7 @@ mod in_the_window {
         /// one after the other from the top.
         fn wrong_lines(&self) -> Vec<usize> {
             let doc = self.shell.core.active_doc();
-            let theme = self.shell.core.preferences().theme;
+            let theme = self.shell.mode();
             let syntax = doc.language();
             let mut state = SyntectHighlighter::new(&Settings { syntax, theme }).state;
             let theme = SyntectInner::new(notepad_syntax::highlight_theme(theme));
@@ -1801,7 +1802,7 @@ mod in_the_window {
         window.shows(Message::Edit(Action::Scroll { lines: 100 }));
         assert!(window.shell.active_editor().lines_on_screen().start > 90);
         window.check("code that was not on screen yet");
-        window.shows(Message::Core(core::Message::ToggleTheme));
+        window.shows(other_theme(&window.shell));
         window.check("a new theme");
         window.shows(Message::Edit(Action::Scroll { lines: -60 }));
         window.check("code above it, which had the colours of the old theme");

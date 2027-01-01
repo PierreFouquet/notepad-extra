@@ -1,13 +1,17 @@
 # Themes
 
 Status: accepted
-Issue: #157, #36, #70, #260, #255
+Issue: #157, #36, #70, #260, #255, #87
 
-The app has a light and a dark look, and one button to change between them.
+The app has a light and a dark look. The user chooses one, or the app takes the one of the computer.
 
 ## Contract
 
-- There are two themes, light and dark. The app starts in the light one (ADR-0060).
+- There are two looks, light and dark. The user can choose `Light`, `Dark` or `System`. Without a
+  choice it is `System` (ADR-0349).
+- With `System` the app is light or dark as the computer is set, and changes while it runs when that
+  changes. If the computer says nothing, the app is light. On Linux the desktop portal says it
+  (ADR-0348).
 - One button in the toolbar changes the theme. It names the one it changes to: `☾ Dark` in the light
   theme, `☀ Light` in the dark one.
 - The change applies at once to the whole window: toolbar, tabs, editor, find bar, questions, status
@@ -18,11 +22,11 @@ The app has a light and a dark look, and one button to change between them.
   dark one in the dark theme. It is easy to see, and the text on it is easy to read.
 - It changes nothing in a document: not the text, the unsaved mark, the caret or what Undo does.
 - The theme is remembered and used at the next start.
-- A preferences file from before there were themes starts in the light one.
+- A preferences file that says light or dark stays so. One without a theme, or with one the app does
+  not know, starts with `System`.
 
 ## Out of scope
 
-- Following the light or dark setting of the system (#87).
 - Your own themes or colours.
 - A high-contrast theme (#82).
 - A theme for one tab or one language.
@@ -32,12 +36,17 @@ The app has a light and a dark look, and one button to change between them.
 
 ## Acceptance
 
-- Changing and remembering: `app::settings::tests::theme_defaults_to_light`,
-  `app::settings::tests::toggle_theme_flips_and_persists`, `app::settings::tests::apply_preferences_restores_theme`,
+- Changing and remembering: `app::settings::tests::theme_defaults_to_the_system`,
+  `app::settings::tests::choosing_a_theme_persists`, `app::settings::tests::apply_preferences_restores_theme`,
   `app::settings::tests::toggling_theme_leaves_documents_untouched`,
   `prefs::tests::theme_serialises_to_a_stable_wire_form`,
+  `prefs::tests::a_file_without_a_known_theme_follows_the_system`,
   `prefs::tests::missing_fields_fall_back_per_field`,
   `tests::theme_toggle_flips_core_and_maps_to_iced_theme`.
+- Following the system: `prefs::tests::only_a_system_theme_follows_the_system`,
+  `tests::the_system_theme_is_followed_only_if_it_is_chosen`.
+- No test: that the system is asked at the start and reports a change, on Linux (the portal), Windows
+  and a Mac.
 - Code colours: `tests::theme_mode_defaults_to_light`,
   `tests::paired_highlight_themes_load_and_differ`, `tests::paired_themes_have_readable_contrast`,
   `highlight::tests::theme_mode_changes_the_palette`.

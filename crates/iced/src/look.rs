@@ -786,11 +786,14 @@ fn what_is_below_each_other_begins_at_the_same_edge() {
 // ---- Pictures ----
 
 fn picture(shell: &mut Shell, width: f32, dark: bool) -> Snapshot {
-    if dark != (shell.core.preferences().theme == core::ThemeMode::Dark) {
-        let _ = shell.update(Message::Core(core::Message::ToggleTheme));
-    }
+    let theme = if dark {
+        core::ThemeChoice::Dark
+    } else {
+        core::ThemeChoice::Light
+    };
+    let _ = shell.update(Message::Core(core::Message::SetTheme(theme)));
     shell.window_width = width;
-    let picture = simulator(shell.view(), width).snapshot(&shell.theme());
+    let picture = simulator(shell.view(), width).snapshot(&shell.iced_theme());
     picture.expect("a picture")
 }
 

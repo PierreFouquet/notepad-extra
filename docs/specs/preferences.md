@@ -12,7 +12,7 @@ button to save them: a setting is changed where it is used, and kept from then o
 
 - The size of the text, wrapping, line numbers, the editor font, the interface font and the theme.
 - The first start uses 14, no wrapping, line numbers on, `DejaVu Sans Mono` for both fonts, and the
-  light theme.
+  theme `System` (see [Themes](themes.md)).
 - A setting is saved each time it is changed. Starting the app and editing text do not write the
   file.
 - The settings are the same for every tab. They never change a document.

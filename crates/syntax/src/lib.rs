@@ -47,13 +47,13 @@ pub fn syntax_set() -> &'static SyntaxSet {
 }
 
 /// The light or dark theme (#36). It sets the colours of the interface and, through
-/// [`highlight_theme`], those of the code. It is saved with the settings (#38) as
-/// `"light"` or `"dark"`.
+/// [`highlight_theme`], those of the code. It is what is drawn. What the user has chosen,
+/// which can also be the system's theme, is in the settings (#87).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemeMode {
-    /// A light interface, and code in the colours of GitHub's light theme. The
-    /// default.
+    /// A light interface, and code in the colours of GitHub's light theme. The one
+    /// to draw if the system says nothing (ADR-0349).
     #[default]
     Light,
     /// A dark interface, and code in the colours of Monokai.

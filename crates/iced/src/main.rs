@@ -26,7 +26,7 @@
 #![cfg_attr(not(any(debug_assertions, test)), windows_subsystem = "windows")]
 
 use iced::widget::text::Wrapping;
-use iced::widget::{Space, column, container, stack};
+use iced::widget::{Space, column, container, stack, themer};
 use iced::{Element, Fill, Length, Point, Subscription, Task};
 use notepad_core as core;
 use notepad_core::io::NotSaved;
@@ -348,6 +348,9 @@ enum Message {
     /// own for the same thing, as it has [`Message::TabSelected`] for choosing a tab, send
     /// that one: it does more.
     Core(core::Message),
+    /// The computer says whether it is set to light or dark, at the start and when that
+    /// changes (#87). `None` is a computer that says nothing.
+    SystemTheme(iced::theme::Mode),
     SaveAs,
     TabSelected(TabId),
     /// Close the active tab, as its `×` does (#248).
@@ -699,6 +702,9 @@ struct Shell {
     /// `true` means that the watch has reported the file once more since then. It is looked
     /// at again when the read is done, and not before (ADR-0044).
     checks: HashMap<(TabId, PathBuf), bool>,
+    /// Whether the computer is set to light or dark (#87), for [`Shell::mode`]. Light
+    /// until it says something else.
+    system_theme: core::ThemeMode,
 }
 
 impl Shell {
@@ -717,7 +723,9 @@ impl Shell {
         // `update` would have done (#126). The first frame has to show the status of
         // the active file, not that of the blank tab.
         shell.refresh_readouts();
-        (shell, Task::batch([task, open]))
+        // What the computer is set to now. Later changes come through the subscription.
+        let system = iced::system::theme().map(Message::SystemTheme);
+        (shell, Task::batch([task, open, system]))
     }
 
     fn new() -> (Self, Task<Message>) {
@@ -759,6 +767,7 @@ impl Shell {
                 // The first document has no file, so there is nothing to watch yet.
                 watched: Arc::from(Vec::new()),
                 checks: HashMap::new(),
+                system_theme: core::ThemeMode::default(),
             },
             Task::none(),
         )
@@ -866,7 +875,12 @@ impl Shell {
     /// Everything in [`Shell::view`] that we style ourselves takes them from here.
     /// [`Shell::theme`] has the same colours for the rest.
     fn tokens(&self) -> theme::Tokens {
-        theme::Tokens::of(self.core.preferences().theme)
+        theme::Tokens::of(self.mode())
+    }
+
+    /// Whether the window is drawn light or dark.
+    fn mode(&self) -> core::ThemeMode {
+        self.core.preferences().theme.mode(self.system_theme)
     }
 
     /// The background of the window, in the colour `app_bg` like the interface on it
@@ -886,8 +900,18 @@ impl Shell {
     ///
     /// Each theme is built once ([`theme::Tokens::iced_theme`], ADR-0162). A custom
     /// `iced::Theme` is an `Arc`, so handing out a clone costs next to nothing.
-    fn theme(&self) -> iced::Theme {
-        theme::Tokens::iced_theme(self.core.preferences().theme)
+    ///
+    /// With the system's theme there is none to give: iced would tell the window to be
+    /// light or dark, and a Mac then no longer says when the system changes. So
+    /// [`Shell::view`] gives its widgets the colours itself.
+    fn theme(&self) -> Option<iced::Theme> {
+        let follows = self.core.preferences().theme == core::ThemeChoice::System;
+        (!follows).then(|| self.iced_theme())
+    }
+
+    /// The `iced::Theme` that the window is drawn in.
+    fn iced_theme(&self) -> iced::Theme {
+        theme::Tokens::iced_theme(self.mode())
     }
 
     /// The active tab's editor buffer. There is always one (#94): with every
@@ -905,6 +929,13 @@ impl Shell {
     fn dispatch(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Core(message) => self.apply_core(message),
+            Message::SystemTheme(mode) => {
+                self.system_theme = match mode {
+                    iced::theme::Mode::Dark => core::ThemeMode::Dark,
+                    iced::theme::Mode::Light | iced::theme::Mode::None => core::ThemeMode::Light,
+                };
+                Task::none()
+            }
             Message::SaveAs => self.dispatch(Message::SaveTabAs(self.core.active_doc().id)),
             Message::SaveTabAs(id) => {
                 // The file picker takes the place of a question about overwriting this
@@ -1201,6 +1232,7 @@ impl Shell {
     fn subscription(&self) -> Subscription<Message> {
         let mut subs = vec![
             iced::event::listen_with(on_event),
+            iced::system::theme_changes().map(Message::SystemTheme),
             self.watch_subscription(),
         ];
         // For a few frames after a scroll, send a message with each frame, so that it
@@ -1423,7 +1455,7 @@ impl Shell {
                     // The colours of the code go with the theme of the interface (#36,
                     // ADR-0284): GitHub-light in the light one, Monokai in the dark
                     // one.
-                    theme: self.core.preferences().theme,
+                    theme: self.mode(),
                 },
                 highlight::to_format,
             )
@@ -1519,7 +1551,10 @@ impl Shell {
             picking: self.pickers > 0,
             covered: self.core.about_open(),
         };
-        keyboard::keyboard(float(content.into(), in_front), screen)
+        let screen = keyboard::keyboard(float(content.into(), in_front), screen);
+        // The colours for what has no style of its own, also when [`Shell::theme`] has
+        // none to give.
+        themer(Some(self.iced_theme()), screen).into()
     }
 }
 
@@ -1584,7 +1619,8 @@ mod tests {
         // has nothing to do in the background. Above all it does not write the settings
         // that it has just read.
         let (shell, task) = Shell::boot_with(core::Preferences::default(), Vec::new());
-        assert_eq!(task.units(), 0, "the start does some work");
+        // The one thing is to ask the computer whether it is set to light or dark (#87).
+        assert_eq!(task.units(), 1, "the start does some work");
         assert_eq!(shell.core.docs.len(), 1);
         assert_eq!(shell.core.active_doc().title(), "Untitled");
     }
@@ -2946,7 +2982,7 @@ mod tests {
     fn several_messages_before_a_frame_still_redraw_the_whole_window() {
         let (mut shell, _) = Shell::new();
         for theme in ["light", "dark"] {
-            let background = |shell: &Shell| shell.app_style(&shell.theme()).background_color;
+            let background = |shell: &Shell| shell.app_style(&shell.iced_theme()).background_color;
             let last_frame = background(&shell);
             let plain = shell.tokens().app_bg;
             for messages in 1..=255 {
@@ -2957,7 +2993,7 @@ mod tests {
                 assert!((0.0..1.0 / 255.0).contains(&off), "{off} off");
                 assert_eq!((now.r, now.g), (plain.r, plain.g));
             }
-            let _ = shell.update(Message::Core(core::Message::ToggleTheme));
+            let _ = shell.update(other_theme(&shell));
         }
     }
 
@@ -3010,12 +3046,8 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::Edit(paste("keep me")));
 
-        assert_eq!(
-            shell.core.preferences().theme,
-            core::ThemeMode::Light,
-            "starts light"
-        );
-        let light = shell.theme().palette();
+        assert_eq!(shell.mode(), core::ThemeMode::Light, "starts light");
+        let light = shell.iced_theme().palette();
         assert_eq!(
             light.background,
             theme::LIGHT.app_bg,
@@ -3032,9 +3064,9 @@ mod tests {
         assert_eq!(boxes, [theme::LIGHT.accent, theme::LIGHT.danger]);
         let _ = shell.view(); // the light view can be built
 
-        let _ = shell.update(Message::Core(core::Message::ToggleTheme));
-        assert_eq!(shell.core.preferences().theme, core::ThemeMode::Dark);
-        let dark = shell.theme().palette();
+        let _ = shell.update(other_theme(&shell));
+        assert_eq!(shell.mode(), core::ThemeMode::Dark);
+        let dark = shell.iced_theme().palette();
         assert_eq!(
             dark.background,
             theme::DARK.app_bg,
@@ -3053,9 +3085,9 @@ mod tests {
         assert_ne!(dark.background, light.background, "dark and light differ");
         let _ = shell.view(); // the dark view can be built
 
-        let _ = shell.update(Message::Core(core::Message::ToggleTheme));
-        assert_eq!(shell.core.preferences().theme, core::ThemeMode::Light);
-        assert_eq!(shell.theme().palette().background, theme::LIGHT.app_bg);
+        let _ = shell.update(other_theme(&shell));
+        assert_eq!(shell.mode(), core::ThemeMode::Light);
+        assert_eq!(shell.iced_theme().palette().background, theme::LIGHT.app_bg);
 
         // The text and the dirty flag are as before.
         assert_text_and_caret_kept(&shell);
@@ -3071,26 +3103,51 @@ mod tests {
             _ => panic!("the app theme is always the custom variant"),
         };
         let (mut shell, _) = Shell::new();
-        let light = shell.theme();
+        let light = shell.iced_theme();
         assert!(
-            same(&light, &shell.theme()),
+            same(&light, &shell.iced_theme()),
             "two frames in light mode share one theme"
         );
 
-        let _ = shell.update(Message::Core(core::Message::ToggleTheme));
-        let dark = shell.theme();
+        let _ = shell.update(other_theme(&shell));
+        let dark = shell.iced_theme();
         assert!(!same(&light, &dark), "dark mode is a different theme");
         assert_eq!(dark.palette().background, theme::DARK.app_bg);
         assert!(
-            same(&dark, &shell.theme()),
+            same(&dark, &shell.iced_theme()),
             "two frames in dark mode share one theme"
         );
 
-        let _ = shell.update(Message::Core(core::Message::ToggleTheme));
+        let _ = shell.update(other_theme(&shell));
         assert!(
-            same(&light, &shell.theme()),
+            same(&light, &shell.iced_theme()),
             "toggling back reuses the light theme rather than rebuilding it"
         );
+    }
+
+    #[test]
+    fn the_system_theme_is_followed_only_if_it_is_chosen() {
+        use iced::theme::Mode;
+        // Without a choice the window is light or dark as the computer says (#87), also
+        // when that changes. Then iced gets no theme, or it would set the window's own.
+        let (mut shell, _) = Shell::new();
+        for (system, expected) in [
+            (Mode::Dark, theme::DARK),
+            (Mode::Light, theme::LIGHT),
+            (Mode::None, theme::LIGHT),
+        ] {
+            let _ = shell.update(Message::SystemTheme(system));
+            assert_eq!(shell.tokens().app_bg, expected.app_bg, "{system:?}");
+            assert_eq!(shell.iced_theme().palette().background, expected.app_bg);
+            assert!(shell.theme().is_none(), "{system:?}");
+        }
+        // A choice of light or dark stays, whatever the computer says.
+        let dark = core::Message::SetTheme(core::ThemeChoice::Dark);
+        let _ = shell.update(Message::Core(dark));
+        let _ = shell.update(Message::SystemTheme(Mode::Light));
+        assert_eq!(shell.tokens().app_bg, theme::DARK.app_bg);
+        let given = shell.theme().expect("a chosen theme goes to the window");
+        assert_eq!(given.palette().background, theme::DARK.app_bg);
     }
 
     // ---- Matching brackets (#41) ----
@@ -3147,7 +3204,7 @@ mod tests {
         let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, 16.0.into());
         let window = iced::Size::new(900.0, 600.0);
         let mut ui = UserInterface::build(shell.view(), window, Cache::default(), &mut renderer);
-        let theme = shell.theme();
+        let theme = shell.iced_theme();
         let style = iced::advanced::renderer::Style::default();
         ui.draw(
             &mut renderer,
@@ -3230,7 +3287,12 @@ mod tests {
                     &mut clipboard::Null,
                     &mut Vec::new(),
                 );
-                ui.draw(&mut renderer, &shell.theme(), &Style::default(), nowhere);
+                ui.draw(
+                    &mut renderer,
+                    &shell.iced_theme(),
+                    &Style::default(),
+                    nowhere,
+                );
                 rectangles(&mut renderer)
             });
             let again = drawn_again(&one, &other);
@@ -3937,7 +3999,7 @@ mod ui_tests {
             ("A+", "[Core(ZoomIn)]"),
             ("Wrap", "[Core(ToggleWordWrap)]"),
             ("#", "[Core(ToggleLineNumbers)]"),
-            ("\u{263e} Dark", "[Core(ToggleTheme)]"),
+            ("\u{263e} Dark", "[Core(SetTheme(Dark))]"),
         ] {
             assert_eq!(on(&shell, label), message, "{label}");
         }

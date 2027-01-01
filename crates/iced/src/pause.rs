@@ -229,6 +229,7 @@ mod tests {
     use super::PAUSE;
     use crate::keyboard::tests::{App, changed_on_disk, click_at, moved, opened, tap};
     use crate::large_file::tests::long_line;
+    use crate::test_support::other_theme;
     use crate::test_support::{enc, select_tab};
     use crate::test_support::{file_read, file_read_again, read_as};
     use crate::test_support::{keep, onto_an_open_file, overwrite_click, overwrite_question};
@@ -940,9 +941,7 @@ mod tests {
             assert!(app.answers("Overwrite"), "{what}");
         };
         same("a letter", &|app| app.types("y"));
-        same("another theme", &|app| {
-            app.send(Message::Core(core::Message::ToggleTheme))
-        });
+        same("another theme", &|app| app.send(other_theme(&app.shell)));
         same("another tab", &|app| app.send(select_tab(&app.shell, 0)));
         same("the file changes again", &|app| {
             let mut again = changed_on_disk(app);

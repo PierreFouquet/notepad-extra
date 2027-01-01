@@ -16,6 +16,39 @@ use serde::{Deserialize, Serialize};
 // an older file gets its first value (ADR-0050).
 pub const CURRENT_VERSION: u32 = 1;
 
+/// The theme that the user has chosen (#87). Saved as `"light"`, `"system"` or `"dark"`.
+/// A name that is not one of these reads as `System`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase", from = "String")]
+pub enum ThemeChoice {
+    Light,
+    /// Light or dark, as the computer says. The first choice (ADR-0349).
+    #[default]
+    System,
+    Dark,
+}
+
+impl ThemeChoice {
+    /// The theme to draw, with `system` for what the computer says.
+    pub fn mode(self, system: ThemeMode) -> ThemeMode {
+        match self {
+            ThemeChoice::Light => ThemeMode::Light,
+            ThemeChoice::System => system,
+            ThemeChoice::Dark => ThemeMode::Dark,
+        }
+    }
+}
+
+impl From<String> for ThemeChoice {
+    fn from(name: String) -> Self {
+        match name.as_str() {
+            "light" => ThemeChoice::Light,
+            "dark" => ThemeChoice::Dark,
+            _ => ThemeChoice::System,
+        }
+    }
+}
+
 /// The settings, as [`State`] holds them and as they are saved in a JSON file. A field
 /// that the file lacks gets its first value, and all the others are kept (ADR-0050).
 // A new setting is a field here and its first value in `Preferences::default`. If not
@@ -39,9 +72,9 @@ pub struct Preferences {
     /// The font of the interface (#61), chosen separately from `editor_font`. The
     /// same rules apply.
     pub ui_font: String,
-    /// The light or dark theme (#36), which also sets the colours of the code. Saved
-    /// as `"light"` or `"dark"` (see [`ThemeMode`]).
-    pub theme: ThemeMode,
+    /// The light or dark theme (#36), or the system's (#87). It also sets the colours
+    /// of the code.
+    pub theme: ThemeChoice,
 }
 
 impl Default for Preferences {
@@ -55,7 +88,7 @@ impl Default for Preferences {
             show_line_numbers: true,
             editor_font: State::DEFAULT_EDITOR_FONT.to_string(),
             ui_font: State::DEFAULT_UI_FONT.to_string(),
-            theme: ThemeMode::default(), // ADR-0060
+            theme: ThemeChoice::default(), // ADR-0349
         }
     }
 }
@@ -125,7 +158,7 @@ mod tests {
             show_line_numbers: false,
             editor_font: "JetBrains Mono".to_string(),
             ui_font: "Inter".to_string(),
-            theme: ThemeMode::Dark,
+            theme: ThemeChoice::Dark,
         };
         assert_eq!(Preferences::from_json(&prefs.to_json()), prefs);
     }
@@ -133,17 +166,46 @@ mod tests {
     #[test]
     fn theme_serialises_to_a_stable_wire_form() {
         // The theme is saved as its name in lower case, which people can read and
-        // which stays the same in later releases (#36).
-        let dark = Preferences {
-            theme: ThemeMode::Dark,
-            ..Preferences::default()
-        };
-        let json = dark.to_json();
-        assert!(
-            json.contains("\"theme\": \"dark\""),
-            "dark theme should persist as \"theme\": \"dark\", got: {json}"
-        );
-        assert_eq!(Preferences::from_json(&json).theme, ThemeMode::Dark);
+        // which stays the same in later releases (#36, #87).
+        for (theme, name) in [
+            (ThemeChoice::Light, "light"),
+            (ThemeChoice::System, "system"),
+            (ThemeChoice::Dark, "dark"),
+        ] {
+            let json = Preferences {
+                theme,
+                ..Preferences::default()
+            }
+            .to_json();
+            assert!(json.contains(&format!("\"theme\": \"{name}\"")), "{json}");
+            assert_eq!(Preferences::from_json(&json).theme, theme);
+        }
+    }
+
+    #[test]
+    fn a_file_without_a_known_theme_follows_the_system() {
+        // An older version wrote "light" or "dark", and both stay. Without a theme, or
+        // with a name this version does not know, the system decides (#87). The other
+        // settings are kept.
+        for (file, theme) in [
+            (r#"{"version":1,"theme":"light"}"#, ThemeChoice::Light),
+            (r#"{"version":1,"theme":"dark"}"#, ThemeChoice::Dark),
+            (r#"{"version":1}"#, ThemeChoice::System),
+            (r#"{"theme":"sepia","font_size":18}"#, ThemeChoice::System),
+        ] {
+            assert_eq!(Preferences::from_json(file).theme, theme, "{file}");
+        }
+        let kept = Preferences::from_json(r#"{"theme":"sepia","font_size":18}"#);
+        assert_eq!(kept.font_size, 18);
+    }
+
+    #[test]
+    fn only_a_system_theme_follows_the_system() {
+        for system in [ThemeMode::Light, ThemeMode::Dark] {
+            assert_eq!(ThemeChoice::System.mode(system), system);
+            assert_eq!(ThemeChoice::Light.mode(system), ThemeMode::Light);
+            assert_eq!(ThemeChoice::Dark.mode(system), ThemeMode::Dark);
+        }
     }
 
     /// The file of the first start, byte for byte. Files that users already have look
@@ -155,7 +217,7 @@ mod tests {
   "show_line_numbers": true,
   "editor_font": "DejaVu Sans Mono",
   "ui_font": "DejaVu Sans Mono",
-  "theme": "light"
+  "theme": "system"
 }"#;
 
     /// The file after every setting has been changed.
@@ -185,7 +247,7 @@ mod tests {
             Message::ToggleLineNumbers,
             Message::SetEditorFont("Fira Code".into()),
             Message::SetUiFont("Inter".into()),
-            Message::ToggleTheme,
+            Message::SetTheme(ThemeChoice::Dark),
         ] {
             match &update(&mut state, message)[..] {
                 [Effect::SavePreferences(prefs)] => saved = prefs.to_json(),
@@ -249,7 +311,7 @@ mod tests {
             // Every value of these makes sense.
             word_wrap: false,
             show_line_numbers: true,
-            theme: ThemeMode::Light,
+            theme: ThemeChoice::Light,
         });
         let prefs = state.preferences();
         assert_eq!(prefs.version, CURRENT_VERSION);
@@ -299,9 +361,9 @@ mod tests {
         // empty names.
         assert_eq!(prefs.editor_font, State::DEFAULT_EDITOR_FONT);
         assert_eq!(prefs.ui_font, State::DEFAULT_UI_FONT);
-        // A file from before the themes (#36) gets the light one, and can still be
+        // A file from before the themes (#36) follows the system, and can still be
         // read.
-        assert_eq!(prefs.theme, ThemeMode::Light);
+        assert_eq!(prefs.theme, ThemeChoice::System);
     }
 
     #[test]
@@ -314,7 +376,7 @@ mod tests {
         assert_eq!(prefs.font_size, 18);
         assert!(prefs.word_wrap);
         // The theme is read, and `future` is ignored.
-        assert_eq!(prefs.theme, ThemeMode::Dark);
+        assert_eq!(prefs.theme, ThemeChoice::Dark);
         // The version is set to the current one on load, also from a newer file.
         assert_eq!(prefs.version, CURRENT_VERSION);
     }
@@ -330,7 +392,11 @@ mod tests {
             show_line_numbers in any::<bool>(),
             editor_font in any::<String>(),
             ui_font in any::<String>(),
-            dark in any::<bool>(),
+            theme in prop::sample::select(vec![
+                ThemeChoice::Light,
+                ThemeChoice::System,
+                ThemeChoice::Dark,
+            ]),
         ) {
             let prefs = Preferences {
                 version: CURRENT_VERSION,
@@ -339,7 +405,7 @@ mod tests {
                 show_line_numbers,
                 editor_font,
                 ui_font,
-                theme: if dark { ThemeMode::Dark } else { ThemeMode::Light },
+                theme,
             };
             prop_assert_eq!(Preferences::from_json(&prefs.to_json()), prefs);
         }

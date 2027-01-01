@@ -696,3 +696,12 @@ pub(crate) mod ui {
         (shell, id)
     }
 }
+
+/// What chooses the theme that the window is not drawn in.
+pub(crate) fn other_theme(shell: &Shell) -> Message {
+    let other = match shell.mode() {
+        core::ThemeMode::Light => core::ThemeChoice::Dark,
+        core::ThemeMode::Dark => core::ThemeChoice::Light,
+    };
+    Message::Core(core::Message::SetTheme(other))
+}

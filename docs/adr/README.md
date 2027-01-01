@@ -72,7 +72,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0057](0057-no-soft-shadows.md) | Floating panels have no soft shadow | accepted |
 | [0058](0058-zoom-from-6-to-96.md) | Zoom runs from 6 to 96 pt | accepted |
 | [0059](0059-selection-count.md) | The selection count shows only while something is selected | accepted |
-| [0060](0060-starts-in-the-light-theme.md) | The app starts in the light theme | accepted |
+| [0060](0060-starts-in-the-light-theme.md) | The app starts in the light theme | superseded by ADR-0349 |
 | [0061](0061-one-bundled-font.md) | One font is bundled; the others come from the system | accepted |
 | [0062](0062-syntect-with-fancy-regex.md) | Highlighting is syntect with fancy-regex, not iced's own | accepted |
 | [0063](0063-languages-and-themes-from-two-face.md) | Languages and themes come from two-face | accepted |

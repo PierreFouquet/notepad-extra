@@ -952,7 +952,7 @@ pub(crate) mod tests {
                         }
                         State::Outdated => true,
                     };
-                    let (theme, style) = (self.shell.theme(), Style::default());
+                    let (theme, style) = (self.shell.iced_theme(), Style::default());
                     ui.draw(&mut self.renderer, &theme, &style, self.cursor);
                     painted += usize::from(text.upgrade().is_none());
                 }
@@ -4228,7 +4228,7 @@ pub(crate) mod tests {
         let mut app = App::start();
         for change in [
             Message::Core(core::Message::ZoomIn),
-            Message::Core(core::Message::ToggleTheme),
+            Message::Core(core::Message::SetTheme(core::ThemeChoice::Dark)),
             Message::Core(core::Message::SetEditorFont("One".into())),
             Message::Core(core::Message::SetUiFont("Two".into())),
         ] {

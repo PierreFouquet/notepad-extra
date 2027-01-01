@@ -158,10 +158,15 @@ colour, which fits light and dark themes. Do not use it for text, which would be
 
 ## The light and the dark theme
 
-The core holds one `ThemeMode` for the whole app (#36). It is saved, and light is the default (ADR-0060).
-The shell takes two things from it: the colours of the interface (`theme.rs`, ADR-0233), and the colours
+The core holds the choice `Light`, `System` or `Dark` (#87). It is saved, and `System` is the default
+(ADR-0349). The shell makes one `ThemeMode` of it (`Shell::mode`), with what the computer says for
+`System`, and takes two things from that: the colours of the interface (`theme.rs`, ADR-0233), and the colours
 for code. Those are InspiredGitHub in the light theme and Monokai Extended in the dark one, with a few
 faint colours made stronger (ADR-0284).
+
+With `System`, `Shell::theme` gives iced no theme. If it gave one, iced would set the window to light or
+dark, and a Mac then no longer says when the system changes. `Shell::view` wraps the window in a
+`themer` instead, so its widgets have our colours.
 
 When the theme changes, the highlighter sees that its `Settings` are different, and the lines on screen get
 their colours again. Before each frame the widget tells it with which line the view begins

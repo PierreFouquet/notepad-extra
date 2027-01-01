@@ -33,6 +33,8 @@ iced = { version = "0.14", default-features = false, features = [
     "wayland",
     "thread-pool",
     "advanced",
+    # The system's light or dark setting, from the desktop portal (ADR-0348).
+    "linux-theme-detection",
 ] }
 
 # The licences of the libraries are built into the program compressed, and the About panel

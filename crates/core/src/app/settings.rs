@@ -7,7 +7,7 @@
 use super::Message;
 use super::{Effect, State};
 use crate::prefs::Preferences;
-use notepad_syntax::ThemeMode;
+use crate::prefs::ThemeChoice;
 
 impl State {
     /// The smallest font size that zooming allows. It is not zero, so that text can
@@ -96,14 +96,9 @@ pub(super) fn toggle_line_numbers(state: &mut State) -> Vec<Effect> {
     state.change_preference(|p| p.show_line_numbers = !p.show_line_numbers)
 }
 
-/// [`Message::ToggleTheme`].
-pub(super) fn toggle_theme(state: &mut State) -> Vec<Effect> {
-    state.change_preference(|p| {
-        p.theme = match p.theme {
-            ThemeMode::Light => ThemeMode::Dark,
-            ThemeMode::Dark => ThemeMode::Light,
-        };
-    })
+/// [`Message::SetTheme`].
+pub(super) fn set_theme(state: &mut State, theme: ThemeChoice) -> Vec<Effect> {
+    state.change_preference(|p| p.theme = theme)
 }
 
 /// [`Message::SetEditorFont`].
@@ -122,40 +117,33 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
-    // ---- Light / Dark theme (#36) -----------------------------------------
+    // ---- Theme (#36, #87) -------------------------------------------------
 
     #[test]
-    fn theme_defaults_to_light() {
-        assert_eq!(State::default().preferences().theme, ThemeMode::Light);
+    fn theme_defaults_to_the_system() {
+        assert_eq!(State::default().preferences().theme, ThemeChoice::System);
     }
 
     #[test]
-    fn toggle_theme_flips_and_persists() {
+    fn choosing_a_theme_persists() {
         let mut s = State::default();
-        // Each toggle switches the theme and asks the shell to save the new
-        // settings.
-        let fx = update(&mut s, Message::ToggleTheme);
-        assert_eq!(s.preferences().theme, ThemeMode::Dark);
-        assert_eq!(fx, vec![Effect::SavePreferences(s.preferences().clone())]);
-
-        let fx = update(&mut s, Message::ToggleTheme);
-        assert_eq!(
-            s.preferences().theme,
-            ThemeMode::Light,
-            "a second toggle returns to light"
-        );
-        assert_eq!(fx, vec![Effect::SavePreferences(s.preferences().clone())]);
+        // Each choice asks the shell to save the new settings.
+        for theme in [ThemeChoice::Dark, ThemeChoice::Light, ThemeChoice::System] {
+            let fx = update(&mut s, Message::SetTheme(theme));
+            assert_eq!(s.preferences().theme, theme);
+            assert_eq!(fx, vec![Effect::SavePreferences(s.preferences().clone())]);
+        }
     }
 
     #[test]
     fn apply_preferences_restores_theme() {
         let mut s = State::default();
         let prefs = Preferences {
-            theme: ThemeMode::Dark,
+            theme: ThemeChoice::Dark,
             ..Preferences::default()
         };
         s.apply_preferences(&prefs);
-        assert_eq!(s.preferences().theme, ThemeMode::Dark);
+        assert_eq!(s.preferences().theme, ThemeChoice::Dark);
     }
 
     #[test]
@@ -166,7 +154,7 @@ mod tests {
         update(&mut s, Message::Edited("keep".into()));
         let content = s.active_doc().content().to_string();
         let dirty = s.active_doc().dirty();
-        update(&mut s, Message::ToggleTheme);
+        update(&mut s, Message::SetTheme(ThemeChoice::Dark));
         assert_eq!(s.docs.len(), 1);
         assert_eq!(s.active_doc().content(), content);
         assert_eq!(s.active_doc().dirty(), dirty);
@@ -401,7 +389,7 @@ mod tests {
             show_line_numbers: false,
             editor_font: "Fira Code".to_string(),
             ui_font: "Noto Sans".to_string(),
-            theme: ThemeMode::Dark,
+            theme: ThemeChoice::Dark,
         };
         let mut s = State::default();
         s.apply_preferences(&prefs);
@@ -417,7 +405,7 @@ mod tests {
             "editor font restored"
         );
         assert_eq!(s.preferences().ui_font, "Noto Sans", "UI font restored");
-        assert_eq!(s.preferences().theme, ThemeMode::Dark, "theme restored");
+        assert_eq!(s.preferences().theme, ThemeChoice::Dark, "theme restored");
         assert_eq!(*s.preferences(), prefs);
     }
 

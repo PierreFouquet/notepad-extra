@@ -16,10 +16,10 @@ impl Shell {
         // The theme button (#36) names the theme it switches *to* (ADR-0167). Both
         // symbols, moon and sun, are in the built-in DejaVu Sans Mono. The 🌙 emoji is
         // not, so the moon is ☾.
-        let theme_label = if self.core.preferences().theme == core::ThemeMode::Dark {
-            "\u{2600} Light" // ☀, a click switches to light
+        let (theme_label, other_theme) = if self.mode() == core::ThemeMode::Dark {
+            ("\u{2600} Light", core::ThemeChoice::Light) // ☀
         } else {
-            "\u{263E} Dark" // ☾, a click switches to dark
+            ("\u{263E} Dark", core::ThemeChoice::Dark) // ☾
         };
         // New, Open and Save are filled buttons, most others are plain ones (ghost).
         // The toggles have the accent colour while they are on.
@@ -95,7 +95,10 @@ impl Shell {
                 Message::Core(core::Message::ToggleLineNumbers),
             ),
             // The theme button (#36), named after the theme it switches *to*.
-            gh(theme_label, Message::Core(core::Message::ToggleTheme)),
+            gh(
+                theme_label,
+                Message::Core(core::Message::SetTheme(other_theme)),
+            ),
             // The About panel (#40), in the accent colour while it is open.
             toggle("About", self.core.about_open(), Message::ToggleAbout),
         ];

@@ -389,7 +389,7 @@ mod ui_tests {
             element.as_widget().draw(
                 &tree,
                 &mut renderer,
-                &shell.theme(),
+                &shell.iced_theme(),
                 &renderer::Style::default(),
                 Layout::new(&node),
                 mouse::Cursor::Unavailable,

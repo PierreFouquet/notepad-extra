@@ -57,9 +57,11 @@ decision to the user.
   `Keep mine`.
 - A changed file, with unsaved edits in the tab:
   `“name” changed on disk, and you have unsaved edits.` with `Keep mine`, `Reload` and `Save As…`.
-- A file that is deleted, renamed or no longer readable:
-  `“name” was deleted or moved on disk. Your text is kept here.` with `Save As…` and
-  `Keep in editor`.
+- A file that is deleted or renamed: `“name” was deleted or moved on disk. Your text is kept here.` with
+  `Save As…` and `Keep in editor`. A folder in the place of the file, or a file that the app cannot even
+  look at, has the same message.
+- A file that is there but cannot be read: `“name” is there but cannot be read. Your text is kept here.`
+  with the same two buttons.
 - If the file gets its old content back, the announcement goes away.
 - If several tabs have the file, each of them shows the announcement and is answered on its own.
 
@@ -72,7 +74,8 @@ decision to the user.
   again when it says something else, but not when the file changes once more (ADR-0273). It is the same for
   the question about overwriting.
 - `Keep mine` and `Keep in editor` do nothing if the file was deleted, or came back, just before the app
-  acts on them. The new announcement stays.
+  acts on them. Nor does `Keep in editor` if the message says something else by then. The new announcement
+  stays.
 - `Reload` replaces the text with the file from the disk. Unsaved edits and the undo history are
   gone, and the caret is at the start. A language chosen by hand stays.
 - `Reload` keeps the [encoding](encodings.md) of the file, whoever chose it, unless the bytes show a
@@ -106,9 +109,9 @@ decision to the user.
 - `Keep in editor` holds until the file is there again, whatever else happens in its folder. If the
   file then cannot be read, or has a content the tab does not know, that is announced. If it is
   deleted again, that is announced too.
-- For a file that is there but cannot be read, `Keep in editor` holds until its time or its size changes,
-  or until it can be read. If the app cannot even look at the file, for example because the drive no
-  longer answers, it holds until that changes.
+- For a file that is there but cannot be read, `Keep in editor` holds until the file can be read again or
+  is gone, whatever its time and size do. `Save` still asks before it writes over it. If the app cannot even
+  look at the file, for example because the drive no longer answers, it holds until that changes.
 - `Save As…` shows the file picker, so that both versions are kept. It starts in the folder of the file. The
   name is filled in only if the file is missing (ADR-0293).
 
@@ -324,13 +327,12 @@ decision to the user.
   `app::outside_changes::tests::keep_mine_ends_when_the_file_and_the_text_are_the_same_again`,
   `app::outside_changes::tests::a_text_that_was_kept_is_unsaved`,
   `app::outside_changes::tests::keep_in_editor_remembers_that_the_file_is_gone`,
-  `app::outside_changes::tests::keep_in_editor_holds_for_a_file_that_cannot_be_read_until_it_looks_different`,
+  `app::outside_changes::tests::keep_in_editor_is_about_what_was_seen_of_the_file`,
   `outside_changes::tests::keep_in_editor_ends_when_the_file_is_there_again`,
   `outside_changes::tests::a_slow_check_does_not_bring_a_deleted_file_back`,
   `outside_changes::tests::a_file_that_is_back_only_while_it_is_read_stays_gone`,
   `outside_changes::tests::a_file_that_is_back_is_announced_although_the_drive_fails_after_that`,
-  `outside_changes::tests::a_file_that_is_back_but_cannot_be_read_is_announced`,
-  `outside_changes::tests::another_file_that_cannot_be_read_either_is_announced_again`,
+  `outside_changes::tests::a_folder_that_takes_the_place_of_the_file_is_announced`,
   `outside_changes::tests::a_file_that_cannot_be_looked_at_is_announced`,
   `outside_changes::tests::a_file_that_is_back_is_announced_although_it_goes_on_changing`,
   `outside_changes::tests::a_file_that_can_be_read_again_is_announced`,
@@ -413,6 +415,12 @@ decision to the user.
   `questions::tests::another_save_does_not_hide_what_overwrite_would_lose`,
   `app::saving::tests::another_tab_saves_a_file_until_its_save_has_ended`.
 - Reading a file is no change: `watch::tests::reading_a_file_is_not_a_change`.
+- A file that cannot be read:
+  `outside_changes::ui_tests::a_file_that_cannot_be_read_is_announced_once_however_it_grows`,
+  `outside_changes::ui_tests::a_folder_in_the_place_of_the_file_is_not_a_file_that_cannot_be_read`,
+  `outside_changes::ui_tests::keep_in_editor_does_not_answer_a_message_that_has_other_words_by_now`,
+  `app::outside_changes::tests::keep_in_editor_holds_for_a_file_that_cannot_be_read_whatever_its_time_and_size`,
+  `io::tests::a_folder_in_the_place_of_a_file_is_not_one_that_cannot_be_read`.
 - No test: the wording of most announcements.
 - No test: the look at all open files comes after the new watch has started, and not before. Otherwise a
   change between the two would be missed.

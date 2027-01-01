@@ -96,7 +96,9 @@ pub enum DiskStatus {
     /// and the tab does not count as unsaved yet, though it should (#208, ADR-0133).
     Gone {
         /// Whether the user has answered "Keep in editor" ([`Message::KeepMine`]).
-        /// That holds until the file can be read again or `look` changes (#431).
+        /// That holds until the file can be read again or `look` changes (#431). For a file
+        /// that is there but cannot be read, `look` is `Ok`, and its time and size may
+        /// change (#519).
         answered: bool,
         /// What there was to see of the file.
         look: Look,

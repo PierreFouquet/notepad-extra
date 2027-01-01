@@ -85,9 +85,11 @@ pub fn look_at(path: &Path) -> Option<Look> {
     }
 }
 
-/// The [`Look`] of a `file` that the system was asked about.
+/// The [`Look`] of a `file` that the system was asked about. A folder in its place is an
+/// error, so an `Ok` is always a file that is there.
 pub fn look_of(file: io::Result<fs::Metadata>) -> Look {
     match file {
+        Ok(file) if file.is_dir() => Err(io::ErrorKind::IsADirectory),
         Ok(file) => Ok((file.modified().ok(), file.len())),
         Err(e) => Err(e.kind()),
     }
@@ -3104,5 +3106,14 @@ mod tests {
     fn spawn_detached_maps_launch_failure_to_error() {
         // A program that does not exist gives an error, not a panic.
         assert!(spawn_detached("notepad-extra-nonexistent-program-xyz", &[]).is_err());
+    }
+
+    #[test]
+    fn a_folder_in_the_place_of_a_file_is_not_one_that_cannot_be_read() {
+        // Both are there, and only the words for a file say so (#519).
+        let dir = tempfile::tempdir().expect("tempdir");
+        let look = super::look_of(std::fs::metadata(dir.path()));
+        assert_eq!(look, Err(std::io::ErrorKind::IsADirectory));
+        assert_eq!(super::look_at(dir.path()), Some(look));
     }
 }

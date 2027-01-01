@@ -204,3 +204,4 @@ name, and the user can choose another one.
 | #710 | In a very large window full of lines of more than 1 KB, the colours are there up to four times sooner, because the window is painted less often until then (ADR-0317) | accepted |
 | #700 | After a key, only the lines whose colours can have changed are read again, and no longer all from there to the end of the view | accepted |
 | #144 | If a text changes twice before the window is drawn again, the colours follow both changes | accepted |
+| #716 | No text freezes the app for good any more while it gets its colours. Until now, an empty line in a `.help` file did, as in `/usr/share/X11/xman.help`, and so did a few short lines of Fish or Scala. If the rules of a language get no further at one place, everything behind it in that line has one colour, and the next line goes on as usual (ADR-0319) | proposed |

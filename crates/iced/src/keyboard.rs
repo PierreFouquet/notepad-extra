@@ -1793,7 +1793,8 @@ pub(crate) mod tests {
     /// #333
     #[test]
     fn the_wheel_leaves_the_text_size_alone_while_something_is_open() {
-        let open: [(&str, fn(&mut App)); 4] = [
+        type Open = fn(&mut App);
+        let open: [(&str, Open); 4] = [
             ("a list", |app| {
                 let dropdown = app.dropdown();
                 app.clicks_at(dropdown);

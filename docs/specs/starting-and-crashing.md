@@ -55,6 +55,8 @@ the app has to end.
 
 - #240: when one of several files on the command line cannot be read and a later one can,
   the message about the first is gone before the window appears.
+- #728: if the memory or the stack is full, the app ends without the dialog, and the reason is only in
+  the error output.
 
 ## Out of scope
 
@@ -102,3 +104,4 @@ the app has to end.
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #346 | The window check empties the log before it starts the app to take its display away, so it cannot take the window of the start before for this one | accepted |
+| #728 | The spec names a case in which no dialog appears after a crash: when the memory or the stack is full | accepted |

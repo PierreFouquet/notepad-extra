@@ -30,7 +30,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   the caret behind it.
 - Both lie in the empty edge around the text and cover no letters.
 - Dragging the handle of a scrollbar moves the view and leaves the caret where it is. The pointer
-  becomes a hand over the handle.
+  becomes a hand over the handle. While the app is busy, the view still goes only as far as the pointer:
+  several movements that arrive together lead where the last one alone leads.
 - The handle gets shorter as the text gets longer, but never shorter than 24 pixels.
 - With wrapping on, the rows of lines that were not on screen yet are estimated from their length (ADR-0297).
   So the handle can move a little while you scroll. In a text that changes from one script to another, such
@@ -170,7 +171,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #665: with wrapping on and the caret more than about two window widths into a very long word, the text
   is not drawn.
 - #531: while the app is busy, a turn of the mouse wheel right after a key or a click is lost.
-- #532: while the app is busy, the handle of the scrollbar runs ahead of the pointer until its next move.
 - #715: without wrapping, dragging the scrollbar to the bottom can leave the last row cut in half.
 - #722: without wrapping, the end of a very long Hebrew or Arabic line, from about 12,000 letters on, can be out of
   view at the left edge, and the caret there from about 3,000 on. What is typed there is in the file all the same.
@@ -204,7 +204,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `geometry::tests::thumb_geometry_is_exact`,
   `geometry::tests::dragging_the_thumb_scrolls_to_where_scroll_thumb_would_put_it`,
   `text_editor::tests::vertical_extent_matches_the_per_line_walk_in_both_wrap_modes`,
-  `text_editor::tests::the_bottom_scrollbar_does_not_cover_the_last_row`.
+  `text_editor::tests::the_bottom_scrollbar_does_not_cover_the_last_row`,
+  `text_editor::tests::movements_on_the_scrollbar_that_arrive_together_are_not_added_up`.
 - The view follows the caret: `text_editor::tests::a_caret_that_has_moved_comes_into_view_sideways`,
   `text_editor::tests::the_caret_behind_a_line_that_just_fits_is_in_view`,
   `text_editor::tests::a_new_selection_comes_into_view_sideways`,

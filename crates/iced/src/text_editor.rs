@@ -1362,6 +1362,10 @@ where
     /// line into view, a line that runs from right to left moves to the right, and the caret
     /// with it. The view does not follow the caret for that.
     scrolled: bool,
+    // NOTEPAD-EXTRA(#532)
+    /// The lines that the scrollbar on the right has asked for and the editor has not
+    /// scrolled yet.
+    asked: i32,
     // NOTEPAD-EXTRA(#704)
     /// What [`Content::line_starts`] gives, from the first call until the next edit.
     line_starts: Option<Arc<[usize]>>,
@@ -1430,6 +1434,8 @@ where
             },
             // NOTEPAD-EXTRA(#290)
             scrolled: false,
+            // NOTEPAD-EXTRA(#532)
+            asked: 0,
             // NOTEPAD-EXTRA(#704)
             line_starts: None,
         }))
@@ -1470,6 +1476,8 @@ where
             Action::SelectAll => internal.selects_lines = false,
             // NOTEPAD-EXTRA(#704)
             Action::Edit(_) => internal.line_starts = None,
+            // NOTEPAD-EXTRA(#532)
+            Action::Scroll { .. } => internal.asked = 0,
             _ => {}
         }
 
@@ -2313,9 +2321,15 @@ where
                                 // NOTEPAD-EXTRA(#34)
                                 // The editor scrolls by whole lines, so turn the wanted
                                 // position into a number of lines from here.
-                                let delta_lines =
-                                    ((desired - extent.scroll_top) / line_height).round() as i32;
+                                // NOTEPAD-EXTRA(#532)
+                                // "Here" is where the movements before this one will have led.
+                                let asked = self.content.0.borrow().asked;
+                                let from = extent.scroll_top + asked as f32 * line_height;
+                                let delta_lines = ((desired - from) / line_height).round() as i32;
+                                // NOTEPAD-EXTRA(#34)
                                 if delta_lines != 0 {
+                                    // NOTEPAD-EXTRA(#532)
+                                    self.content.0.borrow_mut().asked += delta_lines;
                                     // NOTEPAD-EXTRA(#381)
                                     self.content.0.borrow_mut().scrolled = true;
                                     // NOTEPAD-EXTRA(#34)
@@ -3662,12 +3676,13 @@ mod tests {
         // (#658), how strong the boxes behind brackets are (#666), list numbers in Markdown
         // (#667), how thick the line under a bracket is (#668), what a movement of the pointer
         // costs (#670), keeping where the lines start (#704), the lines that a frame colours
-        // (#710), lines that have lost their colours (#721), the licence text (#77) and these
+        // (#710), lines that have lost their colours (#721), movements on the
+        // scrollbar that arrive together (#532), the licence text (#77) and these
         // tests (#78).
         for expected in [
             25u32, 33, 34, 41, 77, 78, 79, 126, 137, 138, 144, 153, 161, 162, 220, 228, 229, 239,
-            251, 283, 284, 285, 290, 307, 318, 322, 325, 348, 374, 381, 382, 411, 420, 427, 461, 658,
-            666, 667, 668, 670, 704, 710, 721,
+            251, 283, 284, 285, 290, 307, 318, 322, 325, 348, 374, 381, 382, 411, 420, 427, 461,
+            532, 658, 666, 667, 668, 670, 704, 710, 721,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -5199,6 +5214,35 @@ mod tests {
             let caret = internal.editor.caret().map(|caret| caret.x);
             let in_text = selected.or(caret).unwrap_or(0.0);
             (popup.x, popup.x - in_text)
+        }
+    }
+
+    /// While the app is busy, several movements of the pointer arrive before the editor has
+    /// scrolled. They lead where the last one alone leads, and not further (#532).
+    #[test]
+    fn movements_on_the_scrollbar_that_arrive_together_are_not_added_up() {
+        let text = "line\n".repeat(3_000);
+        let scrolled_to = |ys: &[f32]| {
+            let mut window = Window::new(&text);
+            window.next_frame(false);
+            let pressed = mouse::Event::ButtonPressed(mouse::Button::Left);
+            let mut events = vec![(pressed, Point::new(396.0, 10.0))];
+            events.extend(ys.iter().map(|&y| {
+                let at = Point::new(396.0, y);
+                (mouse::Event::CursorMoved { position: at }, at)
+            }));
+            window.mouse(&events);
+            let internal = window.content.0.borrow();
+            internal.editor.scroll_top()
+        };
+        let line = 16.0 * 1.3;
+        for ys in [&[20.0, 30.0, 40.0, 50.0, 60.0][..], &[100.0, 50.0, 12.0]] {
+            let together = scrolled_to(ys);
+            let last = scrolled_to(&ys[ys.len() - 1..]);
+            assert!(
+                (together - last).abs() <= line,
+                "{ys:?}: {together} in one go, {last} for the last alone"
+            );
         }
     }
 

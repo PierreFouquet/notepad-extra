@@ -3856,21 +3856,21 @@ mod tests {
         // text with a `\r` (#153), a part of the text and comparing it (#161), a text area without
         // any room (#162), where the selection starts and ends (#220), where the parts of the
         // widget are (#228), following the caret sideways (#229), the colour of the line numbers
-        // (#239), keeping the caret in view (#348), the line under a bracket without a partner (#251), cutting off the line numbers
-        // (#283), showing the caret when it has not moved (#284), the place of the bottom
-        // scrollbar (#285), the sideways position of each tab (#290), a double-click on a word
-        // (#307), a click on a line number (#318), a double-click on an empty line (#322), the
-        // selected rows (#325), selected line breaks (#374), where the caret is (#381), the caret
-        // at the end of a full row (#382), cutting
-        // off the text (#411), what a blink of the caret paints (#420), room for wide digits
-        // (#427), the rows of lines that are not on screen (#461), the brackets without a partner
-        // (#658), how strong the boxes behind brackets are (#666), list numbers in Markdown
-        // (#667), how thick the line under a bracket is (#668), what a movement of the pointer
-        // costs (#670), keeping where the lines start (#704), the lines that a frame colours
-        // (#710), lines that have lost their colours (#721), movements on the
-        // scrollbar that arrive together (#532), the last row at the end of that scrollbar (#715), the end of the text under a message (#724), Shift and a click, scrolling on
-        // in a drag and sideways with the wheel (#249), the licence text (#77) and these
-        // tests (#78).
+        // (#239), keeping the caret in view (#348), the line under a bracket without a partner
+        // (#251), cutting off the line numbers (#283), showing the caret when it has not moved
+        // (#284), the place of the bottom scrollbar (#285), the sideways position of each tab
+        // (#290), a double-click on a word (#307), a click on a line number (#318), a double-click
+        // on an empty line (#322), the selected rows (#325), selected line breaks (#374), where the
+        // caret is (#381), the caret at the end of a full row (#382), cutting off the text (#411),
+        // what a blink of the caret paints (#420), room for wide digits (#427), the rows of lines
+        // that are not on screen (#461), the brackets without a partner (#658), how strong the
+        // boxes behind brackets are (#666), list numbers in Markdown (#667), how thick the line
+        // under a bracket is (#668), what a movement of the pointer costs (#670), keeping where the
+        // lines start (#704), the lines that a frame colours (#710), lines that have lost their
+        // colours (#721), movements on the scrollbar that arrive together (#532), the last row at
+        // the end of that scrollbar (#715), the end of the text under a message (#724), Shift and a
+        // click, scrolling on in a drag and sideways with the wheel (#249), the licence text (#77)
+        // and these tests (#78).
         for expected in [
             25u32, 33, 34, 41, 77, 78, 79, 126, 137, 138, 144, 153, 161, 162, 220, 228, 229, 239,
             249, 251, 283, 284, 285, 290, 307, 318, 322, 325, 348, 374, 381, 382, 411, 420, 427,

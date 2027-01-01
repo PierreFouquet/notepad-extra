@@ -3,12 +3,16 @@
 //! the place of a menu's card are here too.
 
 use crate::dropdown::guarded;
+use crate::measure::kept_width;
 use crate::theme::{self, Tokens};
 use iced::widget::text::IntoFragment;
 use iced::widget::{Button, PickList, Space, Text, TextInput, button, container, mouse_area};
 use iced::widget::{text, text_input};
 use iced::{Element, Fill, Font, Theme, Vector, mouse};
 use std::borrow::Borrow;
+
+/// The size of the text in a dropdown.
+pub const PICKER_TEXT_SIZE: f32 = 14.0;
 
 /// The interface font and the colours of one frame, which make the controls that carry text or
 /// close a menu. Each comes back as the widget of iced, so its caller sets what is its own, such
@@ -17,11 +21,33 @@ use std::borrow::Borrow;
 pub struct Chrome {
     font: Font,
     pub tokens: Tokens,
+    closes: u64,
 }
 
 impl Chrome {
     pub fn new(font: Font, tokens: Tokens) -> Self {
-        Self { font, tokens }
+        let closes = 0;
+        Self {
+            font,
+            tokens,
+            closes,
+        }
+    }
+
+    /// Open dropdowns close when `closes` changes (#419).
+    pub fn closing_lists(self, closes: u64) -> Self {
+        Self { closes, ..self }
+    }
+
+    /// How wide [`Chrome::text`] makes `words`, and with it the label of a button.
+    pub fn width(self, words: &str) -> f32 {
+        let size = iced::Settings::default().default_text_size.0;
+        kept_width(words, self.font, size)
+    }
+
+    /// How wide `words` are in a dropdown.
+    pub fn picker_text_width(self, words: &str) -> f32 {
+        kept_width(words, self.font, PICKER_TEXT_SIZE)
     }
 
     /// A piece of text of the interface.
@@ -38,6 +64,15 @@ impl Chrome {
         button(self.text(label)).style(style)
     }
 
+    /// The same, and the label is never broken onto a second line.
+    pub fn button_on_one_line<'a, Message>(
+        self,
+        label: impl IntoFragment<'a>,
+        style: impl Fn(&Theme, button::Status) -> button::Style + 'a,
+    ) -> Button<'a, Message> {
+        button(self.text(label).wrapping(text::Wrapping::None)).style(style)
+    }
+
     /// A text field.
     pub fn input<'a, Message: Clone>(
         self,
@@ -49,9 +84,8 @@ impl Chrome {
             .style(theme::input(self.tokens))
     }
 
-    /// A dropdown with the look of the app. While it is closed, the mouse wheel does nothing
-    /// (#219). While its list is open, nothing beside the list reacts to the pointer, and a
-    /// click there only closes the list (#292).
+    /// A dropdown with the look of the app. While its list is open, nothing beside the list
+    /// reacts to the pointer, and a click there only closes the list (#292).
     pub fn dropdown<'a, T, Message>(
         self,
         list: PickList<'a, T, &'a [T], impl Borrow<T> + 'a, Message>,
@@ -64,7 +98,8 @@ impl Chrome {
             list.style(theme::picker(self.tokens))
                 .menu_style(theme::picker_menu(self.tokens))
                 .font(self.font)
-                .text_size(14),
+                .text_size(PICKER_TEXT_SIZE),
+            self.closes,
         )
     }
 
@@ -104,12 +139,6 @@ fn dismissing<'a, Message: Clone + 'a>(
 /// nothing (ADR-0168).
 pub fn group_header(name: &str) -> String {
     format!("──  {name}  ──")
-}
-
-/// Whether a picker label is a group heading, which does nothing when it is chosen.
-/// Headings begin with the `──` from [`group_header`], and no syntax name does.
-pub fn is_group_header(label: &str) -> bool {
-    label.starts_with("──")
 }
 
 /// Move the card of a menu `by` so much, and lift it above the whole window. There it is
@@ -208,6 +237,72 @@ mod tests {
         assert!(
             at(typed_at_50_px(wide)) < at(typed_at_50_px(normal)),
             "input"
+        );
+    }
+
+    /// The picture of a 200 x 200 window with an open list, after its wheel was turned by
+    /// `turned` px.
+    fn open_list(turned: f32) -> Vec<u8> {
+        use iced::advanced::renderer::{Headless, Style};
+        use iced::advanced::{clipboard, mouse};
+        use iced_test::runtime::user_interface::{Cache, UserInterface};
+
+        let chrome = Chrome::new(fonts::resolve(fonts::BUNDLED_FAMILY), theme::LIGHT);
+        let options: Vec<String> = (0..40).map(|i| format!("MMMMMMMM {i}")).collect();
+        let renderer = <iced::Renderer as Headless>::new(Font::DEFAULT, iced::Pixels(16.0), None);
+        let mut renderer = iced_test::futures::futures::executor::block_on(renderer)
+            .expect("the software renderer");
+        let list = pick_list(&options[..], None::<String>, |s| s);
+        let field: Element<'_, String> = chrome.dropdown(list.width(Fill));
+        let mut cache = Cache::default();
+        let mut ui = UserInterface::build(
+            container(field).padding([40, 0]),
+            Size::new(200.0, 200.0),
+            std::mem::take(&mut cache),
+            &mut renderer,
+        );
+        let mut messages = Vec::new();
+        let mut send = |ui: &mut UserInterface<'_, _, _, _>, event, at| {
+            let cursor = mouse::Cursor::Available(at);
+            let clipboard = &mut clipboard::Null;
+            let _ = ui.update(&[event], cursor, &mut renderer, clipboard, &mut messages);
+        };
+        let field = Point::new(100.0, 50.0);
+        let pressed = mouse::Event::ButtonPressed(mouse::Button::Left);
+        send(&mut ui, iced::Event::Mouse(pressed), field);
+        let delta = mouse::ScrollDelta::Pixels { x: 0.0, y: -turned };
+        let wheel = iced::Event::Mouse(mouse::Event::WheelScrolled { delta });
+        send(&mut ui, wheel, Point::new(100.0, 120.0));
+        let style = Style::default();
+        ui.draw(
+            &mut renderer,
+            &iced::Theme::Light,
+            &style,
+            mouse::Cursor::Unavailable,
+        );
+        let size = iced::Size::new(200, 200);
+        renderer.screenshot(size, 1.0, iced::Color::WHITE)
+    }
+
+    /// An entry of a list that is cut in half at the edge is not drawn outside the list, such
+    /// as over the closed dropdown (#354).
+    #[test]
+    fn an_entry_that_is_cut_in_half_stays_inside_the_list() {
+        let (unmoved, scrolled) = (open_list(0.0), open_list(12.0));
+        // The list opens below the field. Everything above it has to stay as it was.
+        let rows_of = |picture: &[u8]| {
+            picture
+                .chunks(200 * 4)
+                .map(<[u8]>::to_vec)
+                .collect::<Vec<_>>()
+        };
+        let (unmoved, scrolled) = (rows_of(&unmoved), rows_of(&scrolled));
+        assert!(unmoved[75..] != scrolled[75..], "the list did not scroll");
+        // The field ends in row 68.
+        let changed: Vec<usize> = (0..68).filter(|&y| unmoved[y] != scrolled[y]).collect();
+        assert!(
+            changed.is_empty(),
+            "drawn above the list, in rows {changed:?}"
         );
     }
 

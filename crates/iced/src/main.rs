@@ -31,6 +31,7 @@ use iced::{Element, Fill, Length, Point, Subscription, Task};
 use notepad_core as core;
 use notepad_core::io::NotSaved;
 use notepad_core::{DiskMeta, DiskStatus, Effect, FileToRead, Look, TabId};
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
@@ -94,6 +95,9 @@ mod shortcuts;
 // The pause before a question or another message with buttons can be answered (ADR-0273).
 mod pause;
 
+// Two parts of a bar, one at each end, or one below the other if they do not fit (ADR-0324).
+mod ends;
+
 // Notices when another program changes an open file (#51). It watches the files with
 // `notify` and reports the changed ones as `Message::DiskEvent`. What a change means is
 // decided in `notepad_core` (ADR-0004).
@@ -104,8 +108,11 @@ mod toolbar;
 
 // The controls bar: the pickers for the fonts and the language.
 mod controls_bar;
+use controls_bar::LanguageEntry;
 
 // The row of tabs, and the menu of those that do not fit (#70).
+mod close_guard;
+mod measure;
 mod tab_bar;
 
 // The bar for find, replace and go to line (#33).
@@ -117,6 +124,9 @@ mod status_bar;
 
 // The menu that a right click on the text opens.
 mod context_menu;
+
+// What Copy and Cut put on the clipboard (#358).
+mod clipboard_text;
 
 // The About panel and the links of the project (#40).
 mod about;
@@ -339,7 +349,13 @@ enum Message {
     /// that one: it does more.
     Core(core::Message),
     SaveAs,
-    TabSelected(usize),
+    TabSelected(TabId),
+    /// Close the active tab, as its `×` does (#248).
+    CloseActiveTab,
+    /// Go to the next tab, or with `back` to the previous one, round the ends (#248).
+    NextTab {
+        back: bool,
+    },
     /// The user answered the close-with-unsaved prompt for document `id` (#31).
     CloseChoiceMade {
         id: TabId,
@@ -349,6 +365,12 @@ enum Message {
     QuitChoiceMade(QuitChoice),
     /// The `text_editor` widget reported an action (typing, moving the caret, …).
     Edit(text_editor::Action),
+    /// A window that picks a file has answered. `answer` is [`Message::OpenPicked`] or
+    /// [`Message::SavePicked`], and `round` is [`Shell::picker_round`] when it was asked for.
+    PickerAnswered {
+        round: u64,
+        answer: Box<Message>,
+    },
     /// The open dialog was closed (`None` = cancelled).
     OpenPicked(Option<PathBuf>),
     /// A file was dropped onto the window (#42). It opens in a tab, like a file picked
@@ -510,19 +532,24 @@ enum Message {
     /// The language picker chose an entry. `Auto-detect` gives up the user's own
     /// choice (`None` for the core). A group heading changes nothing. Anything else
     /// sets the language of the active tab.
-    SetLanguage(String),
+    SetLanguage(LanguageEntry),
 
     // ---- Line & text operations (#54) ----
     /// The picker for line and text operations chose an entry. [`Shell::select_text_op`]
     /// turns it into a [`core::TextOp`]. A group heading or an unknown label does
     /// nothing. The operation changes the selection, or the whole document if there is
     /// none, and is one step to undo.
-    SelectTextOp(String),
+    SelectTextOp(Option<core::TextOp>),
     /// Tab was pressed in the text, or Shift+Tab (#223). Tab types a tab, or indents the
     /// selected lines if there are several. Shift+Tab takes a level away from the
     /// selected lines, or from the line of the caret (ADR-0261).
     TabKeyPressed {
         shift: bool,
+    },
+    /// Ctrl+Backspace or Ctrl+Delete, with Option on macOS (#249): delete the selection,
+    /// or else the word before or after the caret.
+    WordKeyPressed {
+        forward: bool,
     },
 
     // ---- About dialog + external links (#40) ----
@@ -620,6 +647,17 @@ struct Shell {
     /// Whether a dragged file is over the window (#42). [`Shell::view`] then shows the
     /// "drop to open" overlay.
     drag_hover: bool,
+    /// How often the open dropdowns had to close, which each dropdown is told (#419).
+    lists_closed: u64,
+    /// The last click on the `×` of a tab (#542). The widgets keep it up to date, because it
+    /// has to outlive the tab that was closed.
+    closed_by_click: Cell<Option<close_guard::Closed>>,
+    /// How many windows that pick a file typing waits for (#337): asked for, not answered,
+    /// and not given up with a click into the text.
+    pickers: usize,
+    /// How often a click into the text has ended that wait. A window that was asked for before
+    /// the last time no longer counts in `pickers`, also if it still answers.
+    picker_round: u64,
     /// Where the editor's context menu is open, or `None` if it is closed (#97 item 3,
     /// ADR-0302). The place is counted from the editor's top left corner, so
     /// [`Shell::view`] does not need to know where the editor is in the window.
@@ -692,7 +730,7 @@ impl Shell {
         buffers.sync(&core.docs);
         // The first frame is drawn before any `update`, so the readouts have to be
         // there already (#126).
-        let readouts = buffers.readouts(core.active_doc());
+        let readouts = buffers.readouts(core.active_doc(), core.find.current);
         (
             Shell {
                 core,
@@ -705,6 +743,10 @@ impl Shell {
                 questions: VecDeque::new(),
                 next_load_id: 0,
                 drag_hover: false,
+                lists_closed: 0,
+                closed_by_click: Cell::new(None),
+                pickers: 0,
+                picker_round: 0,
                 context_menu: None,
                 prefs_file: PrefsFile::of_user(),
                 repaint_nudge: 0,
@@ -728,7 +770,8 @@ impl Shell {
     fn title(&self) -> String {
         let doc = self.core.active_doc();
         let dot = if doc.dirty() { "\u{2022} " } else { "" };
-        format!("{dot}{} — Notepad Extra", doc.title())
+        let name = core::text::isolated(doc.title());
+        format!("{dot}{name} — Notepad Extra")
     }
 
     /// Where every message from iced comes in. After [`Shell::dispatch`] has handled
@@ -786,8 +829,19 @@ impl Shell {
         // answer would only do that (#291).
         if self.notices() != notices {
             self.close_menus();
+            self.lists_closed += 1;
         }
         task
+    }
+
+    /// Wait for the answer of the window that picks a file, which `picker` shows.
+    fn wait_for_picker(&mut self, picker: Task<Message>) -> Task<Message> {
+        self.pickers += 1;
+        let round = self.picker_round;
+        picker.map(move |answer| Message::PickerAnswered {
+            round,
+            answer: Box::new(answer),
+        })
     }
 
     /// Close the right-click menu and the list of tabs.
@@ -859,11 +913,27 @@ impl Shell {
                 self.take_overwrite(id);
                 self.apply_core(core::Message::SaveAsRequested { id })
             }
-            Message::TabSelected(i) => {
+            Message::TabSelected(id) => {
                 // The tab may have been chosen in the overflow menu, so close that. The
                 // tab is now the active one and so has a place on the strip (#70).
                 self.tabs_menu_open = false;
-                self.apply_core(core::Message::TabSelected(i))
+                // The tab can have closed since the click (#543).
+                match self.core.docs.iter().position(|doc| doc.id == id) {
+                    Some(i) => self.apply_core(core::Message::TabSelected(i)),
+                    None => Task::none(),
+                }
+            }
+            Message::CloseActiveTab => {
+                self.apply_core(core::Message::TabClosed(self.core.active_doc().id))
+            }
+            Message::NextTab { back } => {
+                let tabs = self.core.docs.len();
+                if tabs == 1 {
+                    return Task::none();
+                }
+                let step = if back { tabs - 1 } else { 1 };
+                let next = self.core.docs[(self.core.active + step) % tabs].id;
+                self.dispatch(Message::TabSelected(next))
             }
             Message::CloseChoiceMade { id, choice } => self.close_answered(id, choice),
 
@@ -883,6 +953,17 @@ impl Shell {
                 // Any other action makes what is selected the user's own.
                 if !matches!(action, text_editor::Action::Scroll { .. }) {
                     self.search_selected.remove(&self.core.active_doc().id);
+                }
+                // A click into the text. The window that picks a file may have crashed, and
+                // then it never answers (#337).
+                if matches!(
+                    action,
+                    text_editor::Action::Click(_)
+                        | text_editor::Action::SelectWord
+                        | text_editor::Action::SelectLine
+                ) {
+                    self.pickers = 0;
+                    self.picker_round += 1;
                 }
                 if !is_edit {
                     self.active_editor_mut().perform(action);
@@ -905,8 +986,13 @@ impl Shell {
             // `FileRead`. If the read fails, because the file is missing or is a folder,
             // that shows the error and opens no tab. #42 wants that for a dropped folder.
             // Binary files do open (ADR-0034).
-            Message::OpenPicked(Some(path)) => self.open(path),
-            Message::OpenPicked(None) => Task::none(),
+            Message::PickerAnswered { round, answer } => {
+                if round == self.picker_round {
+                    self.pickers -= 1;
+                }
+                self.dispatch(*answer)
+            }
+            Message::OpenPicked(path) => path.map_or_else(Task::none, |path| self.open(path)),
             Message::FileDropped(path) => {
                 // The files have been dropped, so hide the overlay. With several files
                 // this comes once for each, which does no harm.
@@ -935,11 +1021,10 @@ impl Shell {
                 Task::none()
             }
 
-            Message::SavePicked {
-                id,
-                path: Some(path),
-            } => self.save_picked(id, path),
-            Message::SavePicked { id, path: None } => self.save_cancelled(id),
+            Message::SavePicked { id, path } => match path {
+                Some(path) => self.save_picked(id, path),
+                None => self.save_cancelled(id),
+            },
 
             Message::Saved {
                 id,
@@ -1051,9 +1136,9 @@ impl Shell {
             Message::ReplaceAll => self.replace_all(),
             Message::GoToSubmit => self.submit_go_to(),
 
-            Message::SetLanguage(label) => self.pick_language(label),
+            Message::SetLanguage(entry) => self.pick_language(entry),
 
-            Message::SelectTextOp(label) => self.select_text_op(&label),
+            Message::SelectTextOp(op) => self.select_text_op(op),
             // What is selected is looked up here and not when the key is pressed, because
             // the app may be busy, and an older key may still change it.
             Message::TabKeyPressed { shift: true } => self.text_operation(core::TextOp::Unindent {
@@ -1070,6 +1155,24 @@ impl Shell {
                     let tab = text_editor::Edit::Insert('\t');
                     self.dispatch(Message::Edit(text_editor::Action::Edit(tab)))
                 }
+            }
+
+            // Looked up here for the same reason.
+            Message::WordKeyPressed { forward } => {
+                let editor = self.active_editor();
+                editor.show_caret();
+                let (motion, delete) = if forward {
+                    (text_editor::Motion::WordRight, text_editor::Edit::Delete)
+                } else {
+                    (text_editor::Motion::WordLeft, text_editor::Edit::Backspace)
+                };
+                let select = if editor.selection_bounds().is_none() {
+                    self.dispatch(Message::Edit(text_editor::Action::Select(motion)))
+                } else {
+                    Task::none()
+                };
+                let delete = self.dispatch(Message::Edit(text_editor::Action::Edit(delete)));
+                Task::batch([select, delete])
             }
 
             // ---- About dialog + external links (#40) ----
@@ -1155,9 +1258,14 @@ impl Shell {
     /// [`Shell::ask`].
     fn run_effect(&mut self, effect: Effect, by_itself: bool) -> Task<Message> {
         match effect {
-            Effect::PickOpenPath => Task::perform(pick_open(), Message::OpenPicked),
+            Effect::PickOpenPath => {
+                self.wait_for_picker(Task::perform(pick_open(), Message::OpenPicked))
+            }
             Effect::ReadFile(file) => Self::read_file(file),
-            Effect::PickSavePath { id } => self.pick_save_path(id),
+            Effect::PickSavePath { id } => {
+                let picker = self.pick_save_path(id);
+                self.wait_for_picker(picker)
+            }
             Effect::WriteFile {
                 id,
                 path,
@@ -1261,7 +1369,8 @@ impl Shell {
     /// or change the document. [`Shell::boot_with`] calls it too, because the files it
     /// opens go straight to `dispatch`.
     fn refresh_readouts(&mut self) {
-        self.readouts = self.buffers.readouts(self.core.active_doc());
+        let found = self.core.find.current;
+        self.readouts = self.buffers.readouts(self.core.active_doc(), found);
     }
 
     /// What makes the controls of the window, in the font of the interface (#61), from the
@@ -1270,7 +1379,7 @@ impl Shell {
     /// font while the app runs.
     fn chrome(&self) -> Chrome {
         let font = fonts::resolve(&self.core.preferences().ui_font);
-        Chrome::new(font, self.tokens())
+        Chrome::new(font, self.tokens()).closing_lists(self.lists_closed)
     }
 
     fn view(&self) -> Element<'_, Message> {
@@ -1355,7 +1464,7 @@ impl Shell {
         //
         // The questions and the find bar have a place in it even while they are not
         // shown. Otherwise what comes after them would move, and iced would forget its
-        // state (ADR-0226).
+        // state (ADR-0332).
         let mut questions = column![].width(Fill);
         if let Some(question) = self.questions.front() {
             questions = questions.push(match question {
@@ -1406,6 +1515,8 @@ impl Shell {
         let screen = keyboard::Screen {
             document: self.core.active_doc().id,
             find_open: self.core.find.open,
+            menu_open,
+            picking: self.pickers > 0,
             covered: self.core.about_open(),
         };
         keyboard::keyboard(float(content.into(), in_front), screen)
@@ -1413,7 +1524,7 @@ impl Shell {
 }
 
 /// Put `over` on top of `under`. `under` keeps its place in the tree of widgets, and with
-/// it its state, whether there is something on top or not (ADR-0226).
+/// it its state, whether there is something on top or not (ADR-0332).
 ///
 /// To iced a `column` is the same as a `stack`. With nothing on top it must be the
 /// `column`: a `stack` asks `under` for the shape of the pointer once more per frame, and
@@ -1520,7 +1631,7 @@ mod tests {
         // It always names the active tab.
         let _ = shell.update(Message::Core(core::Message::NewTab));
         assert_eq!(shell.title(), "Untitled — Notepad Extra");
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         assert_eq!(shell.title(), "other.rs — Notepad Extra");
     }
 
@@ -1665,7 +1776,7 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("bbb")));
         assert_eq!(shell.active_editor().text().trim_end(), "bbb");
         // Back to the first tab: the editor must show its content, not "bbb".
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         assert_eq!(shell.active_editor().text().trim_end(), "aaa");
     }
 
@@ -1684,7 +1795,7 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("elsewhere")));
 
         // Back in tab 0, the caret is exactly where it was, and not at (0, 0).
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         let restored = shell.active_editor().cursor();
         assert_eq!(
             (restored.position.line, restored.position.column),
@@ -1922,7 +2033,7 @@ mod tests {
             is_selected(&shell);
 
             let mut shell = click(&actions);
-            let _ = shell.update(Message::SelectTextOp("UPPERCASE".into()));
+            let _ = shell.update(text_op("UPPERCASE"));
             let text = shell.core.active_doc().content();
             assert_eq!(text, format!("a dog\n{changed}\na dog"), "{actions:?}");
             let selection = shell.active_editor().selection();
@@ -2061,7 +2172,7 @@ mod tests {
             position: at(1, 3),
             selection: Some(at(1, 0)),
         });
-        let _ = shell.update(Message::SelectTextOp("UPPERCASE".into()));
+        let _ = shell.update(text_op("UPPERCASE"));
         assert_eq!(shell.core.active_doc().content(), "one\rTWO\rthree");
         assert_eq!(shell.active_editor().text(), "one\rTWO\rthree");
     }
@@ -2083,7 +2194,7 @@ mod tests {
                 });
                 let _ = shell.update(Message::Edit(select));
                 assert_eq!(shell.status().selection, changed.len(), "in {text:?}");
-                let _ = shell.update(Message::SelectTextOp("UPPERCASE".into()));
+                let _ = shell.update(text_op("UPPERCASE"));
                 let want = text.replace(&changed.to_lowercase(), changed);
                 assert_eq!(shell.core.active_doc().content(), want);
                 assert_eq!(shell.active_editor().text(), want);
@@ -2171,7 +2282,7 @@ mod tests {
             for (label, first, second) in
                 [("Sort Lines A→Z", "b", "z"), ("Reverse Lines", "z", "b")]
             {
-                let _ = shell.update(Message::SelectTextOp(label.into()));
+                let _ = shell.update(text_op(label));
                 let changed = format!("{first}{ending}{second}{ending}a");
                 assert_eq!(shell.core.active_doc().content(), changed);
                 assert_eq!(shell.active_editor().text(), changed);
@@ -2205,7 +2316,7 @@ mod tests {
                     position,
                     selection: None,
                 });
-                let _ = shell.update(Message::SelectTextOp(label.into()));
+                let _ = shell.update(text_op(label));
                 let editor = shell.active_editor();
                 let mut text = editor.text();
                 text.insert(editor.offset_of(editor.cursor().position), '|');
@@ -2232,7 +2343,7 @@ mod tests {
         let selected = shell.active_editor().selection().expect("a selection");
         assert_eq!(selected, "two\nseventh");
         assert_eq!(shell.status().selection, selected.len());
-        let _ = shell.update(Message::SelectTextOp("UPPERCASE".into()));
+        let _ = shell.update(text_op("UPPERCASE"));
         assert_eq!(shell.core.active_doc().content(), "one TWO\nSEVENTH four");
     }
 
@@ -2514,7 +2625,7 @@ mod tests {
                     Message::GoToInputChanged(line.to_string()),
                     Message::GoToSubmit,
                 ],
-                Op::Transform(label) => vec![Message::SelectTextOp(label.to_string())],
+                Op::Transform(label) => vec![text_op(label)],
                 Op::TabKey(shift) => vec![Message::TabKeyPressed { shift }],
             };
             for message in messages {
@@ -2621,7 +2732,7 @@ mod tests {
                             Some(id)
                         }
                         TabOp::Select(tab) => {
-                            let _ = shell.update(Message::TabSelected(tab));
+                            let _ = shell.update(Message::TabSelected(pick(tab).id));
                             None
                         }
                         TabOp::Close(tab) => {
@@ -2681,7 +2792,7 @@ mod tests {
             );
             assert_eq!(shell.active_editor().text(), "bbb\nccc");
 
-            let _ = shell.update(Message::TabSelected(0));
+            let _ = shell.update(select_tab(&shell, 0));
             assert_eq!(shell.active_editor().text(), "new a", "disk = {disk}");
             let _ = shell.update(Message::Edit(paste("!")));
             assert_eq!(
@@ -2819,7 +2930,7 @@ mod tests {
 
         // Choosing a language counts again, and refreshes the readouts with
         // the caret as it is now.
-        let _ = shell.update(Message::SetLanguage("Python".to_string()));
+        let _ = shell.update(Message::SetLanguage(LanguageEntry::of("Python")));
         assert_ne!(shell.repaint_nudge, after_toggle);
         assert_eq!(
             (shell.status().column, shell.status().language),
@@ -3143,7 +3254,7 @@ mod tests {
         assert_eq!(two.len(), 2);
         assert_eq!(two[0].0, two[1].0, "one below the other: {two:?}");
         assert!(two[0].1 < two[1].1);
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         assert_eq!(marked_brackets(&shell), one);
     }
 
@@ -3170,13 +3281,13 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("a) (a)")));
         let marks = |shell: &Shell| (marked_brackets(shell).len(), shell.active_bracket());
         assert_eq!(marks(&shell), (0, None));
-        let _ = shell.update(Message::SetLanguage("Markdown".to_string()));
+        let _ = shell.update(Message::SetLanguage(LanguageEntry::of("Markdown")));
         let pair = BracketHighlight {
             here: Position { line: 0, column: 5 },
             partner: Position { line: 0, column: 3 },
         };
         assert_eq!(marks(&shell), (1, Some(pair)));
-        let _ = shell.update(Message::SetLanguage("Plain Text".to_string()));
+        let _ = shell.update(Message::SetLanguage(LanguageEntry::of("Plain Text")));
         assert_eq!(marks(&shell), (0, None));
         open_file(&mut shell, "/tmp/list.txt", "1) a\n2) b :(\n");
         assert_eq!(marks(&shell), (0, None));
@@ -3192,9 +3303,9 @@ mod tests {
         open_file(&mut shell, "/tmp/list.md", "1) a\n> 2) b (\nc)\n[d](e\n");
         // The last `(`. The one behind the `b` belongs to the `c)`.
         assert_eq!(marks(&shell), 1);
-        let _ = shell.update(Message::SetLanguage("Rust".to_string()));
+        let _ = shell.update(Message::SetLanguage(LanguageEntry::of("Rust")));
         assert_eq!(marks(&shell), 3);
-        let _ = shell.update(Message::SetLanguage("Markdown".to_string()));
+        let _ = shell.update(Message::SetLanguage(LanguageEntry::of("Markdown")));
         assert_eq!(marks(&shell), 1);
         // The caret is at the start of the text.
         let _ = shell.update(Message::Edit(paste("a")));
@@ -3206,7 +3317,7 @@ mod tests {
         assert_eq!(marks(&shell), 1);
 
         let _ = shell.update(Message::Core(core::Message::NewTab));
-        let _ = shell.update(Message::SetLanguage("Markdown".to_string()));
+        let _ = shell.update(Message::SetLanguage(LanguageEntry::of("Markdown")));
         let _ = shell.update(Message::Edit(paste_exactly("1) a\r2) b\r(PR\r5)")));
         assert_eq!(marks(&shell), 0);
         assert!(shell.active_bracket().is_some());
@@ -3361,7 +3472,7 @@ mod tests {
             "the status bar is about the new, blank tab"
         );
 
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         assert_eq!(
             shell.status(),
             &rust_tab,
@@ -3392,15 +3503,13 @@ mod tests {
         let (mut shell, _) = Shell::new();
         assert_eq!(shell.status().language, "Plain Text");
         assert_eq!(shell.status().encoding, "UTF-8");
-        let _ = shell.update(Message::SetLanguage("Python".to_string()));
+        let _ = shell.update(Message::SetLanguage(LanguageEntry::of("Python")));
         assert_eq!(
             shell.status().language,
             "Python",
             "the status bar shows the new language"
         );
-        let _ = shell.update(Message::Core(core::Message::SetEncoding(
-            "UTF-16 LE".to_string(),
-        )));
+        let _ = shell.update(Message::Core(core::Message::SetEncoding(enc("UTF-16 LE"))));
         assert_eq!(
             shell.status().encoding,
             "UTF-16 LE",
@@ -3845,7 +3954,7 @@ mod ui_tests {
         drop(ui);
         let family = &fonts::available_families()[0];
         // The entry of the list of encodings that is right above its picker.
-        let chosen = "GBK";
+        let chosen = core::FileEncoding::from_label("GBK").expect("GBK");
         for (list, below, message) in [
             (
                 editor_font,
@@ -3903,11 +4012,11 @@ mod ui_tests {
     }
 
     /// With Ctrl held, iced's `pick_list` picks the next entry when the wheel is turned
-    /// over it (#219). This goes over the whole window with the find bar open, so it finds
-    /// every dropdown in the bars that is not made with `dropdown`, also one that is added
-    /// later. One in a panel needs a test of its own.
+    /// over it (#219). The widget around the window takes the wheel for the text size before
+    /// that (#333). This goes over the whole window with the find bar open, so it also covers
+    /// a dropdown that is added later.
     #[test]
-    fn ctrl_and_the_wheel_only_ever_scroll() {
+    fn ctrl_and_the_wheel_only_change_the_text_size() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::OpenFind(FindField::Find));
 
@@ -3924,7 +4033,7 @@ mod ui_tests {
             assert!(
                 matches!(
                     message,
-                    Message::ScrollNudge | Message::Edit(text_editor::Action::Scroll { .. })
+                    Message::Core(core::Message::ZoomIn | core::Message::ZoomOut)
                 ),
                 "the wheel sent {message:?}"
             );
@@ -3937,7 +4046,7 @@ mod ui_tests {
         Point::new(label.x + label.width + 40.0, label.center_y())
     }
 
-    /// The wheel is kept from a closed dropdown (#219), but the open list still scrolls,
+    /// The wheel over a closed dropdown picks nothing (#219), but the open list still scrolls,
     /// with and without Ctrl.
     #[test]
     fn a_click_opens_a_dropdown_and_the_wheel_scrolls_its_list() {
@@ -4224,7 +4333,7 @@ mod ui_tests {
         };
         let messages = after_a_click_at(entry.center());
         assert!(
-            matches!(messages[..], [Message::TabSelected(tab)] if tab == hidden),
+            matches!(messages[..], [Message::TabSelected(tab)] if tab == shell.core.docs[hidden].id),
             "{messages:?}"
         );
         // The `×` is at the right end of the list, which is 260 px wide and ends 8 px
@@ -4248,7 +4357,7 @@ mod ui_tests {
         ] {
             let mut shell = shell_with_ten_files();
             let unsaved = shell.tab_split().overflow[0];
-            let _ = shell.update(Message::TabSelected(unsaved));
+            let _ = shell.update(select_tab(&shell, unsaved));
             let _ = shell.update(Message::Edit(text_editor::Action::Edit(
                 text_editor::Edit::Insert('x'),
             )));
@@ -4340,7 +4449,7 @@ mod ui_tests {
                 let _ = ui.simulate(simulator::click());
             }
             send(ui.into_messages(), &mut shell);
-            let _ = shell.update(Message::SelectTextOp("UPPERCASE".into()));
+            let _ = shell.update(text_op("UPPERCASE"));
             assert_eq!(shell.core.active_doc().content(), want, "{clicks} clicks");
         }
     }

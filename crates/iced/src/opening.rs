@@ -6,9 +6,9 @@
 //! `questions.rs`. What happens when another program changes an open file is in
 //! `outside_changes.rs`.
 
-use super::{Chrome, Message, PendingLoad, Question, Shell, core, look_at_file};
+use super::{Chrome, Message, PendingLoad, Question, Shell, core, look_at_file, on_own_thread};
 use crate::large_file::why_large;
-use crate::questions::loses_edits;
+use crate::questions::{is_pipe_like, loses_edits};
 use crate::theme;
 use iced::widget::container;
 use iced::{Element, Fill, Task};
@@ -80,15 +80,16 @@ impl Shell {
             return Some(path.to_path_buf());
         }
         let now = core::io::look_of(std::fs::metadata(path));
-        let docs = self.core.docs.iter();
-        let mut same = docs
-            .filter(|d| d.nothing_new(now))
-            .filter_map(|d| d.path.as_ref())
-            .peekable();
+        let file_of = |d: &core::Document| {
+            let (file, _) = self.core.save_target(d.id)?;
+            // While a tab is being saved elsewhere, it knows nothing about that file.
+            let can_be_it = d.path.as_deref() != Some(file) || d.nothing_new(now);
+            can_be_it.then(|| file.to_path_buf())
+        };
+        let mut same = self.core.docs.iter().filter_map(file_of).peekable();
         same.peek()?;
         let file = path.canonicalize().ok()?;
         same.find(|open| open.canonicalize().is_ok_and(|open| open == file))
-            .cloned()
     }
 
     /// The place of the question about opening the file at `path`, if there is one already
@@ -111,13 +112,18 @@ impl Shell {
     /// dropped one (#42) and one that a tab needs again all come this way. If the task is
     /// chained behind another one, as in [`Shell::open`], this happens in the background.
     pub(super) fn read_file(file: FileToRead) -> Task<Message> {
-        Task::perform(
-            async move {
-                let result = decode(&file, core::io::read_file_bytes(&file.path));
-                (file, result)
-            },
-            |(file, result)| Message::FileRead { file, result },
-        )
+        // On a thread of its own, as a save is (#353, #396): iced's pool has one thread per
+        // processor, and the shortcuts need one of them.
+        Task::future(async move {
+            let kept = file.clone();
+            let read = on_own_thread(move || {
+                let bytes = core::io::read_file_bytes(&file.path);
+                decode(&file, bytes)
+            });
+            let error = "Failed to read file: the read could not be started. Try again.";
+            let result = read.await.unwrap_or_else(|| Err(error.to_owned()));
+            Message::FileRead { file: kept, result }
+        })
     }
 
     /// Take in the text of a file that was read. Every file comes through here (#236).
@@ -184,11 +190,13 @@ impl Shell {
                         None => {}
                     }
                 }
+                let kept = is_pipe_like(&file.path).then_some((content, encoding, lossy, disk));
                 let pending = PendingLoad {
                     id: self.next_load_id,
                     file,
                     large,
                     disk,
+                    kept,
                 };
                 self.next_load_id += 1;
                 self.questions.insert(place, Question::Load(pending));
@@ -264,6 +272,46 @@ mod tests {
     use crate::large_file::tests::long_line;
     use crate::test_support::*;
 
+    /// A read runs on a thread of its own, as a save does (#396). Without one it does not
+    /// read at all, so the pool of iced, where the reads of as many files as there are
+    /// processors would stop the shortcuts, is left alone.
+    #[test]
+    fn a_file_is_read_on_a_thread_of_its_own() {
+        let (_shell, path, _dir) = open_a_real_file();
+        NO_THREAD.set(true);
+        let (messages, _) = outcome(Shell::read_file(FileToRead::opening(&path)));
+        NO_THREAD.set(false);
+        assert!(
+            matches!(
+                messages.as_slice(),
+                [Message::FileRead { result: Err(_), .. }]
+            ),
+            "the file was read on iced's pool: {messages:?}",
+        );
+    }
+
+    #[test]
+    fn opening_a_file_that_a_tab_is_being_saved_to_goes_to_that_tab() {
+        // Regression (#517), for a file that is there and one that is not yet.
+        for exists in [false, true] {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let path = dir.path().join("t.txt");
+            if exists {
+                std::fs::write(&path, "old").expect("write the file");
+            }
+            let (mut shell, _) = Shell::new();
+            let _ = shell.update(Message::Edit(paste("mine")));
+            let id = shell.core.active_doc().id;
+            // The write is not done, as on a slow drive.
+            let picked = Some(path.clone());
+            let _ = shell.update(Message::SavePicked { id, path: picked });
+            let _ = shell.update(Message::Core(core::Message::NewTab));
+            drop_file(&mut shell, &path);
+            assert_eq!(shell.core.active_doc().id, id, "exists: {exists}");
+            assert_eq!((shell.core.docs.len(), &shell.error), (2, &None));
+        }
+    }
+
     #[test]
     fn boot_opens_cli_files_one_tab_each_and_focuses_the_last() {
         // `notepad-extra a.txt b.rs` opens both files, in this order, and the last one
@@ -297,7 +345,7 @@ mod tests {
         let (mut shell, _) = Shell::boot_with(core::Preferences::default(), names.to_vec());
         assert_eq!(shell.core.docs.len(), 2, "one tab per file");
         assert_eq!(shell.core.active, 0, "the last file named is active");
-        let _ = shell.update(Message::TabSelected(1));
+        let _ = shell.update(select_tab(&shell, 1));
         drop_file(&mut shell, &whole);
         assert_eq!(shell.core.docs.len(), 2, "it is the file named first");
         let path = &shell.core.active_doc().path;
@@ -435,7 +483,7 @@ mod tests {
         // reads the file again and replaces the text.
         update_and_finish(
             &mut shell,
-            Message::Core(core::Message::ReopenAs("Windows-1252".into())),
+            Message::Core(core::Message::ReopenAs(enc("Windows-1252"))),
         );
         assert_eq!(shell.core.active_doc().content(), "Ã©");
         assert_eq!(shell.active_editor().text(), "Ã©");
@@ -608,7 +656,7 @@ mod tests {
         let caret = shell.active_editor().cursor();
         let _ = shell.update(Message::Core(core::Message::NewTab));
         for other in others {
-            let _ = shell.update(Message::TabSelected(1));
+            let _ = shell.update(select_tab(&shell, 1));
             drop_file(&mut shell, &dir.path().join(other));
             assert_eq!(
                 (shell.core.docs.len(), shell.core.active),
@@ -840,9 +888,7 @@ mod tests {
         std::fs::write(&path, "abc").expect("write the file");
         let (mut shell, _) = Shell::new();
         drop_file(&mut shell, &path);
-        let _ = shell.update(Message::Core(core::Message::SetEncoding(
-            "UTF-16 LE".to_string(),
-        )));
+        let _ = shell.update(Message::Core(core::Message::SetEncoding(enc("UTF-16 LE"))));
         std::fs::write(&path, "abcd").expect("change the file");
         let id = shell.core.active_doc().id;
         update_and_finish(
@@ -865,7 +911,7 @@ mod tests {
         drop_file(&mut shell, &path);
         update_and_finish(
             &mut shell,
-            Message::Core(core::Message::ReopenAs("ISO-8859-2".to_string())),
+            Message::Core(core::Message::ReopenAs(enc("ISO-8859-2"))),
         );
         std::fs::write(&path, "changed").expect("change the file");
         let id = shell.core.active_doc().id;

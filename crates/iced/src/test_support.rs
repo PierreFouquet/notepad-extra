@@ -8,6 +8,8 @@ use super::*;
 use std::io::ErrorKind;
 use std::path::Path;
 
+pub(crate) use crate::toolbar::text_op;
+
 /// The rectangles in one layer of a frame, in the order in which they are drawn.
 type Rectangles = Vec<(iced::advanced::renderer::Quad, iced::Background)>;
 
@@ -134,10 +136,10 @@ pub(crate) fn file_saved(
 /// the fingerprint of the file after that.
 pub(crate) fn saved(shell: &mut Shell, id: TabId, path: &str, disk: DiskMeta) {
     let path = PathBuf::from(path);
-    let _ = shell.update(Message::SavePicked {
+    let _ = shell.update(onto_an_open_file(Message::SavePicked {
         id,
         path: Some(path.clone()),
-    });
+    }));
     let doc = shell.core.docs.iter().find(|d| d.id == id);
     let doc = doc.expect("an open document");
     let (content, encoding) = (doc.content().to_string(), doc.encoding);
@@ -150,9 +152,32 @@ pub(crate) fn saved(shell: &mut Shell, id: TabId, path: &str, disk: DiskMeta) {
     });
 }
 
+/// The same pick, but the core gets it at once. So a tab gets a file that another tab has,
+/// which "Save As" refuses (ADR-0360), as it can with a hard link.
+pub(crate) fn onto_an_open_file(picked: Message) -> Message {
+    match picked {
+        Message::SavePicked {
+            id,
+            path: Some(path),
+        } => Message::Core(core::Message::SavePathChosen { id, path }),
+        other => other,
+    }
+}
+
 /// What a click on the `×` of the tab at `index` sends.
 pub(crate) fn close_tab(shell: &Shell, index: usize) -> Message {
     Message::Core(core::Message::TabClosed(shell.core.docs[index].id))
+}
+
+/// What a click on the tab at `index` sends.
+pub(crate) fn select_tab(shell: &Shell, index: usize) -> Message {
+    Message::TabSelected(shell.core.docs[index].id)
+}
+
+/// Where the tab `id` is.
+pub(crate) fn index_of(shell: &Shell, id: TabId) -> usize {
+    let at = shell.core.docs.iter().position(|doc| doc.id == id);
+    at.expect("an open tab")
 }
 
 /// Do the work that `task` has in the background, such as writing a file, and return
@@ -213,6 +238,11 @@ pub(crate) fn update_and_finish(shell: &mut Shell, message: Message) -> bool {
     closes || messages.into_iter().any(|m| update_and_finish(shell, m))
 }
 
+/// The encoding with this label in the list.
+pub(crate) fn enc(label: &str) -> core::FileEncoding {
+    core::FileEncoding::from_label(label).expect("a listed encoding")
+}
+
 /// What the app gets when it reads a file with these `bytes`. The time of the file is
 /// missing.
 pub(crate) fn read_as(bytes: impl Into<Vec<u8>>) -> Result<(DiskMeta, Vec<u8>), String> {
@@ -261,7 +291,7 @@ pub(crate) fn alone(name: &str) -> bool {
 /// have no marks (ADR-0289).
 pub(crate) fn shell_with_a_rust_tab() -> Shell {
     let (mut shell, _) = Shell::new();
-    let _ = shell.update(Message::SetLanguage("Rust".to_string()));
+    let _ = shell.update(Message::SetLanguage(LanguageEntry::of("Rust")));
     shell
 }
 

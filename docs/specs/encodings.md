@@ -97,8 +97,9 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   file had, so the save writes the one that ADR-0243 says. This is so for about 400 characters of
   `Shift_JIS`, 290 of `EUC-JP`, 100 of `Big5` and 20 of `GBK`. Not every program can read the code that is
   written then (#458).
-- `€` is one of them: it is `80` in GBK and `A2 E3` in GB 18030. A save in `GBK` writes the second code only
-  if it writes GB 18030.
+- `€` is `80` in GBK and `A2 E3` in GB 18030. The app remembers that a file in `GBK` had `A2 E3`, and
+  writes GB 18030 for it, so every `€` keeps or gets that code. It does the same if the file also had `80` for
+  another `€`. Any other file in `GBK` gets `80`, unless the text needs GB 18030.
 
 ### Reading the file again
 
@@ -142,8 +143,6 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 - A large file can open in a wrong encoding if the letters that show the right one come late, for example
   after 1 MB of a table that has only a `°` in each row (ADR-0259). `Reopen as…` corrects it if the right one
   is in the list (#299).
-- #451: a file in GB 18030 that has a `€`, but no character that only GB 18030 has, is saved with the `80`
-  of GBK in the place of its `A2 E3`. `iconv` and Python cannot read that as GB 18030.
 - #458: for 13 characters of `Big5` and 280 of `EUC-JP`, a save writes a code that `iconv` and Python refuse,
   even if they could read the file before, and the app does not say so. `嘅`, the Cantonese word for "of",
   is one of them, and so are `№` and the names `鄧` and `煜`. The app itself reads the file as before.
@@ -207,7 +206,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `status_bar::ui_tests::a_long_error_leaves_room_for_its_close_button`,
   `opening::tests::a_reload_can_find_bytes_that_the_tab_could_not_have_before`. For an open question that goes
   away, see [changes from outside](changes-from-outside.md).
-- The list: `encoding::tests::options_match_table`.
+- The list: `encoding::tests::label_from_label_round_trip`.
 - Saving: `app::language_and_encoding::tests::set_encoding_on_a_clean_titled_tab_converts_and_marks_it_unsaved`,
   `app::language_and_encoding::tests::set_encoding_on_a_dirty_tab_converts_and_the_next_save_uses_it`,
   `app::language_and_encoding::tests::set_encoding_on_an_untitled_buffer_converts`,
@@ -220,6 +219,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `encoding::tests::a_file_with_a_rare_character_is_saved_with_the_bytes_it_had`,
   `encoding::tests::a_save_writes_the_code_of_the_library_or_else_the_lowest`,
   `encoding::tests::a_text_with_more_than_gbk_has_is_written_as_gb_18030`,
+  `encoding::tests::a_file_that_has_the_euro_of_gb_18030_keeps_it`,
+  `app::language_and_encoding::tests::picking_gbk_for_a_file_in_it_keeps_its_euro`,
   `encoding::tests::big5_has_codes_for_two_characters_at_once`.
 - A refused save: `encoding::tests::lossy_legacy_save_is_blocked_with_a_named_error`,
   `encoding::tests::lossy_count_is_accurate`,
@@ -289,3 +290,4 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 | #468 | A log in `Shift_JIS`, `GBK` or the like that ends in the middle of a letter opens in the right encoding, with one `�` at the end, unless it has only a few different letters. No other file of up to 1 MB with a real text is recognised worse than before. A few larger logs that repeat one message are (ADR-0267). The app says that a part could not be read, and asks before it saves the log. `Shift_JIS`, `Big5`, `EUC-JP` and `EUC-KR` refuse that save | accepted |
 | #616 | What the core does when a language or an encoding is picked for a tab is in a file of its own, `crates/core/src/app/language_and_encoding.rs`, with its tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |
 | #705 | When a file is opened, its encoding is worked out in the background, so the window does not freeze meanwhile. After the question about a large file it is not guessed again. The result is the same. `Reload` and `Reopen as…` still read the file while the window waits, or what is typed meanwhile would be lost | accepted |
+| #451 | A file that is read as `GBK` and has `A2 E3` for a `€` keeps that code: a save in `GBK` writes GB 18030, so `iconv` and Python can read it. The status bar still says `GBK`. If the file also had `80` for a `€`, every `€` is written as `A2 E3`. Any other text in `GBK` is saved as before | accepted |

@@ -27,17 +27,19 @@ pub(super) fn set_language(state: &mut State, choice: Option<String>) -> Vec<Eff
 }
 
 /// [`Message::SetEncoding`].
-pub(super) fn set_encoding(state: &mut State, label: String) -> Vec<Effect> {
+pub(super) fn set_encoding(state: &mut State, encoding: FileEncoding) -> Vec<Effect> {
     // The picker in the status bar always *converts*. This sets the encoding
     // for the next save, and the tab counts as unsaved while its file has
     // another one. The save fails if the encoding has no way to write one of
-    // the characters. The file is not read, and an unknown label is ignored, as
-    // in `SetLanguage`.
-    let Some(encoding) = FileEncoding::from_label(&label) else {
-        return vec![];
-    };
+    // the characters. The file is not read.
     let doc = &mut state.docs[state.active];
-    doc.encoding = encoding;
+    // The file's own encoding may say more than the list, such as the code of `€` (#451).
+    let own = doc.file_encoding();
+    doc.encoding = if own.listed() == encoding {
+        own
+    } else {
+        encoding
+    };
     doc.revision += 1;
     vec![]
 }
@@ -48,6 +50,23 @@ mod tests {
     use super::super::{Message, update};
     use super::*;
     use crate::text::EndOfLine;
+
+    #[test]
+    fn picking_gbk_for_a_file_in_it_keeps_its_euro() {
+        // #451: the list has one `GBK` for both codes of `€`.
+        let read = crate::Decode::Strict(enc("GBK")).decode(b"5\xA2\xE3".to_vec());
+        let (text, had, _) = read.unwrap();
+        let mut s = State::default();
+        load(&mut s, "/tmp/price.txt", &text);
+        let doc = &mut s.docs[0];
+        doc.load(text, EndOfLine::Lf, had, false, None);
+        for label in ["GBK", "UTF-8", "GBK"] {
+            update(&mut s, Message::SetEncoding(enc(label)));
+        }
+        assert!(!s.active_doc().dirty(), "the file has this encoding");
+        assert_eq!(s.active_doc().encoding, had);
+        assert!(crate::encoding::options().any(|entry| entry == had.listed()));
+    }
 
     #[test]
     fn set_language_overrides_detection_without_losing_it() {
@@ -74,7 +93,7 @@ mod tests {
         let mut s = State::default();
         load(&mut s, "/tmp/main.rs", "fn main() {}\n");
         update(&mut s, Message::SetLanguage(Some("Python".into())));
-        update(&mut s, Message::SetEncoding("Windows-1252".into()));
+        update(&mut s, Message::SetEncoding(enc("Windows-1252")));
         let doc = s.active_doc();
         assert_eq!((doc.language(), doc.detected_lang), ("Python", "Rust"));
         for choice in [Some("Markdown".into()), None] {
@@ -176,7 +195,7 @@ mod tests {
         // not read again. A wrongly detected encoding is corrected with `ReopenAs`.
         let mut s = State::default();
         load(&mut s, "/t/mojibake.txt", "text"); // clean, has a path
-        let fx = update(&mut s, Message::SetEncoding("Windows-1252".into()));
+        let fx = update(&mut s, Message::SetEncoding(enc("Windows-1252")));
         assert_eq!(fx, [], "a convert never reads the file");
         assert_eq!(s.active_doc().encoding, enc("Windows-1252"));
         assert!(
@@ -190,7 +209,7 @@ mod tests {
         let mut s = State::default();
         load(&mut s, "/t/doc.txt", "héllo");
         update(&mut s, Message::Edited("héllo!".into())); // now dirty
-        let fx = update(&mut s, Message::SetEncoding("Windows-1252".into()));
+        let fx = update(&mut s, Message::SetEncoding(enc("Windows-1252")));
         // Converting sets the encoding without opening the file again, and the tab
         // stays unsaved.
         assert_eq!(s.active_doc().encoding, enc("Windows-1252"));
@@ -208,7 +227,7 @@ mod tests {
     fn set_encoding_on_an_untitled_buffer_converts() {
         let mut s = State::default();
         update(&mut s, Message::Edited("scratch".into())); // untitled, dirty
-        update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
+        update(&mut s, Message::SetEncoding(enc("UTF-16 LE")));
         // An untitled tab converts too. Only `ReopenAs` needs a file.
         assert_eq!(s.active_doc().encoding, enc("UTF-16 LE"));
         assert!(s.active_doc().dirty());
@@ -219,7 +238,7 @@ mod tests {
         let mut s = State::default();
         load(&mut s, "/t/doc.txt", "content");
         update(&mut s, Message::Edited("content!".into())); // dirty
-        update(&mut s, Message::SetEncoding("Windows-1252".into())); // convert
+        update(&mut s, Message::SetEncoding(enc("Windows-1252"))); // convert
         let id = s.active_doc().id;
         assert!(s.active_doc().dirty());
         saved(&mut s, id, "/t/doc.txt");
@@ -239,7 +258,7 @@ mod tests {
         load(&mut s, "/t/crlf.txt", "a\r\nb\r\n");
         assert_eq!(s.active_doc().eol, EndOfLine::Crlf);
         update(&mut s, Message::Edited("a\nb\nc".into())); // dirty, still CRLF source
-        update(&mut s, Message::SetEncoding("Windows-1252".into()));
+        update(&mut s, Message::SetEncoding(enc("Windows-1252")));
         assert_eq!(s.active_doc().eol, EndOfLine::Crlf, "EOL is unchanged");
         let save = update(&mut s, Message::SaveRequested);
         assert!(
@@ -249,15 +268,5 @@ mod tests {
             ),
             "the save keeps CRLF and uses the new encoding: {save:?}"
         );
-    }
-
-    #[test]
-    fn unknown_encoding_label_is_ignored() {
-        let mut s = State::default();
-        load(&mut s, "/t/a.txt", "x");
-        update(&mut s, Message::SetEncoding("Windows-1252".into()));
-        let fx = update(&mut s, Message::SetEncoding("Not An Encoding".into()));
-        assert!(fx.is_empty(), "an unknown label does nothing");
-        assert_eq!(s.active_doc().encoding, enc("Windows-1252"));
     }
 }

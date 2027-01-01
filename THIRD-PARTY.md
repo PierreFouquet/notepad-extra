@@ -49,10 +49,25 @@ takes the notice of iced from the end of this file.
   this copy.
 - **Licence:** MIT, Copyright 2019 Héctor Ramón, Iced contributors. The package has no licence file, so
   the text is in our `VENDORED.md` in the folder, and below.
-- **Our changes:** two fixes that make it faster. It leaves out the letters that are not near the part it paints
-  (#708), and on a Mac it keeps the last picture (#707). They are marked `// NOTEPAD-EXTRA(#NN)`, and
+- **Our changes:** two fixes that make it faster, and one to what it draws. It leaves out the letters that are
+  not near the part it paints (#708), on a Mac it keeps the last picture (#707), and it cuts off an entry of a
+  scrolled list that reaches past the list (#354). They are marked `// NOTEPAD-EXTRA(#NN)`, and
   `vendor/iced_tiny_skia/notepad-extra.patch` has the exact difference. CI compares the copy with the release plus that patch.
   [vendor/iced_tiny_skia/VENDORED.md](vendor/iced_tiny_skia/VENDORED.md) says more, and when the copy can go.
+- **With the GPL:** MIT code may be part of a GPL program.
+
+### `vendor/syntect/`: the library that works out the colours
+
+- **From:** [syntect](https://github.com/trishume/syntect) **5.3.0** as published on crates.io (`e4670846` in its
+  repository). `[patch.crates-io]` in the root `Cargo.toml` makes the workspace use this copy.
+- **Licence:** MIT, Copyright (c) 2017 Tristan Hume, Keith Hall, Google Inc and other contributors. The text,
+  `LICENSE.txt`, is in the folder.
+- **Our changes:** one limit from its authors' main branch, so that it comes to an end in every line, and one
+  corrected line that stops a warning (#716). Both are marked `// NOTEPAD-EXTRA(#716)`. Its languages, themes,
+  tests, benches, and examples are left out.
+  `vendor/syntect/notepad-extra.patch` has the exact difference of the rest, and CI compares the copy with the
+  release plus that patch. [vendor/syntect/VENDORED.md](vendor/syntect/VENDORED.md) says more, and when the copy
+  can go.
 - **With the GPL:** MIT code may be part of a GPL program.
 
 ### `crates/syntax/syntaxes/racket/`: the language Racket

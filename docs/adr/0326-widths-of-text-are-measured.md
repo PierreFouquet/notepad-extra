@@ -1,9 +1,9 @@
 # ADR-0326: The app measures the width of a text and does not guess it
 
-Status: proposed
+Status: accepted
 Date: 2027-01-01
 Issue: #254
-Governs: crates/iced/src/toolbar.rs, crates/iced/src/tab_bar.rs, crates/iced/src/text_editor.rs
+Governs: crates/iced/src/measure.rs, crates/iced/src/toolbar.rs, crates/iced/src/tab_bar.rs, crates/iced/src/text_editor.rs
 
 ## Context
 
@@ -21,6 +21,8 @@ before layout calls it. Nothing counts letters and multiplies.
 ## Consequences
 
 - The places agree with what is drawn, in every script and font.
-- `view` measures the short texts it places, on every message. It never measures the document. If
-  that shows up in measurements, the widths have to be kept.
+- `view` needs the widths of short texts on every message. It never measures the document. Measuring
+  locks all fonts, so each width is kept once measured, and so is the width of a digit of the line
+  numbers.
 - ADR-0055 stays: tabs that do not fit still go into the menu. Only the estimate goes.
+- This replaces what ADR-0056 says about the toolbar: it still wraps, but with measured widths.

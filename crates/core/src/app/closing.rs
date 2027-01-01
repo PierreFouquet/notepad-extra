@@ -352,7 +352,7 @@ mod tests {
         let mut s = State::default();
         load(&mut s, "/t/close.txt", "orig\r\n"); // doc 0: titled, clean (reused blank)
         update(&mut s, Message::Edited("edited\n".into())); // doc 0 dirty, has a path
-        update(&mut s, Message::SetEncoding("Windows-1252".into()));
+        update(&mut s, Message::SetEncoding(enc("Windows-1252")));
         let id = s.active_doc().id;
         load(&mut s, "/t/other.txt", "other"); // doc 1: active
         close_tab(&mut s, 0); // asks
@@ -385,7 +385,7 @@ mod tests {
     fn saving_an_untitled_dirty_tab_before_close_picks_a_path_then_closes() {
         let mut s = State::default();
         update(&mut s, Message::Edited("scratch\n".into())); // doc 0: untitled, dirty
-        update(&mut s, Message::SetEncoding("Windows-1252".into()));
+        update(&mut s, Message::SetEncoding(enc("Windows-1252")));
         let id = s.active_doc().id;
         load(&mut s, "/t/other.txt", "other\r\n"); // doc 1: active
         close_tab(&mut s, 0); // asks
@@ -573,7 +573,7 @@ mod tests {
         let mut s = State::default();
         load(&mut s, "/t/a.txt", "a\r\n"); // doc 0: titled (reused blank)
         update(&mut s, Message::Edited("aa\n".into())); // doc 0 dirty
-        update(&mut s, Message::SetEncoding("Windows-1252".into()));
+        update(&mut s, Message::SetEncoding(enc("Windows-1252")));
         let id0 = s.active_doc().id;
         load(&mut s, "/t/b.txt", "b"); // doc 1: titled, now active (doc 0 is dirty, not reused)
         update(&mut s, Message::Edited("bb".into())); // doc 1 dirty
@@ -1372,7 +1372,7 @@ mod tests {
         // Another encoding is a change as well.
         let save = update(&mut s, Message::SaveRequested);
         discard_all(&mut s);
-        update(&mut s, Message::SetEncoding("Windows-1252".into()));
+        update(&mut s, Message::SetEncoding(enc("Windows-1252")));
         let fx = update(&mut s, write_done(&save));
         assert_eq!((has_quit(&fx), confirm_quit(&s, &fx)), (false, Some(2)));
     }
@@ -1772,7 +1772,7 @@ mod tests {
             });
             // The shell drops the question if the core does not wait for it any more.
             if let Some(id) = written
-                && !s.docs.iter().any(|d| d.id == id && d.asks_to_overwrite)
+                && !s.docs.iter().any(|d| d.id == id && d.asks_to_overwrite())
             {
                 self.overwrite.retain(|asked| asked.0 != id);
             }
@@ -1875,7 +1875,7 @@ mod tests {
                 let other_tab = place.and_then(|path| self.newest.get(path));
                 let replaced = !doc.dirty() && other_tab.is_some_and(|(id, _)| *id != Some(doc.id));
                 prop_assert!(discards || told || in_file || replaced, "a text is lost");
-                let waits = doc.asks_to_overwrite && !by_itself;
+                let waits = doc.asks_to_overwrite() && !by_itself;
                 prop_assert!(discards || !waits, "closed before the answer");
             }
             // Whatever waits can still go on: its save is on its way, or the user is asked.
@@ -1890,7 +1890,7 @@ mod tests {
             for doc in &s.docs {
                 let is_asked = self.overwrite.iter().any(|asked| asked.0 == doc.id);
                 let waits = is_asked || self.picking.contains(&doc.id);
-                prop_assert!(waits || !doc.asks_to_overwrite, "a mark stays behind");
+                prop_assert!(waits || !doc.asks_to_overwrite(), "a mark stays behind");
                 let is_covered = doc.dirty() || s.is_being_saved(doc.id);
                 prop_assert!(
                     !is_asked || is_covered,
@@ -2140,7 +2140,12 @@ mod tests {
             let text = content.clone();
             self.may_stay_open(id);
             let content = content.into();
-            let failed = Message::SaveFailed { id, path, content };
+            let failed = Message::SaveFailed {
+                id,
+                path,
+                content,
+                partly: None,
+            };
             self.send(s, failed)?;
             self.stays(s, id, save, &text)
         }

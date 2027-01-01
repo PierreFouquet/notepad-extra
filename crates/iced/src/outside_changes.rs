@@ -7,12 +7,12 @@
 
 use super::{Message, Question, Shell, core, look_at_file, on_own_thread, theme, watch};
 use crate::pause::pause;
-use iced::widget::{container, row};
+use iced::widget::row;
 use iced::{Element, Subscription, Task};
 use notepad_core::{DiskMeta, DiskStatus, Look, TabId};
 use std::collections::HashMap;
 use std::io::ErrorKind;
-use std::mem::discriminant;
+use std::mem::{Discriminant, discriminant};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -28,7 +28,7 @@ impl Shell {
             Some(Question::Overwrite(_)) => true,
             _ => false,
         };
-        doc.disk_status.is_announced()
+        (doc.disk_status.is_announced() || doc.partly_saved().is_some())
             && !is_asked
             && !self.core.is_being_saved(doc.id)
             && !self.core.closing_waits_for_save()
@@ -57,7 +57,8 @@ impl Shell {
     }
 
     /// The watch has looked at these open files. Those that are not as their tab
-    /// remembers them are read, or reported to the core at once if they are gone.
+    /// remembers them are read. So is one that looked gone, because a save may have made it
+    /// again since (#328).
     pub(super) fn disk_event(
         &mut self,
         looks: HashMap<PathBuf, Look>,
@@ -72,16 +73,16 @@ impl Shell {
             }
         }
         // Copy what is needed from the tabs. `self.core` must not be borrowed any
-        // more when `apply_core` is called below.
+        // more when `compare_file` is called below.
         let docs = self.core.docs.iter();
-        let changed: Vec<(TabId, Option<DiskMeta>, PathBuf, Look)> = docs
+        let changed: Vec<(TabId, Option<DiskMeta>, PathBuf)> = docs
             // During its save, a tab would see its own half-written file. It looks
             // when the save has ended (#334).
             .filter(|doc| !self.core.is_being_saved(doc.id))
             .filter_map(|doc| {
                 let (path, look) = looks.get_key_value(doc.path.as_ref()?)?;
                 let base = doc.disk_meta().copied();
-                let changed = (doc.id, base, path.clone(), *look);
+                let changed = (doc.id, base, path.clone());
                 // A check that is still running may have read another version (#232).
                 let is_read = self.checks.contains_key(&(doc.id, path.clone()));
                 (may_be_others || is_read || !doc.nothing_new(*look)).then_some(changed)
@@ -89,16 +90,7 @@ impl Shell {
             .collect();
         let checks = changed
             .into_iter()
-            .map(|(id, base, path, look)| match look {
-                // Gone, or the app cannot tell. Then the file may be there, and a
-                // save would overwrite it. There is nothing to hash.
-                Err(_) => {
-                    let meta = Err(look);
-                    self.apply_core(core::Message::DiskChanged { id, meta })
-                }
-                // Changed, or there again: hash it in the background, then report.
-                Ok(_) => self.compare_file(id, base, path),
-            });
+            .map(|(id, base, path)| self.compare_file(id, base, path));
         Task::batch(checks)
     }
 
@@ -155,9 +147,9 @@ impl Shell {
     /// close the bar. If the bar says something else by now, nobody has read that,
     /// and it stays.
     pub(super) fn keep_my_changes(&mut self, id: TabId, said: DiskStatus) -> Task<Message> {
-        let said = (id, discriminant(&said));
+        let said = (id, words_of(said));
         let mut docs = self.core.docs.iter();
-        if docs.any(|doc| (doc.id, discriminant(&doc.disk_status)) == said) {
+        if docs.any(|doc| (doc.id, words_of(doc.disk_status)) == said) {
             self.apply_core(core::Message::KeepMine { id })
         } else {
             Task::none()
@@ -207,65 +199,97 @@ impl Shell {
     /// Reload and Keep mine. With unsaved edits, Reload would lose them, so it is the
     /// red button, and there is Save As too. If the file was deleted or moved, the text
     /// stays in the editor, and the bar offers Save As and Keep in editor. A change on
-    /// disk never throws away edits without asking.
+    /// disk never throws away edits without asking. After a save that has left only a
+    /// part of the text in the file, it says so and offers only Save As (#503).
     pub(super) fn disk_change_bar(&self) -> Element<'_, Message> {
         let doc = self.core.active_doc();
         let chrome = self.chrome();
         let t = chrome.tokens;
         let id = doc.id;
-        let name = doc.title();
-        let inner = match doc.disk_status {
+        let name = core::text::isolated(doc.title());
+        let (words, answers) = match doc.disk_status {
+            // The file holds a part of the text, so "Reload" must not be offered (#503).
+            _ if let Some(what) = doc.partly_saved() => (
+                format!(
+                    "{what}, so \u{201c}{name}\u{201d} was only partly saved. Save it somewhere \
+                     else, or your changes will be lost."
+                ),
+                vec![
+                    chrome
+                        .button("Save As\u{2026}", theme::accent(t))
+                        .on_press(Message::SaveTabAs(id)),
+                ],
+            ),
             // `view` only calls this while something is announced.
             DiskStatus::InSync | DiskStatus::Kept(_) | DiskStatus::Gone { answered: true, .. } => {
                 return row![].into();
             }
             DiskStatus::Gone {
-                answered: false, ..
-            } => row![
-                chrome.text(format!(
-                    "\u{201c}{name}\u{201d} was deleted or moved on disk. Your text is kept here."
-                )),
-                chrome
-                    .button("Save As\u{2026}", theme::accent(t))
-                    .on_press(Message::SaveTabAs(id)),
-                chrome
-                    .button("Keep in editor", theme::ghost(t))
-                    .on_press(Message::KeepMyChanges(id, doc.disk_status)),
-            ],
+                answered: false,
+                look,
+            } => (
+                if look.is_ok() {
+                    format!(
+                        "\u{201c}{name}\u{201d} is there but cannot be read. Your text is kept here."
+                    )
+                } else {
+                    format!(
+                        "\u{201c}{name}\u{201d} was deleted or moved on disk. Your text is kept here."
+                    )
+                },
+                vec![
+                    chrome
+                        .button("Save As\u{2026}", theme::accent(t))
+                        .on_press(Message::SaveTabAs(id)),
+                    chrome
+                        .button("Keep in editor", theme::ghost(t))
+                        .on_press(Message::KeepMyChanges(id, doc.disk_status)),
+                ],
+            ),
             // The file and the text have both changed. Reload loses the edits, so it is
             // the red button, and Save As is there to keep both.
-            DiskStatus::Modified(_) if doc.dirty() => row![
-                chrome.text(format!(
-                    "\u{201c}{name}\u{201d} changed on disk, and you have unsaved edits."
-                )),
-                chrome
-                    .button("Keep mine", theme::accent(t))
-                    .on_press(Message::KeepMyChanges(id, doc.disk_status)),
-                chrome
-                    .button("Reload", theme::danger(t))
-                    .on_press(Message::Core(core::Message::ReloadFromDisk { id })),
-                chrome
-                    .button("Save As\u{2026}", theme::ghost(t))
-                    .on_press(Message::SaveTabAs(id)),
-            ],
+            DiskStatus::Modified(_) if doc.dirty() => (
+                format!("\u{201c}{name}\u{201d} changed on disk, and you have unsaved edits."),
+                vec![
+                    chrome
+                        .button("Keep mine", theme::accent(t))
+                        .on_press(Message::KeepMyChanges(id, doc.disk_status)),
+                    chrome
+                        .button("Reload", theme::danger(t))
+                        .on_press(Message::Core(core::Message::ReloadFromDisk { id })),
+                    chrome
+                        .button("Save As\u{2026}", theme::ghost(t))
+                        .on_press(Message::SaveTabAs(id)),
+                ],
+            ),
             // No unsaved edits: Reload loses nothing, so it is the main button.
-            DiskStatus::Modified(_) => row![
-                chrome.text(format!("\u{201c}{name}\u{201d} changed on disk.")),
-                chrome
-                    .button("Reload", theme::accent(t))
-                    .on_press(Message::Core(core::Message::ReloadFromDisk { id })),
-                chrome
-                    .button("Keep mine", theme::ghost(t))
-                    .on_press(Message::KeepMyChanges(id, doc.disk_status)),
-            ],
+            DiskStatus::Modified(_) => (
+                format!("\u{201c}{name}\u{201d} changed on disk."),
+                vec![
+                    chrome
+                        .button("Reload", theme::accent(t))
+                        .on_press(Message::Core(core::Message::ReloadFromDisk { id })),
+                    chrome
+                        .button("Keep mine", theme::ghost(t))
+                        .on_press(Message::KeepMyChanges(id, doc.disk_status)),
+                ],
+            ),
         };
-        let bar = container(inner.spacing(8).align_y(iced::Alignment::Center))
-            .padding(10)
-            .style(theme::card(t));
+        let bar = self.question_bar(words, answers);
         // What the words depend on.
-        let says = (discriminant(&doc.disk_status), doc.dirty());
+        let says = (
+            words_of(doc.disk_status),
+            doc.dirty(),
+            doc.partly_saved().is_some(),
+        );
         pause((id, says), bar)
     }
+}
+
+/// What the words of the disk-changed bar depend on, apart from unsaved edits.
+fn words_of(status: DiskStatus) -> (Discriminant<DiskStatus>, bool) {
+    let cannot_be_read = matches!(status, DiskStatus::Gone { look: Ok(_), .. });
+    (discriminant(&status), cannot_be_read)
 }
 
 /// The worker behind the watch for changes by other programs (#51). It starts the
@@ -399,6 +423,11 @@ mod tests {
             "the buffer is kept in memory when the source file is gone"
         );
         let _ = shell.view(); // the bar for a deleted file can be built
+        // The text is in no file, so closing the tab and quitting ask first (#208).
+        let _ = shell.update(close_tab(&shell, 0));
+        assert_eq!(shell.asks_to_close(), Some(id));
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
+        assert_eq!(shell.asks_to_quit(), Some(vec![id]));
     }
 
     #[test]
@@ -457,7 +486,7 @@ mod tests {
         }
         let answer = answer(&shell);
 
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         let results = finish(shell.update(answer));
         deliver(&mut shell, results);
 
@@ -537,7 +566,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         open_file(&mut shell, "/tmp/first.txt", "first");
         let second = open_file(&mut shell, "/tmp/second.txt", "second");
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         let task = shell.update(Message::SaveTabAs(second));
         assert_eq!(task.units(), 1, "the file picker opens");
         let _ = shell.update(close_tab(&shell, 1));
@@ -554,9 +583,7 @@ mod tests {
         update_and_finish(&mut shell, Message::FileDropped(path.clone()));
         let _ = shell.update(Message::Edit(paste("oh ")));
         // In this encoding the file has other bytes than the text in the app.
-        let _ = shell.update(Message::Core(core::Message::SetEncoding(
-            "UTF-16 LE".into(),
-        )));
+        let _ = shell.update(Message::Core(core::Message::SetEncoding(enc("UTF-16 LE"))));
         // The write is done, and the tab remembers the file as it is now...
         update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
         let saved = fingerprint(&path, &std::fs::read(&path).unwrap());
@@ -644,18 +671,18 @@ mod tests {
         let _ = shell.update(Message::Core(core::Message::NewTab));
         let second = shell.core.active_doc().id;
         saved(&mut shell, second, name, changed_meta());
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         assert!(offers_reload(&shell));
         let _ = shell.update(Message::Core(core::Message::SaveRequested));
         let _ = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
         assert!(!offers_reload(&shell));
         // Another tab with the file does hear of the change.
-        let _ = shell.update(Message::TabSelected(1));
+        let _ = shell.update(select_tab(&shell, 1));
         assert!(!offers_reload(&shell));
         check_file(&mut shell, &path);
         assert!(offers_reload(&shell));
         // If the write fails, the file can be anything, and the bar is back.
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         write_failed(&mut shell, id);
         assert!(offers_reload(&shell));
     }
@@ -917,7 +944,10 @@ mod tests {
             std::fs::write(&path, "changed").expect("change the file");
             let slow = start_check(&mut shell, &path);
             std::fs::remove_file(&path).expect("delete the file");
-            check_file(&mut shell, &path);
+            // A save that is refused says so, while the check is still running.
+            let id = shell.core.active_doc().id;
+            let meta = Err(GONE);
+            let _ = shell.update(Message::Core(core::Message::DiskChanged { id, meta }));
             if answered {
                 let _ = shell.update(keep(&shell));
             }
@@ -928,6 +958,24 @@ mod tests {
             };
             assert_eq!(shell.core.active_doc().disk_status, gone);
         }
+    }
+
+    #[test]
+    fn a_file_that_is_deleted_while_it_is_read_is_announced() {
+        // The report comes while the check runs, so the file is looked at once more after it.
+        let (mut shell, path, _dir) = open_a_real_file();
+        std::fs::write(&path, "changed").expect("change the file");
+        let mut results = start_check(&mut shell, &path);
+        std::fs::remove_file(&path).expect("delete the file");
+        check_file(&mut shell, &path);
+        while let Some(message) = results.pop() {
+            results.extend(finish(shell.update(message)));
+        }
+        let gone = DiskStatus::Gone {
+            answered: false,
+            look: GONE,
+        };
+        assert_eq!(shell.core.active_doc().disk_status, gone);
     }
 
     #[test]
@@ -1003,31 +1051,11 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_is_back_but_cannot_be_read_is_announced() {
-        // A save would overwrite it (#278). A folder of that name stands in for such a file:
-        // it is there, and reading it fails, even for root.
+    fn a_folder_that_takes_the_place_of_the_file_is_announced() {
+        // A save would fail (#278). Reading a folder fails, even for root.
         announced_once_if_it_cannot_be_read(|path| {
             std::fs::create_dir(path).expect("something that cannot be read");
         });
-    }
-
-    #[test]
-    fn another_file_that_cannot_be_read_either_is_announced_again() {
-        // The answer is about the file that was there then (#431). A folder of that name stands
-        // in for a file that cannot be read, and its time changes with what is put into it.
-        let (mut shell, path, _dir) = open_a_real_file();
-        std::fs::remove_file(&path).expect("delete the file");
-        std::fs::create_dir(&path).expect("something that cannot be read");
-        check_file(&mut shell, &path);
-        let _ = shell.update(keep(&shell));
-        check_file(&mut shell, &path);
-        assert!(!shell.core.active_doc().disk_status.is_announced());
-
-        // The clock for the time of a folder can stand still for up to 16 ms.
-        std::thread::sleep(std::time::Duration::from_millis(50));
-        std::fs::write(path.join("b.txt"), "b").expect("change its time");
-        check_file(&mut shell, &path);
-        assert!(shell.core.active_doc().disk_status.is_announced());
     }
 
     #[test]
@@ -1273,7 +1301,7 @@ mod tests {
                 })
             }),
             ("Reopen as", |_, _| {
-                Message::Core(core::Message::ReopenAs("Windows-1252".into()))
+                Message::Core(core::Message::ReopenAs(enc("Windows-1252")))
             }),
         ];
         for (what, load) in loads {
@@ -1375,7 +1403,7 @@ mod tests {
                 let announced = |doc: &core::Document| doc.disk_status.is_announced();
                 let others = &shell.core.docs[1..];
                 assert!(!others.iter().any(announced), "only one after {what}");
-                let _ = shell.update(Message::TabSelected(0));
+                let _ = shell.update(select_tab(&shell, 0));
                 let _ = shell.update(Message::Edit(paste("mine, ")));
                 let _ = shell.update(Message::Core(core::Message::SaveRequested));
                 assert!(
@@ -1411,7 +1439,7 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("second")));
         let id = shell.core.active_doc().id;
         let path = Some(link);
-        let saved = finish(shell.update(Message::SavePicked { id, path }));
+        let saved = finish(shell.update(onto_an_open_file(Message::SavePicked { id, path })));
         deliver(&mut shell, saved);
         start_watch(&mut shell);
 
@@ -1466,6 +1494,22 @@ mod tests {
             watch_until(&mut shell, &messages, change, |now| now.is_announced()),
             "a change after the first look is announced"
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_change_in_a_folder_that_may_not_be_listed_is_announced() {
+        // Regression (#522): nothing was announced.
+        use std::os::unix::fs::PermissionsExt;
+        let (mut shell, path, dir) = open_a_real_file();
+        let mode = |mode| std::fs::set_permissions(dir.path(), PermissionsExt::from_mode(mode));
+        mode(0o311).expect("a folder that may not be listed");
+        let messages = watch_in_sync(&mut shell);
+        let change = || std::fs::write(&path, "changed").expect("change the file");
+        let announced = |now: DiskStatus| now.is_announced();
+        let seen = watch_until(&mut shell, &messages, change, announced);
+        mode(0o755).expect("so that it can be deleted");
+        assert!(seen);
     }
 
     #[test]
@@ -1693,10 +1737,9 @@ mod tests {
     }
 
     #[test]
-    fn a_save_after_the_look_ends_the_message_that_the_file_is_gone() {
-        // The watch finds the file gone, but it is back at once, and the app has saved it before
-        // it hears of that. So it announces a file that is there. The save itself leads to the
-        // next check, and that ends the mistake.
+    fn a_save_that_makes_a_missing_file_again_is_not_followed_by_gone() {
+        // Regression (#328): the watch finds the file gone, but the app has saved it before it
+        // hears of that. Then it said for a moment that the file was deleted.
         let (mut shell, path, _dir) = open_a_real_file();
         std::fs::remove_file(&path).expect("delete the file");
         let gone = first_message_of_a_new_watch(&shell);
@@ -1704,8 +1747,11 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("!")));
         let saved = finish(shell.update(Message::Core(core::Message::SaveRequested)));
         deliver(&mut shell, saved);
-        let _ = shell.update(gone);
-        check_file(&mut shell, &path);
+
+        let check = shell.update(gone);
+        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+        let looked = finish(check);
+        deliver(&mut shell, looked);
         assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
     }
 
@@ -1720,13 +1766,14 @@ mod tests {
         let changed = first_message_of_a_new_watch(&shell);
         std::fs::remove_file(&path).expect("delete the file");
         let gone = first_message_of_a_new_watch(&shell);
+        std::fs::write(&path, "hello").expect("the file is back");
 
         assert!(finish(shell.update(as_known)).is_empty(), "no check");
+        let check = shell.update(gone);
+        assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
+        assert!(!finish(check).is_empty(), "the file is looked at again");
         let _check = shell.update(changed);
         assert_eq!(shell.core.active_doc().disk_status, DiskStatus::InSync);
-        std::fs::write(&path, "hello").expect("the file is back");
-        let _ = shell.update(gone);
-        assert!(shell.core.active_doc().disk_status.is_announced());
     }
 
     #[cfg(target_os = "linux")]
@@ -1828,8 +1875,33 @@ mod ui_tests {
     use crate::test_support::{ui::checked, ui::*, *};
     use crate::text_editor;
     use iced_test::simulator;
+    use notepad_core::io::NotSaved;
 
     // ---- External-change watch (#51) ----
+
+    #[test]
+    fn a_file_that_was_only_partly_saved_is_not_offered_to_reload() {
+        // Regression (#503): the app said that the file had changed on disk.
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, "/tmp/a.txt", "old");
+        let _ = shell.update(Message::Edit(paste("much longer ")));
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        let failed = Err(NotSaved::Partly {
+            message: "Failed to save file: full".into(),
+            what: "The disk is full".into(),
+        });
+        let _ = shell.update(file_saved(id, "/tmp/a.txt", "much longer old", failed));
+        let _ = shell.update(checked(&shell, Some(changed_meta())));
+        let says = "The disk is full, so \u{201c}a.txt\u{201d} was only partly saved. \
+                    Save it somewhere else, or your changes will be lost.";
+        let mut ui = simulator(shell.view());
+        assert!(ui.find(says).is_ok());
+        assert!(ui.find("Save As\u{2026}").is_ok());
+        assert!(ui.find("Reload").is_err() && ui.find("Keep mine").is_err());
+        drop(ui);
+        saved(&mut shell, id, "/tmp/b.txt", changed_meta());
+        assert!(simulator(shell.view()).find(says).is_err());
+    }
 
     #[test]
     fn disk_changed_bar_keep_mine_button_dismisses_it() {
@@ -1893,7 +1965,7 @@ mod ui_tests {
             let _ = shell.update(file_read(path, read_as(b"hello")));
         }
         for tab in [0, 1] {
-            let _ = shell.update(Message::TabSelected(tab));
+            let _ = shell.update(select_tab(&shell, tab));
             let id = shell.core.docs[tab].id;
             let reload = || Message::Core(core::Message::ReloadFromDisk { id });
             let save_as = ("Save As\u{2026}", Message::SaveTabAs(id));
@@ -1923,6 +1995,82 @@ mod ui_tests {
             let _ = shell.update(checked(&shell, None));
             answers_to(&shell, vec![save_as, ("Keep in editor", keep(&shell))]);
         }
+    }
+
+    /// Whether the window of `shell` says this.
+    fn says(shell: &Shell, words: &str) -> bool {
+        simulator(shell.view()).find(words).is_ok()
+    }
+
+    #[cfg(unix)]
+    const UNREADABLE: &str =
+        "\u{201c}a.txt\u{201d} is there but cannot be read. Your text is kept here.";
+    const GONE_WORDS: &str =
+        "\u{201c}a.txt\u{201d} was deleted or moved on disk. Your text is kept here.";
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_read_is_announced_once_however_it_grows() {
+        // Regression (#519): the window said that the file was deleted, and after "Keep in
+        // editor" it said so again with each new line of a log.
+        use std::io::Write;
+        use std::os::unix::fs::PermissionsExt;
+        let (mut shell, path, _dir) = open_a_real_file();
+        let mode = |mode| std::fs::set_permissions(&path, PermissionsExt::from_mode(mode));
+        // Another program may write to the file, but the app may not read it.
+        mode(0o222).expect("take the right to read away");
+        if std::fs::File::open(&path).is_ok() {
+            return; // root may read it all the same
+        }
+        let append = || {
+            let log = std::fs::OpenOptions::new().append(true).open(&path);
+            log.and_then(|mut log| log.write_all(b"a line\n"))
+                .expect("write a line");
+        };
+        append();
+        check_file(&mut shell, &path);
+        assert!(says(&shell, UNREADABLE));
+
+        let mut ui = after_the_pause(simulator(shell.view()));
+        ui.click("Keep in editor")
+            .expect("the Keep in editor button");
+        send(ui.into_messages(), &mut shell);
+        for _ in 0..3 {
+            append();
+            check_file(&mut shell, &path);
+            assert!(!shell.core.active_doc().disk_status.is_announced());
+        }
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        assert!(shell.asks_to_overwrite().is_some(), "the save asks");
+
+        mode(0o644).expect("the app may read it again");
+        check_file(&mut shell, &path);
+        assert!(shell.core.active_doc().disk_status.is_announced());
+    }
+
+    #[test]
+    fn a_folder_in_the_place_of_the_file_is_not_a_file_that_cannot_be_read() {
+        let (mut shell, path, _dir) = open_a_real_file();
+        std::fs::remove_file(&path).expect("delete the file");
+        std::fs::create_dir(&path).expect("make a folder");
+        check_file(&mut shell, &path);
+        assert!(says(&shell, GONE_WORDS));
+    }
+
+    #[test]
+    fn keep_in_editor_does_not_answer_a_message_that_has_other_words_by_now() {
+        // The user has read that the file cannot be read, and then it is deleted.
+        let (mut shell, _path, _dir) = open_a_real_file();
+        let id = shell.core.active_doc().id;
+        let found = |look| {
+            let meta = Err(look);
+            Message::Core(core::Message::DiskChanged { id, meta })
+        };
+        let _ = shell.update(found(Ok((None, 5))));
+        let answer = keep(&shell);
+        let _ = shell.update(found(GONE));
+        let _ = shell.update(answer);
+        assert!(says(&shell, GONE_WORDS));
     }
 
     #[test]

@@ -19,6 +19,8 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 | Open | Ctrl+O | Cmd+O |
 | Save | Ctrl+S | Cmd+S |
 | Save As | Ctrl+Shift+S | Cmd+Shift+S |
+| Close the tab | Ctrl+W | Cmd+W |
+| Next tab, previous tab | Ctrl+Tab, Ctrl+Shift+Tab | Ctrl+Tab, Ctrl+Shift+Tab |
 | Undo | Ctrl+Z | Cmd+Z |
 | Redo | Ctrl+Shift+Z or Ctrl+Y | Cmd+Shift+Z or Cmd+Y |
 | Find | Ctrl+F | Cmd+F |
@@ -44,7 +46,7 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 - A file opens as soon as it has been read. What is typed at that moment goes into its tab.
 - Undo and Redo change the document, unless the cursor is in a field of the find bar (see
   [below](#in-the-find-bar)).
-- Caps Lock makes no difference. Shift matters only for S, Z and F3, and for a digit or a sign that a key
+- Caps Lock makes no difference. Shift matters only for S, Z, F3 and Tab, and for a digit or a sign that a key
   types only with Shift. So on a French keyboard the normal size is Ctrl, Shift and the key marked 0. The
   `0` of the number pad needs Num Lock.
 - A Latin letter counts wherever its key is, so on a French keyboard Undo is Ctrl and the key marked Z.
@@ -62,6 +64,9 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   that too while it is open (see [find and replace](find-and-replace.md#the-find-bar)).
 - F3 and Shift+F3 also work while the find bar is closed, with the last search text.
 - Quit asks about unsaved edits first, like closing the window.
+- Ctrl+W does what the `×` of the active tab does, so it asks about unsaved edits first. Ctrl+Tab goes
+  through all tabs, also those behind `▾ N more`, from the last one to the first and back. With one tab
+  it does nothing. Neither types anything (see [tabs](tabs.md#switching)).
 - Escape closes one thing at a time, About before the find bar. With neither open, it does nothing.
 
 ### In the text
@@ -78,6 +83,7 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 | One page up or down | Page Up, Page Down | Page Up, Page Down |
 | Delete before the caret | Backspace | Backspace, or Ctrl+H |
 | Delete after the caret | Delete | Delete, or Ctrl+D |
+| Delete the word before or after the caret | Ctrl+Backspace, Ctrl+Delete | Option+Backspace, Option+Delete |
 | New line | Enter | Enter |
 | Tab character, or indent the selected lines | Tab | Tab |
 | Take one level away from the selected lines, or from the line of the caret | Shift+Tab | Shift+Tab |
@@ -87,11 +93,15 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 - With text selected, an arrow key goes to that end of the selection and selects nothing more.
   Backspace and Delete remove the selection, and typing or pasting replaces it.
 - Copying and cutting do nothing when nothing is selected.
+- On Windows, Copy and Cut put `\r\n` on the clipboard for each line break, whatever line ending the
+  file has. Linux and macOS get `\n`.
 - Home and End mean the row on screen, so on a wrapped line they stop where the row does.
 - Going left by words stops at the start of a word, going right at the end of one.
 - Enter starts the new line at the left edge.
-- Backspace and Delete remove one character, even with Ctrl held. If a symbol is made of several
-  characters, such as a flag, Delete removes all of it and Backspace only the last part.
+- Backspace and Delete remove one character. If a symbol is made of several characters, such as a flag,
+  Delete removes all of it and Backspace only the last part.
+- With Ctrl, or Option on macOS, they remove as far as the arrow key with the same key goes. With text
+  selected, only the selection is removed.
 
 ### Tab and Shift+Tab
 
@@ -109,8 +119,9 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   caret, wherever the caret is in it. The caret and the selection stay beside the same text (ADR-0261).
 - Each press is one step for Undo, and one that changes nothing is none.
 - A line is what the editor shows as one, also in a file with the line endings of the classic Mac OS.
-- Tab does nothing in a field of the find bar, while a menu or a list is open, or together with Ctrl,
-  Alt, Cmd or the Windows key.
+- Tab does nothing in a field of the find bar, while the list of a dropdown is open, or together with
+  Ctrl, Alt, Cmd or the Windows key. With the right-click menu or the list of `▾ N more` open, it closes
+  that first.
 
 ### In the find bar
 
@@ -139,19 +150,15 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 - #682: on Windows, Enter right after an accent key loses the accent in the text, and does not search in the
   find bar. This is from reading the code and has not been tried.
 - #300: how many spaces Shift+Tab takes for one level cannot be changed.
-- #358: on Windows, copied text has no Windows line endings, so an older program may show it all on
-  one line.
 - #443: in some lines with Hebrew or Arabic, Home does not reach the start of the row, or End not its
   end. Ctrl+Home, Ctrl+End and the arrow keys do.
 
 ## Out of scope
 
-- Closing a tab with Ctrl+W and changing tabs with Ctrl+Tab (#248).
 - Shortcuts for wrapping, line numbers, the theme, About, the fonts, the language and the text
   operations.
 - Reaching buttons, dropdowns, tabs and questions with the keyboard (#82, #242).
-- Shift+Insert, Ctrl+Insert and Shift+Delete for the clipboard, and deleting a whole word in the
-  text (#249).
+- Shift+Insert, Ctrl+Insert and Shift+Delete for the clipboard.
 - Moving, copying or commenting out lines.
 - Typing spaces for Tab.
 - Changing the shortcuts, and a list of them inside the app.
@@ -167,6 +174,12 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   `tests::on_event_leaves_keys_and_window_events_alone`,
   `keyboard::tests::a_shortcut_works_once_whatever_is_open`,
   `keyboard::tests::no_shortcut_does_anything_behind_the_about_panel`.
+- Tabs: `shortcuts::tests::ctrl_tab_changes_tabs_and_uses_ctrl_on_a_mac_too`,
+  `keyboard::tests::ctrl_w_closes_the_active_tab_as_its_close_button_does`,
+  `keyboard::tests::ctrl_tab_goes_through_all_tabs_and_types_nothing`,
+  `keyboard::tests::with_one_tab_ctrl_tab_changes_nothing`,
+  `keyboard::tests::what_is_typed_right_after_ctrl_tab_or_ctrl_w_goes_into_the_tab_that_comes`.
+- Deleting a word: `keyboard::tests::a_word_is_deleted_with_the_key_that_moves_by_words`.
 - What was typed before it: `keyboard::tests::a_letter_typed_right_after_undo_is_not_what_it_takes_back`,
   `keyboard::tests::undo_and_redo_right_after_escape_are_for_the_text`,
   `keyboard::tests::keys_right_after_the_escape_that_closes_the_about_panel_are_not_lost`.
@@ -236,6 +249,10 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 - No test: F3 with the bar closed, and the second table, apart from the presses these tests use along the way.
 - No test: Enter in the three fields of the find bar.
 - No test: anything in the Mac column that differs from Cmd in place of Ctrl.
+- Line breaks of what is copied: `clipboard_text::tests::copied_lines_end_as_windows_programs_expect_them`,
+  in the right-click menu `context_menu::tests::context_cut_deletes_the_selection_while_copy_leaves_it`
+  and by key `keyboard::tests::ctrl_c_and_ctrl_x_copy_the_line_breaks_of_the_system`. The last two
+  expect `\r\n` only where they run on Windows. Nobody has pasted into a program on Windows.
 - First contact: `evals/keyboard-shortcuts.md`.
 
 ## Changes
@@ -258,3 +275,5 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 | #367 | A digit or a sign that a key types only with Shift counts in a shortcut while Shift is held, such as the `0` for Ctrl+`0` on a French keyboard. The `0` of the number pad counts with Num Lock on | accepted |
 | #525 | `Paste` in the right-click menu reads the clipboard at once, as Ctrl+V does, so what is typed right after it comes after the pasted text | accepted |
 | #260 | One part of the issue: the table of the shortcuts, and what turns a key press into a message, are in a file of their own, `crates/iced/src/shortcuts.rs`, not in `main.rs`. No key does anything else than before. The other parts of the issue are changes of their own | accepted |
+| #248 | Ctrl+W (Cmd+W on a Mac) closes the active tab as its `×` does, so it asks first if there are unsaved changes. Ctrl+Tab goes to the next tab and Ctrl+Shift+Tab to the previous one, also on a Mac. Both go through all tabs, also those behind `▾ N more`, and from the last to the first and back | accepted |
+| #358 | On Windows, Copy and Cut put `\r\n` on the clipboard for each line break, by key and in the right-click menu, whatever line ending the file has. Older programs then show the lines. Linux and macOS get `\n` as before | accepted |

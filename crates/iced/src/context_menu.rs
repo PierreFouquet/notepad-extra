@@ -4,6 +4,7 @@
 
 use super::{Chrome, Message, Shell, text_editor, theme};
 use crate::chrome::lifted;
+use crate::clipboard_text::for_clipboard;
 use iced::widget::{column, container, scrollable};
 use iced::{Element, Fill, Length, Point, Task};
 
@@ -40,7 +41,9 @@ impl Shell {
     pub(super) fn context_copy(&mut self) -> Task<Message> {
         self.context_menu = None;
         match self.active_editor().selection() {
-            Some(sel) if !sel.is_empty() => iced::clipboard::write(sel),
+            Some(sel) if !sel.is_empty() => {
+                iced::clipboard::write(for_clipboard(sel, cfg!(windows)))
+            }
             _ => Task::none(),
         }
     }
@@ -52,7 +55,7 @@ impl Shell {
         self.context_menu = None;
         match self.active_editor().selection() {
             Some(sel) if !sel.is_empty() => {
-                let copy = iced::clipboard::write(sel);
+                let copy = iced::clipboard::write(for_clipboard(sel, cfg!(windows)));
                 let delete = self.dispatch(Message::Edit(text_editor::Action::Edit(
                     text_editor::Edit::Delete,
                 )));
@@ -66,7 +69,8 @@ impl Shell {
     /// the clipboard is empty or cannot be read, there is nothing to paste.
     pub(super) fn context_paste(&mut self, text: Option<String>) -> Task<Message> {
         self.context_menu = None;
-        match text.filter(|text| !text.is_empty()) {
+        let may_paste = self.pickers == 0;
+        match text.filter(|text| may_paste && !text.is_empty()) {
             Some(text) => self.dispatch(Message::Edit(text_editor::Action::Edit(
                 text_editor::Edit::Paste(std::sync::Arc::new(text)),
             ))),
@@ -211,6 +215,17 @@ mod tests {
             "",
             "cut deletes the selection"
         );
+
+        // #358: lines go out as the system's programs expect them.
+        let _ = shell.update(Message::Edit(paste("one\ntwo")));
+        let _ = shell.update(Message::Edit(text_editor::Action::SelectAll));
+        let lines = if cfg!(windows) {
+            "one\r\ntwo"
+        } else {
+            "one\ntwo"
+        };
+        assert_eq!(copied(shell.update(Message::ContextCopy)), lines);
+        assert_eq!(copied(shell.update(Message::ContextCut)), lines);
     }
 }
 

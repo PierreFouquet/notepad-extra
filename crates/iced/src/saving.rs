@@ -87,18 +87,45 @@ impl Shell {
 
     /// [`Message::SavePicked`] with a file that was picked.
     pub(super) fn save_picked(&mut self, id: TabId, path: PathBuf) -> Task<Message> {
-        // The tab can have the same file by another path, for example through a
-        // link. Then give the core that one, so that it asks before bytes that
-        // could not be read are lost (#214). No other save needs this. The picked
-        // path comes first: for a new file, the app then does not wait for the
-        // old one, which can be on a drive that no longer answers.
-        let doc = self.core.docs.iter().find(|d| d.id == id && d.lossy());
-        let own = doc.and_then(|d| d.path.clone()).filter(|own| {
-            let real = path.canonicalize().ok();
-            real.is_some() && real == own.canonicalize().ok()
-        });
-        let path = own.unwrap_or(path);
+        // Another tab can have the picked file by another path, for example through a
+        // link, and so can the tab itself. Then give the core that one, so that it
+        // refuses another tab's file, and asks before bytes that could not be read are
+        // lost (#214). The picked path comes first: for a new file, the app then does not
+        // wait for an old one, which can be on a drive that no longer answers.
+        let path = self.open_file_at(id, &path).unwrap_or(path);
+        if self.core.other_tab_with(id, &path).is_some() {
+            let asks_still = self.asks_to_overwrite_for(id);
+            return self.apply_core(core::Message::SavePathTaken {
+                id,
+                path,
+                asks_still,
+            });
+        }
         self.apply_core(core::Message::SavePathChosen { id, path })
+    }
+
+    /// The path by which a tab has the file at `path`, if that is another path: another tab
+    /// than `id`, or the tab `id` if parts of its file could not be read. As for opening a
+    /// file, the disk is asked for the real path only of a tab whose file can be that one
+    /// (ADR-0221).
+    fn open_file_at(&self, id: TabId, path: &Path) -> Option<PathBuf> {
+        if self.core.other_tab_with(id, path).is_some() {
+            return None;
+        }
+        let real = path.canonicalize().ok()?;
+        let now = core::io::look_of(std::fs::metadata(path));
+        let file_of = |d: &core::Document| {
+            let (file, _) = self.core.save_target(d.id)?;
+            let can_be_it = if d.id == id {
+                d.lossy()
+            } else {
+                // While a tab is being saved elsewhere, it knows nothing about that file.
+                d.path.as_deref() != Some(file) || d.nothing_new(now)
+            };
+            can_be_it.then(|| file.to_path_buf())
+        };
+        let mut files = self.core.docs.iter().filter_map(file_of);
+        files.find(|file| file.canonicalize().is_ok_and(|file| file == real))
     }
 
     /// The save dialog was cancelled. The core has to know, so that it forgets a
@@ -107,10 +134,15 @@ impl Shell {
     /// A question about overwriting can have come up meanwhile. The tab stays
     /// unsaved until that is answered too (#575).
     pub(super) fn save_cancelled(&mut self, id: TabId) -> Task<Message> {
-        let asks = |q: &Question| matches!(q, Question::Overwrite(save) if save.id == id);
-        let asks_still = self.questions.iter().any(asks);
+        let asks_still = self.asks_to_overwrite_for(id);
         let closed = core::Message::SaveAbandoned { id, asks_still };
         self.apply_core(closed)
+    }
+
+    /// Whether the window asks about overwriting a file for tab `id`.
+    fn asks_to_overwrite_for(&self, id: TabId) -> bool {
+        let asks = |q: &Question| matches!(q, Question::Overwrite(save) if save.id == id);
+        self.questions.iter().any(asks)
     }
 
     /// [`Message::Saved`].
@@ -122,19 +154,19 @@ impl Shell {
         encoding: core::FileEncoding,
         result: Result<DiskMeta, NotSaved>,
     ) -> Task<Message> {
-        let is_written = result.is_ok();
         let ended = match result {
             // The write has taken the fingerprint of the bytes it wrote (#51). The
             // tab remembers it, so our own save is never taken for a change by
             // another program (ADR-0044).
             Ok(disk) => {
                 self.error = None;
-                // The file now has the text of the tab, so nobody has to be asked any
-                // more whether to load it again (#214). The core ends what waited for
-                // the save itself.
-                let loads =
-                    |q: &Question| matches!(q, Question::Load(load) if load.file.tab == Some(id));
-                self.questions.retain(|q| !loads(q));
+                // If this is still the file of the tab, it now has its text, so nobody has
+                // to be asked any more whether to load it again (#214). The core ends
+                // what waited for the save itself.
+                if (self.core.save_target(id)).is_some_and(|(file, _)| file == path) {
+                    let loads = |q: &Question| matches!(q, Question::Load(load) if load.file.tab == Some(id));
+                    self.questions.retain(|q| !loads(q));
+                }
                 // If another tab asks about this file, the answer covers this save too.
                 for question in &mut self.questions {
                     if let Question::Overwrite(other) = question
@@ -159,14 +191,30 @@ impl Shell {
             },
             Err(NotSaved::Failed(e)) => {
                 self.error = Some(e);
-                core::Message::SaveFailed { id, path, content }
+                let partly = None;
+                core::Message::SaveFailed {
+                    id,
+                    path,
+                    content,
+                    partly,
+                }
+            }
+            Err(NotSaved::Partly { message, what }) => {
+                self.error = Some(message);
+                let partly = Some(what);
+                core::Message::SaveFailed {
+                    id,
+                    path,
+                    content,
+                    partly,
+                }
             }
         };
         let next = self.apply_core(ended);
         // A question about overwriting goes when the core does not wait for it any
         // more (#575).
         let asks = |d: &core::Document| d.id == id && d.asks_to_overwrite();
-        if is_written && !self.core.docs.iter().any(asks) {
+        if !self.core.docs.iter().any(asks) {
             self.take_overwrite(id);
         }
         // The watch was not listened to during the save, so look at the file now
@@ -937,7 +985,10 @@ mod tests {
                     match message {
                         // No picker opens in a test (see `pick_save`), so it is open from
                         // now on, and answered by a step.
-                        Message::SavePicked { id, .. } => self.pickers.push(id),
+                        Message::PickerAnswered { answer, .. } => match *answer {
+                            Message::SavePicked { id, .. } => self.pickers.push(id),
+                            other => panic!("another picker than for saving: {other:?}"),
+                        },
                         message => self.results.push(message),
                     }
                 }
@@ -1012,7 +1063,7 @@ mod tests {
                 let core = &self.shell.core;
                 let active = core.active_doc().id;
                 let message = match step {
-                    Step::SelectTab(tab) => Message::TabSelected(tab),
+                    Step::SelectTab(tab) => select_tab(&self.shell, tab.min(core.docs.len() - 1)),
                     Step::Type => {
                         let n = u32::try_from(n).expect("a few steps");
                         let piece = char::from_u32(FIRST_PIECE + n).expect("a character");
@@ -1189,7 +1240,7 @@ mod tests {
     }
 
     #[test]
-    fn a_save_as_that_fails_leaves_the_question_that_came_up_meanwhile() {
+    fn a_save_as_that_fails_takes_back_the_question_that_it_came_after() {
         let (mut shell, path, _dir) = open_a_real_file();
         let id = shell.core.active_doc().id;
         let _ = shell.update(Message::Edit(paste("mine, ")));
@@ -1201,10 +1252,66 @@ mod tests {
         let picked = Some(path.join("b.txt"));
         update_and_finish(&mut shell, Message::SavePicked { id, path: picked });
         assert!(shell.error.is_some(), "that save has failed");
-        let choice = OverwriteChoice::Overwrite;
-        let click = overwrite_click(&shell, id, choice);
-        update_and_finish(&mut shell, click);
-        assert_eq!(text_in(&path).as_deref(), Some("mine, hello"));
+        // Nothing waits for that answer any more (#611). The next "Save" asks again.
+        assert_eq!(overwrite_question(&shell), None);
+        update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
+        assert_eq!(overwrite_question(&shell), Some(id));
+        assert_eq!(text_in(&path).as_deref(), Some("their text"));
+    }
+
+    #[test]
+    fn a_save_that_is_held_back_takes_back_the_question_that_nobody_waits_for() {
+        // Regression (#611): the question about overwriting stayed on a saved tab.
+        let (mut shell, _) = Shell::new();
+        let other = open_file(&mut shell, "/tmp/b.txt", "b");
+        let id = open_file(&mut shell, "/tmp/a.txt", "a");
+        let _ = shell.update(Message::Core(core::Message::NewTab));
+        let new = shell.core.active_doc().id;
+        checked(&mut shell, id, None);
+        let _ = shell.update(Message::Core(core::Message::TabSelected(1)));
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        assert_eq!(shell.asks_to_overwrite(), Some(id));
+        // No write is done, as on a slow drive.
+        for (id, path) in [(other, "/tmp/c.txt"), (new, "/tmp/d.txt")] {
+            let path = Some(PathBuf::from(path));
+            let _ = shell.update(Message::SavePicked { id, path });
+        }
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
+        let _ = shell.update(Message::QuitChoiceMade(QuitChoice::SaveAll));
+        let _ = shell.update(Message::Core(core::Message::KeepMine { id }));
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        let _ = shell.update(Message::Edit(paste("x")));
+        let theirs = fingerprint(Path::new("/tmp/a.txt"), b"theirs");
+        let held_back = Err(NotSaved::Changed(Ok(theirs)));
+        let _ = shell.update(file_saved(id, "/tmp/a.txt", "a", held_back));
+        let _ = shell.update(Message::Core(core::Message::Undo));
+        assert_eq!(shell.asks_to_overwrite(), None);
+    }
+
+    #[test]
+    fn save_as_onto_a_file_of_another_tab_goes_to_that_tab() {
+        // Regression (#422), by its own path and through a link.
+        for linked in [false, cfg!(unix)] {
+            let (mut shell, path, dir) = open_a_real_file();
+            let first = shell.core.active_doc().id;
+            let picked = if linked {
+                let link = dir.path().join("link.txt");
+                #[cfg(unix)]
+                std::os::unix::fs::symlink(&path, &link).expect("a link");
+                link
+            } else {
+                path.clone()
+            };
+            let _ = shell.update(Message::Core(core::Message::NewTab));
+            let _ = shell.update(Message::Edit(paste("mine")));
+            let id = shell.core.active_doc().id;
+            let picked = Some(picked);
+            update_and_finish(&mut shell, Message::SavePicked { id, path: picked });
+            assert_eq!(text_in(&path).as_deref(), Some("hello"), "linked: {linked}");
+            assert_eq!(shell.core.active_doc().id, first);
+            let error = shell.error.as_deref().expect("an error");
+            assert!(error.contains("is already open in another tab"), "{error}");
+        }
     }
 
     #[test]
@@ -1648,7 +1755,7 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("mine, ")));
         update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
         assert_eq!(text_in(&path).as_deref(), Some("mine, hello"));
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
         assert_eq!(overwrite_question(&shell), Some(first));
         assert_eq!(text_in(&path).as_deref(), Some("mine, hello"));
@@ -1684,9 +1791,9 @@ mod ui_tests {
         // Windows-1252 has no way to write a Cyrillic letter.
         let typed = text_editor::Edit::Insert('\u{44b}');
         let _ = shell.update(Message::Edit(text_editor::Action::Edit(typed)));
-        let _ = shell.update(Message::Core(core::Message::SetEncoding(
-            "Windows-1252".to_string(),
-        )));
+        let _ = shell.update(Message::Core(core::Message::SetEncoding(enc(
+            "Windows-1252",
+        ))));
         update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
 
         let error = format!("Error: {}", shell.error.as_ref().expect("an error"));

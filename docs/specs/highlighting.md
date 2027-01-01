@@ -17,7 +17,10 @@ name, and the user can choose another one.
 - The folder counts for some settings of SSH, and it is looked at first (ADR-0288). `config` in a folder
   called `.ssh` is `SSH Config`. Files that end in `.conf` are `SSH Config` in a folder called
   `ssh_config.d`, and `SSHD Config` in `sshd_config.d`. Upper and lower case are the same. Everywhere else,
-  `.conf` is `nginx` and `config` is `Plain Text`.
+  `.conf` is `nginx` and `config` is `Plain Text`. Every file in a folder called `config.d` that is itself
+  in a folder called `.ssh` is `SSH Config`, whatever its name (ADR-0335).
+- Files that end in `.key` or `.csr` are `Private Encrypted Mail (PEM) Key`, and so are keys of a security
+  key that start with `id_ed25519_sk_rk_` or `id_ecdsa_sk_rk_`, but not their `.pub` files (#669).
 - That also works for a file that is named on the command line without its folder, as in
   `notepad-extra config`. On Linux and macOS it does not work for a name with `../` right in front of the
   file, such as `../config`, and not if the current folder is a link to one with another name.
@@ -85,12 +88,20 @@ name, and the user can choose another one.
   there. A new letter has the colour of the one before it. So the line and those after it can have wrong colours
   for that time (ADR-0311).
 - A line of more than 16 KB has no colours (ADR-0304).
+- No line keeps the app busy for ever. In a few odd ones, such as `mail: me@-` in Scala, the rules of the language get
+  no further at one place. Everything behind it in that line has one colour, and the next line goes on from there
+  (ADR-0319). So the lines behind it can have other colours than without it.
 
 ### Known problems
 
 - #515: on Linux, some Japanese and Chinese names that are not UTF-8 are cut off in the middle of a
   letter, and the file gets no language.
-- #716: an empty `.help` file, and a few short lines of Fish or Scala, freeze the app for good.
+- #728: a small file that was made for it can need over 1 GB of memory and several seconds for its
+  colours, for example one in D with very many `[` that are never closed. In some of these files, the
+  window also stands still for seconds after each key, and some make the app crash. At least 33
+  languages have this problem, such as JavaScript and TOML.
+- #731: if every line on the screen repeats one sign almost 1,000 times, the window can stand still for
+  up to 30 s, for example with blanks in SystemVerilog.
 
 ## Out of scope
 
@@ -137,6 +148,9 @@ name, and the user can choose another one.
   `the_bash_rules_find_the_same_as_those_of_two_face`,
   `the_numbered_parts_of_a_pattern_have_their_colours`,
   `a_line_that_is_not_finished_changes_no_colours_after_it`.
+- No line keeps the app busy for ever: `syntect_comes_to_an_end_in_every_line`,
+  `rules_may_take_33_steps_at_one_place`, `rules_may_leave_any_number_of_levels_at_one_place`,
+  `the_next_line_goes_on_from_such_a_place`.
 - A choice by hand: `app::language_and_encoding::tests::set_language_overrides_detection_without_losing_it`,
   `app::language_and_encoding::tests::set_language_none_reverts_to_auto_detect`,
   `app::language_and_encoding::tests::plain_text_override_disables_highlighting`,
@@ -204,3 +218,6 @@ name, and the user can choose another one.
 | #710 | In a very large window full of lines of more than 1 KB, the colours are there up to four times sooner, because the window is painted less often until then (ADR-0317) | accepted |
 | #700 | After a key, only the lines whose colours can have changed are read again, and no longer all from there to the end of the view | accepted |
 | #144 | If a text changes twice before the window is drawn again, the colours follow both changes | accepted |
+| #716 | No text freezes the app for good any more while it gets its colours. Until now, an empty line in a `.help` file did, as in `/usr/share/X11/xman.help`, and so did a few short lines of Fish or Scala. If the rules of a language get no further at one place, everything behind it in that line has one colour, and the next line goes on from there, so the lines behind it can have other colours than without it (ADR-0319) | accepted |
+| #663 | The known costs in `AGENTS.md` also name other lines that are slow to colour, such as 1,000 backticks in Typst, or 16 KB of `*` in VimL, each with its time | accepted |
+| #669 | Files that end in `.key` or `.csr` open as `Private Encrypted Mail (PEM) Key`, as `.pem` files do. Names that start with `id_ed25519_sk_rk_` or `id_ecdsa_sk_rk_`, such as `id_ed25519_sk_rk_work`, open as that language too. Names that end in `.pub` keep their language. Every file in a folder called `config.d` that is itself in a folder called `.ssh` opens as `SSH Config`, also one with no extension, such as `work`. That folder above `config.d` counts for this one rule (ADR-0335). All other names keep their language (ADR-0288) | accepted |

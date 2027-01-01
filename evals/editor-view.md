@@ -47,6 +47,11 @@ line on the screen, then `12. שלום עולם`, then `last`.
     `[a link](somewhere` without its last bracket. Say what the app thinks is wrong. Then make the text as
     large as in step 11 and say it again.
 
+16. Select from the middle of one short line to the middle of another one further down without dragging.
+    Then drag from a short line past the bottom edge of the window, and wait. Take out the last word of a
+    line with one key. Then see the end of the long paragraph without dragging the bar at the bottom or
+    moving the caret.
+
 ## Expected
 
 1. Either the view can be moved to the right, or the paragraph can be made to continue on the next
@@ -79,3 +84,5 @@ line on the screen, then `12. שלום עולם`, then `last`.
     no bracket is ever marked, because it is plain text. So you cannot tell there.
 15. Only the `(` of the link is marked, and no number of the list. In the large text, the line under the
     bracket is thicker and just as easy to see.
+16. A click with Shift held selects up to the pointer. The drag scrolls on while you wait. Ctrl+Backspace,
+    or Option+Backspace on a Mac, takes the whole word. Shift and the wheel move the view sideways.

@@ -13,7 +13,7 @@ use super::{
 };
 use crate::document::Document;
 use crate::encoding::{Decode, FileEncoding};
-use crate::text::EndOfLine;
+use crate::text::{self, EndOfLine};
 use std::path::PathBuf;
 
 /// The title of the tab with the licences (ADR-0277).
@@ -51,7 +51,7 @@ pub(super) fn loaded(
     }
     closing::keep_app_open(state); // the user may have agreed to load it only now (#516)
     let (eol, normalized) = EndOfLine::normalize(content);
-    let language = notepad_syntax::detect(&path.to_string_lossy());
+    let language = notepad_syntax::detect(&text::for_detection(&path));
 
     let mut doc = Document::blank(state.alloc_id());
     doc.path = Some(path);
@@ -88,14 +88,11 @@ pub(super) fn reloaded(
 }
 
 /// [`Message::ReopenAs`].
-pub(super) fn reopen_as(state: &mut State, label: String) -> Vec<Effect> {
+pub(super) fn reopen_as(state: &mut State, encoding: FileEncoding) -> Vec<Effect> {
     // "Reopen as…": read the active file again and decode it strictly with the
     // chosen encoding, to correct a wrongly detected one. Bytes that are not
-    // valid in it are refused. An unknown label is ignored, and so is an
-    // untitled tab, because it has no file.
-    let Some(encoding) = FileEncoding::from_label(&label) else {
-        return vec![];
-    };
+    // valid in it are refused. An untitled tab is left alone, because it has no
+    // file.
     read_again(state.active_doc(), Decode::Strict(encoding))
 }
 
@@ -128,7 +125,7 @@ fn lossy_effect(doc: &Document) -> Option<Effect> {
             "Parts of \u{201c}{}\u{201d} could not be read and show as \u{FFFD}. If the encoding \
              is wrong, close this message and choose another one under \
              \u{201c}Reopen as\u{2026}\u{201d}.",
-            doc.title()
+            text::isolated(doc.title())
         ))
     })
 }
@@ -151,6 +148,47 @@ fn show_new_document(state: &mut State, doc: Document) {
 
 #[cfg(test)]
 mod tests {
+    /// #653. The empty line makes `\n\r\n\r`, and there is a `\r\n` in the middle of that.
+    #[test]
+    fn a_file_with_lf_cr_and_an_empty_line_is_saved_as_it_was() {
+        let file = "one\n\r\n\rtwo\n\rthree";
+        let mut s = State::default();
+        load(&mut s, "/tmp/old.txt", file);
+        assert_eq!(s.active_doc().eol, EndOfLine::Lf);
+        let fx = update(&mut s, Message::SaveRequested);
+        let Some(Effect::WriteFile { content, eol, .. }) = write_file(&fx) else {
+            panic!("nothing is written: {fx:?}");
+        };
+        assert_eq!(eol.join(content), file);
+    }
+
+    /// #515. In `Shift_JIS`, the second byte of `予` and of `表` is that of `\`.
+    #[cfg(unix)]
+    #[test]
+    fn a_name_that_is_not_utf_8_is_not_cut_at_a_backslash() {
+        use std::os::unix::ffi::OsStrExt;
+        let path = |bytes| PathBuf::from(std::ffi::OsStr::from_bytes(bytes));
+        // `/tmp/予定表.rs`, and `功課.txt` in Big5.
+        let shift_jis = path(b"/tmp/\x97\x5c\x92\xe8\x95\x5c.rs");
+        let mut s = State::default();
+        update(&mut s, file_loaded(shift_jis.clone(), "", None));
+        let doc = s.active_doc();
+        assert_eq!(doc.title(), "\u{FFFD}\\\u{FFFD}\u{FFFD}\\.rs");
+        assert_eq!(doc.language(), "Rust");
+        // Also when a name ends at the `\`, as `表` does, and after `Save As`.
+        let id = doc.id;
+        for (name, language) in [
+            (&b"/tmp/\x95\x5c"[..], "Plain Text"),
+            (b"/tmp/\x95\x5c.py", "Python"),
+        ] {
+            let chosen = path(name);
+            let fx = update(&mut s, Message::SavePathChosen { id, path: chosen });
+            update(&mut s, write_done(&fx));
+            assert_eq!(s.active_doc().title(), String::from_utf8_lossy(&name[5..]));
+            assert_eq!(s.active_doc().language(), language);
+        }
+    }
+
     use super::super::test_support::*;
     use super::super::{DiskStatus, update};
     use super::*;
@@ -216,7 +254,7 @@ mod tests {
         let mut s = State::default();
         load_with_meta(&mut s, "/t/a.txt", "old", meta(1, 3));
         update(&mut s, Message::Edited("mine".into()));
-        update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
+        update(&mut s, Message::SetEncoding(enc("UTF-16 LE")));
         load(&mut s, "/t/b.txt", "bee");
         let before = s.docs.clone();
         let a = || PathBuf::from("/t/a.txt");
@@ -269,6 +307,29 @@ mod tests {
         // The answer is forgotten: the next save does not close the tab either.
         update(&mut s, Message::Edited("more".into()));
         saved(&mut s, id, "/t/a.txt");
+        assert_eq!(s.docs.len(), 2);
+    }
+
+    #[test]
+    fn a_file_that_a_tab_is_being_saved_to_is_that_tabs() {
+        // Regression (#517): it got a second tab, and the tab that was going to close went.
+        let mut s = State::default();
+        load(&mut s, "/t/a.txt", "a");
+        let id = s.active_doc().id;
+        update(&mut s, Message::Edited("mine".into()));
+        close_tab(&mut s, 0);
+        update(&mut s, Message::TabCloseSave(id));
+        save_as(&mut s, id, "/t/t.txt");
+
+        assert_eq!(
+            update(&mut s, Message::OpenPathChosen("/t/t.txt".into())),
+            []
+        );
+        assert!(s.pending_close.is_empty() && s.docs.len() == 1);
+        // The file that the tab is leaving is not its file any more.
+        let fx = update(&mut s, Message::OpenPathChosen("/t/a.txt".into()));
+        assert!(matches!(fx.as_slice(), [Effect::ReadFile(_)]), "{fx:?}");
+        load(&mut s, "/t/a.txt", "a");
         assert_eq!(s.docs.len(), 2);
     }
 
@@ -415,7 +476,7 @@ mod tests {
             "a new tab counts as untouched"
         );
 
-        update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
+        update(&mut s, Message::SetEncoding(enc("UTF-16 LE")));
         assert!(
             s.active_doc().dirty(),
             "picking an encoding marks the tab unsaved"
@@ -459,7 +520,7 @@ mod tests {
         let mut s = State::default();
         load(&mut s, "/t/mojibake.txt", "text"); // clean, has a path
         let id = s.active_doc().id;
-        let fx = update(&mut s, Message::ReopenAs("Windows-1252".into()));
+        let fx = update(&mut s, Message::ReopenAs(enc("Windows-1252")));
         assert_eq!(
             fx,
             vec![Effect::ReadFile(FileToRead {
@@ -482,17 +543,9 @@ mod tests {
         // encoding stay as they are.
         let mut s = State::default();
         update(&mut s, Message::Edited("scratch".into())); // untitled
-        let fx = update(&mut s, Message::ReopenAs("Windows-1252".into()));
+        let fx = update(&mut s, Message::ReopenAs(enc("Windows-1252")));
         assert!(fx.is_empty(), "no path means no reopen");
         assert_eq!(s.active_doc().encoding, FileEncoding::default());
-    }
-
-    #[test]
-    fn reopen_as_ignores_an_unknown_label() {
-        let mut s = State::default();
-        load(&mut s, "/t/a.txt", "plain");
-        let fx = update(&mut s, Message::ReopenAs("Not An Encoding".into()));
-        assert!(fx.is_empty(), "an unknown label does nothing");
     }
 
     #[test]

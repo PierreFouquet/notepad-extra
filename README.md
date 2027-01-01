@@ -61,6 +61,10 @@ ask for confirmation the first time you open a new download.
 | Bazzite, Silverblue, Kinoite | `.AppImage.tar.gz` | Unpack it and open the AppImage inside, as in the next row. The base system is read-only here, so the `.rpm` does not install the way it does on Fedora. |
 | Any other Linux | `.AppImage.tar.gz` | Unpack it, with your file manager or `tar -xzf notepad-extra-*.AppImage.tar.gz`, and open the AppImage inside. Nothing to install. |
 
+To keep the settings with the app, for example on a USB stick, make a folder named `data`
+beside it: next to the `.exe`, the program or the `.AppImage`, and on a Mac next to
+`Notepad Extra.app`. A Mac does not find it if the app was downloaded and never moved.
+
 Where there are two files, match the CPU: `x86_64`, `amd64`, or `x64` is Intel/AMD, and `aarch64`
 or `arm64` is ARM, including Apple silicon.
 
@@ -82,6 +86,8 @@ prints: `notepad-extra` for an installed package, `./notepad-extra-*.AppImage` f
 | Open | `Ctrl/Cmd + O` |
 | Save | `Ctrl/Cmd + S` |
 | Save As | `Ctrl/Cmd + Shift + S` |
+| Close tab | `Ctrl/Cmd + W` |
+| Next / previous tab | `Ctrl + Tab` / `Ctrl + Shift + Tab` |
 | Undo / Redo | `Ctrl/Cmd + Z` / `Ctrl/Cmd + Shift + Z` or `Ctrl/Cmd + Y` |
 | Find | `Ctrl/Cmd + F` |
 | Replace | `Ctrl/Cmd + H` |
@@ -218,7 +224,8 @@ crates/syntax/           # The languages and their colours
 crates/core/             # What the app does, without a window
 crates/iced/             # The window; builds the program `notepad-extra`
 vendor/cosmic-text/      # A copy of cosmic-text 0.15.0 with unreleased fixes and tabs of four columns
-vendor/iced_tiny_skia/   # A copy of the part of iced 0.14 that paints the window, to make it faster
+vendor/iced_tiny_skia/   # A copy of the part of iced 0.14 that paints the window, with fixes of our own
+vendor/syntect/          # A copy of syntect 5.3, which works out the colours, with a limit that it needs
 packaging/               # Builds the packages, installs them, and tries them
 icons/                   # The app's icons for all systems
 docs/README.md           # Where the specs, decisions, design lists, and checklists are
@@ -231,7 +238,7 @@ scripts/                 # Checks for coverage, licences, packages, copied crate
 ## License
 
 Notepad Extra is licensed under GPL-3.0-or-later, see [LICENSE](LICENSE). It contains some work by
-others: iced's `text_editor` widget (MIT), patched copies of cosmic-text (MIT OR Apache-2.0) and
-of iced's painter `iced_tiny_skia` (MIT), the language files for Racket (MIT) and for SSH (GPL-3.0), and
-the font DejaVu Sans Mono (based on Bitstream Vera).
+others: iced's `text_editor` widget (MIT), patched copies of cosmic-text (MIT OR Apache-2.0), of
+iced's painter `iced_tiny_skia` (MIT), and of syntect (MIT), the language files for Racket (MIT) and for SSH
+(GPL-3.0), and the font DejaVu Sans Mono (based on Bitstream Vera).
 [THIRD-PARTY.md](THIRD-PARTY.md) has the details.

@@ -25,8 +25,8 @@ render shell), [`crates/iced/VENDORED.md`](crates/iced/VENDORED.md) (the forked
 `text_editor` widget), [`vendor/cosmic-text/VENDORED.md`](vendor/cosmic-text/VENDORED.md)
 (the patched cosmic-text crate),
 [`vendor/iced_tiny_skia/VENDORED.md`](vendor/iced_tiny_skia/VENDORED.md) (iced's painter,
-patched), [`.github/pull_request_template.md`](.github/pull_request_template.md)
-(what a PR must declare).
+patched), [`vendor/syntect/VENDORED.md`](vendor/syntect/VENDORED.md) (syntect, patched),
+[`.github/pull_request_template.md`](.github/pull_request_template.md) (what a PR must declare).
 
 ## 1. Non-negotiables
 
@@ -295,7 +295,8 @@ n is the length of the document.
 | The values for the status bar and the brackets (`Shell::readouts`) are worked out once per `Shell::update`, and `view` only reads them. Messages that cannot change them are left out: `WindowResized`, which does not redraw the window either, and the scroll messages (`ScrollNudge`, `ScrollSettle`, the widget's `Scroll` action), which do. The starts of the editor's lines are listed only for text with a `\r`. | `main.rs`, `buffers.rs` | `resizes_and_scrolling_do_not_recompute_the_readouts`, `readouts_follow_caret_moves_edits_and_undo`, `readouts_follow_a_tab_switch`, `readouts_follow_a_find_reveal`, `readouts_follow_language_and_encoding_changes`, `the_editors_lines_are_listed_only_for_text_with_a_cr` |
 | Moving the pointer over the text sends no message and asks for no frame (ADR-0302). With wrapping on, only a pointer at the right edge asks where the scrollbar is, which goes through all lines. | `text_editor.rs`, `main.rs` | `moving_the_pointer_over_the_text_asks_for_nothing`. Cost pin: `moving_the_pointer_walks_no_lines` (10,000 movements over 200,000 lines in under 5 s) |
 | The two `iced::Theme`s are built once (`Tokens::iced_theme`). After that, only an `Arc` is cloned. | `theme.rs`, `main.rs` | `the_iced_theme_is_built_once_per_mode_and_shared_across_frames` |
-| `view` works out which tabs fit once. It borrows the names, and only a changed tab's name with the "•", or a name that is not UTF-8, is a new string. | `tab_bar.rs` | `the_name_of_a_saved_tab_is_not_copied_and_an_unsaved_one_gets_a_dot` |
+| `view` and the widgets measure no text a second time. The widths of the toolbar and the tabs are kept by text, font and size, at most 1,000, and that of a digit of the line numbers by font and size (ADR-0326). | `measure.rs`, `text_editor.rs` | `measure::tests::a_kept_width_is_a_measured_one` (random texts, fonts and sizes), `the_strip_of_the_line_numbers_has_room_for_the_digits_of_the_font` (also after another size). Cost pins: `a_kept_width_costs_no_measurement` (200,000 calls in under 3 s), and in the test of the line numbers (200,000 calls in under 3 s) |
+| `view` works out which tabs fit once. It borrows the names, and only a changed tab's name with the "•", or a name that is not ASCII, is a new string. | `tab_bar.rs` | `the_name_of_a_saved_tab_is_not_copied_and_an_unsaved_one_gets_a_dot` |
 | On each message, `sync_editor_cache` only checks that every document has its buffer (`Buffers::sync`). It removes or creates buffers only when that is not so. After a reload or a reopen the core names the tab (`Effect::TextReplaced`), and its buffer is dropped and created again. The list of watched files is made again only when a tab's path changes. | `main.rs`, `outside_changes.rs`, `buffers.rs` | `syncing_says_whether_anything_was_to_be_done`, `the_editor_buffers_are_put_right_whenever_they_do_not_match_the_documents`, `the_watched_set_is_shared_until_a_tab_changes_it`, `buffer_sync::every_tabs_buffer_holds_its_documents_text` (reloads, random tabs) |
 | `highlight::Settings.syntax` is a `&'static str`, so the widget can copy and compare the `Settings` on every frame. | `highlight.rs` | the type `Settings` is `Copy`; `theme_mode_changes_the_palette` |
 | A save writes the text that the editor shows. Before each message that makes the core save, `Shell::check_texts_before` compares the two, and if they ever differ, the core takes the editor's (ADR-0299). It does the same before a tab or the app closes. | `saving.rs`, `text_editor.rs` | `saving::tests::a_save_writes_what_the_editor_shows`, `saving::tests::closing_asks_about_what_only_the_editor_shows`, `text_round_trips_every_line_ending_shape` |
@@ -319,6 +320,7 @@ n is the length of the document.
 | The window waits no longer than 8 ms in a frame for the colours of long lines, and paints new ones at most every 0.1 s (ADR-0310), and less often if that takes long (ADR-0317). While the thread is not done with one, the kept states end before it, and another frame is due. Until then, an edited line has the colours of the remembered line that is most like it (ADR-0311). | `highlight.rs` | `random_steps_end_in_the_colours_of_a_new_highlighter` (with long lines), `a_long_line_gets_its_colours_later`, `a_long_line_is_on_screen_before_its_colours`, `a_long_line_that_went_out_of_sight_holds_nothing_up`, `a_rest_is_no_slow_frame`, `the_time_in_another_tab_is_no_slow_frame`, `an_edited_long_line_keeps_its_colours_until_the_new_ones_are_there`, `a_panic_of_the_parser_in_a_long_line_costs_only_its_colours`, `old_colours_move_with_their_letters` (random edits). Cost pins: `the_window_does_not_wait_for_long_lines` (three frames with twelve lines of 16 KB in less than the time for one line), `many_long_lines_are_painted_a_few_times` (counts the frames that paint the text) |
 | The lines that were coloured last are remembered, each with the state before and after it, and twice as many as the view needs (ADR-0313). So a key reads only the lines again whose text or state it changes (#700), and the highlighter comes to rest in a window of any height. Of several edits before one frame, the topmost counts (#144). | `highlight.rs`, `text_editor.rs` | `random_steps_end_in_the_colours_of_a_new_highlighter`, `two_edits_before_a_frame_are_both_coloured`, `a_tall_view_comes_to_rest`, `a_known_line_is_not_dropped_before_its_turn`. Cost pin: `a_key_reads_one_line_again` (counts the lines that are read) |
 | Lines out of sight give back their colours together with their layout (#721, ADR-0318). After each layout, `ScrollOffset::lacks_colours` looks at the lines on screen, and if one has none, the highlighter starts at the view again. A line of up to 1 KB is never painted without its colours. | `vendor/cosmic-text`, `text_editor.rs`, `highlight.rs` | `highlight::in_the_window::paging_through_a_text_does_not_keep_all_colours` (counts the lines with colours, and looks at the first frame on the way back), `random_steps_end_in_the_colours_of_a_new_highlighter` (any step can take the colours away) |
+| syntect comes to an end in every line. After 33 steps at one place that read no letter, it leaves the rest of the line alone, and the next line goes on from there (#716, ADR-0319). | `vendor/syntect` | `syntect_comes_to_an_end_in_every_line` (the known texts, an empty line, and random short ones, in every language), `rules_may_take_33_steps_at_one_place`, `rules_may_leave_any_number_of_levels_at_one_place`, `the_next_line_goes_on_from_such_a_place` |
 | Loading copies as little as possible. `EndOfLine::normalize` returns LF text in the same memory, `decode_owned` does the same for UTF-8, and `Document::load` gives back what it does not need, or it would keep it for as long as the file is open (#140). | `text.rs`, `encoding.rs`, `document.rs` | `normalize_returns_an_lf_buffer_untouched_without_copying`, `owned_decode_of_valid_utf8_reuses_the_buffer`, `owned_and_borrowed_decoders_agree`, `a_load_gives_back_the_memory_that_it_does_not_need` |
 | The encoding of a file is guessed from its first 1 MB of words that are not only ASCII, and from more only if the rest does not fit. Half a letter at the end does not count against `GBK` and the like (ADR-0267). Leaving out the words of ASCII does not change the guess, unless the file has an escape character (#377, ADR-0259). | `encoding.rs` | `owned_and_borrowed_decoders_agree` (random words, against the guess from all bytes), `reference_oracles_agree_with_the_decoders_on_every_branch`, `a_text_is_recognised_in_every_encoding_and_a_long_one_too`, `a_sign_before_the_letters_does_not_decide_the_encoding`, `a_guess_that_does_not_fit_the_rest_of_the_file_is_not_taken`, `a_guess_that_does_not_fit_is_made_again_from_twice_as_much`, `a_large_log_that_is_cut_off_is_recognised_by_its_first_part`. Cost pin: `stress::the_guess_for_a_large_file_looks_only_at_its_first_part` (8 MB in under twelve times the time for 256 KB, in which all of it is looked at; a guess from all 8 MB takes about 26 times as long) |
 | While the find bar is open, an edit, an undo or a redo searches only the touched lines, as they were and as they are, if the search text is plain and has no line break, or if it is a regular expression that surely stays in its line and the text has no `\r`. The number of matches is that of a search of the whole text (ADR-0305). | `find_bar.rs`, `find.rs` | `app::tests::the_find_bar_is_right_after_any_message` (random messages; the number against a new search), `a_regex_stays_in_its_line_only_if_that_is_certain`, `a_range_from_the_tab_on_searches_the_whole_text`. Cost pin: `stress::typing_with_the_find_bar_open_searches_only_the_touched_line` (50 keys and 50 times Undo and Redo in 200,000 lines in under 5 s, for a plain search and for a regular expression; a search of the whole text takes about 0.4 s in a debug build) |
@@ -359,16 +361,20 @@ avoided. None is a bug to fix in passing. A change to one of them is a separate 
   in a view of 47 rows 7 to 66 ms. No other frame does this.
 - After a jump, the highlighter reads all lines up to the view, for 8 ms in each frame (ADR-0300). That
   is almost as much work as colouring them, but the window reacts. A frame can take longer by the time for one
-  line of up to 1 KB, because a line cannot be interrupted: up to 35 ms in TypeScript, and 0.4 to 0.8 s with 1,000
-  blanks in a row in Less, Sass, SCSS, or SystemVerilog (ADR-0303). After a jump to the end of a log with 500,000
-  lines (27 MB), one processor is busy for about 25 s.
+  line of up to 1 KB, because a line cannot be interrupted: up to 35 ms in TypeScript. The same sign 1,000 times in a
+  row can take much longer: 1.3 s with backticks in Typst, 0.6 to 0.9 s with blanks in Less, Sass, SCSS, or
+  SystemVerilog (ADR-0303), 0.6 s with backticks or `~` in Markdown, and 0.2 to 0.4 s with a letter in C#, JavaScript,
+  or TypeScript. In the thread for longer lines, 16 KB of `*` in VimL take 7 s. After a jump to the end of a log with
+  500,000 lines (27 MB), one processor is busy for about 25 s.
 - While long lines wait for their colours, the old ones of each are looked up again for every picture (ADR-0311). With
   47 such lines on screen that takes up to 2 ms at 8 KB a line and 7 ms at 16 KB, and with 120 lines 10 and 33 ms.
 - In a very large window full of long lines, the window's thread is busy until all of them have their colours. With
   4.3 KB of JSON in each line that takes about 1 s at 1920 × 1080, 7 s at 1200 × 4000, and 10 s at 3840 × 2160 with
   letters of 6 pt.
 - The lines on screen of up to 1 KB each are coloured in one go. If all of them are nearly that long, that takes
-  0.05 to 0.24 s in a minified JavaScript library, and 1 to 2 s in the slowest TypeScript that we could make up.
+  0.05 to 0.24 s in a minified JavaScript library, and 1 to 2 s in TypeScript with many different signs. If each of them
+  repeats one sign, as above, the times add up: a screen full of such lines holds up the window for 6 s in TypeScript,
+  20 s with blanks in Less, and 30 s with blanks in SystemVerilog (#731).
 - In a very long line without any sign that ends a word, such as one with only digits and commas,
   `Document::splice` counts all of it again (ADR-0306): 72 ms per keystroke at 12 MB. The question before
   opening a file with such a line limits this (`LARGE_FILE_LINE_BYTES`, 500 KB; ADR-0298).
@@ -387,6 +393,9 @@ avoided. None is a bug to fix in passing. A change to one of them is a separate 
 - With the caret inside a Hebrew or Arabic line, or a line with such a word, every frame goes through its
   row to find the next letter (`caret_x`, #381): 1.4 to 1.7 ms in the middle of a line of 500 KB without
   wrapping, 1.6 µs in one of 1,800 bytes.
+- While something is selected, every frame looks for the end of the selection that moves, in its row
+  (`follow_caret`, #348). Without wrapping, a frame with a line of 500 KB takes 1.5 ms, no more than the 1.8 ms with
+  only the caret in it.
 - After a text operation without a selection, the caret's line is looked for from the top, in the old and in
   the new text (#344): 10 ms with the caret at the end of 200,000 lines, and 30 ms if they end in `\r`. In the
   caret's own line, an operation on lines counts the letters, and any other one runs a second time on what is
@@ -403,12 +412,13 @@ avoided. None is a bug to fix in passing. A change to one of them is a separate 
 What breaks a budget above is listed here, each with an issue that has measurements and an idea for a fix. Do
 not fix one in passing without the numbers its issue asks for, and do not add another without opening an issue.
 
-- #716: an empty first line in Command Help, and a few short lines of Fish or Scala, make syntect go round in circles,
-  and the app freezes for good. In a line of 1 to 16 KB only the thread for long lines hangs, and no long line gets colours
-  any more until the app is started again.
 - #717: with `.*` on, a search such as `a(.*b)?` takes 4.4 s in a line of 80,000 bytes, and again after each key. Twice
   the length takes four times as long.
 - #718: in a line of endlessly joined emoji, a key takes 0.17 s at 16 KB and 0.66 s at 32 KB.
+- #728: in at least 33 languages, some texts that were made up for it leave more and more open for the highlighter.
+  1,200 lines of 40 `[` in D (49 KB) take 7 s and 1.2 GB, and twice the lines four times as long. At the end of 936
+  lines of JavaScript (38 KB), each letter takes 6 s to show. A file of 50 KB can end the app with a stack overflow, and
+  one of 400 KB can use up all the memory.
 
 ### Adding a cache or a fast path
 
@@ -425,7 +435,7 @@ Then add the invariant to the table above.
 
 - Measure in a release build: `cargo build --release --package notepad-iced` (thin LTO, one codegen unit,
   no symbols). In debug builds only the highlighter runs at its real speed, because `[profile.dev.package.*]`
-  optimises syntect, fancy-regex and regex-automata.
+  optimises syntect, fancy-regex, regex-automata, regex-syntax, aho-corasick and memchr.
 - To measure one function, write a temporary `#[test]` with `std::time::Instant` in
   `crates/core/tests/stress.rs`, and run it with `cargo test --release -p notepad-core
   --test stress <name> -- --nocapture`. Commit a cost pin instead of it.
@@ -566,7 +576,7 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   not run over it. `scripts/vendored-crates.sh` stands in for the `Cargo.lock`
   checksum and for `cargo audit`, which a copy does not get (CI runs `check` in the
   `core` job of `native-ci.yml` and `audit` in `.github/actions/audit`). Today: `vendor/cosmic-text` (ADR-0263,
-  ADR-0266) and `vendor/iced_tiny_skia` (ADR-0309).
+  ADR-0266), `vendor/iced_tiny_skia` (ADR-0309), and `vendor/syntect` (ADR-0319).
 - **Vendored widget.** Every divergence from upstream iced is marked
   `// NOTEPAD-EXTRA(#NN)`, with nothing after it. `scripts/editor-marks.sh`
   compares the copy with iced's file and fails if a block of lines that differs

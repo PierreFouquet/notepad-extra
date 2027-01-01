@@ -6,7 +6,7 @@
 
 use super::test_support::ui::{checked, send};
 use super::test_support::{
-    changed_meta, close_tab, code_of, file_read, open_file, paste, read_as, sources,
+    changed_meta, close_tab, code_of, file_read, file_saved, open_file, paste, read_as, sources,
 };
 use super::*;
 use crate::large_file::tests::many_lines;
@@ -42,10 +42,7 @@ const SET_IN: [(&str, &[&str]); 17] = [
     ("Toolbar", &["toolbar.rs"]),
     ("Controls bar", &["controls_bar.rs"]),
     ("Status bar", &["status_bar.rs"]),
-    (
-        "Questions, find bar",
-        &["questions.rs", "outside_changes.rs", "find_bar.rs"],
-    ),
+    ("Questions, find bar", &["questions.rs", "find_bar.rs"]),
     ("The right-click menu", &["context_menu.rs"]),
     ("The list of further tabs", &["tab_bar.rs"]),
     ("About", &["about.rs"]),
@@ -253,7 +250,6 @@ The find bar stands 8 px from the sides, and the list of further tabs 5 px below
         ("", "gap 16"),
         ("status_bar.rs", "padding 4 and 12"),
         ("questions.rs", "padding 10 and 10"),
-        ("outside_changes.rs", "padding 10 and 10"),
         ("find_bar.rs", "padding 10 and 10"),
         ("toolbar.rs", "padding 4 and 9"),
         ("toolbar.rs", "padding 3 and 3"),
@@ -363,6 +359,15 @@ fn states() -> Vec<(String, Shell)> {
             look: None,
         };
         overwriting.ask(Question::Overwrite(question), false);
+        let (mut cut_off, id) = open(vec![typed()]);
+        let _ = cut_off.update(Message::Core(core::Message::SaveRequested));
+        let failed = notepad_core::io::NotSaved::Partly {
+            message: "Failed to save file: the disk is full".into(),
+            what: "The disk is full".into(),
+        };
+        let _ = cut_off.update(file_saved(id, &path, "xhello", Err(failed)));
+        // The error takes the place of the status bar. The bar is drawn without it too.
+        cut_off.error = None;
         let large = file_read(&path, read_as(many_lines()));
         let twelve = (0..12).map(|i| file_read(format!("/tmp/{i} {name}.txt"), read_as("text")));
         let twelve = twelve.chain([Message::ToggleTabsMenu]).collect();
@@ -377,6 +382,7 @@ fn states() -> Vec<(String, Shell)> {
                 after_a_check(open(vec![typed()]), Some(changed_meta())),
             ),
             ("deleted file", after_a_check(open(vec![]), None)),
+            ("cut off file", cut_off),
             ("closing", closing),
             ("overwriting", overwriting),
             ("large file", after(vec![large])),
@@ -486,43 +492,11 @@ const NARROW: [f32; 3] = [1024.0, 800.0, 600.0];
 /// The labels that are cut off today, with the state and the widths of the window. All of them are
 /// #244.
 const CUT_OFF: &[(&str, &[&str], &[f32])] = &[
-    ("find bar", &["Go", "×"], &[600.0]),
-    ("find bar, no match", &["No matches", "Go", "×"], &[600.0]),
-    (
-        "find bar, wrong pattern",
-        &[
-            "⚠ regex parse error:\n    (?:()\n    ^\nerror: unclosed group",
-            "Go",
-            "×",
-        ],
-        &[600.0],
-    ),
-    ("changed and edited file", &["Save As…"], &[800.0]),
-    (
-        "changed and edited file",
-        &["Reload", "Keep mine", "Save As…"],
-        &[600.0],
-    ),
-    ("deleted file", &["Keep in editor"], &[800.0]),
-    ("deleted file", &["Save As…", "Keep in editor"], &[600.0]),
-    // With a very long name of the file, the answers of these questions have no room up to 1024 px,
-    // and some have none at 1920 px either. At 800 px the tab has none for its ×.
-    ("changed file, long name", &["Reload", "Keep mine"], &NARROW),
-    (
-        "changed and edited file, long name",
-        &["Reload", "Keep mine", "Save As…"],
-        &WIDTHS,
-    ),
-    (
-        "deleted file, long name",
-        &["Save As…", "Keep in editor"],
-        &WIDTHS,
-    ),
-    ("closing, long name", &["Save", "Don’t Save"], &NARROW),
-    ("closing, long name", &["Cancel"], &WIDTHS),
+    // With a very long name of the file, the tab has no room for its × at 800 px.
     ("twelve files, long name", &["▾ 11 more", "×"], &NARROW),
     ("open file, long name", &["×"], &[800.0]),
     ("changed file, long name", &["×"], &[800.0]),
+    ("cut off file, long name", &["×"], &[800.0]),
     ("changed and edited file, long name", &["×"], &[800.0]),
     ("deleted file, long name", &["×"], &[800.0]),
     ("closing, long name", &["×"], &[800.0]),
@@ -604,12 +578,134 @@ fn every_label_has_the_room_it_needs() {
     );
 }
 
+/// Whether a line of `text` is laid out from right to left.
+fn turned_around(text: &str) -> bool {
+    use iced::advanced::graphics::text::Paragraph;
+    let paragraph = Paragraph::with_text(text::Text {
+        content: text,
+        bounds: Size::new(f32::INFINITY, f32::INFINITY),
+        size: 13.0.into(),
+        line_height: Default::default(),
+        font: fonts::resolve(fonts::BUNDLED_FAMILY),
+        align_x: Default::default(),
+        align_y: iced::alignment::Vertical::Top,
+        shaping: Default::default(),
+        wrapping: Default::default(),
+    });
+    paragraph.buffer().layout_runs().any(|run| run.rtl)
+}
+
+#[test]
+fn an_arabic_or_hebrew_name_turns_no_sentence_and_no_tab_around() {
+    for name in ["مذكرة", "שלום"] {
+        let path = format!("/tmp/{name}.txt");
+        // Each state, with the number of texts that have the name.
+        let open = |bytes: &[u8]| {
+            let (mut shell, _) = Shell::new();
+            let _ = shell.update(file_read(&path, read_as(bytes)));
+            shell
+        };
+        let mut states = Vec::new();
+        let mut closing = open(b"hello");
+        send(vec![Message::Edit(paste("!"))], &mut closing);
+        let _ = closing.update(close_tab(&closing, closing.core.active));
+        states.push(("closing", closing, 2));
+        let mut changed = open(b"hello");
+        let _ = changed.update(checked(&changed, Some(changed_meta())));
+        states.push(("changed", changed, 2));
+        let mut deleted = open(b"hello");
+        let _ = deleted.update(checked(&deleted, None));
+        send(vec![Message::Edit(paste("!"))], &mut deleted);
+        states.push(("deleted and edited", deleted, 2));
+        let mut overwriting = open(b"hello");
+        let _ = overwriting.update(checked(&overwriting, Some(changed_meta())));
+        send(
+            vec![Message::Core(core::Message::SaveRequested)],
+            &mut overwriting,
+        );
+        states.push(("overwriting", overwriting, 2));
+        states.push(("large file", open(many_lines().as_bytes()), 1));
+        states.push(("unreadable bytes", open(b"\xEF\xBB\xBFa\xFFb\n"), 2));
+
+        for (state, shell, expected) in states {
+            // A large file has no tab before the answer.
+            let title = shell.title();
+            let named = shell.core.active_doc().path.is_some();
+            assert!(
+                !named || (title.contains(name) && !turned_around(&title)),
+                "{state}: the window title {title:?}"
+            );
+            let things = things(&mut simulator(shell.view(), 1920.0));
+            let texts: Vec<_> = things.iter().filter(|t| t.says.contains(name)).collect();
+            assert_eq!(texts.len(), expected, "{state}: {texts:#?}");
+            for thing in texts {
+                assert!(!turned_around(&thing.says), "{state}: {:?}", thing.says);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_question_about_a_name_without_spaces_keeps_its_words_and_answers_in_the_window() {
+    let (mut shell, _) = Shell::new();
+    let path = format!("/tmp/{}.txt", "a_long_name_".repeat(20));
+    open_file(&mut shell, &path, "hello");
+    send(vec![Message::Edit(paste("!"))], &mut shell);
+    let _ = shell.update(close_tab(&shell, shell.core.active));
+    for width in WIDTHS {
+        shell.window_width = width;
+        let things = things(&mut simulator(shell.view(), width));
+        let of_the_question = things.iter().filter(|thing| {
+            thing.says.ends_with("has unsaved edits.")
+                || ["Don’t Save", "Cancel"].contains(&&*thing.says)
+        });
+        let of_the_question: Vec<_> = of_the_question.collect();
+        assert_eq!(of_the_question.len(), 3, "{width} px: {of_the_question:#?}");
+        for thing in of_the_question {
+            let end = thing.words.x + thing.words.width;
+            assert!(end <= width, "{width} px: {thing:#?}");
+            // A name that runs out of the window does not show in the bounds, but the text
+            // then has too few rows.
+            let row = thing.words.height;
+            let in_one = needs(&thing.says, f32::INFINITY).into_iter();
+            let in_one = in_one.filter(|size| (size.height - 20.8).abs() < 0.5);
+            let in_one = in_one.map(|size| size.width).fold(0.0, f32::max);
+            assert!(
+                thing.says.len() < 20 || row / 20.8 * thing.words.width >= in_one - 1.0,
+                "{width} px: {in_one} px of words in {thing:#?}"
+            );
+        }
+    }
+}
+
 // ---- Rows and edges ----
+
+#[test]
+fn the_answers_to_a_question_stay_in_one_row() {
+    const ANSWERS: [&str; 10] = [
+        "Save",
+        "Don’t Save",
+        "Cancel",
+        "Save all",
+        "Discard all",
+        "Reload",
+        "Keep mine",
+        "Keep in editor",
+        "Overwrite",
+        "Save As…",
+    ];
+    for window in WINDOWS.iter() {
+        // The toolbar has a "Save As…" too, above the tabs and the questions.
+        let answers = window.things.iter().filter(|thing| thing.words.y > 60.0);
+        let answers = answers.filter(|thing| ANSWERS.contains(&&*thing.says));
+        let rows: BTreeSet<_> = answers.map(|thing| thing.words.y as u32).collect();
+        assert!(rows.len() <= 1, "{}: rows at {rows:?}", window.place());
+    }
+}
 
 #[test]
 fn what_is_in_one_row_has_the_same_middle() {
     let mut off = Vec::new();
-    let mut further_tabs_are_off = false;
     for window in WINDOWS.iter() {
         let in_view = window.things.iter().filter(|thing| thing.in_view);
         let in_view: Vec<_> = in_view.collect();
@@ -625,22 +721,17 @@ fn what_is_in_one_row_has_the_same_middle() {
                 if !in_one_row || apart < 0.5 {
                     continue;
                 }
-                if !b.says.starts_with('▾') {
-                    off.push(((&*a.says, &*b.says), window.place()));
-                } else if apart > 1.5 {
-                    // A tab has a line of 2 px on top, so its name is always 1 px lower.
-                    further_tabs_are_off = true;
+                // A tab has a line of 2 px on top, so its name is always 1 px lower than the
+                // button of the further tabs.
+                if b.says.starts_with('▾') && apart <= 1.5 {
+                    continue;
                 }
+                off.push(((&*a.says, &*b.says), window.place()));
             }
         }
     }
     let off = once(off);
     assert!(off.is_empty(), "these pairs are not in line: {off:#?}");
-    assert!(
-        further_tabs_are_off,
-        "the button of the further tabs is in line now. Report it here from now on, like the others, if \
-         it is more than 1.5 px off (#252)"
-    );
 }
 
 #[test]

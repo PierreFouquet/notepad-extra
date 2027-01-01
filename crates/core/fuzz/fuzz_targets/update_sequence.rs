@@ -71,6 +71,7 @@ const MESSAGES: &[Make] = &[
     },
     |u| {
         Ok(Message::SaveFailed {
+            partly: u.arbitrary()?,
             id: arb_id(u)?,
             path: arb_path(u)?,
             content: String::arbitrary(u)?.into(),
@@ -126,6 +127,14 @@ const MESSAGES: &[Make] = &[
         let (id, asks_still) = (arb_id(u)?, u.arbitrary()?);
         Ok(Message::SaveAbandoned { id, asks_still })
     },
+    |u| {
+        let (id, asks_still) = (arb_id(u)?, u.arbitrary()?);
+        Ok(Message::SavePathTaken {
+            id,
+            path: arb_path(u)?,
+            asks_still,
+        })
+    },
     // Zoom (#35), mixed with everything else, so that the limits of the font
     // size are tested too.
     |_| Ok(Message::ZoomIn),
@@ -144,8 +153,8 @@ const MESSAGES: &[Make] = &[
             &["Rust", "Plain Text"],
         )?)))
     },
-    |u| Ok(Message::SetEncoding(arb_name(u, encoding::options())?)),
-    |u| Ok(Message::ReopenAs(arb_name(u, encoding::options())?)),
+    |u| Ok(Message::SetEncoding(arb_encoding(u)?)),
+    |u| Ok(Message::ReopenAs(arb_encoding(u)?)),
     // Quitting with unsaved files (#69): ask, discard all, save all.
     |_| Ok(Message::QuitRequested),
     |u| {
@@ -216,6 +225,11 @@ fn arb_path(u: &mut Unstructured) -> arbitrary::Result<PathBuf> {
 
 /// One of the `known` names, or any other text, which the core must ignore. Random
 /// bytes alone would hardly ever spell a known one.
+fn arb_encoding(u: &mut Unstructured) -> arbitrary::Result<FileEncoding> {
+    let all: Vec<FileEncoding> = encoding::options().collect();
+    Ok(*u.choose(&all)?)
+}
+
 fn arb_name(u: &mut Unstructured, known: &[&str]) -> arbitrary::Result<String> {
     if bool::arbitrary(u)? {
         Ok(u.choose(known)?.to_string())

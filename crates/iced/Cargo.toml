@@ -23,7 +23,7 @@ notepad-core = { path = "../core" }
 # for the core too, so the core never detects one that the editor cannot colour. Why
 # syntect with fancy-regex, and not `iced_highlighter`: ADR-0062.
 notepad-syntax = { path = "../syntax" }
-syntect = { version = "5", default-features = false, features = ["default-fancy"] }
+syntect = { version = "5", default-features = false, features = ["parsing", "regex-fancy"] }
 
 # Software renderer only (`tiny-skia`): no wgpu, no GPU requirement (#26, ADR-0006).
 # Without `x11` and `wayland` it could not show a window on Linux.
@@ -78,6 +78,22 @@ redundant_homepage = "deny"
 
 [build-dependencies]
 flate2 = "1"
+
+# The clipboard code that iced brings along, for the `Copy` of the crash message (#711):
+# src/failure.rs copies when the app no longer has a window (ADR-0356).
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+clipboard_x11 = "0.4"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+clipboard_macos = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+clipboard-win = "5.5"
+
+# The button labels of that message. It needs the manifest that build.rs adds, which only
+# the Microsoft toolchain gets.
+[target.'cfg(all(windows, target_env = "msvc"))'.dependencies]
+rfd = { version = "0.18", default-features = false, features = ["common-controls-v6"] }
 
 [dev-dependencies]
 # Files and folders for tests that really write to the disk, such as the one that saves the

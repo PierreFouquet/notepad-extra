@@ -24,7 +24,7 @@ The choices are:
 The file is built into the program, compressed, and the About panel gets a button, "Third-party
 licenses", next to "License". It opens the text in a new, unchanged tab, in all builds. The tab is
 called `THIRD-PARTY-LICENSES.txt`, although no file belongs to it, as in the picture that the
-maintainer accepted. That is the one exception to ADR-0040. The row of buttons wraps in a narrow
+maintainer accepted. That is the one exception to ADR-0339. The row of buttons wraps in a narrow
 window.
 
 ## Consequences

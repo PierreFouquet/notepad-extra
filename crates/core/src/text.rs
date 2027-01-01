@@ -21,11 +21,12 @@ pub enum EndOfLine {
 impl EndOfLine {
     /// Tell the line ending of a text and turn its `\r\n` into `\n`. A lone `\r`
     /// stays. The ending is `Crlf` if the text contains any `\r\n`, and `Lf`
-    /// otherwise (what that means for a file with both: ADR-0131). It takes the text
+    /// otherwise (what that means for a file with both: ADR-0131). Endings are read
+    /// from the start, so `\n\r\n\r` is two `\n\r` and holds no `\r\n` (#653). It takes the text
     /// by value and never copies it (ADR-0123). A text without `\r\n` comes back as
     /// it is, in the same memory.
     pub fn normalize(content: String) -> (Self, String) {
-        if !content.contains("\r\n") {
+        if !content.contains("\r\n") || !holds_crlf(content.as_bytes()) {
             return (EndOfLine::Lf, content);
         }
         let mut bytes = content.into_bytes();
@@ -62,13 +63,65 @@ impl EndOfLine {
     }
 }
 
+/// Whether `rest` has a `\r\n` that is a line ending, read from the start as the editor does:
+/// `\n\r` is one ending too.
+fn holds_crlf(mut rest: &[u8]) -> bool {
+    loop {
+        rest = match rest {
+            [] => return false,
+            [b'\r', b'\n', ..] => return true,
+            [b'\n', b'\r', tail @ ..] | [_, tail @ ..] => tail,
+        };
+    }
+}
+
 /// The last part of a path. It splits at both `/` and `\`, so a Windows path on
 /// Linux also gives the bare file name, and the other way round. A name that is not
 /// UTF-8 has `\u{FFFD}` where it cannot be read, and only then is it a new string.
+/// Except on Windows, a `\` in such a name is part of it (ADR-0339).
 pub fn basename(path: &Path) -> Cow<'_, str> {
     let bytes = path.as_os_str().as_encoded_bytes();
-    let mut parts = bytes.rsplit(|&b| b == b'/' || b == b'\\');
-    String::from_utf8_lossy(parts.next().unwrap_or(bytes))
+    let last = after_last(bytes, b'/');
+    String::from_utf8_lossy(if keeps_backslashes(last) {
+        last
+    } else {
+        after_last(last, b'\\')
+    })
+}
+
+/// `path` for [`notepad_syntax::detect`], which takes every `\` for the end of a folder. The
+/// ones that are part of the name (see [`basename`]) are replaced.
+pub(crate) fn for_detection(path: &Path) -> Cow<'_, str> {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    let text = path.to_string_lossy();
+    if !keeps_backslashes(after_last(bytes, b'/')) {
+        return text;
+    }
+    let (folders, name) = text.split_at(text.rfind('/').map_or(0, |slash| slash + 1));
+    Cow::Owned([folders, &name.replace('\\', "\u{FFFD}")].concat())
+}
+
+fn after_last(bytes: &[u8], separator: u8) -> &[u8] {
+    let mut parts = bytes.rsplit(|&b| b == separator);
+    parts.next().unwrap_or(bytes)
+}
+
+/// Whether a `\` in `name`, the part of a path after its last `/`, belongs to the name. In
+/// some old encodings, its byte is a half of many letters (ADR-0339).
+fn keeps_backslashes(name: &[u8]) -> bool {
+    cfg!(not(windows)) && std::str::from_utf8(name).is_err()
+}
+
+/// `name`, a file name or a path, as it goes into a text of the app. It keeps the direction
+/// of its letters to itself, so an Arabic or Hebrew name does not turn the text around
+/// (#319). The marks for that, U+2068 and U+2069, are not seen. A name in ASCII needs none
+/// and stays as it is.
+pub fn isolated(name: Cow<'_, str>) -> Cow<'_, str> {
+    if name.is_ascii() {
+        name
+    } else {
+        Cow::Owned(format!("\u{2068}{name}\u{2069}"))
+    }
 }
 
 /// What a double-click at `at` in `line` selects, as its start and its end, all counted in
@@ -98,6 +151,17 @@ mod tests {
 
     /// The simple versions that the faster ones are compared with (ADR-0137).
     mod reference {
+        /// Whether a `\r\n` is a line ending, with each `\r` and `\n` seen once: `open` is
+        /// the one that may still pair with the next.
+        pub fn holds_crlf(content: &str) -> bool {
+            let mut open = None;
+            content.chars().any(|c| {
+                let pair = (open, c);
+                open = (pair != (Some('\n'), '\r')).then_some(c);
+                pair == (Some('\r'), '\n')
+            })
+        }
+
         pub fn to_lf(content: &str) -> String {
             content.replace("\r\n", "\n")
         }
@@ -151,6 +215,24 @@ mod tests {
         assert_eq!(eol(""), EndOfLine::Lf);
         // A lone \r (old Mac) is not CRLF.
         assert_eq!(eol("a\rb"), EndOfLine::Lf);
+    }
+
+    #[test]
+    fn line_endings_are_read_from_the_start() {
+        let eol = |text: &str| EndOfLine::normalize(text.to_string());
+        // #653: two `\n\r`, and three. There is no `\r\n` in them.
+        // The simple check (`reference::holds_crlf`) is run on the same texts, so this
+        // test reaches it on every run, whatever the proptest seed (ADR-0105).
+        for text in ["a\n\r\n\rb", "\n\r\n\r\n\r", "a\n\r\n"] {
+            assert!(!reference::holds_crlf(text), "{text:?}");
+            assert_eq!(eol(text), (EndOfLine::Lf, text.to_string()));
+        }
+        // One that is read as it is, before or after those, still counts.
+        for text in ["\r\n\r", "a\n\r\r\nb", "\n\r\n\rx\r\n"] {
+            assert!(reference::holds_crlf(text), "{text:?}");
+            assert_eq!(eol(text).0, EndOfLine::Crlf, "{text:?}");
+            assert_eq!(eol(text).1, reference::to_lf(text), "{text:?}");
+        }
     }
 
     #[test]
@@ -224,6 +306,12 @@ mod tests {
     }
 
     #[test]
+    fn a_name_that_is_not_ascii_is_kept_to_itself() {
+        assert!(matches!(isolated("a.txt".into()), Cow::Borrowed("a.txt")));
+        assert_eq!(isolated("שלום".into()), "\u{2068}שלום\u{2069}");
+    }
+
+    #[test]
     fn eol_label_strings() {
         assert_eq!(EndOfLine::Lf.label(), "LF");
         assert_eq!(EndOfLine::Crlf.label(), "CRLF");
@@ -236,9 +324,10 @@ mod tests {
         #[test]
         fn normalize_matches_the_reference(s in "[a-c\r\né😀]{0,60}") {
             let (eol, out) = EndOfLine::normalize(s.clone());
-            let crlf = s.contains("\r\n");
+            let crlf = reference::holds_crlf(&s);
             prop_assert_eq!(eol, if crlf { EndOfLine::Crlf } else { EndOfLine::Lf });
-            prop_assert_eq!(&out, &reference::to_lf(&s));
+            let expected = if crlf { reference::to_lf(&s) } else { s };
+            prop_assert_eq!(out, expected);
         }
 
         /// `join` gives the same text as the simple version, for both endings.

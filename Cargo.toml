@@ -15,9 +15,13 @@ resolver = "2"
 #
 # iced_tiny_skia 0.14.1 paints the window. Why a copy: ADR-0309. What it changes and when to
 # drop it: vendor/iced_tiny_skia/VENDORED.md.
+#
+# syntect 5.3.0 works out the colours. Why a copy: ADR-0319. What it changes and when to drop
+# it: vendor/syntect/VENDORED.md.
 [patch.crates-io]
 cosmic-text = { path = "vendor/cosmic-text" }
 iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
+syntect = { path = "vendor/syntect" }
 
 # The version of the app. Every crate takes it from here with `version.workspace = true`,
 # and so does every package (#43, ADR-0179).
@@ -25,12 +29,19 @@ iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
 version = "0.6.1"
 
 # The highlighting engine (#32) and its regex backend are optimised in debug builds
-# too; our own crates are not. Why: ADR-0180.
+# too, and so are the matchers that the tests of every language go through (#730);
+# our own crates are not. Why: ADR-0180.
 [profile.dev.package.syntect]
 opt-level = 3
 [profile.dev.package.fancy-regex]
 opt-level = 3
 [profile.dev.package.regex-automata]
+opt-level = 3
+[profile.dev.package.regex-syntax]
+opt-level = 3
+[profile.dev.package.aho-corasick]
+opt-level = 3
+[profile.dev.package.memchr]
 opt-level = 3
 
 # The shipped binary (#100, ADR-0094). Do not set `panic = "abort"`: the error dialog

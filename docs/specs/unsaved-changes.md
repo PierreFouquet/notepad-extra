@@ -288,7 +288,7 @@ The app shows which files have unsaved edits and asks before it throws any of th
   `app::closing::tests::cancelling_the_overwrite_after_save_all_keeps_the_app_open`,
   `app::closing::tests::cancelling_an_older_question_about_the_loaded_text_keeps_the_app_open`,
   `saving::tests::a_closed_file_picker_leaves_the_question_that_came_up_meanwhile`,
-  `saving::tests::a_save_as_that_fails_leaves_the_question_that_came_up_meanwhile`,
+  `saving::tests::a_save_as_that_fails_takes_back_the_question_that_it_came_after`,
   `saving::tests::a_closed_file_picker_calls_off_closing_and_quitting_although_the_question_stays`,
   `saving::tests::a_closed_file_picker_ends_the_wait_of_its_tab_while_another_tab_is_asked_about`,
   `app::saving::tests::a_closed_file_picker_leaves_the_tab_unsaved_while_the_question_stays`,

@@ -141,6 +141,8 @@ decision to the user.
   write over that file.
 - When an earlier save to another file is done, such as a `Save As…`, the question stays until it is
   answered (#629). It still goes if a newer save of the tab was started after the question came up.
+- Such a question goes after any save that leaves the app not waiting for the answer, also one that
+  was held back or has failed (#611).
 - The question has the name of the file that it is about. `Overwrite` writes the tab's text to that file,
   also if the tab goes to another one by then. After that the tab belongs to the file of the question.
 - Each answer is about the tab of the question, even if another one is active. `Overwrite` writes its
@@ -403,6 +405,7 @@ decision to the user.
   `questions::tests::a_finished_save_takes_back_the_question_of_a_second_save`,
   `questions::tests::a_finished_save_as_takes_back_the_question_about_the_old_file`,
   `questions::tests::the_question_to_overwrite_stays_when_a_save_as_to_another_file_ends`,
+  `saving::tests::a_save_that_is_held_back_takes_back_the_question_that_nobody_waits_for`,
   `questions::tests::a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question`,
   `questions::tests::the_question_about_reopening_stays_when_a_save_to_the_file_the_tab_leaves_ends`.
 - Saving over a change when closing or quitting: see [unsaved changes](unsaved-changes.md).

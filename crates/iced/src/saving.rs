@@ -122,7 +122,6 @@ impl Shell {
         encoding: core::FileEncoding,
         result: Result<DiskMeta, NotSaved>,
     ) -> Task<Message> {
-        let is_written = result.is_ok();
         let ended = match result {
             // The write has taken the fingerprint of the bytes it wrote (#51). The
             // tab remembers it, so our own save is never taken for a change by
@@ -167,7 +166,7 @@ impl Shell {
         // A question about overwriting goes when the core does not wait for it any
         // more (#575).
         let asks = |d: &core::Document| d.id == id && d.asks_to_overwrite();
-        if is_written && !self.core.docs.iter().any(asks) {
+        if !self.core.docs.iter().any(asks) {
             self.take_overwrite(id);
         }
         // The watch was not listened to during the save, so look at the file now
@@ -1190,7 +1189,7 @@ mod tests {
     }
 
     #[test]
-    fn a_save_as_that_fails_leaves_the_question_that_came_up_meanwhile() {
+    fn a_save_as_that_fails_takes_back_the_question_that_it_came_after() {
         let (mut shell, path, _dir) = open_a_real_file();
         let id = shell.core.active_doc().id;
         let _ = shell.update(Message::Edit(paste("mine, ")));
@@ -1202,10 +1201,40 @@ mod tests {
         let picked = Some(path.join("b.txt"));
         update_and_finish(&mut shell, Message::SavePicked { id, path: picked });
         assert!(shell.error.is_some(), "that save has failed");
-        let choice = OverwriteChoice::Overwrite;
-        let click = overwrite_click(&shell, id, choice);
-        update_and_finish(&mut shell, click);
-        assert_eq!(text_in(&path).as_deref(), Some("mine, hello"));
+        // Nothing waits for that answer any more (#611). The next "Save" asks again.
+        assert_eq!(overwrite_question(&shell), None);
+        update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
+        assert_eq!(overwrite_question(&shell), Some(id));
+        assert_eq!(text_in(&path).as_deref(), Some("their text"));
+    }
+
+    #[test]
+    fn a_save_that_is_held_back_takes_back_the_question_that_nobody_waits_for() {
+        // Regression (#611): the question about overwriting stayed on a saved tab.
+        let (mut shell, _) = Shell::new();
+        let other = open_file(&mut shell, "/tmp/b.txt", "b");
+        let id = open_file(&mut shell, "/tmp/a.txt", "a");
+        let _ = shell.update(Message::Core(core::Message::NewTab));
+        let new = shell.core.active_doc().id;
+        checked(&mut shell, id, None);
+        let _ = shell.update(Message::Core(core::Message::TabSelected(1)));
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        assert_eq!(shell.asks_to_overwrite(), Some(id));
+        // No write is done, as on a slow drive.
+        for (id, path) in [(other, "/tmp/c.txt"), (new, "/tmp/d.txt")] {
+            let path = Some(PathBuf::from(path));
+            let _ = shell.update(Message::SavePicked { id, path });
+        }
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
+        let _ = shell.update(Message::QuitChoiceMade(QuitChoice::SaveAll));
+        let _ = shell.update(Message::Core(core::Message::KeepMine { id }));
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        let _ = shell.update(Message::Edit(paste("x")));
+        let theirs = fingerprint(Path::new("/tmp/a.txt"), b"theirs");
+        let held_back = Err(NotSaved::Changed(Ok(theirs)));
+        let _ = shell.update(file_saved(id, "/tmp/a.txt", "a", held_back));
+        let _ = shell.update(Message::Core(core::Message::Undo));
+        assert_eq!(shell.asks_to_overwrite(), None);
     }
 
     #[test]

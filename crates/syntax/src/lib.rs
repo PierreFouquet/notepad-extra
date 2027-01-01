@@ -140,6 +140,10 @@ pub fn detect(path: &str) -> &'static str {
     if let Some(syntax) = by_folder(path) {
         return syntax;
     }
+    // 1b. Keys of a security key, written under a name of their own by `ssh-keygen -K` (#669).
+    if let Some(syntax) = security_key(path) {
+        return syntax;
+    }
 
     let index = index();
     let name = basename(path);
@@ -176,15 +180,38 @@ pub fn detect(path: &str) -> &'static str {
 /// The language of a file whose name alone does not tell it, such as `~/.ssh/config`
 /// (ADR-0288).
 fn by_folder(path: &str) -> Option<&'static str> {
-    let folder = path.rsplit(['/', '\\']).nth(1)?;
+    let mut folders = path.rsplit(['/', '\\']).skip(1);
+    let folder = folders.next()?;
     let name = ascii_lowercase(basename(path));
     let language = match ascii_lowercase(folder).as_ref() {
         ".ssh" if name == "config" => "SSH Config",
         "ssh_config.d" if name.ends_with(".conf") => "SSH Config",
         "sshd_config.d" if name.ends_with(".conf") => "SSHD Config",
+        // Every file of `~/.ssh/config.d` is SSH settings, whatever its name (#669). Only
+        // this folder's own parent counts, for this one rule (ADR-0335).
+        "config.d"
+            if folders
+                .next()
+                .is_some_and(|above| ascii_lowercase(above) == ".ssh") =>
+        {
+            "SSH Config"
+        }
         _ => return None,
     };
     canonical(language)
+}
+
+/// A key that `ssh-keygen -K` wrote from a security key, such as `id_ed25519_sk_rk_work`,
+/// is a PEM key (#669). A `.pub` file of one is a public key, which goes by its extension.
+fn security_key(path: &str) -> Option<&'static str> {
+    let name = ascii_lowercase(basename(path));
+    let is_key = (name.starts_with("id_ed25519_sk_rk_") || name.starts_with("id_ecdsa_sk_rk_"))
+        && !name.ends_with(".pub");
+    if is_key {
+        canonical("Private Encrypted Mail (PEM) Key")
+    } else {
+        None
+    }
 }
 
 /// `s` in ASCII lower case. If it is lower case already, as most extensions are, it
@@ -746,6 +773,31 @@ mod tests {
             ("/etc/nginx/nginx.conf", "nginx"),
             ("config", PLAIN_TEXT),
             ("a.conf", "nginx"),
+        ] {
+            assert_eq!(detect(path), language, "{path}");
+        }
+    }
+
+    /// Files of keys and requests are plain text, and a security key's file may have a
+    /// name of its own. A `config.d` folder in `.ssh` holds SSH settings, whatever their
+    /// names (#669, ADR-0335). Other names keep their language (ADR-0288).
+    #[test]
+    fn keys_requests_and_config_d_files_get_their_colours() {
+        const PEM: &str = "Private Encrypted Mail (PEM) Key";
+        for (path, language) in [
+            ("/home/me/server.key", PEM),
+            ("/home/me/request.csr", PEM),
+            ("/home/me/.ssh/id_ed25519_sk_rk_work", PEM),
+            ("/home/me/.ssh/id_ecdsa_sk_rk_work", PEM),
+            ("/home/me/.ssh/id_ed25519_sk_rk_work.pub", "Public Key"),
+            ("/home/me/.ssh/config.d/work", "SSH Config"),
+            ("/home/me/.ssh/config.d/work.conf", "SSH Config"),
+            ("/home/me/.SSH/Config.D/Work", "SSH Config"),
+            // Only a `config.d` that is itself in `.ssh` counts.
+            ("/home/me/config.d/work", PLAIN_TEXT),
+            ("/etc/ssh/config.d/work", PLAIN_TEXT),
+            ("/home/me/.ssh/config.d/old/work", PLAIN_TEXT),
+            ("/home/me/.ssh/other.d/work", PLAIN_TEXT),
         ] {
             assert_eq!(detect(path), language, "{path}");
         }

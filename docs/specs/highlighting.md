@@ -17,7 +17,10 @@ name, and the user can choose another one.
 - The folder counts for some settings of SSH, and it is looked at first (ADR-0288). `config` in a folder
   called `.ssh` is `SSH Config`. Files that end in `.conf` are `SSH Config` in a folder called
   `ssh_config.d`, and `SSHD Config` in `sshd_config.d`. Upper and lower case are the same. Everywhere else,
-  `.conf` is `nginx` and `config` is `Plain Text`.
+  `.conf` is `nginx` and `config` is `Plain Text`. Every file in a folder called `config.d` that is itself
+  in a folder called `.ssh` is `SSH Config`, whatever its name (ADR-0335).
+- Files that end in `.key` or `.csr` are `Private Encrypted Mail (PEM) Key`, and so are keys of a security
+  key that start with `id_ed25519_sk_rk_` or `id_ecdsa_sk_rk_`, but not their `.pub` files (#669).
 - That also works for a file that is named on the command line without its folder, as in
   `notepad-extra config`. On Linux and macOS it does not work for a name with `../` right in front of the
   file, such as `../config`, and not if the current folder is a link to one with another name.

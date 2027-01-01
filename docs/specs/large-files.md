@@ -64,7 +64,7 @@ window reacts late.
   on the screen for half a second. So a second click while the first file loads does not answer for the
   next one (ADR-0273).
 - The question about an open file goes away if its tab is closed or saved, or if its file is read
-  once more.
+  once more. When an older save to another file ends, the question stays (#587).
 
 ### What to expect
 
@@ -107,9 +107,6 @@ window reacts late.
 
 ### Known problems
 
-- #366: a very large text from a command or a pipe, as with `notepad-extra <(some command)`, cannot
-  be opened. It can be read only once, and the app has done that before it asks. A yes shows an
-  error.
 - #323: `Load anyway` while the tab is still being saved to the same file can read a file that is
   only half written. The tab then counts as unsaved, but the next save writes that half.
 - #718: a line of endlessly joined emoji makes the app slow, long before it is long enough for the question.
@@ -139,7 +136,7 @@ window reacts late.
   `questions::ui_tests::the_question_about_another_tab_warns_about_its_edits_and_hides_no_announcement`.
 - Answers: `questions::tests::confirming_a_large_open_loads_the_file_as_it_is_then`,
   `questions::tests::a_yes_to_a_file_that_cannot_be_loaded_any_more_changes_no_text`,
-  `questions::tests::a_yes_never_reads_what_is_no_normal_file`,
+  `questions::tests::a_yes_never_reads_what_is_no_normal_file_again`,
   `questions::tests::cancelling_a_large_open_loads_nothing`,
   `questions::ui_tests::large_file_bar_open_anyway_button_loads_the_file`,
   `questions::ui_tests::large_file_bar_cancel_button_loads_nothing`,
@@ -229,3 +226,4 @@ window reacts late.
 | #161 | Right before a save, and before a tab or the app closes in any way, the app compares the text that it works with and the one in the editor. If they ever differ, the one on the screen counts (ADR-0299) | accepted |
 | #161 | After a key, a paste, or any other edit, the editor hands over only the lines that the edit touched, and no longer the whole text. In a file of 200,000 lines, a key then takes about a tenth of the time. The text, the counts, the unsaved mark, and undo are the same as before. Only an undo among equal lines, such as empty ones, now puts the caret where the edit was, and no longer behind the last of them (ADR-0299) | accepted |
 | #721 | Lines out of sight also give back the memory for their colours, and get the same colours again when they come back into view. So the 32 MiB of JSON that took 3.8 GB take 0.44. A line of more than 1 KB can be without colours for a moment then, as when it was on screen for the first time: up to 2 s with 2 KB of TypeScript in every line in a window of 1280 × 800, and up to 3 s at 1920 × 1080. In lines of 16 KB of JSON, Page Up takes 0.3 s instead of 0.15 (ADR-0318) | accepted |
+| #366 | A text from a command or a pipe, such as `notepad-extra <(seq 1 60000)`, keeps the text it has read while the question about its size waits. So `Open anyway` opens it, and no longer says that it cannot be read again. A normal file is still read again after the answer (ADR-0336) | accepted |

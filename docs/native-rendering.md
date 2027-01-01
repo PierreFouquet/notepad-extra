@@ -181,7 +181,7 @@ the width of the toolbar to wrap in, and long lines run out of the window (#34).
 
 iced finds the state of a widget by its place among its neighbours. So whatever comes and goes needs a
 place even while it is not shown: an empty `column` for the questions, an empty `Space` for the find
-bar. Otherwise the editor moves up by one place and forgets that it has the keyboard (ADR-0226).
+bar. Otherwise the editor moves up by one place and forgets that it has the keyboard (ADR-0332).
 
 ## Looking at a change without a display
 

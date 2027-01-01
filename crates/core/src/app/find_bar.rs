@@ -869,16 +869,19 @@ mod tests {
     }
 
     #[test]
-    fn a_regex_finds_each_empty_line_of_an_opened_file_with_lf_cr() {
+    fn a_regex_sees_only_the_last_empty_line_of_an_opened_file_with_lf_cr() {
+        let file = "one\n\r\n\r\n\rtwo\n\r";
         let mut s = State::default();
-        load(&mut s, "/tmp/old.txt", "one\n\r\n\r\n\rtwo\n\r");
+        load(&mut s, "/tmp/old.txt", file);
+        // The file keeps its endings (#653), and the search takes the `\r\n` in `\n\r\n\r` for
+        // one ending (ADR-0223), so the two empty lines between the words are not found.
+        assert_eq!(s.active_doc().content(), file);
         update(&mut s, Message::FindOptionToggled(FindOption::Regex));
         find_for(&mut s, "^$");
-        // Two between the words, and the last line.
-        assert_eq!(s.find.count, 3);
+        assert_eq!(s.find.count, 1);
         update(&mut s, Message::ReplaceTextChanged("X".into()));
         update(&mut s, Message::ReplaceAll { selection: (0, 0) });
-        assert_eq!(s.active_doc().content(), "one\nX\nX\n\rtwo\n\rX");
+        assert_eq!(s.active_doc().content(), "one\n\r\n\r\n\rtwo\n\rX");
     }
 
     #[test]

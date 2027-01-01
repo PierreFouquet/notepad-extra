@@ -27,7 +27,7 @@ overwrites the file, the name stays empty, unless the file is missing.
 ## Consequences
 
 - The dialog comes after one second at the latest, even if the drive hangs. What is typed in that second
-  still goes into the text (#337).
+  goes nowhere (#337).
 - A slow drive that has to wake up can take longer than a second. Then the dialog starts elsewhere.
 - For each look at a drive that hangs, one thread stays until the drive answers, as in ADR-0045.
 - With a portal, a folder that is not UTF-8 would work, and is left out all the same. The app does not know

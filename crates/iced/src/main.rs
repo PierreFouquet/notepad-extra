@@ -94,6 +94,9 @@ mod shortcuts;
 // The pause before a question or another message with buttons can be answered (ADR-0273).
 mod pause;
 
+// Two parts of a bar, one at each end, or one below the other if they do not fit (ADR-0324).
+mod ends;
+
 // Notices when another program changes an open file (#51). It watches the files with
 // `notify` and reports the changed ones as `Message::DiskEvent`. What a change means is
 // decided in `notepad_core` (ADR-0004).
@@ -117,6 +120,9 @@ mod status_bar;
 
 // The menu that a right click on the text opens.
 mod context_menu;
+
+// What Copy and Cut put on the clipboard (#358).
+mod clipboard_text;
 
 // The About panel and the links of the project (#40).
 mod about;
@@ -340,6 +346,12 @@ enum Message {
     Core(core::Message),
     SaveAs,
     TabSelected(usize),
+    /// Close the active tab, as its `×` does (#248).
+    CloseActiveTab,
+    /// Go to the next tab, or with `back` to the previous one, round the ends (#248).
+    NextTab {
+        back: bool,
+    },
     /// The user answered the close-with-unsaved prompt for document `id` (#31).
     CloseChoiceMade {
         id: TabId,
@@ -349,6 +361,12 @@ enum Message {
     QuitChoiceMade(QuitChoice),
     /// The `text_editor` widget reported an action (typing, moving the caret, …).
     Edit(text_editor::Action),
+    /// A window that picks a file has answered. `answer` is [`Message::OpenPicked`] or
+    /// [`Message::SavePicked`], and `round` is [`Shell::picker_round`] when it was asked for.
+    PickerAnswered {
+        round: u64,
+        answer: Box<Message>,
+    },
     /// The open dialog was closed (`None` = cancelled).
     OpenPicked(Option<PathBuf>),
     /// A file was dropped onto the window (#42). It opens in a tab, like a file picked
@@ -524,6 +542,11 @@ enum Message {
     TabKeyPressed {
         shift: bool,
     },
+    /// Ctrl+Backspace or Ctrl+Delete, with Option on macOS (#249): delete the selection,
+    /// or else the word before or after the caret.
+    WordKeyPressed {
+        forward: bool,
+    },
 
     // ---- About dialog + external links (#40) ----
     /// Show or hide the About panel.
@@ -620,6 +643,12 @@ struct Shell {
     /// Whether a dragged file is over the window (#42). [`Shell::view`] then shows the
     /// "drop to open" overlay.
     drag_hover: bool,
+    /// How many windows that pick a file typing waits for (#337): asked for, not answered,
+    /// and not given up with a click into the text.
+    pickers: usize,
+    /// How often a click into the text has ended that wait. A window that was asked for before
+    /// the last time no longer counts in `pickers`, also if it still answers.
+    picker_round: u64,
     /// Where the editor's context menu is open, or `None` if it is closed (#97 item 3,
     /// ADR-0302). The place is counted from the editor's top left corner, so
     /// [`Shell::view`] does not need to know where the editor is in the window.
@@ -692,7 +721,7 @@ impl Shell {
         buffers.sync(&core.docs);
         // The first frame is drawn before any `update`, so the readouts have to be
         // there already (#126).
-        let readouts = buffers.readouts(core.active_doc());
+        let readouts = buffers.readouts(core.active_doc(), core.find.current);
         (
             Shell {
                 core,
@@ -705,6 +734,8 @@ impl Shell {
                 questions: VecDeque::new(),
                 next_load_id: 0,
                 drag_hover: false,
+                pickers: 0,
+                picker_round: 0,
                 context_menu: None,
                 prefs_file: PrefsFile::of_user(),
                 repaint_nudge: 0,
@@ -728,7 +759,8 @@ impl Shell {
     fn title(&self) -> String {
         let doc = self.core.active_doc();
         let dot = if doc.dirty() { "\u{2022} " } else { "" };
-        format!("{dot}{} — Notepad Extra", doc.title())
+        let name = core::text::isolated(doc.title());
+        format!("{dot}{name} — Notepad Extra")
     }
 
     /// Where every message from iced comes in. After [`Shell::dispatch`] has handled
@@ -788,6 +820,16 @@ impl Shell {
             self.close_menus();
         }
         task
+    }
+
+    /// Wait for the answer of the window that picks a file, which `picker` shows.
+    fn wait_for_picker(&mut self, picker: Task<Message>) -> Task<Message> {
+        self.pickers += 1;
+        let round = self.picker_round;
+        picker.map(move |answer| Message::PickerAnswered {
+            round,
+            answer: Box::new(answer),
+        })
     }
 
     /// Close the right-click menu and the list of tabs.
@@ -865,6 +907,17 @@ impl Shell {
                 self.tabs_menu_open = false;
                 self.apply_core(core::Message::TabSelected(i))
             }
+            Message::CloseActiveTab => {
+                self.apply_core(core::Message::TabClosed(self.core.active_doc().id))
+            }
+            Message::NextTab { back } => {
+                let tabs = self.core.docs.len();
+                if tabs == 1 {
+                    return Task::none();
+                }
+                let step = if back { tabs - 1 } else { 1 };
+                self.dispatch(Message::TabSelected((self.core.active + step) % tabs))
+            }
             Message::CloseChoiceMade { id, choice } => self.close_answered(id, choice),
 
             Message::QuitChoiceMade(choice) => self.quit_answered(choice),
@@ -883,6 +936,17 @@ impl Shell {
                 // Any other action makes what is selected the user's own.
                 if !matches!(action, text_editor::Action::Scroll { .. }) {
                     self.search_selected.remove(&self.core.active_doc().id);
+                }
+                // A click into the text. The window that picks a file may have crashed, and
+                // then it never answers (#337).
+                if matches!(
+                    action,
+                    text_editor::Action::Click(_)
+                        | text_editor::Action::SelectWord
+                        | text_editor::Action::SelectLine
+                ) {
+                    self.pickers = 0;
+                    self.picker_round += 1;
                 }
                 if !is_edit {
                     self.active_editor_mut().perform(action);
@@ -905,8 +969,13 @@ impl Shell {
             // `FileRead`. If the read fails, because the file is missing or is a folder,
             // that shows the error and opens no tab. #42 wants that for a dropped folder.
             // Binary files do open (ADR-0034).
-            Message::OpenPicked(Some(path)) => self.open(path),
-            Message::OpenPicked(None) => Task::none(),
+            Message::PickerAnswered { round, answer } => {
+                if round == self.picker_round {
+                    self.pickers -= 1;
+                }
+                self.dispatch(*answer)
+            }
+            Message::OpenPicked(path) => path.map_or_else(Task::none, |path| self.open(path)),
             Message::FileDropped(path) => {
                 // The files have been dropped, so hide the overlay. With several files
                 // this comes once for each, which does no harm.
@@ -935,11 +1004,10 @@ impl Shell {
                 Task::none()
             }
 
-            Message::SavePicked {
-                id,
-                path: Some(path),
-            } => self.save_picked(id, path),
-            Message::SavePicked { id, path: None } => self.save_cancelled(id),
+            Message::SavePicked { id, path } => match path {
+                Some(path) => self.save_picked(id, path),
+                None => self.save_cancelled(id),
+            },
 
             Message::Saved {
                 id,
@@ -1072,6 +1140,24 @@ impl Shell {
                 }
             }
 
+            // Looked up here for the same reason.
+            Message::WordKeyPressed { forward } => {
+                let editor = self.active_editor();
+                editor.show_caret();
+                let (motion, delete) = if forward {
+                    (text_editor::Motion::WordRight, text_editor::Edit::Delete)
+                } else {
+                    (text_editor::Motion::WordLeft, text_editor::Edit::Backspace)
+                };
+                let select = if editor.selection_bounds().is_none() {
+                    self.dispatch(Message::Edit(text_editor::Action::Select(motion)))
+                } else {
+                    Task::none()
+                };
+                let delete = self.dispatch(Message::Edit(text_editor::Action::Edit(delete)));
+                Task::batch([select, delete])
+            }
+
             // ---- About dialog + external links (#40) ----
             Message::ToggleAbout => self.toggle_about(),
             // The link has been opened, or could not be. Either way there is nothing to
@@ -1155,9 +1241,14 @@ impl Shell {
     /// [`Shell::ask`].
     fn run_effect(&mut self, effect: Effect, by_itself: bool) -> Task<Message> {
         match effect {
-            Effect::PickOpenPath => Task::perform(pick_open(), Message::OpenPicked),
+            Effect::PickOpenPath => {
+                self.wait_for_picker(Task::perform(pick_open(), Message::OpenPicked))
+            }
             Effect::ReadFile(file) => Self::read_file(file),
-            Effect::PickSavePath { id } => self.pick_save_path(id),
+            Effect::PickSavePath { id } => {
+                let picker = self.pick_save_path(id);
+                self.wait_for_picker(picker)
+            }
             Effect::WriteFile {
                 id,
                 path,
@@ -1261,7 +1352,8 @@ impl Shell {
     /// or change the document. [`Shell::boot_with`] calls it too, because the files it
     /// opens go straight to `dispatch`.
     fn refresh_readouts(&mut self) {
-        self.readouts = self.buffers.readouts(self.core.active_doc());
+        let found = self.core.find.current;
+        self.readouts = self.buffers.readouts(self.core.active_doc(), found);
     }
 
     /// What makes the controls of the window, in the font of the interface (#61), from the
@@ -1355,7 +1447,7 @@ impl Shell {
         //
         // The questions and the find bar have a place in it even while they are not
         // shown. Otherwise what comes after them would move, and iced would forget its
-        // state (ADR-0226).
+        // state (ADR-0332).
         let mut questions = column![].width(Fill);
         if let Some(question) = self.questions.front() {
             questions = questions.push(match question {
@@ -1406,6 +1498,8 @@ impl Shell {
         let screen = keyboard::Screen {
             document: self.core.active_doc().id,
             find_open: self.core.find.open,
+            menu_open,
+            picking: self.pickers > 0,
             covered: self.core.about_open(),
         };
         keyboard::keyboard(float(content.into(), in_front), screen)
@@ -1413,7 +1507,7 @@ impl Shell {
 }
 
 /// Put `over` on top of `under`. `under` keeps its place in the tree of widgets, and with
-/// it its state, whether there is something on top or not (ADR-0226).
+/// it its state, whether there is something on top or not (ADR-0332).
 ///
 /// To iced a `column` is the same as a `stack`. With nothing on top it must be the
 /// `column`: a `stack` asks `under` for the shape of the pointer once more per frame, and
@@ -3903,11 +3997,11 @@ mod ui_tests {
     }
 
     /// With Ctrl held, iced's `pick_list` picks the next entry when the wheel is turned
-    /// over it (#219). This goes over the whole window with the find bar open, so it finds
-    /// every dropdown in the bars that is not made with `dropdown`, also one that is added
-    /// later. One in a panel needs a test of its own.
+    /// over it (#219). The widget around the window takes the wheel for the text size before
+    /// that (#333). This goes over the whole window with the find bar open, so it also covers
+    /// a dropdown that is added later.
     #[test]
-    fn ctrl_and_the_wheel_only_ever_scroll() {
+    fn ctrl_and_the_wheel_only_change_the_text_size() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::OpenFind(FindField::Find));
 
@@ -3924,7 +4018,7 @@ mod ui_tests {
             assert!(
                 matches!(
                     message,
-                    Message::ScrollNudge | Message::Edit(text_editor::Action::Scroll { .. })
+                    Message::Core(core::Message::ZoomIn | core::Message::ZoomOut)
                 ),
                 "the wheel sent {message:?}"
             );
@@ -3937,7 +4031,7 @@ mod ui_tests {
         Point::new(label.x + label.width + 40.0, label.center_y())
     }
 
-    /// The wheel is kept from a closed dropdown (#219), but the open list still scrolls,
+    /// The wheel over a closed dropdown picks nothing (#219), but the open list still scrolls,
     /// with and without Ctrl.
     #[test]
     fn a_click_opens_a_dropdown_and_the_wheel_scrolls_its_list() {

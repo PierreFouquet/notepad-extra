@@ -39,7 +39,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   as English and then Japanese, the estimate can be off by a third.
 - The mouse wheel moves the view by four rows for each step, except while a dropdown, the right-click
   menu, the list of tabs or the About panel is open. With Shift held, and with a wheel or touchpad that
-  turns sideways, it moves the view sideways, as far for each step.
+  turns sideways, it moves the view sideways, as far for each step. A turn in both directions at once, as
+  from a touchpad, counts only in the larger one.
 - A key that acts at the caret brings it back into view, sideways too. That goes for typing, for Delete,
   and for Ctrl+Home when the caret is already at the start. Copying does not move the view.
 - What a command selects, such as a search result, comes into view in the same way, also if it was

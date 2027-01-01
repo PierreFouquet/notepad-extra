@@ -3457,6 +3457,12 @@ impl<Message> Update<Message> {
                         mouse::ScrollDelta::Lines { x, y } => (x, y, true),
                         mouse::ScrollDelta::Pixels { x, y } => (x, y, false),
                     };
+                    // A touchpad sends both at once: only the larger one counts.
+                    let (x, y) = if x.abs() > y.abs() {
+                        (x, 0.0)
+                    } else {
+                        (0.0, y)
+                    };
                     let (x, y) = if state.modifiers.shift() && x == 0.0 {
                         (y, 0.0)
                     } else {
@@ -5652,6 +5658,28 @@ mod tests {
         assert_eq!(turn(&mut window, 0.0, 10.0), (0.0, 0.0));
         window.hold(keyboard::Modifiers::empty());
         assert!(turn(&mut window, 0.0, -1.0).0 > 0.0);
+    }
+
+    /// A touchpad sends both directions in one event. Only the larger one counts (#249).
+    #[test]
+    fn a_touchpad_scrolls_in_one_direction_at_a_time() {
+        let mut window = Window::new(&format!("{}\n", "word ".repeat(100)).repeat(100));
+        window.next_frame(false);
+        let turn = |window: &mut Window, x, y| {
+            let delta = mouse::ScrollDelta::Pixels { x, y };
+            let wheel = mouse::Event::WheelScrolled { delta };
+            window.mouse(&[(wheel, Point::new(200.0, 20.0))]);
+            window.next_frame(false);
+            let internal = window.content.0.borrow();
+            (internal.editor.scroll_top(), internal.horizontal_offset)
+        };
+        let (top, right) = turn(&mut window, -3.0, -40.0);
+        assert!(top > 0.0 && right == 0.0, "mostly down: {top}, {right}");
+        let (below, right) = turn(&mut window, -40.0, -3.0);
+        assert!(
+            below == top && right > 0.0,
+            "mostly sideways: {below}, {right}"
+        );
     }
 
     /// Dragging selects the text under the pointer, also when the lines on screen need

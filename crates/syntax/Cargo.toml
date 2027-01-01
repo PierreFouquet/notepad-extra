@@ -17,9 +17,10 @@ redundant_homepage = "deny"
 # `notepad-iced` highlights with the same sets.
 [dependencies]
 # syntect with the **fancy-regex** engine (ADR-0062). The default features would
-# bring in `regex-onig`, a C library. `default-fancy` is the same but for
-# `regex-fancy` in its place. `scripts/no-c-code.sh` fails if it comes back.
-syntect = { version = "5", default-features = false, features = ["default-fancy"] }
+# bring in `regex-onig`, a C library. `scripts/no-c-code.sh` fails if it comes back.
+# `default-fancy` needs syntect's own languages and themes, which our copy leaves out
+# (ADR-0319). `yaml-load` reads the languages in `syntaxes/`, for `build.rs` and the tests.
+syntect = { version = "5", default-features = false, features = ["parsing", "regex-fancy", "yaml-load"] }
 
 # The themes, and most of the languages (ADR-0063). The default feature `syntect-onig` would
 # bring oniguruma back. `syntect-fancy` takes the files made for the fancy-regex
@@ -34,7 +35,7 @@ serde = { version = "1.0", features = ["derive"] }
 
 # `build.rs` puts the languages together with these two (ADR-0285).
 [build-dependencies]
-syntect = { version = "5", default-features = false, features = ["default-fancy"] }
+syntect = { version = "5", default-features = false, features = ["parsing", "regex-fancy", "yaml-load"] }
 two-face = { version = "0.5", default-features = false, features = ["syntect-fancy"] }
 
 [dev-dependencies]

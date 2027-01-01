@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2027-01-01
 Issue: #716
-Governs: Cargo.toml, crates/syntax/Cargo.toml, crates/iced/Cargo.toml
+Governs: vendor/syntect, Cargo.toml, crates/syntax/Cargo.toml, crates/iced/Cargo.toml
 
 ## Context
 

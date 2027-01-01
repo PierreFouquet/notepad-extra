@@ -55,6 +55,18 @@ takes the notice of iced from the end of this file.
   [vendor/iced_tiny_skia/VENDORED.md](vendor/iced_tiny_skia/VENDORED.md) says more, and when the copy can go.
 - **With the GPL:** MIT code may be part of a GPL program.
 
+### `vendor/syntect/`: the library that works out the colours
+
+- **From:** [syntect](https://github.com/trishume/syntect) **5.3.0** as published on crates.io (`e4670846` in its
+  repository). `[patch.crates-io]` in the root `Cargo.toml` makes the workspace use this copy.
+- **Licence:** MIT, Copyright (c) 2017 Tristan Hume, Keith Hall, Google Inc and other contributors. The text,
+  `LICENSE.txt`, is in the folder.
+- **Our changes:** its languages, themes, tests, benches and examples are left out.
+  `vendor/syntect/notepad-extra.patch` has the exact difference of the rest, and CI compares the copy with the
+  release plus that patch. [vendor/syntect/VENDORED.md](vendor/syntect/VENDORED.md) says more, and when the copy
+  can go.
+- **With the GPL:** MIT code may be part of a GPL program.
+
 ### `crates/syntax/syntaxes/racket/`: the language Racket
 
 - **From:** [sublime-racket](https://github.com/17451k/sublime-racket), the file

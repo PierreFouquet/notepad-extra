@@ -92,4 +92,4 @@ window use.
 | #253 | `A−`, the size and `A+` look like one group: a thin outline with round corners goes around all three | accepted |
 | #280 | `Iced-Icons`, a font without letters that comes with iced, is not in the lists. If the saved settings name it, the built-in font is used instead | accepted |
 | #261 | The controls that several parts of the window use are made in one shared file, which gives each one the font of `UI font:`. The app looks and behaves as before | accepted |
-| #333 | Ctrl (Cmd on a Mac) and the mouse wheel make the text larger or smaller in the same steps as `A+` and `A−`, everywhere in the window, also over a closed dropdown. On a touchpad, small moves add up to one step. An open list or menu goes on scrolling, and while the About panel is open the text size does not change | proposed |
+| #333 | Ctrl (Cmd on a Mac) and the mouse wheel make the text larger or smaller in the same steps as `A+` and `A−`, everywhere in the window, also over a closed dropdown. On a touchpad, small moves add up to one step. An open list or menu goes on scrolling, and while the About panel is open the text size does not change | accepted |

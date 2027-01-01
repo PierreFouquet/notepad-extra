@@ -1,6 +1,6 @@
 # ADR-0332: Typing closes the right-click menu and the list of tabs
 
-Status: proposed
+Status: accepted
 Date: 2027-01-01
 Issue: #312
 Governs: crates/iced/src/keyboard.rs, crates/iced/src/main.rs

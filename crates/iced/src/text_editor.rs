@@ -4033,12 +4033,16 @@ mod tests {
         let in_the_text = Point::new(100.0, 15.0);
         assert!(window.drag(in_the_text, in_the_text) > 0, "no focus");
         std::thread::sleep(Duration::from_millis(400));
+        // The word is sent at `sent`, and the widget takes its time from then. The frame is
+        // 250 ms later, so the margin is the cost of one message, not of a loaded machine.
+        let mut sent = None;
         window.run(|ui, renderer, actions| {
             let commit = Event::InputMethod(input_method::Event::Commit("字".to_owned()));
             let cursor = mouse::Cursor::Unavailable;
+            sent = Some(Instant::now());
             let _ = ui.update(&[commit], cursor, renderer, &mut clipboard::Null, actions);
         });
-        let time = Instant::now() + Duration::from_millis(250);
+        let time = sent.expect("the word was sent") + Duration::from_millis(250);
         let caret = window
             .frame_at(time, true)
             .expect("the editor has the focus");

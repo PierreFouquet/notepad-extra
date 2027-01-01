@@ -313,3 +313,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0317](0317-slow-painting-shows-new-colours-less-often.md) | When painting is slow, new colours are shown less often | accepted |
 | [0318](0318-lines-out-of-sight-lose-their-colours-too.md) | Lines out of sight lose their colours, too | accepted |
 | [0335](0335-config-d-in-ssh-is-told-by-the-folder-above.md) | Files in `config.d` inside `.ssh` are told by the folder above, too | proposed |
+| [0336](0336-a-pipe-keeps-its-text-while-the-question-waits.md) | A pipe or command keeps its text while the large-file question waits | proposed |

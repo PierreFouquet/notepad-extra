@@ -87,6 +87,8 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 - With text selected, an arrow key goes to that end of the selection and selects nothing more.
   Backspace and Delete remove the selection, and typing or pasting replaces it.
 - Copying and cutting do nothing when nothing is selected.
+- On Windows, Copy and Cut put `\r\n` on the clipboard for each line break, whatever line ending the
+  file has. Linux and macOS get `\n`.
 - Home and End mean the row on screen, so on a wrapped line they stop where the row does.
 - Going left by words stops at the start of a word, going right at the end of one.
 - Enter starts the new line at the left edge.
@@ -109,8 +111,9 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   caret, wherever the caret is in it. The caret and the selection stay beside the same text (ADR-0261).
 - Each press is one step for Undo, and one that changes nothing is none.
 - A line is what the editor shows as one, also in a file with the line endings of the classic Mac OS.
-- Tab does nothing in a field of the find bar, while a menu or a list is open, or together with Ctrl,
-  Alt, Cmd or the Windows key.
+- Tab does nothing in a field of the find bar, while the list of a dropdown is open, or together with
+  Ctrl, Alt, Cmd or the Windows key. With the right-click menu or the list of `▾ N more` open, it closes
+  that first.
 
 ### In the find bar
 
@@ -139,8 +142,6 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 - #682: on Windows, Enter right after an accent key loses the accent in the text, and does not search in the
   find bar. This is from reading the code and has not been tried.
 - #300: how many spaces Shift+Tab takes for one level cannot be changed.
-- #358: on Windows, copied text has no Windows line endings, so an older program may show it all on
-  one line.
 - #443: in some lines with Hebrew or Arabic, Home does not reach the start of the row, or End not its
   end. Ctrl+Home, Ctrl+End and the arrow keys do.
 
@@ -236,6 +237,10 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 - No test: F3 with the bar closed, and the second table, apart from the presses these tests use along the way.
 - No test: Enter in the three fields of the find bar.
 - No test: anything in the Mac column that differs from Cmd in place of Ctrl.
+- Line breaks of what is copied: `clipboard_text::tests::copied_lines_end_as_windows_programs_expect_them`,
+  in the right-click menu `context_menu::tests::context_cut_deletes_the_selection_while_copy_leaves_it`
+  and by key `keyboard::tests::ctrl_c_and_ctrl_x_copy_the_line_breaks_of_the_system`. The last two
+  expect `\r\n` only where they run on Windows. Nobody has pasted into a program on Windows.
 - First contact: `evals/keyboard-shortcuts.md`.
 
 ## Changes
@@ -258,3 +263,4 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 | #367 | A digit or a sign that a key types only with Shift counts in a shortcut while Shift is held, such as the `0` for Ctrl+`0` on a French keyboard. The `0` of the number pad counts with Num Lock on | accepted |
 | #525 | `Paste` in the right-click menu reads the clipboard at once, as Ctrl+V does, so what is typed right after it comes after the pasted text | accepted |
 | #260 | One part of the issue: the table of the shortcuts, and what turns a key press into a message, are in a file of their own, `crates/iced/src/shortcuts.rs`, not in `main.rs`. No key does anything else than before. The other parts of the issue are changes of their own | accepted |
+| #358 | On Windows, Copy and Cut put `\r\n` on the clipboard for each line break, by key and in the right-click menu, whatever line ending the file has. Older programs then show the lines. Linux and macOS get `\n` as before | accepted |

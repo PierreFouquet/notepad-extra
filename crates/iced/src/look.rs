@@ -6,7 +6,7 @@
 
 use super::test_support::ui::{checked, send};
 use super::test_support::{
-    changed_meta, close_tab, code_of, file_read, open_file, paste, read_as, sources,
+    changed_meta, close_tab, code_of, file_read, file_saved, open_file, paste, read_as, sources,
 };
 use super::*;
 use crate::large_file::tests::many_lines;
@@ -359,6 +359,15 @@ fn states() -> Vec<(String, Shell)> {
             look: None,
         };
         overwriting.ask(Question::Overwrite(question), false);
+        let (mut cut_off, id) = open(vec![typed()]);
+        let _ = cut_off.update(Message::Core(core::Message::SaveRequested));
+        let failed = notepad_core::io::NotSaved::Partly {
+            message: "Failed to save file: the disk is full".into(),
+            what: "The disk is full".into(),
+        };
+        let _ = cut_off.update(file_saved(id, &path, "xhello", Err(failed)));
+        // The error takes the place of the status bar. The bar is drawn without it too.
+        cut_off.error = None;
         let large = file_read(&path, read_as(many_lines()));
         let twelve = (0..12).map(|i| file_read(format!("/tmp/{i} {name}.txt"), read_as("text")));
         let twelve = twelve.chain([Message::ToggleTabsMenu]).collect();
@@ -373,6 +382,7 @@ fn states() -> Vec<(String, Shell)> {
                 after_a_check(open(vec![typed()]), Some(changed_meta())),
             ),
             ("deleted file", after_a_check(open(vec![]), None)),
+            ("cut off file", cut_off),
             ("closing", closing),
             ("overwriting", overwriting),
             ("large file", after(vec![large])),
@@ -486,6 +496,7 @@ const CUT_OFF: &[(&str, &[&str], &[f32])] = &[
     ("twelve files, long name", &["▾ 11 more", "×"], &NARROW),
     ("open file, long name", &["×"], &[800.0]),
     ("changed file, long name", &["×"], &[800.0]),
+    ("cut off file, long name", &["×"], &[800.0]),
     ("changed and edited file, long name", &["×"], &[800.0]),
     ("deleted file, long name", &["×"], &[800.0]),
     ("closing, long name", &["×"], &[800.0]),

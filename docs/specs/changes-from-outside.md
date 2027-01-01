@@ -22,8 +22,12 @@ decision to the user.
   file whose drive is gone, even if the folder stays, but not if another program was still using the
   drive (#521). Once the file is there again, changes to it are noticed as before (ADR-0045).
 - If so much happens at once that the system loses file events, the app looks at all open files.
+- If the system reports that watching has failed, as Windows does when a network share goes away, the app
+  starts a new watch two seconds later and looks at all open files.
 - Where the system refuses to watch a folder, or cannot watch at all, the app looks at the files
   every two seconds instead (ADR-0046).
+- On Linux, the system refuses to watch a folder that may be entered but not listed. There the app looks
+  at the time and the size of each open file every two seconds.
 - The window does not wait while the app looks at the files, even if a drive answers slowly. Nor do
   other files wait that are opened, saved or looked at meanwhile.
 - A log that grows all the time costs little. Once its change is announced, it is not read again for each
@@ -49,13 +53,19 @@ decision to the user.
   the tab has saved itself.
 - While a tab is being saved, nothing is announced for it. The app looks at its file once the save has
   ended or failed.
+- If the watch saw a file as gone, the app looks at it once more, in the background, before it says so. So a
+  save that has made the file again since then is not followed by "deleted or moved".
 - A changed file, with nothing unsaved in the tab: `“name” changed on disk.` with `Reload` and
   `Keep mine`.
 - A changed file, with unsaved edits in the tab:
   `“name” changed on disk, and you have unsaved edits.` with `Keep mine`, `Reload` and `Save As…`.
-- A file that is deleted, renamed or no longer readable:
-  `“name” was deleted or moved on disk. Your text is kept here.` with `Save As…` and
-  `Keep in editor`.
+- A file that is deleted or renamed: `“name” was deleted or moved on disk. Your text is kept here.` with
+  `Save As…` and `Keep in editor`. A folder in the place of the file, or a file that the app cannot even
+  look at, has the same message.
+- A file that is there but cannot be read: `“name” is there but cannot be read. Your text is kept here.`
+  with the same two buttons.
+- A file that a failed save has left with only a part of the text: the words and the one button that
+  [opening and saving](open-and-save.md) names, in place of the announcements above.
 - If the file gets its old content back, the announcement goes away.
 - If several tabs have the file, each of them shows the announcement and is answered on its own.
 
@@ -68,7 +78,8 @@ decision to the user.
   again when it says something else, but not when the file changes once more (ADR-0273). It is the same for
   the question about overwriting.
 - `Keep mine` and `Keep in editor` do nothing if the file was deleted, or came back, just before the app
-  acts on them. The new announcement stays.
+  acts on them. Nor does `Keep in editor` if the message says something else by then. The new announcement
+  stays.
 - `Reload` replaces the text with the file from the disk. Unsaved edits and the undo history are
   gone, and the caret is at the start. A language chosen by hand stays.
 - `Reload` keeps the [encoding](encodings.md) of the file, whoever chose it, unless the bytes show a
@@ -97,14 +108,16 @@ decision to the user.
   the file is announced, not even that it was deleted. The tab counts as unsaved, and `Save` asks before
   it overwrites the file (ADR-0250). If the file gets its old content back, the tab is as it was before
   the change, and the next change is announced.
+- A tab whose file is gone counts as unsaved, so closing it or quitting asks first; see
+  [unsaved changes](unsaved-changes.md).
 - After `Keep in editor`, the next `Save` writes without asking, unless the file is there but cannot be
   read, or parts of it could not be read when it was opened; see [encodings](encodings.md).
 - `Keep in editor` holds until the file is there again, whatever else happens in its folder. If the
   file then cannot be read, or has a content the tab does not know, that is announced. If it is
   deleted again, that is announced too.
-- For a file that is there but cannot be read, `Keep in editor` holds until its time or its size changes,
-  or until it can be read. If the app cannot even look at the file, for example because the drive no
-  longer answers, it holds until that changes.
+- For a file that is there but cannot be read, `Keep in editor` holds until the file can be read again or
+  is gone, whatever its time and size do. `Save` still asks before it writes over it. If the app cannot even
+  look at the file, for example because the drive no longer answers, it holds until that changes.
 - `Save As…` shows the file picker, so that both versions are kept. It starts in the folder of the file. The
   name is filled in only if the file is missing (ADR-0293).
 
@@ -137,10 +150,13 @@ decision to the user.
 - If parts of the file could not be read, the question says that as well; see
   [encodings](encodings.md).
 - The question goes away when the file is read again, and then it counts as cancelled. It also goes
-  away when a save of the tab that was still running is done, and then closing or quitting goes on. That
-  is so even if it is a `Save As…` to another file, and nothing is written to the file of the question
-  then (#629). What was typed since that save began stays unsaved. The question stays if the tab had
-  already left the file of that save, and while another tab is about to write over the tab's file.
+  away when a save of the tab to the file of the question is done, and then closing or quitting goes on.
+  What was typed since that save began stays unsaved. The question stays while another tab is about to
+  write over that file.
+- When an earlier save to another file is done, such as a `Save As…`, the question stays until it is
+  answered (#629). It still goes if a newer save of the tab was started after the question came up.
+- Such a question goes after any save that leaves the app not waiting for the answer, also one that
+  was held back or has failed (#611).
 - The question has the name of the file that it is about. `Overwrite` writes the tab's text to that file,
   also if the tab goes to another one by then. After that the tab belongs to the file of the question.
 - Each answer is about the tab of the question, even if another one is active. `Overwrite` writes its
@@ -150,8 +166,9 @@ decision to the user.
   again since then, or has only touched it, the app asks again. So `Overwrite` does nothing for a file that
   changes faster than the user can answer, such as a log that gets a line each second. `Save As…` with the
   same name overwrites such a file.
-- For a file that is not the tab's, the save fails with a message instead (#628), and the tab stays unsaved.
-  If the app has not looked at such a file yet when `Overwrite` is chosen, it asks again.
+- That also holds for a file that is not the tab's (#628). The app only reports an error then if the tab
+  was closed or loaded again meanwhile. If the app has not looked at such a file yet when `Overwrite` is
+  chosen, it asks again.
 - If the tab was closed with `Don’t Save` during the save, was loaded again meanwhile, or has gone to
   another file, nobody can be asked. The file is left alone then, a message says so, and neither the tab
   closes nor the app quits. In the first two cases the text that the user had saved comes back as a new
@@ -171,20 +188,15 @@ decision to the user.
 
 - #323: text that is typed while `Reload` reads the file, or saved to the same file while `Reload`
   or `Reopen as…` reads it, is replaced by the older text from the disk, and nothing says so.
-- #328: if a file was gone and a save makes it again, the app can say for a moment that it was deleted.
 - #385: if a folder above the one of an open file is renamed, nothing is announced, and the app only
   notices it when the tab is saved. On Windows that is also so for the folder of the file itself.
 - #521: if a drive is taken away while another program is still using it, for example a terminal in one of
   its folders, nothing is announced, neither then nor when the drive is back. The app only notices a change
   when the tab is saved.
-- #522: on Linux, if the app may enter the folder of a file but not list it, changes to the file are not
-  announced. The app only notices them when the tab is saved.
 - #523: on Linux, what another computer changes on a network drive may not be announced. The app notices it
   when the tab is saved, but Linux can remember the time and the size of such a file for up to a minute. A
   change that is newer than that can be overwritten without asking. A look at the opened file would find it.
   All of that is known from the manual and the code. Nobody has tried it yet.
-- #506: if a network drive was away and is back, the app may not notice changes there until a file is
-  opened or closed.
 - #424: if a drive no longer answers, the window can stand still when a file from it is opened or loaded
   again, or when such a file was only touched or is gone. Once the app knows that such a file has changed,
   opening any file can do the same. If any file is then opened or closed, or if the folder of one is
@@ -207,8 +219,6 @@ decision to the user.
 - #684: if the save of another tab to the file fails, the question can say that the file changed, although
   nothing was written.
 - #250: nothing marks a tab whose file changed until that tab is selected.
-- #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
-  exists nowhere else. It should count as unsaved (ADR-0133).
 - #462: if one byte that does not fit gets into a UTF-8 file, `Reload` shows wrong letters, and
   `Reopen as…` refuses `UTF-8`.
 - #724: the announcement moves the text down. If the end of the text was in view, its last three rows are out of
@@ -257,6 +267,11 @@ decision to the user.
 - A folder with very many events a second:
   `watch::tests::a_folder_is_looked_up_for_the_report_and_not_for_each_event`.
 - Lost file events: `watch::tests::lost_events_lead_to_a_report_of_every_file`.
+- A folder that may not be listed: `watch::tests::a_file_in_a_folder_that_may_not_be_listed_is_looked_at`,
+  `watch::tests::a_change_is_reported_in_a_folder_with_the_mode_311`,
+  `outside_changes::tests::a_change_in_a_folder_that_may_not_be_listed_is_announced`.
+- A watch that failed: `watch::tests::a_watch_ends_when_the_system_says_that_it_failed`. No test with a
+  real network share.
 - Links on the way to a file: `outside_changes::tests::the_file_that_a_link_leads_to_later_is_watched`,
   `watch::tests::a_file_behind_links_also_has_the_folder_of_each_link`,
   `watch::tests::a_file_without_links_has_one_folder`,
@@ -278,6 +293,7 @@ decision to the user.
   `outside_changes::tests::our_own_save_is_not_mistaken_for_an_external_change`,
   `saving::tests::a_check_after_our_own_save_finds_nothing_new`,
   `outside_changes::tests::a_new_watch_does_not_announce_our_own_save`,
+  `outside_changes::tests::a_file_that_is_deleted_while_it_is_read_is_announced`,
   `outside_changes::tests::a_new_watch_does_not_repeat_what_was_answered`,
   `outside_changes::tests::a_new_watch_announces_nothing_for_a_pipe_or_a_system_file_that_stays_the_same`.
 - The text stays: `app::outside_changes::tests::what_the_watch_finds_never_changes_the_text`,
@@ -302,7 +318,7 @@ decision to the user.
   `outside_changes::tests::a_slow_check_does_not_take_back_a_newer_announcement`,
   `outside_changes::tests::a_slow_check_does_not_announce_a_change_that_is_gone_again`,
   `outside_changes::tests::an_announcement_stays_if_the_file_is_gone_before_the_check_ends`,
-  `outside_changes::tests::a_save_after_the_look_ends_the_message_that_the_file_is_gone`.
+  `outside_changes::tests::a_save_that_makes_a_missing_file_again_is_not_followed_by_gone`.
 - Answers: `app::outside_changes::tests::reload_from_disk_emits_a_reload_then_replaces_the_buffer`,
   `app::opening::tests::a_reload_announces_the_new_text_before_anything_else`,
   `tests::buffer_sync::every_tabs_buffer_holds_its_documents_text`,
@@ -318,13 +334,12 @@ decision to the user.
   `app::outside_changes::tests::keep_mine_ends_when_the_file_and_the_text_are_the_same_again`,
   `app::outside_changes::tests::a_text_that_was_kept_is_unsaved`,
   `app::outside_changes::tests::keep_in_editor_remembers_that_the_file_is_gone`,
-  `app::outside_changes::tests::keep_in_editor_holds_for_a_file_that_cannot_be_read_until_it_looks_different`,
+  `app::outside_changes::tests::keep_in_editor_is_about_what_was_seen_of_the_file`,
   `outside_changes::tests::keep_in_editor_ends_when_the_file_is_there_again`,
   `outside_changes::tests::a_slow_check_does_not_bring_a_deleted_file_back`,
   `outside_changes::tests::a_file_that_is_back_only_while_it_is_read_stays_gone`,
   `outside_changes::tests::a_file_that_is_back_is_announced_although_the_drive_fails_after_that`,
-  `outside_changes::tests::a_file_that_is_back_but_cannot_be_read_is_announced`,
-  `outside_changes::tests::another_file_that_cannot_be_read_either_is_announced_again`,
+  `outside_changes::tests::a_folder_that_takes_the_place_of_the_file_is_announced`,
   `outside_changes::tests::a_file_that_cannot_be_looked_at_is_announced`,
   `outside_changes::tests::a_file_that_is_back_is_announced_although_it_goes_on_changing`,
   `outside_changes::tests::a_file_that_can_be_read_again_is_announced`,
@@ -399,7 +414,10 @@ decision to the user.
   `questions::tests::a_refused_reopen_leaves_the_overwrite_question`,
   `questions::tests::a_finished_save_takes_back_the_question_of_a_second_save`,
   `questions::tests::a_finished_save_as_takes_back_the_question_about_the_old_file`,
-  `questions::tests::a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question`.
+  `questions::tests::the_question_to_overwrite_stays_when_a_save_as_to_another_file_ends`,
+  `saving::tests::a_save_that_is_held_back_takes_back_the_question_that_nobody_waits_for`,
+  `questions::tests::a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question`,
+  `questions::tests::the_question_about_reopening_stays_when_a_save_to_the_file_the_tab_leaves_ends`.
 - Saving over a change when closing or quitting: see [unsaved changes](unsaved-changes.md).
 - Arabic and Hebrew names: `look::an_arabic_or_hebrew_name_turns_no_sentence_and_no_tab_around`,
   `text::tests::a_name_that_is_not_ascii_is_kept_to_itself`.
@@ -412,6 +430,12 @@ decision to the user.
   `questions::tests::another_save_does_not_hide_what_overwrite_would_lose`,
   `app::saving::tests::another_tab_saves_a_file_until_its_save_has_ended`.
 - Reading a file is no change: `watch::tests::reading_a_file_is_not_a_change`.
+- A file that cannot be read:
+  `outside_changes::ui_tests::a_file_that_cannot_be_read_is_announced_once_however_it_grows`,
+  `outside_changes::ui_tests::a_folder_in_the_place_of_the_file_is_not_a_file_that_cannot_be_read`,
+  `outside_changes::ui_tests::keep_in_editor_does_not_answer_a_message_that_has_other_words_by_now`,
+  `app::outside_changes::tests::keep_in_editor_holds_for_a_file_that_cannot_be_read_whatever_its_time_and_size`,
+  `io::tests::a_folder_in_the_place_of_a_file_is_not_one_that_cannot_be_read`.
 - No test: the wording of most announcements.
 - No test: the look at all open files comes after the new watch has started, and not before. Otherwise a
   change between the two would be missed.
@@ -468,5 +492,13 @@ decision to the user.
 | #243 | The recommended answer comes first in two more questions, as the design list says. For a changed file with unsaved edits: `Keep mine`, `Reload`, `Save As…`. Before overwriting: `Save As…`, `Overwrite`, `Cancel` | accepted |
 | #627 | The question before overwriting no longer says `since you opened it`, because the user may never have opened that file. It says `“name” changed on disk. Overwrite it?`, or `“name” changed on disk, and parts of it could not be read. Overwrite it?` | accepted |
 | #627 | While another tab is still saving to the file, the question before overwriting says `Another tab is saving “name”. Overwrite it?`, because nothing has changed on the disk yet | accepted |
+| #328 | A save that makes a missing file again is no longer announced as "deleted or moved" for a moment. If the watch saw a file as gone, the app looks at it once more, in the background, before it says so | accepted |
+| #506 | If the system reports that watching has failed, as Windows does when a network share goes away, the app starts a new watch two seconds later and looks at all open files. Until now it dropped the report, and could miss every later change in that folder | accepted |
+| #519 | A file that is there but cannot be read is announced as `“name” is there but cannot be read. Your text is kept here.`, with `Save As…` and `Keep in editor`. `Keep in editor` then holds until the file can be read again or is gone, whatever its time and size do. `Save` still asks before it writes over it. A folder in the place of the file, or a file the app cannot even look at, keeps the "deleted or moved" message | accepted |
+| #522 | On Linux, changes to a file in a folder that may be entered but not listed are announced. The system refuses to watch such a folder, so the app looks at the time and the size of the file every two seconds | accepted |
+| #587 | The question before `Reopen as…` or `Reload` throws away unsaved edits no longer goes away when an older save of the tab to another file ends. It goes only if the file that was written is the one that the tab has now | accepted |
+| #629 | The question about overwriting stays when an earlier `Save As…` to another file is done, until it is answered. It still goes if a newer save of the tab was started after the question came up | accepted |
+| #611 | A question about overwriting no longer stays open when there is nothing left to answer. It goes after any save that leaves the app not waiting for the answer, also one that was held back or has failed, and not only after one that wrote the file | accepted |
+| #628 | If the file has changed again after `Overwrite`, the app asks again also when it is not the tab’s own file, and does not only report an error. It still only reports it if the tab was closed or loaded again meanwhile | accepted |
 | #314 | If another open tab has a file with the same name, the question about overwriting also names the folder, with its whole path: `“notes.txt” in /home/me/x changed on disk. Overwrite it?` This holds for each form of the question. Which tab is on screen stays as it is (#218) | accepted |
 | #319 | An Arabic or Hebrew file name no longer turns a sentence or a tab around. Wherever the app puts a file name or a path into its own words (questions, messages, tabs, the list of further tabs and the window title), the name keeps its direction to itself, with the characters U+2068 and U+2069 around it | accepted |

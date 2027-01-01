@@ -17,7 +17,10 @@ name, and the user can choose another one.
 - The folder counts for some settings of SSH, and it is looked at first (ADR-0288). `config` in a folder
   called `.ssh` is `SSH Config`. Files that end in `.conf` are `SSH Config` in a folder called
   `ssh_config.d`, and `SSHD Config` in `sshd_config.d`. Upper and lower case are the same. Everywhere else,
-  `.conf` is `nginx` and `config` is `Plain Text`.
+  `.conf` is `nginx` and `config` is `Plain Text`. Every file in a folder called `config.d` that is itself
+  in a folder called `.ssh` is `SSH Config`, whatever its name (ADR-0335).
+- Files that end in `.key` or `.csr` are `Private Encrypted Mail (PEM) Key`, and so are keys of a security
+  key that start with `id_ed25519_sk_rk_` or `id_ecdsa_sk_rk_`, but not their `.pub` files (#669).
 - That also works for a file that is named on the command line without its folder, as in
   `notepad-extra config`. On Linux and macOS it does not work for a name with `../` right in front of the
   file, such as `../config`, and not if the current folder is a link to one with another name.
@@ -217,3 +220,4 @@ name, and the user can choose another one.
 | #144 | If a text changes twice before the window is drawn again, the colours follow both changes | accepted |
 | #716 | No text freezes the app for good any more while it gets its colours. Until now, an empty line in a `.help` file did, as in `/usr/share/X11/xman.help`, and so did a few short lines of Fish or Scala. If the rules of a language get no further at one place, everything behind it in that line has one colour, and the next line goes on from there, so the lines behind it can have other colours than without it (ADR-0319) | accepted |
 | #663 | The known costs in `AGENTS.md` also name other lines that are slow to colour, such as 1,000 backticks in Typst, or 16 KB of `*` in VimL, each with its time | accepted |
+| #669 | Files that end in `.key` or `.csr` open as `Private Encrypted Mail (PEM) Key`, as `.pem` files do. Names that start with `id_ed25519_sk_rk_` or `id_ecdsa_sk_rk_`, such as `id_ed25519_sk_rk_work`, open as that language too. Names that end in `.pub` keep their language. Every file in a folder called `config.d` that is itself in a folder called `.ssh` opens as `SSH Config`, also one with no extension, such as `work`. That folder above `config.d` counts for this one rule (ADR-0335). All other names keep their language (ADR-0288) | accepted |

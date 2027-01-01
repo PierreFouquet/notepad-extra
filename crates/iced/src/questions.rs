@@ -12,7 +12,7 @@
 #[cfg(doc)]
 use super::Effect;
 use super::{CloseChoice, Message, OverwriteChoice, Question, QuitChoice, Shell, core, theme};
-use crate::opening::decode;
+use crate::opening::{FileText, decode};
 use crate::pause::pause;
 use iced::widget::text::Wrapping;
 use iced::widget::{Button, Container, Row, container, row};
@@ -20,7 +20,7 @@ use iced::{Element, Task};
 use notepad_core::{DiskMeta, FileToRead, Look, TabId};
 use std::borrow::Cow;
 use std::mem::{Discriminant, discriminant};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 impl Question {
     /// What tells one question from another: its kind, and the tab or the file it is about.
@@ -59,6 +59,15 @@ pub(super) struct PendingLoad {
     pub(super) large: Option<String>,
     /// The file as it was read, to tell whether it is opened again (#410).
     pub(super) disk: DiskMeta,
+    /// The text that was read, if the file is a pipe or a command, which gives its text only
+    /// once (#366, ADR-0336). `Open anyway` opens this, and no file is read again.
+    pub(super) kept: Option<FileText>,
+}
+
+/// Whether `path` is not a normal file, such as a pipe from a command (#366). Such a file
+/// gives its text only once, and reading it again can hang the window.
+pub(super) fn is_pipe_like(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| !m.is_file())
 }
 
 /// A document whose save waits for an answer. The file has changed on disk since we
@@ -140,10 +149,13 @@ impl Shell {
     pub(super) fn load_answered(&mut self, id: u64) -> Task<Message> {
         match self.take_load(id) {
             Some(p) => {
+                if let Some(text) = p.kept {
+                    return self.load_file(p.file, Ok(text), true);
+                }
                 let path = &p.file.path;
                 // A pipe gives its text only once, and reading it again can hang the
-                // window.
-                let result = if std::fs::metadata(path).is_ok_and(|m| !m.is_file()) {
+                // window. Only a pipe that has turned up since the question came stays here.
+                let result = if is_pipe_like(path) {
                     Err(format!(
                         "\u{201c}{}\u{201d} cannot be read a second time. Save its text to \
                          a file and open that.",
@@ -778,17 +790,17 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_yes_never_reads_what_is_no_normal_file() {
+    fn a_yes_never_reads_what_is_no_normal_file_again() {
         // A pipe gives its text only once, and reading it again can hang the window
-        // (#210). `/dev/null` is no normal file either, but reading it ends at once. So
-        // this fails without the check, where a pipe would hang the test.
+        // (#210). `/dev/null` is no normal file either, but reading it ends at once, and it
+        // holds nothing. So a yes must open the text that was read before the question, and
+        // not what `/dev/null` holds now (#366, ADR-0336). Without the check the tab is empty.
         let (mut shell, _) = Shell::new();
         let _ = shell.update(file_read("/dev/null", read_as(long_line("a"))));
         let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
         assert!(shell.asks_to_load().is_empty());
-        assert!(shell.error.is_some(), "the error is shown");
-        assert_eq!(shell.core.docs.len(), 1);
-        assert_eq!(shell.core.active_doc().title(), "Untitled");
+        assert!(shell.error.is_none(), "{:?}", shell.error);
+        assert!(shell.core.active_doc().content() == long_line("a"));
     }
 
     #[test]
@@ -809,11 +821,51 @@ mod tests {
         assert!(shell.core.active_doc().lossy());
     }
 
+    /// A pipe gives its text only once. The text that was read for the question stays, so
+    /// `Open anyway` opens it, and the pipe is not read again (#366, ADR-0336). The writer
+    /// is a real named pipe, as `notepad-extra <(seq 1 500001)` gives the app. A text of this
+    /// many lines is large (ADR-0298).
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_keeps_its_text_while_the_question_waits() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("seq");
+        let made = std::process::Command::new("mkfifo").arg(&path).status();
+        assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+        let to_write = path.clone();
+        let writer = std::thread::spawn(move || {
+            use std::io::Write;
+            let mut pipe = std::fs::OpenOptions::new()
+                .write(true)
+                .open(to_write)
+                .expect("pipe");
+            for line in 1..=500_001 {
+                writeln!(pipe, "{line}").expect("write");
+            }
+        });
+        let file = FileToRead::opening(&path);
+        let result = decode(&file, core::io::read_file_bytes(&path));
+        writer.join().expect("the writer ends");
+
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::FileRead { file, result });
+        assert_eq!(
+            queued(&shell).len(),
+            1,
+            "the large text waits for the answer"
+        );
+        let _ = shell.update(Message::LoadConfirmed(front_id(&shell)));
+        assert!(shell.asks_to_load().is_empty());
+        assert!(shell.error.is_none(), "{:?}", shell.error);
+        assert_eq!(shell.core.active_doc().content().lines().count(), 500_001);
+    }
+
     #[test]
     fn cancelling_a_large_open_loads_nothing() {
         let (mut shell, _) = Shell::new();
         shell.ask(
             Question::Load(PendingLoad {
+                kept: None,
                 id: 0,
                 file: FileToRead::opening("/tmp/huge.log"),
                 large: why_large(&many_lines()),
@@ -935,6 +987,7 @@ mod tests {
         // The bar comes back for each waiting file. The first one says so, so that this
         // surprises nobody (#148).
         let pending = PendingLoad {
+            kept: None,
             id: 0,
             file: FileToRead::opening("/tmp/huge.log"),
             large: why_large(&many_lines()),
@@ -960,6 +1013,7 @@ mod tests {
     #[test]
     fn the_prompt_fits_a_file_that_is_already_open() {
         let pending = PendingLoad {
+            kept: None,
             id: 0,
             file: FileToRead {
                 tab: Some(1),
@@ -997,6 +1051,7 @@ mod tests {
         for (id, name) in (0..).zip(["a.txt", "a.txt", "sub/../a.txt"]) {
             shell.ask(
                 Question::Load(PendingLoad {
+                    kept: None,
                     id,
                     file: FileToRead::opening(dir.path().join(name)),
                     large: why_large(&many_lines()),
@@ -1442,6 +1497,49 @@ mod tests {
         update_and_finish(&mut shell, reopen);
         let _ = shell.update(Message::Core(core::Message::Undo));
         assert_eq!(queued(&shell), [path.as_path()]);
+    }
+
+    #[test]
+    fn the_question_about_reopening_stays_when_a_save_to_the_file_the_tab_leaves_ends() {
+        // Regression (#587): the question went away without an answer.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let [path, other] = ["a.txt", "b.txt"].map(|name| dir.path().join(name));
+        let mut shell = edited_file(&path, b"abc");
+        let id = shell.core.active_doc().id;
+        // Neither of the two writes is done, as on a slow drive.
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        let _ = shell.update(Message::SavePicked {
+            id,
+            path: Some(other),
+        });
+        let _ = shell.update(Message::Edit(paste("more ")));
+        let reopen = Message::Core(core::Message::ReopenAs("ISO-8859-2".to_string()));
+        update_and_finish(&mut shell, reopen);
+        assert_eq!(queued(&shell), [path.as_path()]);
+        let done = file_saved(id, &path, "mine abc", Ok(fingerprint(&path, b"mine abc")));
+        let _ = shell.update(done);
+        assert_eq!(queued(&shell), [path.as_path()]);
+    }
+
+    #[test]
+    fn the_question_to_overwrite_stays_when_a_save_as_to_another_file_ends() {
+        // Regression (#629): the question went away, and the file that was picked last was
+        // not written.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let [path, other] = ["own.txt", "elsewhere.txt"].map(|name| dir.path().join(name));
+        // A byte order mark, and a byte that is not UTF-8.
+        let mut shell = edited_file(&path, b"\xef\xbb\xbfa\xffb");
+        let id = shell.core.active_doc().id;
+        // The write is not done, as on a slow drive.
+        let picked = Some(other.clone());
+        let _ = shell.update(Message::SavePicked { id, path: picked });
+        let _ = shell.update(Message::Edit(paste("more ")));
+        let picked = Some(path);
+        let _ = shell.update(Message::SavePicked { id, path: picked });
+        assert_eq!(shell.asks_to_overwrite(), Some(id));
+        let disk = fingerprint(&other, b"mine a");
+        let _ = shell.update(file_saved(id, &other, "mine a", Ok(disk)));
+        assert_eq!(shell.asks_to_overwrite(), Some(id));
     }
 
     #[test]
@@ -2002,7 +2100,7 @@ mod tests {
         let id = open_unreadable(&mut shell, "/tmp/old.txt");
         let pick = |shell: &mut Shell, id, path: &str| {
             let path = Some(PathBuf::from(path));
-            let _ = shell.update(Message::SavePicked { id, path });
+            let _ = shell.update(onto_an_open_file(Message::SavePicked { id, path }));
         };
         pick(&mut shell, id, "/tmp/new.txt");
         let _ = shell.update(Message::Core(core::Message::NewTab));
@@ -2039,7 +2137,7 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("second")));
         for id in [first, second] {
             let path = Some(PathBuf::from("/tmp/new.txt"));
-            let _ = shell.update(Message::SavePicked { id, path });
+            let _ = shell.update(onto_an_open_file(Message::SavePicked { id, path }));
         }
         let _ = shell.update(Message::TabSelected(0));
         let _ = shell.update(Message::Core(core::Message::SaveRequested));
@@ -2088,7 +2186,7 @@ mod tests {
             let _ = shell.update(Message::Edit(paste("other")));
             let other = shell.core.active_doc().id;
             let path = Some(PathBuf::from("/tmp/old.txt"));
-            let _ = shell.update(Message::SavePicked { id: other, path });
+            let _ = shell.update(onto_an_open_file(Message::SavePicked { id: other, path }));
             assert!(shell.core.another_tab_saves(id, Path::new("/tmp/old.txt")));
             let _ = shell.update(Message::TabSelected(0));
             let _ = shell.update(Message::Core(core::Message::SaveRequested));
@@ -2163,7 +2261,8 @@ mod tests {
         let _ = shell.update(Message::Edit(paste(text)));
         let id = shell.core.active_doc().id;
         let path = Some(path.to_path_buf());
-        (id, finish(shell.update(Message::SavePicked { id, path })))
+        let picked = onto_an_open_file(Message::SavePicked { id, path });
+        (id, finish(shell.update(picked)))
     }
 
     /// The app hears of `running`, and of all that follows from it.
@@ -2228,7 +2327,8 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("mine ")));
         let text = shell.core.active_doc().content().to_string();
         let picked = Some(path.clone());
-        let mut running = finish(shell.update(Message::SavePicked { id, path: picked }));
+        let mut running =
+            finish(shell.update(onto_an_open_file(Message::SavePicked { id, path: picked })));
         let look = ask_behind_a_second_tab(&mut shell, 0, &path);
         deliver(&mut shell, look);
         running.extend(finish(answer_overwrite(
@@ -2250,7 +2350,8 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("mine ")));
         let id = shell.core.active_doc().id;
         let picked = Some(b.clone());
-        let mut running = finish(shell.update(Message::SavePicked { id, path: picked }));
+        let mut running =
+            finish(shell.update(onto_an_open_file(Message::SavePicked { id, path: picked })));
         let look = ask_behind_a_second_tab(&mut shell, 0, &b);
         deliver(&mut shell, look);
         // The "Save As" fails after all, and the question about b.txt stays.
@@ -2274,7 +2375,7 @@ mod tests {
     }
 
     #[test]
-    fn overwrite_leaves_another_file_alone_that_has_changed_since_the_question() {
+    fn overwrite_asks_again_about_another_file_that_has_changed_since_the_question() {
         // The question is about b.txt, and the tab is at its own file again, because the
         // "Save As" has failed (#538). All that the app knows of b.txt is how it looked.
         let (mut shell, _, dir) = open_a_real_file();
@@ -2282,7 +2383,8 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("mine ")));
         let id = shell.core.active_doc().id;
         let picked = Some(b.clone());
-        let running = finish(shell.update(Message::SavePicked { id, path: picked }));
+        let running =
+            finish(shell.update(onto_an_open_file(Message::SavePicked { id, path: picked })));
         let look = ask_behind_a_second_tab(&mut shell, 0, &b);
         deliver(&mut shell, look);
         hear_all(&mut shell, fail(running)); // the second tab writes b.txt
@@ -2290,8 +2392,11 @@ mod tests {
         let written = finish(answer_overwrite(&mut shell, OverwriteChoice::Overwrite));
         hear_all(&mut shell, written);
         assert_eq!(std::fs::read_to_string(&b).expect("b.txt"), "theirs");
-        let error = shell.error.as_deref().expect("a message");
-        assert!(error.contains("another program has changed"), "{error}");
+        // The app asks once more, and does not only report an error (#628).
+        assert_eq!(
+            (overwrite_question(&shell), &shell.error),
+            (Some(id), &None)
+        );
     }
 
     #[test]
@@ -2305,7 +2410,8 @@ mod tests {
             let text = shell.core.active_doc().content().to_string();
             let id = shell.core.active_doc().id;
             let picked = Some(b.clone());
-            let running = finish(shell.update(Message::SavePicked { id, path: picked }));
+            let running =
+                finish(shell.update(onto_an_open_file(Message::SavePicked { id, path: picked })));
             let (_, waiting) = save_new_tab_as(&mut shell, &b, "second");
             assert!(waiting.is_empty());
             let _ = shell.update(Message::TabSelected(0));
@@ -2341,7 +2447,8 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("mine ")));
         let id = shell.core.active_doc().id;
         let picked = Some(path.clone());
-        let running = finish(shell.update(Message::SavePicked { id, path: picked }));
+        let running =
+            finish(shell.update(onto_an_open_file(Message::SavePicked { id, path: picked })));
         let look = ask_behind_a_second_tab(&mut shell, 0, &path);
         deliver(&mut shell, look);
         hear_all(&mut shell, running);
@@ -2371,7 +2478,8 @@ mod tests {
                 deliver(&mut shell, look); // else the drive has not answered yet
             }
             let picked = Some(path.clone());
-            let running = finish(shell.update(Message::SavePicked { id, path: picked }));
+            let running =
+                finish(shell.update(onto_an_open_file(Message::SavePicked { id, path: picked })));
             let look = ask_behind_a_second_tab(&mut shell, 0, &path);
             deliver(&mut shell, look);
             hear_all(&mut shell, running);
@@ -2481,7 +2589,10 @@ mod tests {
             let _ = shell.update(Message::Edit(paste("a second tab")));
             let id = shell.core.active_doc().id;
             let picked = Some(path.clone());
-            update_and_finish(&mut shell, Message::SavePicked { id, path: picked });
+            update_and_finish(
+                &mut shell,
+                onto_an_open_file(Message::SavePicked { id, path: picked }),
+            );
             // It saves once more, and the first tab asks before that is done.
             let _ = shell.update(Message::Edit(paste("!")));
             let slow = shell.update(Message::Core(core::Message::SaveRequested));
@@ -3053,7 +3164,7 @@ mod tests {
                 Message::Saved { id, result, .. } => match result {
                     Ok(_) => tab = Some(*id),
                     Err(NotSaved::Changed(_)) => held_back = Some(*id),
-                    Err(NotSaved::Failed(_)) => self.may_stay_open(*id),
+                    Err(NotSaved::Failed(_) | NotSaved::Partly { .. }) => self.may_stay_open(*id),
                 },
                 _ => {}
             }

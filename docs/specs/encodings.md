@@ -98,8 +98,8 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `Shift_JIS`, 290 of `EUC-JP`, 100 of `Big5` and 20 of `GBK`. Not every program can read the code that is
   written then (#458).
 - `€` is `80` in GBK and `A2 E3` in GB 18030. The app remembers that a file in `GBK` had `A2 E3`, and
-  writes GB 18030 for it, so every `€` keeps or gets that code. So it does if the file had `80` for another
-  `€`. Any other file in `GBK` gets `80`, unless the text needs GB 18030.
+  writes GB 18030 for it, so every `€` keeps or gets that code. It does the same if the file also had `80` for
+  another `€`. Any other file in `GBK` gets `80`, unless the text needs GB 18030.
 
 ### Reading the file again
 

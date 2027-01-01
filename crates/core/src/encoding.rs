@@ -243,8 +243,12 @@ impl Decode {
 /// `had` is the encoding that the file had before, if that is known. It comes before the
 /// guess, and before UTF-8 if all bytes are ASCII ([`Decode::Keep`]).
 fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileEncoding, bool) {
+    // The bytes read now decide about the `€` (#451), not the ones read before.
+    let had = had.map(|had| FileEncoding {
+        long_euro: false,
+        ..had
+    });
     if bytes.is_empty() {
-        let had = had.map(|had| had.with_euro_of(&[], ""));
         return (String::new(), had.unwrap_or_default(), false);
     }
     if let Some((enc, bom_len)) = Encoding::for_bom(&bytes) {
@@ -270,10 +274,7 @@ fn decode_owned(mut bytes: Vec<u8>, had: Option<FileEncoding>) -> (String, FileE
         Ok(text) => match had.filter(|_| text.is_ascii()) {
             None => return (text, FileEncoding::default(), false),
             // ASCII is the same in all old encodings.
-            Some(had) if had.enc.is_ascii_compatible() => {
-                let had = had.with_euro_of(&[], "");
-                return (text, had, false);
-            }
+            Some(had) if had.enc.is_ascii_compatible() => return (text, had, false),
             // But in UTF-16 two bytes make one letter, so the bytes have to be decoded.
             Some(_) => text.into_bytes(),
         },

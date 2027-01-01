@@ -1211,6 +1211,65 @@ mod tests {
     }
 
     #[test]
+    fn a_message_keeps_the_direction_of_a_file_name_to_itself() {
+        // #319: a Hebrew name between the two marks does not turn the sentence around.
+        let path = "/t/שלום.txt";
+        let shown = |fx: &[Effect]| -> String {
+            fx.iter()
+                .find_map(|e| match e {
+                    Effect::ShowError(message) => Some(message.clone()),
+                    _ => None,
+                })
+                .expect("an error")
+        };
+        let mut texts = Vec::new();
+        // The file has parts that could not be read.
+        let mut s = State::default();
+        texts.push((
+            "unreadable parts",
+            shown(&load_lossy(&mut s, path)),
+            "שלום.txt",
+        ));
+        // Another program changed the file while the tab was loaded again.
+        let mut s = State::default();
+        load_with_meta(&mut s, path, "old", meta(1, 3));
+        let id = s.active_doc().id;
+        update(&mut s, Message::Edited("mine".into()));
+        let save = update(&mut s, Message::TabCloseSave(id));
+        let reloaded = Message::FileReloaded {
+            id,
+            content: "theirs".into(),
+            encoding: FileEncoding::default(),
+            lossy: false,
+            disk: Some(meta(2, 6)),
+        };
+        update(&mut s, reloaded);
+        update(&mut s, Message::Edited("half a sen".into()));
+        let fx = update(&mut s, held_back(&save, Ok(meta(3, 6))));
+        texts.push(("held back", shown(&fx), "/t/שלום.txt"));
+        // The file is open in another tab.
+        let mut s = State::default();
+        load(&mut s, path, "abc");
+        update(&mut s, Message::NewTab);
+        update(&mut s, Message::Edited("mine".into()));
+        let id = s.active_doc().id;
+        let taken = Message::SavePathTaken {
+            id,
+            path: PathBuf::from(path),
+            asks_still: false,
+        };
+        texts.push((
+            "open in another tab",
+            shown(&update(&mut s, taken)),
+            "שלום.txt",
+        ));
+        for (what, text, name) in texts {
+            let marked = format!("\u{2068}{name}\u{2069}");
+            assert!(text.contains(&marked), "{what}: {text:?}");
+        }
+    }
+
+    #[test]
     fn a_tab_says_that_its_file_holds_a_part_of_the_text_until_it_is_saved() {
         // Regression (#503): "Reload" was offered for the cut-off file.
         let partly = |fx: &[Effect]| match write_failed(fx) {

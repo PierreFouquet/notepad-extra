@@ -229,7 +229,7 @@ mod tests {
     use super::PAUSE;
     use crate::keyboard::tests::{App, changed_on_disk, click_at, moved, opened, tap};
     use crate::large_file::tests::long_line;
-    use crate::test_support::enc;
+    use crate::test_support::{enc, select_tab};
     use crate::test_support::{file_read, file_read_again, read_as};
     use crate::test_support::{keep, overwrite_click, overwrite_question};
     use crate::{CloseChoice, Message, OverwriteChoice, QuitChoice};
@@ -270,7 +270,7 @@ mod tests {
                 pick(first),
                 Message::Core(core::Message::NewTab),
                 pick(next),
-                Message::TabSelected(0),
+                select_tab(&self.shell, 0),
                 Message::Core(core::Message::SaveRequested),
             ]);
             self.draws();
@@ -729,12 +729,12 @@ mod tests {
             app.opens_changed("here/notes.txt");
             app.opens_changed("there/notes.txt");
         });
-        app.send(Message::TabSelected(0));
+        app.send(select_tab(&app.shell, 0));
         assert!(!app.answers("Reload"));
         app.send(Message::Core(core::Message::SaveRequested));
         app.pauses();
         app.carry_out(vec![
-            Message::TabSelected(1),
+            select_tab(&app.shell, 1),
             Message::Core(core::Message::SaveRequested),
         ]);
         app.draws();
@@ -751,7 +751,7 @@ mod tests {
         app.carry_out(vec![ended(&app, 0, "a.txt", true)]);
         app.carry_out(vec![
             overwrite(&app, first),
-            Message::TabSelected(1),
+            select_tab(&app.shell, 1),
             Message::Core(core::Message::SaveRequested),
         ]);
         app.draws();
@@ -775,10 +775,13 @@ mod tests {
         });
         let asked = app.shell.asks_to_quit();
         let changes_a = [
-            Message::TabSelected(0),
+            select_tab(&app.shell, 0),
             Message::Core(core::Message::SetEncoding(enc("UTF-16 LE"))),
         ];
-        let undoes_b = [Message::TabSelected(1), Message::Core(core::Message::Undo)];
+        let undoes_b = [
+            select_tab(&app.shell, 1),
+            Message::Core(core::Message::Undo),
+        ];
         app.carry_out([changes_a, undoes_b].concat());
         app.draws();
         let asks = app.shell.asks_to_quit();
@@ -940,7 +943,7 @@ mod tests {
         same("another theme", &|app| {
             app.send(Message::Core(core::Message::ToggleTheme))
         });
-        same("another tab", &|app| app.send(Message::TabSelected(0)));
+        same("another tab", &|app| app.send(select_tab(&app.shell, 0)));
         same("the file changes again", &|app| {
             let mut again = changed_on_disk(app);
             if let Message::DiskChangeObserved { meta: Ok(meta), .. } = &mut again {
@@ -957,7 +960,7 @@ mod tests {
             let id = app.shell.core.docs[0].id;
             let choice = CloseChoice::Save;
             app.send(Message::CloseChoiceMade { id, choice });
-            app.send(Message::TabSelected(0));
+            app.send(select_tab(&app.shell, 0));
             app.types("y");
             app.send(saved(app, id, "xtext"));
             assert_eq!(app.shell.questions.len(), 2);

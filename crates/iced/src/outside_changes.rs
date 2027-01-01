@@ -457,7 +457,7 @@ mod tests {
         }
         let answer = answer(&shell);
 
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         let results = finish(shell.update(answer));
         deliver(&mut shell, results);
 
@@ -537,7 +537,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         open_file(&mut shell, "/tmp/first.txt", "first");
         let second = open_file(&mut shell, "/tmp/second.txt", "second");
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         let task = shell.update(Message::SaveTabAs(second));
         assert_eq!(task.units(), 1, "the file picker opens");
         let _ = shell.update(close_tab(&shell, 1));
@@ -642,18 +642,18 @@ mod tests {
         let _ = shell.update(Message::Core(core::Message::NewTab));
         let second = shell.core.active_doc().id;
         saved(&mut shell, second, name, changed_meta());
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         assert!(offers_reload(&shell));
         let _ = shell.update(Message::Core(core::Message::SaveRequested));
         let _ = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
         assert!(!offers_reload(&shell));
         // Another tab with the file does hear of the change.
-        let _ = shell.update(Message::TabSelected(1));
+        let _ = shell.update(select_tab(&shell, 1));
         assert!(!offers_reload(&shell));
         check_file(&mut shell, &path);
         assert!(offers_reload(&shell));
         // If the write fails, the file can be anything, and the bar is back.
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         write_failed(&mut shell, id);
         assert!(offers_reload(&shell));
     }
@@ -1373,7 +1373,7 @@ mod tests {
                 let announced = |doc: &core::Document| doc.disk_status.is_announced();
                 let others = &shell.core.docs[1..];
                 assert!(!others.iter().any(announced), "only one after {what}");
-                let _ = shell.update(Message::TabSelected(0));
+                let _ = shell.update(select_tab(&shell, 0));
                 let _ = shell.update(Message::Edit(paste("mine, ")));
                 let _ = shell.update(Message::Core(core::Message::SaveRequested));
                 assert!(
@@ -1891,7 +1891,7 @@ mod ui_tests {
             let _ = shell.update(file_read(path, read_as(b"hello")));
         }
         for tab in [0, 1] {
-            let _ = shell.update(Message::TabSelected(tab));
+            let _ = shell.update(select_tab(&shell, tab));
             let id = shell.core.docs[tab].id;
             let reload = || Message::Core(core::Message::ReloadFromDisk { id });
             let save_as = ("Save As\u{2026}", Message::SaveTabAs(id));

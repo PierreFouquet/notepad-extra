@@ -297,7 +297,7 @@ mod tests {
         let (mut shell, _) = Shell::boot_with(core::Preferences::default(), names.to_vec());
         assert_eq!(shell.core.docs.len(), 2, "one tab per file");
         assert_eq!(shell.core.active, 0, "the last file named is active");
-        let _ = shell.update(Message::TabSelected(1));
+        let _ = shell.update(select_tab(&shell, 1));
         drop_file(&mut shell, &whole);
         assert_eq!(shell.core.docs.len(), 2, "it is the file named first");
         let path = &shell.core.active_doc().path;
@@ -608,7 +608,7 @@ mod tests {
         let caret = shell.active_editor().cursor();
         let _ = shell.update(Message::Core(core::Message::NewTab));
         for other in others {
-            let _ = shell.update(Message::TabSelected(1));
+            let _ = shell.update(select_tab(&shell, 1));
             drop_file(&mut shell, &dir.path().join(other));
             assert_eq!(
                 (shell.core.docs.len(), shell.core.active),

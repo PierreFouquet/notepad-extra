@@ -528,7 +528,7 @@ mod tests {
         let _ = shell.update(Message::Core(core::Message::Undo));
         assert_eq!(asks_about(&shell), Some(first));
         let _ = shell.update(Message::Core(core::Message::Redo));
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         let _ = shell.update(Message::Core(core::Message::Undo));
         assert_eq!(asks_about(&shell), None);
         // It does not come back with the changes, and no tab has closed.
@@ -554,7 +554,7 @@ mod tests {
         let id = shell.core.active_doc().id;
         let _ = shell.update(close_tab(&shell, 1)); // asks
         assert!(shell.asks_to_close().is_some());
-        let _ = shell.update(Message::TabSelected(0)); // look at doc 0 before answering
+        let _ = shell.update(select_tab(&shell, 0)); // look at doc 0 before answering
         let _ = shell.update(Message::CloseChoiceMade {
             id,
             choice: CloseChoice::Discard,
@@ -571,11 +571,11 @@ mod tests {
         let _ = shell.update(file_read("/tmp/doc.txt", read_as("orig"))); // doc 0, clean, titled
         let _ = shell.update(Message::Core(core::Message::NewTab)); // doc 1 (blank), active
         let _ = shell.update(Message::Edit(paste("second"))); // doc 1 content
-        let _ = shell.update(Message::TabSelected(0)); // focus doc 0
+        let _ = shell.update(select_tab(&shell, 0)); // focus doc 0
         let _ = shell.update(Message::Edit(paste("edited"))); // doc 0 dirty
         let id = shell.core.active_doc().id;
         let _ = shell.update(close_tab(&shell, 0)); // asks
-        let _ = shell.update(Message::TabSelected(1)); // look at doc 1 before answering
+        let _ = shell.update(select_tab(&shell, 1)); // look at doc 1 before answering
         let _ = shell.update(Message::CloseChoiceMade {
             id,
             choice: CloseChoice::Save,
@@ -1306,7 +1306,7 @@ mod tests {
             let (mut shell, id) = asking_to_load_again("/tmp/grown.log", true);
             let question = front_id(&shell);
             let _ = shell.update(file_read("/tmp/new.log", read_as(long_line("b"))));
-            let _ = shell.update(Message::TabSelected(0));
+            let _ = shell.update(select_tab(&shell, 0));
             let _ = shell.update(Message::Edit(paste("mine ")));
             saved(&mut shell, id, path, changed_meta());
             assert_eq!(
@@ -1329,7 +1329,7 @@ mod tests {
         std::fs::write(&path, "new").expect("write the file");
         let (mut shell, id) = asking_to_load_again(path.to_str().unwrap(), true);
         let other = open_file(&mut shell, "/tmp/other.txt", "other");
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         checked(&mut shell, id, Some(changed_meta()));
         let _ = shell.update(Message::Core(core::Message::SaveRequested));
         assert_eq!(shell.asks_to_overwrite(), Some(id));
@@ -1648,7 +1648,7 @@ mod tests {
             checked(&mut shell, id, Some(changed_meta()));
         }
         for index in [1, 0] {
-            let _ = shell.update(Message::TabSelected(index));
+            let _ = shell.update(select_tab(&shell, index));
             let _ = shell.update(Message::Edit(paste("mine ")));
             let _ = shell.update(Message::Core(core::Message::SaveRequested));
         }
@@ -1931,14 +1931,14 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let id = open_edited_and_changed(&mut shell, "/tmp/old.txt");
         let other = open_file(&mut shell, "/tmp/other.txt", "other");
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         let _ = shell.update(Message::SaveAs);
         let _ = shell.update(Message::Core(core::Message::SaveRequested));
         let path = Some(PathBuf::from("/tmp/old.txt"));
         let _ = shell.update(Message::SavePicked { id, path });
         assert_eq!(overwrite_question(&shell), Some(id));
         // The save of another file has nothing to do with it.
-        let _ = shell.update(Message::TabSelected(1));
+        let _ = shell.update(select_tab(&shell, 1));
         let _ = shell.update(Message::Core(core::Message::SaveRequested));
         written(&mut shell, other);
         assert_eq!(overwrite_question(&shell), Some(id));
@@ -1961,7 +1961,7 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("second")));
         let other = shell.core.active_doc().id;
         pick(&mut shell, other, "/tmp/new.txt");
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         let _ = shell.update(Message::Core(core::Message::SaveRequested));
         assert!(shows(
             &shell,
@@ -1993,7 +1993,7 @@ mod tests {
             let path = Some(PathBuf::from("/tmp/new.txt"));
             let _ = shell.update(Message::SavePicked { id, path });
         }
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         let _ = shell.update(Message::Core(core::Message::SaveRequested));
         let is_saving = "Another tab is saving \u{201c}new.txt\u{201d}. Overwrite it?";
         assert!(shows(&shell, is_saving));
@@ -2042,7 +2042,7 @@ mod tests {
             let path = Some(PathBuf::from("/tmp/old.txt"));
             let _ = shell.update(Message::SavePicked { id: other, path });
             assert!(shell.core.another_tab_saves(id, Path::new("/tmp/old.txt")));
-            let _ = shell.update(Message::TabSelected(0));
+            let _ = shell.update(select_tab(&shell, 0));
             let _ = shell.update(Message::Core(core::Message::SaveRequested));
             assert_eq!(overwrite_question(&shell), Some(id), "{says}");
             assert!(shows(&shell, says), "{says}");
@@ -2141,7 +2141,7 @@ mod tests {
     fn ask_behind_a_second_tab(shell: &mut Shell, index: usize, path: &Path) -> Vec<Message> {
         let (_, waiting) = save_new_tab_as(shell, path, "second");
         assert!(waiting.is_empty(), "it waits for the first one");
-        let _ = shell.update(Message::TabSelected(index));
+        let _ = shell.update(select_tab(&shell, index));
         let id = shell.core.active_doc().id;
         let look = finish(shell.update(Message::Core(core::Message::SaveRequested)));
         assert_eq!(overwrite_question(shell), Some(id));
@@ -2210,7 +2210,7 @@ mod tests {
         hear_all(&mut shell, running);
         let click = overwrite_click(&shell, id, OverwriteChoice::Overwrite);
         write_with_time(&a, "theirs", std::time::UNIX_EPOCH);
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         // The save finds the other text, and the question about a.txt takes the old one's place.
         let held_back = finish(shell.update(Message::Core(core::Message::SaveRequested)));
         let mut late: Vec<_> = held_back
@@ -2260,7 +2260,7 @@ mod tests {
             let running = finish(shell.update(Message::SavePicked { id, path: picked }));
             let (_, waiting) = save_new_tab_as(&mut shell, &b, "second");
             assert!(waiting.is_empty());
-            let _ = shell.update(Message::TabSelected(0));
+            let _ = shell.update(select_tab(&shell, 0));
             let _late = finish(shell.update(Message::Core(core::Message::SaveRequested)));
             let second = fail(running).into_iter();
             let second: Vec<_> = second
@@ -2437,7 +2437,7 @@ mod tests {
             // It saves once more, and the first tab asks before that is done.
             let _ = shell.update(Message::Edit(paste("!")));
             let slow = shell.update(Message::Core(core::Message::SaveRequested));
-            let _ = shell.update(Message::TabSelected(0));
+            let _ = shell.update(select_tab(&shell, 0));
             update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
             assert_eq!(overwrite_question(&shell), Some(first));
             if waits {
@@ -2551,7 +2551,7 @@ mod tests {
         open_file(&mut shell, other.to_str().expect("a UTF-8 path"), "other");
         let _ = shell.update(Message::Edit(paste("an")));
         let slow = finish(shell.update(Message::Core(core::Message::SaveRequested)));
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
         assert_eq!(overwrite_question(&shell), Some(id));
         deliver(&mut shell, slow);
@@ -2599,7 +2599,7 @@ mod tests {
 
     fn select(shell: &mut Shell, id: TabId) {
         let index = shell.core.docs.iter().position(|doc| doc.id == id);
-        let _ = shell.update(Message::TabSelected(index.expect("an open tab")));
+        let _ = shell.update(select_tab(&shell, index.expect("an open tab")));
     }
 
     /// `Reopen as…` has read the file of tab `id`.
@@ -3137,7 +3137,7 @@ mod tests {
             let doc = &core.docs[file.min(core.docs.len() - 1)];
             let (id, active) = (doc.id, core.active_doc());
             let message = match kind {
-                0..=3 => Message::TabSelected(file),
+                0..=3 => select_tab(&self.shell, file.min(core.docs.len() - 1)),
                 4..=7 if active.path.is_some() => Message::Edit(paste(&format!("{n} "))),
                 8 => Message::Core(core::Message::Undo),
                 9..=11 if active.path.is_some() => Message::Core(core::Message::SaveRequested),
@@ -3280,7 +3280,7 @@ mod ui_tests {
 
     /// Type a letter into the tab at `index`.
     fn type_into(shell: &mut Shell, index: usize) {
-        let _ = shell.update(Message::TabSelected(index));
+        let _ = shell.update(select_tab(&shell, index));
         let letter = text_editor::Edit::Insert('x');
         let _ = shell.update(Message::Edit(text_editor::Action::Edit(letter)));
     }
@@ -3299,7 +3299,7 @@ mod ui_tests {
         let _ = shell.update(Message::Core(core::Message::Undo));
         assert!(shows(&shell, "1 unsaved document."));
         // With the last one, the question goes away for good.
-        let _ = shell.update(Message::TabSelected(1));
+        let _ = shell.update(select_tab(&shell, 1));
         let _ = shell.update(Message::Core(core::Message::Undo));
         assert!(!shows(&shell, "Discard all"));
         type_into(&mut shell, 1);
@@ -3324,7 +3324,7 @@ mod ui_tests {
             let messages = click(&shell);
             type_into(&mut shell, 0);
             if takes_back {
-                let _ = shell.update(Message::TabSelected(1));
+                let _ = shell.update(select_tab(&shell, 1));
                 let _ = shell.update(Message::Core(core::Message::Undo));
             }
             for message in messages {
@@ -3663,11 +3663,11 @@ mod ui_tests {
         };
         assert!(!warns(&shell), "nothing would be lost yet");
 
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         let _ = shell.update(Message::Edit(text_editor::Action::Edit(
             text_editor::Edit::Insert('x'),
         )));
-        let _ = shell.update(Message::TabSelected(1));
+        let _ = shell.update(select_tab(&shell, 1));
         assert!(warns(&shell), "the edit in note.txt would be lost");
         assert!(
             simulator(shell.view()).find("Keep in editor").is_ok(),

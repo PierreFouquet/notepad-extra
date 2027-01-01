@@ -340,7 +340,7 @@ enum Message {
     /// that one: it does more.
     Core(core::Message),
     SaveAs,
-    TabSelected(usize),
+    TabSelected(TabId),
     /// The user answered the close-with-unsaved prompt for document `id` (#31).
     CloseChoiceMade {
         id: TabId,
@@ -864,11 +864,15 @@ impl Shell {
                 self.take_overwrite(id);
                 self.apply_core(core::Message::SaveAsRequested { id })
             }
-            Message::TabSelected(i) => {
+            Message::TabSelected(id) => {
                 // The tab may have been chosen in the overflow menu, so close that. The
                 // tab is now the active one and so has a place on the strip (#70).
                 self.tabs_menu_open = false;
-                self.apply_core(core::Message::TabSelected(i))
+                // The tab can have closed since the click (#543).
+                match self.core.docs.iter().position(|doc| doc.id == id) {
+                    Some(i) => self.apply_core(core::Message::TabSelected(i)),
+                    None => Task::none(),
+                }
             }
             Message::CloseChoiceMade { id, choice } => self.close_answered(id, choice),
 
@@ -1525,7 +1529,7 @@ mod tests {
         // It always names the active tab.
         let _ = shell.update(Message::Core(core::Message::NewTab));
         assert_eq!(shell.title(), "Untitled — Notepad Extra");
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         assert_eq!(shell.title(), "other.rs — Notepad Extra");
     }
 
@@ -1670,7 +1674,7 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("bbb")));
         assert_eq!(shell.active_editor().text().trim_end(), "bbb");
         // Back to the first tab: the editor must show its content, not "bbb".
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         assert_eq!(shell.active_editor().text().trim_end(), "aaa");
     }
 
@@ -1689,7 +1693,7 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("elsewhere")));
 
         // Back in tab 0, the caret is exactly where it was, and not at (0, 0).
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         let restored = shell.active_editor().cursor();
         assert_eq!(
             (restored.position.line, restored.position.column),
@@ -2626,7 +2630,7 @@ mod tests {
                             Some(id)
                         }
                         TabOp::Select(tab) => {
-                            let _ = shell.update(Message::TabSelected(tab));
+                            let _ = shell.update(Message::TabSelected(pick(tab).id));
                             None
                         }
                         TabOp::Close(tab) => {
@@ -2686,7 +2690,7 @@ mod tests {
             );
             assert_eq!(shell.active_editor().text(), "bbb\nccc");
 
-            let _ = shell.update(Message::TabSelected(0));
+            let _ = shell.update(select_tab(&shell, 0));
             assert_eq!(shell.active_editor().text(), "new a", "disk = {disk}");
             let _ = shell.update(Message::Edit(paste("!")));
             assert_eq!(
@@ -3148,7 +3152,7 @@ mod tests {
         assert_eq!(two.len(), 2);
         assert_eq!(two[0].0, two[1].0, "one below the other: {two:?}");
         assert!(two[0].1 < two[1].1);
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         assert_eq!(marked_brackets(&shell), one);
     }
 
@@ -3366,7 +3370,7 @@ mod tests {
             "the status bar is about the new, blank tab"
         );
 
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         assert_eq!(
             shell.status(),
             &rust_tab,
@@ -4227,7 +4231,7 @@ mod ui_tests {
         };
         let messages = after_a_click_at(entry.center());
         assert!(
-            matches!(messages[..], [Message::TabSelected(tab)] if tab == hidden),
+            matches!(messages[..], [Message::TabSelected(tab)] if tab == shell.core.docs[hidden].id),
             "{messages:?}"
         );
         // The `×` is at the right end of the list, which is 260 px wide and ends 8 px
@@ -4251,7 +4255,7 @@ mod ui_tests {
         ] {
             let mut shell = shell_with_ten_files();
             let unsaved = shell.tab_split().overflow[0];
-            let _ = shell.update(Message::TabSelected(unsaved));
+            let _ = shell.update(select_tab(&shell, unsaved));
             let _ = shell.update(Message::Edit(text_editor::Action::Edit(
                 text_editor::Edit::Insert('x'),
             )));

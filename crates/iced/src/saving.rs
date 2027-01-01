@@ -1012,7 +1012,7 @@ mod tests {
                 let core = &self.shell.core;
                 let active = core.active_doc().id;
                 let message = match step {
-                    Step::SelectTab(tab) => Message::TabSelected(tab),
+                    Step::SelectTab(tab) => select_tab(&self.shell, tab.min(core.docs.len() - 1)),
                     Step::Type => {
                         let n = u32::try_from(n).expect("a few steps");
                         let piece = char::from_u32(FIRST_PIECE + n).expect("a character");
@@ -1648,7 +1648,7 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("mine, ")));
         update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
         assert_eq!(text_in(&path).as_deref(), Some("mine, hello"));
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
         assert_eq!(overwrite_question(&shell), Some(first));
         assert_eq!(text_in(&path).as_deref(), Some("mine, hello"));

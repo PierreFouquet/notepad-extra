@@ -589,7 +589,7 @@ impl Overlay<Message, Theme, Renderer> for Above<'_> {
 pub(crate) mod tests {
     use super::{follow, types};
     use crate::pause::PAUSE;
-    use crate::test_support::{file_read, keep, read_as, read_done};
+    use crate::test_support::{file_read, keep, read_as, read_done, select_tab};
     use crate::{FindField, Message, Shell, on_event};
     use iced::advanced::renderer::{Headless, Style};
     use iced::advanced::{Clipboard, InputMethod, clipboard, input_method};
@@ -1138,11 +1138,11 @@ pub(crate) mod tests {
         assert_eq!(app.text(), "new");
         app.send(opened("/tmp/notes.txt", ""));
         app.types("open");
-        app.send(Message::TabSelected(0));
+        app.send(select_tab(&app.shell, 0));
         app.clicks("notes.txt •");
         app.types("ed");
         assert_eq!(app.text(), "opened");
-        app.send(Message::TabSelected(0));
+        app.send(select_tab(&app.shell, 0));
         // The first `×` closes the first tab, and then the tab beside it is active.
         app.clicks("\u{00d7}");
         app.types("er");
@@ -3236,10 +3236,10 @@ pub(crate) mod tests {
             ("a text operation", |app| {
                 app.send(crate::test_support::text_op("UPPERCASE"));
             }),
-            ("another tab", |app| app.send(Message::TabSelected(0))),
+            ("another tab", |app| app.send(select_tab(&app.shell, 0))),
             ("another tab and back", |app| {
-                app.send(Message::TabSelected(0));
-                app.send(Message::TabSelected(1));
+                app.send(select_tab(&app.shell, 0));
+                app.send(select_tab(&app.shell, 1));
             }),
             // The numbers of the steps start anew, so this one has that of the replacement.
             ("a reload and a text operation", |app| {

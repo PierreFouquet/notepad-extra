@@ -41,7 +41,8 @@ belongs to its file, so switching away and back changes nothing.
 
 ### Switching
 
-- Clicking a tab switches to it.
+- Clicking a tab switches to it. A click means that tab, also if another one closes before the app gets
+  to it. If the tab itself is gone by then, nothing happens.
 - Each tab keeps its own text, caret, selection, undo history, and scroll position, also sideways
   (ADR-0041, ADR-0301).
 - Each tab keeps its own language, encoding and line ending.
@@ -127,6 +128,7 @@ belongs to its file, so switching away and back changes nothing.
   `text_editor::tests::each_text_keeps_how_far_it_is_scrolled_sideways`,
   `app::language_and_encoding::tests::language_override_is_per_tab_and_restored_on_switch`,
   `app::find_bar::tests::switching_tabs_makes_find_search_the_new_document`.
+- A click on a tab: `tab_bar::ui_tests::a_click_on_a_tab_picks_that_tab_even_if_one_closes_first`.
 - Closing: `tab_bar::ui_tests::clicking_the_close_button_in_a_tab_closes_a_clean_tab`,
   `app::closing::tests::closing_a_clean_tab_needs_no_confirmation`,
   `app::closing::tests::closing_the_last_tab_leaves_a_new_blank_one`,

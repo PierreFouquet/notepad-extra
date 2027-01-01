@@ -763,7 +763,7 @@ mod tests {
                 for message in &in_the_other_tab {
                     let _ = shell.update(message.clone());
                 }
-                let _ = shell.update(Message::TabSelected(0));
+                let _ = shell.update(select_tab(&shell, 0));
                 let selected = shell.active_editor().selection();
                 assert_eq!(selected.as_deref(), Some("dug"));
                 let _ = shell.update(Message::Edit(Action::Scroll { lines: 1 }));
@@ -794,7 +794,7 @@ mod tests {
                 )));
                 let _ = shell.update(Message::Core(core::Message::NewTab));
                 let _ = shell.update(Message::FindQueryChanged(query.into()));
-                let _ = shell.update(Message::TabSelected(0));
+                let _ = shell.update(select_tab(&shell, 0));
                 if by_the_user {
                     let _ = shell.update(Message::Edit(Action::SelectWord));
                 }

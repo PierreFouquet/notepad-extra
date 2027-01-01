@@ -157,6 +157,17 @@ pub(crate) fn close_tab(shell: &Shell, index: usize) -> Message {
     Message::Core(core::Message::TabClosed(shell.core.docs[index].id))
 }
 
+/// What a click on the tab at `index` sends.
+pub(crate) fn select_tab(shell: &Shell, index: usize) -> Message {
+    Message::TabSelected(shell.core.docs[index].id)
+}
+
+/// Where the tab `id` is.
+pub(crate) fn index_of(shell: &Shell, id: TabId) -> usize {
+    let at = shell.core.docs.iter().position(|doc| doc.id == id);
+    at.expect("an open tab")
+}
+
 /// Do the work that `task` has in the background, such as writing a file, and return
 /// the messages about its results.
 pub(crate) fn finish<T: Send + 'static>(task: Task<T>) -> Vec<T> {

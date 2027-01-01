@@ -42,7 +42,6 @@ impl Shell {
     /// is the borrowed title, so no new string is needed (#126), unless the name is not
     /// UTF-8.
     fn tab_widget<'a>(
-        i: usize,
         id: TabId,
         name: Cow<'a, str>,
         active: bool,
@@ -57,7 +56,7 @@ impl Shell {
             row![
                 chrome
                     .button(name, theme::tab_label(active, t))
-                    .on_press(Message::TabSelected(i)),
+                    .on_press(Message::TabSelected(id)),
                 chrome
                     .button("\u{00d7}", theme::tab_close(t))
                     .on_press(Message::Core(core::Message::TabClosed(id))),
@@ -128,7 +127,6 @@ impl Shell {
             // with unsaved changes, or one that is not UTF-8, is a real `String` clone
             // (#126).
             tabs = tabs.push(Self::tab_widget(
-                i,
                 self.core.docs[i].id,
                 split.names[i].clone(),
                 i == active,
@@ -171,7 +169,7 @@ impl Shell {
                     chrome
                         .button(split.names[i].clone(), theme::ghost(t))
                         .width(Fill)
-                        .on_press(Message::TabSelected(i)),
+                        .on_press(Message::TabSelected(self.core.docs[i].id)),
                     chrome
                         .button("\u{00d7}", theme::tab_close(t))
                         .on_press(Message::Core(core::Message::TabClosed(
@@ -332,6 +330,30 @@ mod ui_tests {
         assert_eq!(shell.core.docs.len(), 1, "the close button closed a tab");
     }
 
+    /// A tab before the clicked one can close before the click is handled, such as when a
+    /// save is done (#543).
+    #[test]
+    fn a_click_on_a_tab_picks_that_tab_even_if_one_closes_first() {
+        let clicked = |shell: &Shell| {
+            let mut ui = simulator(shell.view());
+            ui.click("file-1.txt").expect("the tab");
+            sent(ui)
+        };
+        let mut shell = shell_with_ten_files();
+        let click = clicked(&shell);
+        let _ = shell.update(close_tab(&shell, 0));
+        send(click, &mut shell);
+        assert_eq!(shell.core.active_doc().title(), "file-1.txt");
+
+        // The clicked tab itself can be gone, and then nothing happens.
+        let mut shell = shell_with_ten_files();
+        let click = clicked(&shell);
+        let _ = shell.update(close_tab(&shell, 1));
+        let active = shell.core.active_doc().id;
+        send(click, &mut shell);
+        assert_eq!(shell.core.active_doc().id, active);
+    }
+
     #[test]
     fn the_wheel_scrolls_a_long_list_of_tabs() {
         let mut shell = shell_with_ten_files();
@@ -349,7 +371,7 @@ mod ui_tests {
             let _ = ui.simulate(events);
             click_at(&mut ui, entry.center());
             match sent(ui)[..] {
-                [Message::TabSelected(tab)] => tab,
+                [Message::TabSelected(tab)] => index_of(&shell, tab),
                 ref other => panic!("{other:?}"),
             }
         };
@@ -370,7 +392,7 @@ mod ui_tests {
         let mut shell = shell_with_ten_files();
         let _ = shell.update(Message::ToggleTabsMenu);
         let hidden = shell.tab_split().overflow[0];
-        let _ = shell.update(Message::TabSelected(hidden));
+        let _ = shell.update(select_tab(&shell, hidden));
         assert_eq!(shell.core.active, hidden);
         assert!(!shell.tabs_menu_open);
     }

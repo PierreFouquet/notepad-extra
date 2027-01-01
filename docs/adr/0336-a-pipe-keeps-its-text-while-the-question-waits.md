@@ -1,6 +1,6 @@
 # ADR-0336: A pipe or command keeps its text while the large-file question waits
 
-Status: proposed
+Status: accepted
 Date: 2027-01-01
 Issue: #366
 Governs: crates/iced/src/questions.rs, crates/iced/src/large_file.rs

@@ -1,6 +1,6 @@
 # ADR-0335: Files in `config.d` inside `.ssh` are told by the folder above, too
 
-Status: proposed
+Status: accepted
 Date: 2027-01-01
 Issue: #669
 Governs: crates/syntax/src/lib.rs

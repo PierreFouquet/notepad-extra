@@ -147,9 +147,9 @@ Each is a function in `theme.rs`. Styles are written there and nowhere else.
 - An error takes the place of the status bar and stays until it is dismissed or the user goes on
   typing. It names the file and says what to do.
 
-## Proposed
+## Accepted and not built yet
 
-Not part of the list until the maintainer accepts it.
+These are part of the list once they are built.
 
 - #250: a round arrow, `↻`, in front of the name on a tab and in the menu of further tabs says that the
   file changed or is gone on disk, and that the question about it is not answered yet.

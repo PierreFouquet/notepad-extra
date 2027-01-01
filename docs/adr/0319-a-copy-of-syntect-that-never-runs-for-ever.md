@@ -49,7 +49,7 @@ has its own.
   can have other colours than without it. After such a line in Scala, for example, the `foo` of `foo = 1` has the colour
   of a type.
 - A test tries the known texts, an empty line, and random short ones in every language.
-- It is the third copy, with 420 KB. Debian has to apply the same patch to its own package of syntect.
+- It is the third copy, with 420 KB.
 - Nine crates go, among them `plist` and `time`. syntect needs them to read theme files, and the app has none.
 - `yaml-rust`, which nobody maintains any more, is needed only to build and to test. The app goes without it.
 - The fuzz targets use the release, because they are a workspace of their own. They colour nothing.

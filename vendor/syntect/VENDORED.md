@@ -74,5 +74,3 @@ in Gentoo's list of downloads, and `scripts/vendored-crates.sh audit` looks for 
 [`vendor/cosmic-text/VENDORED.md`](../cosmic-text/VENDORED.md#what-it-means-for-packages-and-checks) has the
 details. A distribution that builds with its own packages of the crates, such as Debian (#7), has to apply
 `notepad-extra.patch` to its `syntect`.
-
-The fuzz targets in `crates/core/fuzz` are a workspace of their own and use the release. They colour nothing.

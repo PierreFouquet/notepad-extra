@@ -103,15 +103,16 @@ fn syntect_comes_to_an_end_in_every_line() {
 fn rules_may_take_33_steps_at_one_place() {
     for step in ["push", "set"] {
         for (steps, found) in [(33, true), (34, false)] {
-            let mut rules = "name: Steps\nscope: source.steps\ncontexts:\n".to_owned();
+            let mut rules = "name: Steps
+scope: source.steps
+contexts:
+  main:
+    - include: c0
+"
+            .to_owned();
             for i in 0..steps {
-                let here = if i == 0 {
-                    "main".into()
-                } else {
-                    format!("c{i}")
-                };
                 let next = i + 1;
-                rules += &format!("  {here}:\n    - match: (?=x)\n      {step}: c{next}\n");
+                rules += &format!("  c{i}:\n    - match: (?=x)\n      {step}: c{next}\n");
             }
             rules += &format!("  c{steps}:\n    - match: x\n      scope: the.letter\n");
             let set = language(&rules);

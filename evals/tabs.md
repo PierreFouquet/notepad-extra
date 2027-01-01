@@ -18,7 +18,9 @@ The app is open and shows nothing but an empty document.
 7. Make the window so narrow that the names no longer fit, and go to a file whose name you cannot
    see.
 8. Close one file that you did not change.
-9. Close everything that is open.
+9. Using only the keyboard, go through the open files one after the other, forwards and back, and close
+   one of them.
+10. Close everything that is open.
 
 ## Expected
 
@@ -33,5 +35,6 @@ The app is open and shows nothing but an empty document.
 7. A button says how many more tabs there are. It opens a list with their names, and a choice in the
    list shows that file.
 8. The app asks nothing, the tab is gone, and the other files are still there.
-9. A question appears for each changed document before it closes. At the end an empty `Untitled` document
-   is left, and the window is still open.
+9. The shortcuts you know from a browser change and close tabs. Nothing is typed into a file.
+10. A question appears for each changed document before it closes. At the end an empty `Untitled` document
+    is left, and the window is still open.

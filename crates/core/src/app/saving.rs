@@ -297,7 +297,7 @@ pub(super) fn save_held_back(
         bring_back(state, id, &held_back, content);
         fx.push(Effect::ShowError(format!(
             "Failed to save file: another program has changed {}",
-            path.display()
+            text::isolated(path.display().to_string().into())
         )));
         return fx;
     };
@@ -349,7 +349,7 @@ pub(super) fn save_path_taken(
     fx.extend(go_to_tab(state, index));
     fx.push(Effect::ShowError(format!(
         "\u{201c}{}\u{201d} is already open in another tab, so nothing was saved.",
-        text::basename(&path)
+        text::isolated(text::basename(&path))
     )));
     fx
 }
@@ -667,10 +667,10 @@ mod tests {
         load(&mut s, "/t/a.txt", "old");
         update(&mut s, Message::Edited("new".into()));
         let save = update(&mut s, Message::SaveRequested);
-        update(&mut s, Message::SetEncoding("Windows-1252".into()));
+        update(&mut s, Message::SetEncoding(enc("Windows-1252")));
         update(&mut s, write_done(&save));
         assert!(s.active_doc().dirty(), "the file is still in UTF-8");
-        update(&mut s, Message::SetEncoding("UTF-8".into()));
+        update(&mut s, Message::SetEncoding(enc("UTF-8")));
         assert!(!s.active_doc().dirty());
     }
 
@@ -791,7 +791,7 @@ mod tests {
         let mut s = State::default();
         load_with_meta(&mut s, "/t/a.txt", "abc", meta(1, 3));
         update(&mut s, Message::Edited("mine\n".into()));
-        update(&mut s, Message::SetEncoding("Windows-1252".into()));
+        update(&mut s, Message::SetEncoding(enc("Windows-1252")));
         let id = s.active_doc().id;
         update(&mut s, disk_changed(id, Ok(meta(2, 9))));
 
@@ -989,7 +989,7 @@ mod tests {
             load(&mut s, "/t/b.txt", "b");
             let id = s.docs[0].id;
             update(&mut s, Message::TabSelected(0));
-            update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
+            update(&mut s, Message::SetEncoding(enc("UTF-16 LE")));
             let encoding = s.docs[0].encoding;
             assert_ne!(encoding, FileEncoding::default());
             let save = type_and_save(&mut s, "mine\n");
@@ -1207,6 +1207,65 @@ mod tests {
             assert_eq!(s.active_doc().id, first);
             assert!(s.pending_close.is_empty() && s.pending_quit.is_none());
             assert!(s.is_unsaved(id) && s.docs.len() == 2);
+        }
+    }
+
+    #[test]
+    fn a_message_keeps_the_direction_of_a_file_name_to_itself() {
+        // #319: a Hebrew name between the two marks does not turn the sentence around.
+        let path = "/t/שלום.txt";
+        let shown = |fx: &[Effect]| -> String {
+            fx.iter()
+                .find_map(|e| match e {
+                    Effect::ShowError(message) => Some(message.clone()),
+                    _ => None,
+                })
+                .expect("an error")
+        };
+        let mut texts = Vec::new();
+        // The file has parts that could not be read.
+        let mut s = State::default();
+        texts.push((
+            "unreadable parts",
+            shown(&load_lossy(&mut s, path)),
+            "שלום.txt",
+        ));
+        // Another program changed the file while the tab was loaded again.
+        let mut s = State::default();
+        load_with_meta(&mut s, path, "old", meta(1, 3));
+        let id = s.active_doc().id;
+        update(&mut s, Message::Edited("mine".into()));
+        let save = update(&mut s, Message::TabCloseSave(id));
+        let reloaded = Message::FileReloaded {
+            id,
+            content: "theirs".into(),
+            encoding: FileEncoding::default(),
+            lossy: false,
+            disk: Some(meta(2, 6)),
+        };
+        update(&mut s, reloaded);
+        update(&mut s, Message::Edited("half a sen".into()));
+        let fx = update(&mut s, held_back(&save, Ok(meta(3, 6))));
+        texts.push(("held back", shown(&fx), "/t/שלום.txt"));
+        // The file is open in another tab.
+        let mut s = State::default();
+        load(&mut s, path, "abc");
+        update(&mut s, Message::NewTab);
+        update(&mut s, Message::Edited("mine".into()));
+        let id = s.active_doc().id;
+        let taken = Message::SavePathTaken {
+            id,
+            path: PathBuf::from(path),
+            asks_still: false,
+        };
+        texts.push((
+            "open in another tab",
+            shown(&update(&mut s, taken)),
+            "שלום.txt",
+        ));
+        for (what, text, name) in texts {
+            let marked = format!("\u{2068}{name}\u{2069}");
+            assert!(text.contains(&marked), "{what}: {text:?}");
         }
     }
 
@@ -1502,7 +1561,7 @@ mod tests {
         let messages = [
             Message::Edited("no such character left".into()),
             Message::Undo,
-            Message::SetEncoding("UTF-8".into()),
+            Message::SetEncoding(enc("UTF-8")),
             disk_changed(id, Ok(meta(2, 9))),
             Message::KeepMine { id },
         ];
@@ -2319,7 +2378,7 @@ mod tests {
         let second = update(&mut s, write_done(&first));
         assert_eq!(writes(&second), [("/t/a.txt", "one two")]);
         // Another encoding is a change too.
-        update(&mut s, Message::SetEncoding("Windows-1252".into()));
+        update(&mut s, Message::SetEncoding(enc("Windows-1252")));
         assert_eq!(update(&mut s, Message::SaveRequested), []);
         assert_eq!(writes(&update(&mut s, write_done(&second))).len(), 1);
     }
@@ -2351,9 +2410,9 @@ mod tests {
 
         // The same with an encoding that is chosen and taken back.
         load(&mut s, "/t/d.txt", "old");
-        update(&mut s, Message::SetEncoding("Windows-1252".into()));
+        update(&mut s, Message::SetEncoding(enc("Windows-1252")));
         update(&mut s, Message::SaveRequested);
-        update(&mut s, Message::SetEncoding("UTF-8".into()));
+        update(&mut s, Message::SetEncoding(enc("UTF-8")));
         assert!(s.active_doc().dirty(), "the file will be in Windows-1252");
     }
 

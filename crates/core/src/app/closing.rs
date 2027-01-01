@@ -352,7 +352,7 @@ mod tests {
         let mut s = State::default();
         load(&mut s, "/t/close.txt", "orig\r\n"); // doc 0: titled, clean (reused blank)
         update(&mut s, Message::Edited("edited\n".into())); // doc 0 dirty, has a path
-        update(&mut s, Message::SetEncoding("Windows-1252".into()));
+        update(&mut s, Message::SetEncoding(enc("Windows-1252")));
         let id = s.active_doc().id;
         load(&mut s, "/t/other.txt", "other"); // doc 1: active
         close_tab(&mut s, 0); // asks
@@ -385,7 +385,7 @@ mod tests {
     fn saving_an_untitled_dirty_tab_before_close_picks_a_path_then_closes() {
         let mut s = State::default();
         update(&mut s, Message::Edited("scratch\n".into())); // doc 0: untitled, dirty
-        update(&mut s, Message::SetEncoding("Windows-1252".into()));
+        update(&mut s, Message::SetEncoding(enc("Windows-1252")));
         let id = s.active_doc().id;
         load(&mut s, "/t/other.txt", "other\r\n"); // doc 1: active
         close_tab(&mut s, 0); // asks
@@ -573,7 +573,7 @@ mod tests {
         let mut s = State::default();
         load(&mut s, "/t/a.txt", "a\r\n"); // doc 0: titled (reused blank)
         update(&mut s, Message::Edited("aa\n".into())); // doc 0 dirty
-        update(&mut s, Message::SetEncoding("Windows-1252".into()));
+        update(&mut s, Message::SetEncoding(enc("Windows-1252")));
         let id0 = s.active_doc().id;
         load(&mut s, "/t/b.txt", "b"); // doc 1: titled, now active (doc 0 is dirty, not reused)
         update(&mut s, Message::Edited("bb".into())); // doc 1 dirty
@@ -1372,7 +1372,7 @@ mod tests {
         // Another encoding is a change as well.
         let save = update(&mut s, Message::SaveRequested);
         discard_all(&mut s);
-        update(&mut s, Message::SetEncoding("Windows-1252".into()));
+        update(&mut s, Message::SetEncoding(enc("Windows-1252")));
         let fx = update(&mut s, write_done(&save));
         assert_eq!((has_quit(&fx), confirm_quit(&s, &fx)), (false, Some(2)));
     }

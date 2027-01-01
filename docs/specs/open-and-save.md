@@ -34,6 +34,9 @@ How files are opened and saved. The app changes nothing in them that the user di
 - From the moment a file picker is asked for, for `Open`, `Save` or `Save As`, until a file is picked or
   it is cancelled, nothing that is typed or pasted reaches the text or the find bar. The app's
   shortcuts still work, and so do Copy and Select All.
+- A click into the text ends that wait, so you can type again even if the system's file picker has
+  crashed and never answers. A click elsewhere, such as on the toolbar, the find bar or a tab, does not.
+  If the file picker does answer later, the file is opened or saved as always.
 - `Save As`, or Ctrl+Shift+S, always shows the file picker. Afterwards the tab belongs to the new
   file: its name, and the language that goes with its name and folder.
 - The file picker of `Save As` starts in the folder of the file, with the name of the file filled in. The
@@ -231,6 +234,8 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Typing before the file picker is there:
   `keyboard::tests::nothing_is_typed_while_a_file_is_being_picked`,
   `keyboard::tests::letters_right_after_save_wait_for_every_file_picker`.
+- A file picker that never answers: `keyboard::tests::a_click_into_the_text_ends_the_wait_for_a_file_picker`,
+  `keyboard::tests::a_late_answer_does_not_end_the_wait_for_a_later_file_picker`.
 - Saving: `app::saving::tests::save_without_path_asks_for_one_then_writes`,
   `saving::tests::a_save_writes_what_the_editor_shows`,
   `saving::tests::closing_asks_about_what_only_the_editor_shows`,
@@ -486,6 +491,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #147 | If a tab was closed with `Don’t Save` while a save was running, its text also comes back if the thread that writes breaks off or cannot start (ADR-0274) | accepted |
 | #653 | Line endings are read from the start of the text, so `\n\r\n\r` is two `\n\r` and holds no `\r\n`. A file that ends every line with `\n\r` then opens as `LF`, also if it has empty lines, and a save keeps its endings as they are | accepted |
 | #337 | After you ask for the window that picks a file (`Open`, `Save` or `Save As`), nothing you type or paste reaches the text or the find bar until you have picked a file or cancelled. So letters typed before that window appears no longer change the document. Shortcuts still work | accepted |
+| #337 | A click into the text ends the wait for the file picker, so you can type again even if the system's file picker has crashed and never answers. If it does answer later, the file is still opened or saved as before | accepted |
 | #396 | Opening, reloading or reopening a file reads it on a thread of its own, as saving does (#353). So a slow drive can no longer stop the shortcuts, such as Ctrl+N, on a computer with few processors, and files read together no longer wait for each other | accepted |
 | #537 | If a save fails and parts of the file could not be read, a second save of the tab that waited for it is dropped, so it no longer writes over those parts without asking. The tab stays unsaved, and the next `Save` asks | accepted |
 | #503 | If a save to the tab’s own file fails after the app has started to write into the old file, the tab says `The disk is full, so “a.txt” was only partly saved. Save it somewhere else, or your changes will be lost.` For another error, the first words are what went wrong. The only button is `Save As…`, with no `Reload`, and this stays until the tab is saved | accepted |

@@ -577,7 +577,10 @@ fn swap_in_with(
     // Windows renames the old file first and can stop right after that. So give the old file
     // its name back, unless another program has made a file there by now.
     let give_back = || winsafe::MoveFile(&old, &target).map_err(from_code);
-    let name = |path: &Path| path.file_name().unwrap_or_default().display().to_string();
+    let name = |path: &Path| {
+        let name = path.file_name().unwrap_or_default().display().to_string();
+        crate::text::isolated(name.into()).into_owned()
+    };
     if backup.exists() && while_others_look(give_back).is_err() {
         let message = format!("{error}. The old text is now in {}", name(&backup));
         return Err(io::Error::other(message).into());

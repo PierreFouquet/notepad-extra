@@ -21,5 +21,5 @@ fitted.
 - The user always sees which file is active, and that there are more.
 - The menu covers part of the editor instead of pushing it down. A very long list scrolls inside the
   menu.
-- Which tabs fit has to be decided before anything is laid out, when no text can be measured. The
-  widths are estimated, generously, so that the button appears before a tab would be cut off.
+- Which tabs fit has to be decided before anything is laid out. The names are measured for that
+  (ADR-0326), so that the button appears before a tab would be cut off.

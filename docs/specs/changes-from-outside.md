@@ -126,6 +126,9 @@ decision to the user.
 - `Save`, while a change is announced or after `Keep mine`, asks first:
   `“name” changed on disk. Overwrite it?` with `Save As…`, `Overwrite` and `Cancel`. `Save` in the
   question about closing a tab and `Save all` when quitting ask the same.
+- If another open tab has a different file with the same name, the question also names the folder, with
+  its whole path: `“notes.txt” in /home/me/x changed on disk. Overwrite it?` This holds for each form of
+  the question.
 - While another tab is still saving to the file, the question says `Another tab is saving “name”. Overwrite
   it?`, because nothing has changed on the disk yet. Once that save has ended, it says that the file changed.
   That goes for a save that failed too, because it can leave the file cut off.
@@ -215,16 +218,9 @@ decision to the user.
   editor`.
 - #684: if the save of another tab to the file fails, the question can say that the file changed, although
   nothing was written.
-- #319: an Arabic or Hebrew file name turns the whole question around.
-- #314: if two open files have the same name, the question about overwriting does not say which one
-  it is about.
 - #250: nothing marks a tab whose file changed until that tab is selected.
 - #462: if one byte that does not fit gets into a UTF-8 file, `Reload` shows wrong letters, and
   `Reopen as…` refuses `UTF-8`.
-- #244: in a narrow window, `Save As…` in the announcement can be cut off. At 1024 × 600 with a scaling of
-  150 %, all three answers are cut off.
-- #724: the announcement moves the text down. If the end of the text was in view, its last three rows are out of
-  view then, for example in a log that keeps growing.
 
 ## Out of scope
 
@@ -421,6 +417,12 @@ decision to the user.
   `questions::tests::a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question`,
   `questions::tests::the_question_about_reopening_stays_when_a_save_to_the_file_the_tab_leaves_ends`.
 - Saving over a change when closing or quitting: see [unsaved changes](unsaved-changes.md).
+- Arabic and Hebrew names: `look::an_arabic_or_hebrew_name_turns_no_sentence_and_no_tab_around`,
+  `text::tests::a_name_that_is_not_ascii_is_kept_to_itself`,
+  `app::saving::tests::a_message_keeps_the_direction_of_a_file_name_to_itself`.
+- Two files with the same name:
+  `questions::tests::the_overwrite_question_names_the_folder_if_two_open_files_have_the_same_name`,
+  `questions::tests::every_form_of_the_overwrite_question_can_name_the_folder`.
 - The question: `questions::tests::one_question_names_both_reasons_not_to_overwrite_a_file`,
   `questions::tests::the_bar_speaks_of_the_file_that_overwrite_writes`,
   `questions::tests::the_overwrite_bar_says_when_another_tab_is_just_saving_the_file`,
@@ -497,3 +499,5 @@ decision to the user.
 | #629 | The question about overwriting stays when an earlier `Save As…` to another file is done, until it is answered. It still goes if a newer save of the tab was started after the question came up | accepted |
 | #611 | A question about overwriting no longer stays open when there is nothing left to answer. It goes after any save that leaves the app not waiting for the answer, also one that was held back or has failed, and not only after one that wrote the file | accepted |
 | #628 | If the file has changed again after `Overwrite`, the app asks again also when it is not the tab’s own file, and does not only report an error. It still only reports it if the tab was closed or loaded again meanwhile | accepted |
+| #314 | If another open tab has a file with the same name, the question about overwriting also names the folder, with its whole path: `“notes.txt” in /home/me/x changed on disk. Overwrite it?` This holds for each form of the question. Which tab is on screen stays as it is (#218) | accepted |
+| #319 | An Arabic or Hebrew file name no longer turns a sentence or a tab around. Wherever the app puts a file name or a path into its own words (questions, messages, tabs, the list of further tabs and the window title), the name keeps its direction to itself, with the characters U+2068 and U+2069 around it | accepted |

@@ -9,8 +9,9 @@
 use super::{Chrome, Message, Shell, core, theme};
 #[cfg(doc)]
 use crate::buffers::Buffers;
+use crate::ends::ends;
 use crate::pause::pause;
-use iced::widget::{Space, column, container, pick_list, row};
+use iced::widget::{container, pick_list, row};
 use iced::{Element, Fill};
 use std::sync::OnceLock;
 
@@ -54,8 +55,6 @@ impl Shell {
                 cells.push(format!("{} chars", s.chars));
                 cells.push(format!("{} words", s.words));
                 cells.push(format!("{} lines", s.lines));
-                let left_chars: usize = cells.iter().map(|c| c.chars().count()).sum();
-                let left_cells = cells.len();
                 let mut left = row![].spacing(16);
                 for c in cells {
                     left = left.push(chrome.text(c));
@@ -74,37 +73,23 @@ impl Shell {
                 let right = row![
                     mode,
                     chrome.text(s.eol),
-                    chrome.dropdown(pick_list(encoding_options(), Some(&s.encoding), |label| {
-                        Message::Core(core::Message::SetEncoding(label))
-                    })),
+                    chrome.dropdown(pick_list(
+                        encoding_options(),
+                        Some(self.core.active_doc().encoding.listed()),
+                        |encoding| Message::Core(core::Message::SetEncoding(encoding)),
+                    )),
                     chrome.dropdown(
-                        pick_list(encoding_options(), None::<String>, |label| Message::Core(
-                            core::Message::ReopenAs(label)
-                        ))
+                        pick_list(encoding_options(), None::<core::FileEncoding>, |encoding| {
+                            Message::Core(core::Message::ReopenAs(encoding))
+                        })
                         .placeholder("Reopen as…"),
                     ),
                 ]
                 .spacing(16)
                 .align_y(iced::Alignment::Center);
-                // Estimate how wide both groups are. If they fit, they share one row,
-                // with the right group at the far end. If the window is too narrow, the
-                // right group with its dropdowns gets its own line (ADR-0056). The
-                // 24 is about the padding of the status bar itself.
-                let est_left = left_chars as f32 * 7.0 + 16.0 * left_cells.saturating_sub(1) as f32;
-                let est_right =
-                    s.language.chars().count() as f32 * 6.0 + 20.0 + 34.0 + 130.0 + 150.0 + 48.0;
-                if est_left + est_right + 24.0 <= self.window_width.max(1.0) {
-                    row![left, Space::new().width(Fill), right]
-                        .align_y(iced::Alignment::Center)
-                        .into()
-                } else {
-                    column![
-                        left,
-                        row![Space::new().width(Fill), right].align_y(iced::Alignment::Center),
-                    ]
-                    .spacing(4)
-                    .into()
-                }
+                // If the window is too narrow for both groups, the right one with its
+                // dropdowns gets its own row (ADR-0324).
+                ends(left, right, 16.0, 4.0)
             }
         };
         container(status)
@@ -116,15 +101,10 @@ impl Shell {
 }
 
 /// The entries of the two encoding pickers (#50), built once from the core's list, so
-/// that the two lists cannot differ. `pick_list` wants its own `String`s.
-fn encoding_options() -> &'static [String] {
-    static OPTS: OnceLock<Vec<String>> = OnceLock::new();
-    OPTS.get_or_init(|| {
-        core::encoding::options()
-            .iter()
-            .map(|s| (*s).to_string())
-            .collect()
-    })
+/// that the two lists cannot differ.
+fn encoding_options() -> &'static [core::FileEncoding] {
+    static OPTS: OnceLock<Vec<core::FileEncoding>> = OnceLock::new();
+    OPTS.get_or_init(|| core::encoding::options().collect())
 }
 
 #[cfg(test)]
@@ -251,26 +231,12 @@ mod tests {
         let (mut shell, _) = Shell::new();
         // The blank tab has no file. Choosing an encoding *converts* it all the same:
         // the encoding is noted for the next save, and the tab counts as changed.
-        let _ = shell.update(Message::Core(core::Message::SetEncoding(
-            "UTF-16 LE".to_string(),
-        )));
+        let _ = shell.update(Message::Core(core::Message::SetEncoding(enc("UTF-16 LE"))));
         assert_eq!(shell.status().encoding, "UTF-16 LE");
         assert!(
             shell.core.active_doc().dirty(),
             "a convert marks the tab dirty"
         );
-    }
-
-    #[test]
-    fn set_encoding_with_an_unknown_label_is_ignored() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Core(core::Message::SetEncoding(
-            "UTF-16 LE".to_string(),
-        )));
-        let _ = shell.update(Message::Core(core::Message::SetEncoding(
-            "nonsense".to_string(),
-        )));
-        assert_eq!(shell.status().encoding, "UTF-16 LE");
     }
 }
 
@@ -328,6 +294,35 @@ mod ui_tests {
             let [left, right] = ["1 lines", "LF"].map(|text| ui.find(text).expect(text).bounds());
             let in_one_row = (left.center_y() - right.center_y()).abs() < 1.0;
             assert_eq!(in_one_row, rows == 1, "{width} px: {left:?}, {right:?}");
+        }
+    }
+
+    #[test]
+    fn the_status_bar_squeezes_nothing_in_any_width() {
+        // #244: the widths were estimated, so a second row came too late.
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::Edit(paste(&"word ".repeat(200_000))));
+        let bounds = |shell: &mut Shell, width: f32| {
+            let _ = shell.update(Message::WindowResized(width));
+            let size = iced::Size::new(width, 700.0);
+            let mut ui =
+                iced_test::Simulator::with_size(iced::Settings::default(), size, shell.view());
+            ["1 lines", "Plain Text", "LF"].map(|text| ui.find(text).expect(text).bounds())
+        };
+        // Where the right part ends if it has all the room it needs.
+        let from_the_right = 2000.0 - bounds(&mut shell, 2000.0)[2].x;
+        for width in (500..1400).step_by(5).map(|width| width as f32) {
+            let [lines, language, eol] = bounds(&mut shell, width);
+            assert!(
+                (width - eol.x - from_the_right).abs() < 0.5,
+                "{width} px: the dropdowns are squeezed, {eol:?}"
+            );
+            let in_one_row = (lines.center_y() - language.center_y()).abs() < 1.0;
+            // 16 px between the two parts, and 9 px of the pill.
+            assert!(
+                !in_one_row || lines.x + lines.width + 25.0 <= language.x + 0.5,
+                "{width} px: {lines:?} and {language:?} are too close"
+            );
         }
     }
 

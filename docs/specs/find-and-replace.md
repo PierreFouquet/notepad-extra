@@ -9,6 +9,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 
 ### The find bar
 
+- In a narrow window, what does not fit moves to another row. `Go to line:`, its field and `Go` stay
+  together.
 - `Find` opens the bar with the cursor in the `Find` field, and closes it again.
 - Ctrl+F opens it at `Find`, Ctrl+H at `Replace with`, and Ctrl+G at `Go to line:`. If the bar is
   already open, they move the cursor to that field.
@@ -107,7 +109,6 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 
 - #241: the message for an invalid regular expression covers several lines and shows `(?:`
   and `)` around the search text, which the user did not type.
-- #244: in a narrow window, `Go` and `×` are cut off.
 - #245: one match reads `1 matches`.
 - #717: with `.*` on, a search such as `a(.*b)?` takes seconds in a very long line, after each key.
 - #679: a mark that is typed onto a letter in the middle of a field, such as an Arabic vowel sign, moves the
@@ -125,6 +126,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 
 ## Acceptance
 
+- In a narrow window: `look::every_label_has_the_room_it_needs`.
 - The bar: `find_bar::tests::toggling_find_opens_and_closes_the_bar`,
   `find_bar::ui_tests::find_button_reveals_the_find_bar`, `find_bar::tests::pressing_ctrl_f_again_does_not_close_the_find_bar`,
   `find_bar::ui_tests::the_fields_of_the_find_bar_have_the_ids_that_the_shortcuts_focus`,

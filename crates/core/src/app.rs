@@ -504,19 +504,16 @@ pub enum Message {
     /// another encoding, and the next save writes the text in the new one, or fails
     /// if that has no way to write one of the characters ([`Effect::WriteFile`]).
     /// The file is not read again. To correct a wrongly detected encoding, use
-    /// [`Message::ReopenAs`] (ADR-0038). An unknown label
-    /// ([`crate::encoding::FileEncoding::from_label`]) is ignored, as in
-    /// [`Message::SetLanguage`].
-    SetEncoding(String),
+    /// [`Message::ReopenAs`] (ADR-0038).
+    SetEncoding(FileEncoding),
 
     /// Read the active tab's file again and decode it with an encoding the user
     /// chose, to correct a wrongly detected one (ADR-0038). It is decoded *strictly*
     /// ([`Decode::Strict`]): if the bytes are not valid in that encoding, the text
     /// stays as it is, just as a save is refused when it would lose characters. If the
-    /// tab has unsaved changes, the shell asks before it loads the text (#212). An
-    /// unknown label ([`crate::encoding::FileEncoding::from_label`]) is ignored, and
-    /// so is a tab without a path, because it has no file to read.
-    ReopenAs(String),
+    /// tab has unsaved changes, the shell asks before it loads the text (#212). A
+    /// tab without a path is left alone, because it has no file to read.
+    ReopenAs(FileEncoding),
 
     // ---- Files changed by another program (#51) ----
     /// The shell's watch has noticed a change to the file of document `id`. This
@@ -818,9 +815,9 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
 
         // ---- Language and encoding of a tab (#32, #50) ----
         Message::SetLanguage(choice) => language_and_encoding::set_language(state, choice),
-        Message::SetEncoding(label) => language_and_encoding::set_encoding(state, label),
+        Message::SetEncoding(encoding) => language_and_encoding::set_encoding(state, encoding),
 
-        Message::ReopenAs(label) => opening::reopen_as(state, label),
+        Message::ReopenAs(encoding) => opening::reopen_as(state, encoding),
 
         // ---- Files changed by another program (#51) ----
         Message::DiskChanged { id, meta } => outside_changes::note(state, id, meta),
@@ -1352,13 +1349,11 @@ mod tests {
             // `FileReloaded` with small ids, so that it often reaches a real
             // document.
             prop_oneof![
-                Just(Message::SetEncoding("UTF-8".to_string())),
-                Just(Message::SetEncoding("Windows-1252".to_string())),
-                Just(Message::SetEncoding("UTF-16 LE".to_string())),
-                any::<String>().prop_map(Message::SetEncoding),
-                Just(Message::ReopenAs("Windows-1252".to_string())),
-                Just(Message::ReopenAs("UTF-16 LE".to_string())),
-                any::<String>().prop_map(Message::ReopenAs),
+                Just(Message::SetEncoding(enc("UTF-8"))),
+                Just(Message::SetEncoding(enc("Windows-1252"))),
+                Just(Message::SetEncoding(enc("UTF-16 LE"))),
+                Just(Message::ReopenAs(enc("Windows-1252"))),
+                Just(Message::ReopenAs(enc("UTF-16 LE"))),
             ],
             ("[a-z]{1,6}", 0u64..8, any::<bool>()).prop_map(|(c, id, lossy)| {
                 Message::FileReloaded {
@@ -2089,7 +2084,7 @@ mod tests {
                     }
                 }
                 Rewrite::SetEncoding(label) => {
-                    update(&mut s, Message::SetEncoding(label.to_string()));
+                    update(&mut s, Message::SetEncoding(enc(label)));
                 }
                 Rewrite::NewTab => {
                     update(&mut s, Message::NewTab);

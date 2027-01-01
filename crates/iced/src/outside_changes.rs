@@ -7,7 +7,7 @@
 
 use super::{Message, Question, Shell, core, look_at_file, on_own_thread, theme, watch};
 use crate::pause::pause;
-use iced::widget::{container, row};
+use iced::widget::row;
 use iced::{Element, Subscription, Task};
 use notepad_core::{DiskMeta, DiskStatus, Look, TabId};
 use std::collections::HashMap;
@@ -206,18 +206,20 @@ impl Shell {
         let chrome = self.chrome();
         let t = chrome.tokens;
         let id = doc.id;
-        let name = doc.title();
-        let inner = match doc.disk_status {
+        let name = core::text::isolated(doc.title());
+        let (words, answers) = match doc.disk_status {
             // The file holds a part of the text, so "Reload" must not be offered (#503).
-            _ if let Some(what) = doc.partly_saved() => row![
-                chrome.text(format!(
+            _ if let Some(what) = doc.partly_saved() => (
+                format!(
                     "{what}, so \u{201c}{name}\u{201d} was only partly saved. Save it somewhere \
                      else, or your changes will be lost."
-                )),
-                chrome
-                    .button("Save As\u{2026}", theme::accent(t))
-                    .on_press(Message::SaveTabAs(id)),
-            ],
+                ),
+                vec![
+                    chrome
+                        .button("Save As\u{2026}", theme::accent(t))
+                        .on_press(Message::SaveTabAs(id)),
+                ],
+            ),
             // `view` only calls this while something is announced.
             DiskStatus::InSync | DiskStatus::Kept(_) | DiskStatus::Gone { answered: true, .. } => {
                 return row![].into();
@@ -225,8 +227,8 @@ impl Shell {
             DiskStatus::Gone {
                 answered: false,
                 look,
-            } => row![
-                chrome.text(if look.is_ok() {
+            } => (
+                if look.is_ok() {
                     format!(
                         "\u{201c}{name}\u{201d} is there but cannot be read. Your text is kept here."
                     )
@@ -234,49 +236,46 @@ impl Shell {
                     format!(
                         "\u{201c}{name}\u{201d} was deleted or moved on disk. Your text is kept here."
                     )
-                }),
-                chrome
-                    .button("Save As\u{2026}", theme::accent(t))
-                    .on_press(Message::SaveTabAs(id)),
-                chrome
-                    .button("Keep in editor", theme::ghost(t))
-                    .on_press(Message::KeepMyChanges(id, doc.disk_status)),
-            ],
+                },
+                vec![
+                    chrome
+                        .button("Save As\u{2026}", theme::accent(t))
+                        .on_press(Message::SaveTabAs(id)),
+                    chrome
+                        .button("Keep in editor", theme::ghost(t))
+                        .on_press(Message::KeepMyChanges(id, doc.disk_status)),
+                ],
+            ),
             // The file and the text have both changed. Reload loses the edits, so it is
             // the red button, and Save As is there to keep both.
-            DiskStatus::Modified(_) if doc.dirty() => row![
-                chrome.text(format!(
-                    "\u{201c}{name}\u{201d} changed on disk, and you have unsaved edits."
-                )),
-                chrome
-                    .button("Keep mine", theme::accent(t))
-                    .on_press(Message::KeepMyChanges(id, doc.disk_status)),
-                chrome
-                    .button("Reload", theme::danger(t))
-                    .on_press(Message::Core(core::Message::ReloadFromDisk { id })),
-                chrome
-                    .button("Save As\u{2026}", theme::ghost(t))
-                    .on_press(Message::SaveTabAs(id)),
-            ],
+            DiskStatus::Modified(_) if doc.dirty() => (
+                format!("\u{201c}{name}\u{201d} changed on disk, and you have unsaved edits."),
+                vec![
+                    chrome
+                        .button("Keep mine", theme::accent(t))
+                        .on_press(Message::KeepMyChanges(id, doc.disk_status)),
+                    chrome
+                        .button("Reload", theme::danger(t))
+                        .on_press(Message::Core(core::Message::ReloadFromDisk { id })),
+                    chrome
+                        .button("Save As\u{2026}", theme::ghost(t))
+                        .on_press(Message::SaveTabAs(id)),
+                ],
+            ),
             // No unsaved edits: Reload loses nothing, so it is the main button.
-            DiskStatus::Modified(_) => row![
-                chrome.text(format!("\u{201c}{name}\u{201d} changed on disk.")),
-                chrome
-                    .button("Reload", theme::accent(t))
-                    .on_press(Message::Core(core::Message::ReloadFromDisk { id })),
-                chrome
-                    .button("Keep mine", theme::ghost(t))
-                    .on_press(Message::KeepMyChanges(id, doc.disk_status)),
-            ],
+            DiskStatus::Modified(_) => (
+                format!("\u{201c}{name}\u{201d} changed on disk."),
+                vec![
+                    chrome
+                        .button("Reload", theme::accent(t))
+                        .on_press(Message::Core(core::Message::ReloadFromDisk { id })),
+                    chrome
+                        .button("Keep mine", theme::ghost(t))
+                        .on_press(Message::KeepMyChanges(id, doc.disk_status)),
+                ],
+            ),
         };
-        let inner = inner.spacing(8).align_y(iced::Alignment::Center);
-        // The long sentence of a cut off file takes the buttons onto a second line if needed.
-        let bar = if doc.partly_saved().is_some() {
-            container(inner.wrap())
-        } else {
-            container(inner)
-        };
-        let bar = bar.padding(10).style(theme::card(t));
+        let bar = self.question_bar(words, answers);
         // What the words depend on.
         let says = (
             words_of(doc.disk_status),
@@ -487,7 +486,7 @@ mod tests {
         }
         let answer = answer(&shell);
 
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         let results = finish(shell.update(answer));
         deliver(&mut shell, results);
 
@@ -567,7 +566,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         open_file(&mut shell, "/tmp/first.txt", "first");
         let second = open_file(&mut shell, "/tmp/second.txt", "second");
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         let task = shell.update(Message::SaveTabAs(second));
         assert_eq!(task.units(), 1, "the file picker opens");
         let _ = shell.update(close_tab(&shell, 1));
@@ -584,9 +583,7 @@ mod tests {
         update_and_finish(&mut shell, Message::FileDropped(path.clone()));
         let _ = shell.update(Message::Edit(paste("oh ")));
         // In this encoding the file has other bytes than the text in the app.
-        let _ = shell.update(Message::Core(core::Message::SetEncoding(
-            "UTF-16 LE".into(),
-        )));
+        let _ = shell.update(Message::Core(core::Message::SetEncoding(enc("UTF-16 LE"))));
         // The write is done, and the tab remembers the file as it is now...
         update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
         let saved = fingerprint(&path, &std::fs::read(&path).unwrap());
@@ -674,18 +671,18 @@ mod tests {
         let _ = shell.update(Message::Core(core::Message::NewTab));
         let second = shell.core.active_doc().id;
         saved(&mut shell, second, name, changed_meta());
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         assert!(offers_reload(&shell));
         let _ = shell.update(Message::Core(core::Message::SaveRequested));
         let _ = answer_overwrite(&mut shell, OverwriteChoice::Overwrite);
         assert!(!offers_reload(&shell));
         // Another tab with the file does hear of the change.
-        let _ = shell.update(Message::TabSelected(1));
+        let _ = shell.update(select_tab(&shell, 1));
         assert!(!offers_reload(&shell));
         check_file(&mut shell, &path);
         assert!(offers_reload(&shell));
         // If the write fails, the file can be anything, and the bar is back.
-        let _ = shell.update(Message::TabSelected(0));
+        let _ = shell.update(select_tab(&shell, 0));
         write_failed(&mut shell, id);
         assert!(offers_reload(&shell));
     }
@@ -1304,7 +1301,7 @@ mod tests {
                 })
             }),
             ("Reopen as", |_, _| {
-                Message::Core(core::Message::ReopenAs("Windows-1252".into()))
+                Message::Core(core::Message::ReopenAs(enc("Windows-1252")))
             }),
         ];
         for (what, load) in loads {
@@ -1406,7 +1403,7 @@ mod tests {
                 let announced = |doc: &core::Document| doc.disk_status.is_announced();
                 let others = &shell.core.docs[1..];
                 assert!(!others.iter().any(announced), "only one after {what}");
-                let _ = shell.update(Message::TabSelected(0));
+                let _ = shell.update(select_tab(&shell, 0));
                 let _ = shell.update(Message::Edit(paste("mine, ")));
                 let _ = shell.update(Message::Core(core::Message::SaveRequested));
                 assert!(
@@ -1968,7 +1965,7 @@ mod ui_tests {
             let _ = shell.update(file_read(path, read_as(b"hello")));
         }
         for tab in [0, 1] {
-            let _ = shell.update(Message::TabSelected(tab));
+            let _ = shell.update(select_tab(&shell, tab));
             let id = shell.core.docs[tab].id;
             let reload = || Message::Core(core::Message::ReloadFromDisk { id });
             let save_as = ("Save As\u{2026}", Message::SaveTabAs(id));

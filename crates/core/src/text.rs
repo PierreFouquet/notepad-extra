@@ -112,6 +112,18 @@ fn keeps_backslashes(name: &[u8]) -> bool {
     cfg!(not(windows)) && std::str::from_utf8(name).is_err()
 }
 
+/// `name`, a file name or a path, as it goes into a text of the app. It keeps the direction
+/// of its letters to itself, so an Arabic or Hebrew name does not turn the text around
+/// (#319). The marks for that, U+2068 and U+2069, are not seen. A name in ASCII needs none
+/// and stays as it is.
+pub fn isolated(name: Cow<'_, str>) -> Cow<'_, str> {
+    if name.is_ascii() {
+        name
+    } else {
+        Cow::Owned(format!("\u{2068}{name}\u{2069}"))
+    }
+}
+
 /// What a double-click at `at` in `line` selects, as its start and its end, all counted in
 /// bytes. That is the word there, also right before or right behind it, or both words if
 /// there is nothing between them, as in Chinese. Where no word is, it goes from the start of
@@ -291,6 +303,12 @@ mod tests {
         assert_eq!(name(r"C:\Users\p\notes.txt"), "notes.txt");
         assert_eq!(name("bare.txt"), "bare.txt");
         assert_eq!(name("/trailing/dir/"), "");
+    }
+
+    #[test]
+    fn a_name_that_is_not_ascii_is_kept_to_itself() {
+        assert!(matches!(isolated("a.txt".into()), Cow::Borrowed("a.txt")));
+        assert_eq!(isolated("שלום".into()), "\u{2068}שלום\u{2069}");
     }
 
     #[test]

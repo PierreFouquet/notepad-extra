@@ -345,7 +345,7 @@ mod tests {
         let (mut shell, _) = Shell::boot_with(core::Preferences::default(), names.to_vec());
         assert_eq!(shell.core.docs.len(), 2, "one tab per file");
         assert_eq!(shell.core.active, 0, "the last file named is active");
-        let _ = shell.update(Message::TabSelected(1));
+        let _ = shell.update(select_tab(&shell, 1));
         drop_file(&mut shell, &whole);
         assert_eq!(shell.core.docs.len(), 2, "it is the file named first");
         let path = &shell.core.active_doc().path;
@@ -483,7 +483,7 @@ mod tests {
         // reads the file again and replaces the text.
         update_and_finish(
             &mut shell,
-            Message::Core(core::Message::ReopenAs("Windows-1252".into())),
+            Message::Core(core::Message::ReopenAs(enc("Windows-1252"))),
         );
         assert_eq!(shell.core.active_doc().content(), "Ã©");
         assert_eq!(shell.active_editor().text(), "Ã©");
@@ -656,7 +656,7 @@ mod tests {
         let caret = shell.active_editor().cursor();
         let _ = shell.update(Message::Core(core::Message::NewTab));
         for other in others {
-            let _ = shell.update(Message::TabSelected(1));
+            let _ = shell.update(select_tab(&shell, 1));
             drop_file(&mut shell, &dir.path().join(other));
             assert_eq!(
                 (shell.core.docs.len(), shell.core.active),
@@ -888,9 +888,7 @@ mod tests {
         std::fs::write(&path, "abc").expect("write the file");
         let (mut shell, _) = Shell::new();
         drop_file(&mut shell, &path);
-        let _ = shell.update(Message::Core(core::Message::SetEncoding(
-            "UTF-16 LE".to_string(),
-        )));
+        let _ = shell.update(Message::Core(core::Message::SetEncoding(enc("UTF-16 LE"))));
         std::fs::write(&path, "abcd").expect("change the file");
         let id = shell.core.active_doc().id;
         update_and_finish(
@@ -913,7 +911,7 @@ mod tests {
         drop_file(&mut shell, &path);
         update_and_finish(
             &mut shell,
-            Message::Core(core::Message::ReopenAs("ISO-8859-2".to_string())),
+            Message::Core(core::Message::ReopenAs(enc("ISO-8859-2"))),
         );
         std::fs::write(&path, "changed").expect("change the file");
         let id = shell.core.active_doc().id;

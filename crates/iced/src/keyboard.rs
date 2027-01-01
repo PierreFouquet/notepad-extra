@@ -51,11 +51,25 @@ pub fn types(held: Modifiers, system: &str) -> bool {
     }
 }
 
-/// What a key does in the text: the same as in every editor of iced, and Tab (#223). With
-/// another key than Shift held down, Tab is not for the text.
+/// What a key does in the text: the same as in every editor of iced, Tab (#223), and the
+/// keys that delete a word (#249). With another key than Shift held down, Tab is not for
+/// the text.
 pub fn in_the_text(press: KeyPress) -> Option<Binding<Message>> {
+    let word = match press.key {
+        Key::Named(Named::Backspace) => Some(false),
+        Key::Named(Named::Delete) => Some(true),
+        _ => None,
+    };
     if press.key != Key::Named(Named::Tab) {
-        return Binding::from_key_press(press);
+        let binding = Binding::from_key_press(press.clone());
+        return match (binding, word) {
+            (Some(Binding::Backspace | Binding::Delete), Some(forward))
+                if press.modifiers.jump() =>
+            {
+                Some(Binding::Custom(Message::WordKeyPressed { forward }))
+            }
+            (binding, _) => binding,
+        };
     }
     let shift = press.modifiers.shift();
     let for_the_text = matches!(press.status, Status::Focused { .. })
@@ -708,7 +722,7 @@ impl Overlay<Message, Theme, Renderer> for Above<'_> {
 pub(crate) mod tests {
     use super::{follow, types};
     use crate::pause::PAUSE;
-    use crate::test_support::{file_read, keep, read_as, read_done};
+    use crate::test_support::{file_read, keep, read_as, read_done, select_tab};
     use crate::{FindField, Message, Shell, on_event};
     use iced::advanced::renderer::{Headless, Style};
     use iced::advanced::{Clipboard, InputMethod, clipboard, input_method};
@@ -737,7 +751,7 @@ pub(crate) mod tests {
     /// is just enough room for the right-click menu.
     const IN_THE_TEXT: Point = Point::new(400.0, 650.0);
     /// The same at the height of its first line.
-    const IN_THE_FIRST_LINE: Point = Point::new(400.0, 172.0);
+    const IN_THE_FIRST_LINE: Point = Point::new(400.0, 135.0);
     /// A place on the toolbar without a button.
     const BESIDE_THE_BUTTONS: Point = Point::new(900.0, 2.0);
     /// The upper part of the scrollbar beside a long text, with the find bar open.
@@ -1004,7 +1018,7 @@ pub(crate) mod tests {
             self.holds(Modifiers::COMMAND, at_key(place, letter));
         }
 
-        fn clicks_at(&mut self, place: Point) {
+        pub(crate) fn clicks_at(&mut self, place: Point) {
             click_at(place).for_each(|event| self.event(event));
         }
 
@@ -1174,7 +1188,7 @@ pub(crate) mod tests {
         press
     }
 
-    const KEYS: usize = 26;
+    const KEYS: usize = 28;
 
     /// One of [`KEYS`] events from the keyboard, most of them presses.
     fn key(which: usize) -> Event {
@@ -1201,6 +1215,8 @@ pub(crate) mod tests {
             19 | 20 => with(Modifiers::SHIFT, named(Named::ArrowLeft)),
             21 | 22 => character("b"),
             23 => character(TWO_LETTERS[0]),
+            24 => ctrl("w"),
+            25 => with(Modifiers::CTRL, tab()),
             _ => character("a"),
         }
     }
@@ -1257,11 +1273,11 @@ pub(crate) mod tests {
         assert_eq!(app.text(), "new");
         app.send(opened("/tmp/notes.txt", ""));
         app.types("open");
-        app.send(Message::TabSelected(0));
+        app.send(select_tab(&app.shell, 0));
         app.clicks("notes.txt •");
         app.types("ed");
         assert_eq!(app.text(), "opened");
-        app.send(Message::TabSelected(0));
+        app.send(select_tab(&app.shell, 0));
         // The first `×` closes the first tab, and then the tab beside it is active.
         app.clicks("\u{00d7}");
         app.types("er");
@@ -1679,6 +1695,162 @@ pub(crate) mod tests {
         assert!(!menu_is_open(&app));
     }
 
+    /// #248
+    #[test]
+    fn ctrl_w_closes_the_active_tab_as_its_close_button_does() {
+        let mut app = App::start();
+        app.send(opened("/tmp/a.txt", "a"));
+        app.send(opened("/tmp/b.txt", "b"));
+        app.shortcut("f");
+        app.types("q");
+        app.shortcut("w");
+        assert_eq!(app.shell.core.docs.len(), 1);
+        assert_eq!(app.text(), "a");
+        assert_eq!(
+            app.shell.core.find.query, "q",
+            "nothing else happens in the field"
+        );
+        app.types("x");
+        app.shortcut("w");
+        assert_eq!(
+            app.shell.asks_to_close(),
+            Some(app.shell.core.active_doc().id)
+        );
+        assert_eq!(
+            app.shell.core.docs.len(),
+            1,
+            "unsaved changes are asked about first"
+        );
+        app.send(Message::CloseChoiceMade {
+            id: app.shell.core.active_doc().id,
+            choice: crate::CloseChoice::Discard,
+        });
+        assert_eq!(
+            app.shell.core.docs.len(),
+            1,
+            "an empty tab takes the place of the last one"
+        );
+        assert_eq!(app.shell.core.active_doc().title(), "Untitled");
+    }
+
+    /// Ctrl+Tab, also on a Mac, and with Shift the other way.
+    fn changes_tabs(app: &mut App, back: bool) {
+        let shift = if back {
+            Modifiers::SHIFT
+        } else {
+            Modifiers::NONE
+        };
+        app.presses_tab(Modifiers::CTRL | shift);
+    }
+
+    /// #248
+    #[test]
+    fn ctrl_tab_goes_through_all_tabs_and_types_nothing() {
+        let mut app = App::start();
+        for i in 0..30 {
+            app.send(opened(&format!("/tmp/{i}.txt"), &format!("{i}")));
+        }
+        assert!(!app.shell.tab_split().overflow.is_empty());
+        app.send(Message::ContextSelectAll);
+        changes_tabs(&mut app, false);
+        assert_eq!(app.text(), "0", "from the last to the first");
+        changes_tabs(&mut app, true);
+        assert_eq!(app.text(), "29", "and back");
+        changes_tabs(&mut app, true);
+        assert_eq!(app.text(), "28");
+        app.shortcut("f");
+        app.types("q");
+        changes_tabs(&mut app, false);
+        assert_eq!(app.text(), "29");
+        assert_eq!(app.shell.core.find.query, "q");
+        app.types("x");
+        assert_eq!(
+            app.text(),
+            "x",
+            "the keyboard is with the text, where all is selected"
+        );
+        let texts = app.shell.core.docs.iter().map(|doc| doc.content());
+        assert!(texts.clone().all(|text| !text.contains('\t')));
+    }
+
+    /// #248
+    #[test]
+    fn with_one_tab_ctrl_tab_changes_nothing() {
+        let mut app = App::start();
+        app.types("cat cat");
+        app.shortcut("f");
+        app.types("cat");
+        let find = app.shell.core.find.clone();
+        for back in [false, true] {
+            changes_tabs(&mut app, back);
+        }
+        assert_eq!(app.shell.core.find.current, find.current);
+        assert_eq!(app.shell.core.find.query, "cat");
+        assert_eq!(app.text(), "cat cat");
+        app.types("s");
+        assert_eq!(
+            app.shell.core.find.query, "cats",
+            "the field keeps the keyboard"
+        );
+    }
+
+    /// #248
+    #[test]
+    fn what_is_typed_right_after_ctrl_tab_or_ctrl_w_goes_into_the_tab_that_comes() {
+        for press in [with(Modifiers::CTRL, tab()), ctrl("w")] {
+            let mut app = App::start();
+            app.send(opened("/tmp/a.txt", "a"));
+            app.send(opened("/tmp/b.txt", "b"));
+            app.events(&[press, character("x")]);
+            assert_eq!(app.text(), "xa");
+        }
+    }
+
+    /// #337. The window that picks a file can crash and never answer.
+    #[test]
+    fn a_click_into_the_text_ends_the_wait_for_a_file_picker() {
+        for ask in ["o", "s"] {
+            let mut app = App::start();
+            app.shortcut("f");
+            app.send(Message::Core(core::Message::NewTab));
+            app.shortcut(ask);
+            // Clicks beside the text leave the wait as it is.
+            app.clicks_at(BESIDE_THE_BUTTONS);
+            app.clicks("Untitled");
+            app.types("a");
+            app.shortcut("f");
+            app.types("b");
+            assert_eq!(app.shell.core.find.query, "", "Ctrl+{ask}");
+            assert_eq!(app.text(), "", "Ctrl+{ask}");
+            let click: Vec<_> = click_at(IN_THE_TEXT).collect();
+            app.events(&[click, vec![character("c")]].concat());
+            assert_eq!(app.text(), "c", "Ctrl+{ask}");
+        }
+    }
+
+    /// The window that picks a file answers. It was asked for after `round` clicks into the
+    /// text had ended a wait.
+    fn answered(round: u64, answer: Message) -> Message {
+        let answer = Box::new(answer);
+        Message::PickerAnswered { round, answer }
+    }
+
+    /// #337
+    #[test]
+    fn a_late_answer_does_not_end_the_wait_for_a_later_file_picker() {
+        let mut app = App::start();
+        app.shortcut("o");
+        app.clicks_at(IN_THE_TEXT);
+        app.shortcut("o");
+        app.send(answered(0, opened("/tmp/late.txt", "late")));
+        assert_eq!(app.text(), "late", "a late answer is handled as ever");
+        app.types("x");
+        assert_eq!(app.text(), "late", "the second window is still open");
+        app.send(answered(1, Message::OpenPicked(None)));
+        app.types("x");
+        assert_eq!(app.text(), "xlate");
+    }
+
     /// What is on its way to the text or a field while the window that picks a file has
     /// been asked for (#337).
     fn tries_to_type(app: &mut App) {
@@ -1715,7 +1887,7 @@ pub(crate) mod tests {
                 },
                 _ => Message::OpenPicked(None),
             };
-            app.send(cancelled);
+            app.send(answered(0, cancelled));
             app.types("d");
             assert_eq!(app.text(), "d", "after Ctrl+{ask} was cancelled");
         }
@@ -1728,13 +1900,11 @@ pub(crate) mod tests {
         app.events(&presses);
         assert_eq!(app.text(), "", "the same batch as Ctrl+S");
         app.shortcut("o");
-        app.send(Message::OpenPicked(None));
+        app.send(answered(0, Message::OpenPicked(None)));
         app.types("x");
         assert_eq!(app.text(), "", "the first window is still open");
-        app.send(Message::SavePicked {
-            id: app.shell.core.active_doc().id,
-            path: None,
-        });
+        let id = app.shell.core.active_doc().id;
+        app.send(answered(0, Message::SavePicked { id, path: None }));
         app.types("d");
         assert_eq!(app.text(), "d");
         app.clicks("Save");
@@ -1994,6 +2164,77 @@ pub(crate) mod tests {
         assert!(app.shell.asks_to_quit().is_none(), "one click is enough");
     }
 
+    /// #249: the window gives the widget the keys that are held with a click, and the keys
+    /// that delete a word.
+    #[test]
+    fn shift_and_a_click_select_and_a_word_can_be_deleted() {
+        let mut app = App::start();
+        app.types("one two");
+        let jump = if cfg!(target_os = "macos") {
+            Modifiers::ALT
+        } else {
+            Modifiers::CTRL
+        };
+        let backspace = simulator::press_key(Named::Backspace, None);
+        app.holds(jump, backspace);
+        assert_eq!(app.text(), "one ");
+        app.types("three");
+        app.presses(Named::Home);
+        app.event(Event::Keyboard(KeyEvent::ModifiersChanged(
+            Modifiers::SHIFT,
+        )));
+        app.clicks_at(IN_THE_FIRST_LINE);
+        app.event(Event::Keyboard(KeyEvent::ModifiersChanged(Modifiers::NONE)));
+        app.types("x");
+        assert_eq!(app.text(), "x");
+    }
+
+    /// #249: on a busy app, the key that deletes a word comes with the key that selected,
+    /// before the editor has done that. It still deletes only the selection.
+    #[test]
+    fn a_word_key_right_after_a_selecting_key_deletes_only_the_selection() {
+        let jump = if cfg!(target_os = "macos") {
+            Modifiers::ALT
+        } else {
+            Modifiers::CTRL
+        };
+        let mut app = App::start();
+        app.types("one two three");
+        app.presses(Named::Home);
+        app.presses(Named::End);
+        let select = with(
+            Modifiers::SHIFT,
+            simulator::press_key(Named::ArrowLeft, None),
+        );
+        let delete = with(jump, simulator::press_key(Named::Backspace, None));
+        app.events(&[select, delete]);
+        assert_eq!(app.text(), "one two thre");
+    }
+
+    /// #249: Ctrl+Backspace and Ctrl+Delete, with Option on macOS, delete as far as the arrow
+    /// keys go with the same key held.
+    #[test]
+    fn a_word_is_deleted_with_the_key_that_moves_by_words() {
+        let jump = if cfg!(target_os = "macos") {
+            Modifiers::ALT
+        } else {
+            Modifiers::CTRL
+        };
+        let key = |key| simulator::press_key(key, None);
+        let mut app = App::start();
+        app.types("one two three four");
+        app.holds(jump, key(Named::Backspace));
+        assert_eq!(app.text(), "one two three ");
+        app.presses(Named::Home);
+        app.holds(jump, key(Named::Delete));
+        assert_eq!(app.text(), " two three ");
+        app.holds(jump, key(Named::Delete));
+        assert_eq!(app.text(), " three ");
+        // At the start of the text there is nothing before the caret.
+        app.holds(jump, key(Named::Backspace));
+        assert_eq!(app.text(), " three ");
+    }
+
     #[test]
     fn a_click_beside_the_about_panel_only_closes_it() {
         let mut app = App::start();
@@ -2243,7 +2484,8 @@ pub(crate) mod tests {
                 assert_eq!(app.shell.goto_input, "", "{place}");
             }
         }
-        // Ctrl+Tab, Alt+Tab and the like are for the system or for #248.
+        // Ctrl+Tab changes tabs (#248), of which there is one here. Alt+Tab and the like are for
+        // the system.
         let mut app = App::start();
         app.send(opened("/tmp/notes.txt", "\tone\n\ttwo"));
         for select_all in [false, true] {
@@ -3653,12 +3895,12 @@ pub(crate) mod tests {
                 app.shortcut("z");
             }),
             ("a text operation", |app| {
-                app.send(Message::SelectTextOp("UPPERCASE".into()));
+                app.send(crate::test_support::text_op("UPPERCASE"));
             }),
-            ("another tab", |app| app.send(Message::TabSelected(0))),
+            ("another tab", |app| app.send(select_tab(&app.shell, 0))),
             ("another tab and back", |app| {
-                app.send(Message::TabSelected(0));
-                app.send(Message::TabSelected(1));
+                app.send(select_tab(&app.shell, 0));
+                app.send(select_tab(&app.shell, 1));
             }),
             // The numbers of the steps start anew, so this one has that of the replacement.
             ("a reload and a text operation", |app| {
@@ -3668,7 +3910,7 @@ pub(crate) mod tests {
                 };
                 app.send(read_done(file, read_as(b"a fox")));
                 assert_eq!(app.text(), "a fox");
-                app.send(Message::SelectTextOp("UPPERCASE".into()));
+                app.send(crate::test_support::text_op("UPPERCASE"));
             }),
             ("a new find bar", |app| app.presses(Named::Escape)),
         ];

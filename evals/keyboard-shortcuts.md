@@ -24,7 +24,7 @@ on. Use the shortcuts you know from other programs, because the app does not lis
    select it, search for it, close the search, and save.
 10. Switch your keyboard back. Select everything, copy it, and paste it again and again, until the app
     needs a moment for it. Right after one more paste, start a search and type a word, without waiting.
-11. Save, open a new tab, and close the app.
+11. Save, open a new tab, go back and forth between the two tabs, close the new one, and close the app.
 
 ## Expected
 
@@ -42,4 +42,4 @@ on. Use the shortcuts you know from other programs, because the app does not lis
 8. The app asks for a name, and the tab shows it afterwards.
 9. The same shortcuts work, on the same keys as before.
 10. The whole word is in the search, and no letter of it is in the text.
-11. The app closes without asking, because everything is saved.
+11. The tabs change and the new one closes. The app closes without asking, because everything is saved.

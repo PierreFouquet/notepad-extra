@@ -49,7 +49,10 @@ belongs to its file, so switching away and back changes nothing.
 
 ### Switching
 
-- Clicking a tab switches to it.
+- Clicking a tab switches to it. A click means that tab, also if another one closes before the app gets
+  to it. If the tab itself is gone by then, nothing happens.
+- Ctrl+Tab switches to the next tab and Ctrl+Shift+Tab to the previous one, with Ctrl on a Mac too. They
+  go through all tabs, also those behind `▾ N more`, from the last one to the first and back.
 - Each tab keeps its own text, caret, selection, undo history, and scroll position, also sideways
   (ADR-0041, ADR-0301).
 - Each tab keeps its own language, encoding and line ending.
@@ -59,9 +62,14 @@ belongs to its file, so switching away and back changes nothing.
 
 ### Closing
 
+- Ctrl+W (Cmd+W on a Mac) does what the `×` of the active tab does.
 - Every tab has a `×`. It closes that tab, active or not. A busy app can get both clicks of a
   double-click on a `×` of the strip before it draws again. Only that tab closes then, and not the one
   that takes its place.
+- After a click on a `×`, another click on a `×` less than 6 px away does nothing for 300 ms, on the
+  strip and in the menu of `▾ N more`. So a double-click closes one tab. The 300 ms start when the next
+  tab is on the screen, and an ignored click does not start them again. A `×` in another place works at
+  once (ADR-0327).
 - A tab without unsaved edits closes at once, or as soon as its file is written. One with unsaved
   edits asks first; see [unsaved changes](unsaved-changes.md).
 - When the active tab closes, the tab on its right becomes active, or the last tab if there is none.
@@ -72,8 +80,12 @@ belongs to its file, so switching away and back changes nothing.
 
 - Tabs that do not fit are left out of the strip, and a button `▾ N more` appears, where N is the
   number of tabs left out (ADR-0055).
-- The active tab is always on the strip. If it would not fit, the last tab before it goes into the
-  menu instead.
+- Which tabs fit follows from the width of each name as it is drawn, in every script and font
+  (ADR-0326).
+- The active tab is always on the strip. If it would not fit after the tabs on its left, the tabs at
+  the end of the strip go into the menu until it fits, so a wide active tab can take the room of
+  several others.
+- The button stands in the middle of the strip's height and stays on one line.
 - The button opens a menu with the tabs that are left out. Each entry shows the name, the ` •` if it
   is unsaved, and a `×`.
 - Choosing an entry switches to that tab and closes the menu. A click anywhere outside the menu closes
@@ -81,20 +93,16 @@ belongs to its file, so switching away and back changes nothing.
 - The `×` of an entry leaves the menu open, unless the app has to ask about unsaved edits.
 - When all tabs fit again, the menu closes, for example after a few were closed in it, or after a save
   has taken the ` •` off a name. It opens again only with the button.
-- The menu scrolls when it has more entries than fit.
+- The menu scrolls when it has more entries than fit. The scroll bar has room of its own beside the
+  entries.
 
 ### Known problems
 
-- #542: a double-click on the `×` of a tab also closes the next one if that brings its `×` under the
-  pointer: in the menu of `▾ N more`, and on the strip if the names are equally long and the app is not
-  busy.
-- #244: in a narrow window the `×` of the active tab can be cut off.
-- #252: in the menu of `▾ N more`, the scroll bar covers the `×` of the entries.
+- #690: with a very long file name, the `×` of the tab can be cut off.
 
 ## Out of scope
 
 - Moving a tab by dragging it, pinning a tab, and two tabs side by side.
-- Switching to a tab or closing one from the keyboard (#248).
 - Opening the tabs of the last session again: #81.
 
 ## Acceptance
@@ -137,14 +145,24 @@ belongs to its file, so switching away and back changes nothing.
   `text_editor::tests::each_text_keeps_how_far_it_is_scrolled_sideways`,
   `app::language_and_encoding::tests::language_override_is_per_tab_and_restored_on_switch`,
   `app::find_bar::tests::switching_tabs_makes_find_search_the_new_document`.
+- A click on a tab: `tab_bar::ui_tests::a_click_on_a_tab_picks_that_tab_even_if_one_closes_first`.
 - Closing: `tab_bar::ui_tests::clicking_the_close_button_in_a_tab_closes_a_clean_tab`,
   `app::closing::tests::closing_a_clean_tab_needs_no_confirmation`,
   `app::closing::tests::closing_the_last_tab_leaves_a_new_blank_one`,
   `app::closing::tests::closing_a_tab_left_of_the_active_one_keeps_the_same_tab_active`,
   `tests::closing_the_active_tab_keeps_the_caret_of_the_tab_that_stays`,
   `app::closing::tests::a_second_close_of_the_same_tab_closes_nothing`,
-  `keyboard::tests::a_double_click_on_the_close_button_of_a_tab_closes_one_tab`.
+  `keyboard::tests::ctrl_w_closes_the_active_tab_as_its_close_button_does`,
+  `keyboard::tests::ctrl_tab_goes_through_all_tabs_and_types_nothing`,
+  `keyboard::tests::a_double_click_on_the_close_button_of_a_tab_closes_one_tab`,
+  `tab_bar::ui_tests::a_second_click_on_a_close_button_in_the_same_place_does_nothing_for_a_moment`,
+  `tab_bar::ui_tests::the_same_holds_in_the_menu_of_the_other_tabs`.
 - Tabs that do not fit: `tab_bar::tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`,
+  `tab_bar::ui_tests::with_long_chinese_names_the_button_for_more_tabs_stays_in_the_window`,
+  `tab_bar::ui_tests::a_wide_active_tab_takes_the_room_of_as_many_tabs_as_it_needs`,
+  `tab_bar::tests::the_strip_keeps_the_active_tab_and_as_many_others_as_fit`,
+  `tab_bar::ui_tests::the_button_for_more_tabs_is_in_line_with_the_tabs`,
+  `tab_bar::ui_tests::the_scroll_bar_of_the_menu_covers_no_close_button`,
   `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,
   `ui_tests::a_click_beside_an_open_menu_only_closes_it`,
   `tab_bar::ui_tests::the_wheel_scrolls_a_long_list_of_tabs`,
@@ -177,6 +195,10 @@ belongs to its file, so switching away and back changes nothing.
 | #595 | The window works out its title from the active tab itself, and the core no longer sends it. The title says the same as before | accepted |
 | #616 | The row of tabs and the menu of those that do not fit are in a file of their own, `crates/iced/src/tab_bar.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code. Two are new and one checks more, because no test noticed if the active tab was not on the strip, if the menu stayed open after a choice, or if there was no room for the button that opens it | accepted |
 | #356 | The menu of `▾ N more` closes when all tabs fit again, so it no longer opens by itself later | accepted |
+| #252 | The button `▾ N more` stands in the middle of the tab strip's height and stays on one line. In its menu, the scroll bar has room of its own beside the entries and no longer covers their `×` | accepted |
+| #542 | After a click on a `×`, another click on a `×` less than 6 px away does nothing for 300 ms, on the strip and in the menu of `▾ N more`. The 300 ms start when the next tab is on the screen, and an ignored click does not start them again. A `×` in another place works at once (ADR-0327) | accepted |
+| #543 | A click on a tab names its document, as a click on its `×` does. So the right tab comes to the front also if another one closes in the same moment, and a tab that is gone by then is left alone | accepted |
+| #648 | Which tabs fit follows from the measured width of each name, not from 9 px a letter. So with long Chinese or Japanese names, `▾ N more` and the `×` of the active tab stay inside the window (ADR-0326) | accepted |
 | #515 | On Linux and macOS, if a file name is not valid UTF-8, a `\` in it is part of the name and no longer counts as the end of a folder. So Japanese and Chinese names in `Shift_JIS`, `Big5` or `GBK` are not cut off, and the file gets its language (ADR-0339, which takes the place of ADR-0040) | accepted |
 | #422 | If the file picked in `Save As` is open in another tab, or another tab is being saved to it, nothing is written. The app goes to that tab and shows `Error: “a.txt” is already open in another tab, so nothing was saved.` A close or quit that waited for the save is called off | accepted |
 | #517 | Opening a file that a tab is being saved to goes to that tab, also if the file does not exist yet, and a tab that was going to close stays open. The file that the tab is leaving opens in a tab of its own, even if that `Save As` then fails | accepted |

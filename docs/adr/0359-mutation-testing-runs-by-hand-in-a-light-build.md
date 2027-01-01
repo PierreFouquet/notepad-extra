@@ -1,6 +1,6 @@
 # ADR-0359: Mutation testing runs by hand, in a lightly optimised build
 
-Status: proposed
+Status: accepted
 Date: 2027-01-01
 Issue: #687
 Governs: docs/testing.md, docs/reviewers/tester.md, Cargo.toml

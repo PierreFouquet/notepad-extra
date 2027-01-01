@@ -459,6 +459,9 @@ enum Message {
     /// Close the card of the oldest error, and show the next one (#240, ADR-0346).
     DismissError,
 
+    /// A write of the settings has ended (#603).
+    SettingsWritten,
+
     /// A timer of the wait with this number is over (#452).
     Waited(u64, Waited),
 
@@ -1055,6 +1058,10 @@ impl Shell {
                 self.errors.pop_front();
                 Task::none()
             }
+            // A newer change may have started the next write meanwhile, and that one says
+            // when it ends.
+            Message::SettingsWritten if self.prefs_file.is_writing() => Task::none(),
+            Message::SettingsWritten => self.apply_core(core::Message::SettingsWritten),
             Message::Waited(round, waited) => {
                 self.waited(round, waited);
                 Task::none()
@@ -1225,7 +1232,10 @@ impl Shell {
     fn apply_core(&mut self, msg: core::Message) -> Task<Message> {
         self.check_texts_before(&msg);
         // What comes when a file has been written, the user has not just asked for.
-        let by_itself = matches!(msg, core::Message::FileSaved { .. });
+        let by_itself = matches!(
+            msg,
+            core::Message::FileSaved { .. } | core::Message::SettingsWritten
+        );
         let effects = core::update(&mut self.core, msg);
         if self.next_is_replacement() == [false, false] {
             self.replaced = None;
@@ -1341,7 +1351,15 @@ impl Shell {
             // app.
             Effect::Quit => request_exit(),
             // Write the settings to their file in the background (#38).
-            Effect::SavePreferences(prefs) => self.prefs_file.save(prefs),
+            Effect::SavePreferences(prefs) => {
+                let write = self.prefs_file.save(prefs);
+                if self.prefs_file.is_writing() {
+                    write.map(|()| Message::SettingsWritten)
+                } else {
+                    // There is no file for them.
+                    self.apply_core(core::Message::SettingsWritten)
+                }
+            }
             // Open a link from the About panel in the system's browser, in the
             // background (#40, ADR-0009). The core has checked the URL, and
             // `open_external` checks it again. The result is ignored (ADR-0170).
@@ -1722,7 +1740,7 @@ mod tests {
         let write = shell.run_effect(Effect::SavePreferences(size(18)), false);
         assert_eq!(write.units(), 0, "a second write at the same time");
 
-        assert!(finish(first).is_empty());
+        finish(first);
         assert_eq!(
             PrefsFile::of_user().load(),
             size(18),
@@ -3559,7 +3577,7 @@ mod tests {
             "zoom actually moved"
         );
         let file = PrefsFile::at(Some(path.clone()));
-        finish(file.save::<()>(session1.core.preferences().clone()));
+        finish(file.save(session1.core.preferences().clone()));
 
         // Session 2, after the "restart", has to have the saved settings, not the
         // defaults.

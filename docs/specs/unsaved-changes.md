@@ -121,6 +121,7 @@ The app shows which files have unsaved edits and asks before it throws any of th
   `If you quit now, your changes may be lost.` and the red button `Quit anyway`, which closes the app
   at once. It can be pressed once it has been on the screen for half a second (ADR-0273). A tab's card
   has no button.
+- The app also waits for the newest settings to be written; see [preferences](preferences.md).
 - There is no time limit. While the app waits for an answer, it shows the question and no card for it.
 
 ### Several questions

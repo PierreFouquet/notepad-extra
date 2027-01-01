@@ -28,6 +28,7 @@ impl Shell {
         let checked = match message {
             // The app or a tab may have waited only for this, and closes now.
             core::Message::FileSaved { .. }
+            | core::Message::SettingsWritten
             | core::Message::TabClosed(_)
             | core::Message::TabCloseDiscard(_)
                 if self.core.closing_waits_for_save() =>

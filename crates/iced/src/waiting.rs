@@ -1,5 +1,5 @@
-//! The card that says what the app or a tab waits for before it closes (#452, ADR-0345),
-//! and the timers that bring it up.
+//! The card that says what the app or a tab waits for before it closes (#452, #603,
+//! ADR-0345), and the timers that bring it up.
 
 use super::{Message, Shell, core, on_own_thread, theme};
 use crate::pause::pause;
@@ -58,13 +58,16 @@ fn words(waiting: &Waiting, offers: bool) -> String {
             "Saving \u{201c}{}\u{201d}. Its tab closes when it is done.",
             name(file)
         ),
+        Waiting::App(files) if files.is_empty() => {
+            "Saving the settings. The app closes when it is done.".to_owned()
+        }
         Waiting::App(files) => {
             let more = match files.len() {
-                0 | 1 => String::new(),
+                1 => String::new(),
                 2 => " and 1 more file".to_owned(),
                 n => format!(" and {} more files", n - 1),
             };
-            let first = files.first().map_or_else(String::new, |file| name(file));
+            let first = name(files[0]);
             let warning = if offers {
                 " If you quit now, your changes may be lost."
             } else {
@@ -146,6 +149,7 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::prefs_file::PrefsFile;
     use crate::test_support::ui::after_the_pause;
     use crate::test_support::*;
     use iced_test::Simulator;
@@ -268,5 +272,66 @@ mod tests {
             "Saving \u{201c}\u{2068}\u{5d0}\u{2069}\u{201d} and 2 more files. The app closes when \
              it is done."
         );
+    }
+
+    const SETTINGS: &str = "Saving the settings. The app closes when it is done.";
+
+    /// A window whose settings are written to the file at `path`, and have just changed.
+    fn zoomed(path: std::path::PathBuf) -> (Shell, Task<Message>) {
+        let (mut shell, _) = Shell::new();
+        shell.prefs_file = PrefsFile::at(Some(path));
+        let write = shell.update(Message::Core(core::Message::ZoomIn));
+        (shell, write)
+    }
+
+    /// Carry out `task` and what follows from it. Whether the app has ended.
+    fn ends(shell: &mut Shell, task: Task<Message>) -> bool {
+        let (messages, mut ended) = outcome(task);
+        for message in messages {
+            ended |= update_and_finish(shell, message);
+        }
+        ended
+    }
+
+    #[test]
+    fn closing_waits_until_the_newest_settings_are_written() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("preferences.json");
+        let (mut shell, write) = zoomed(path.clone());
+        // Another change waits for the running write.
+        let _ = shell.update(Message::Core(core::Message::ZoomIn));
+        let quit = shell.update(QUIT);
+        let _ = shell.update(shell.timer(Waited::Card));
+        assert!(shows(&shell, SETTINGS));
+        let _ = shell.update(shell.timer(Waited::Offer));
+        assert!(shows(&shell, SETTINGS) && shows(&shell, "Quit anyway"));
+
+        assert!(ends(&mut shell, write), "the app closes when it is written");
+        let size = core::Preferences::default().font_size + 2;
+        assert_eq!(PrefsFile::at(Some(path)).load().font_size, size);
+        // The wait is over, and with it its timers.
+        let (sent, ended) = outcome(quit);
+        assert!(sent.is_empty() && !ended, "{sent:?}");
+    }
+
+    #[test]
+    fn a_write_that_fails_does_not_keep_the_app_open() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("a file");
+        std::fs::write(&file, "").expect("write");
+        let (mut shell, write) = zoomed(file.join("preferences.json"));
+        let (_, closes) = outcome(shell.update(QUIT));
+        assert!(!closes);
+        assert!(ends(&mut shell, write));
+        assert_eq!(shell.error(), None);
+    }
+
+    #[test]
+    fn the_end_of_an_older_write_does_not_count_while_another_runs() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (mut shell, _write) = zoomed(dir.path().join("preferences.json"));
+        let _ = shell.update(QUIT);
+        let (_, closes) = outcome(shell.update(Message::SettingsWritten));
+        assert!(!closes);
     }
 }

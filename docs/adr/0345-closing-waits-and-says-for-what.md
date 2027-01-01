@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2027-01-01
 Issue: #603
-Governs: crates/core/src/app/closing.rs, crates/iced/src/prefs_file.rs
+Governs: crates/core/src/app/closing.rs, crates/iced/src/prefs_file.rs, crates/iced/src/waiting.rs
 
 ## Context
 

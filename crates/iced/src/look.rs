@@ -10,6 +10,7 @@ use super::test_support::{
 };
 use super::*;
 use crate::large_file::tests::many_lines;
+use crate::prefs_file::PrefsFile;
 use crate::waiting::Waited;
 use iced::advanced::text::{self, Paragraph as _};
 use iced::widget::{button, text_input};
@@ -325,6 +326,15 @@ fn states() -> Vec<(String, Shell)> {
         ("right-click menu".into(), after(vec![menu])),
         ("files over it".into(), after(vec![Message::FilesHovered])),
         ("error".into(), failed),
+        ("offering to quit, settings".into(), {
+            let mut shell = after(vec![]);
+            let dir = std::env::temp_dir().join("never written");
+            shell.prefs_file = PrefsFile::at(Some(dir));
+            let zoom = Message::Core(core::Message::ZoomIn);
+            send([zoom, quit.clone()], &mut shell);
+            let _ = shell.update(shell.timer(Waited::Offer));
+            shell
+        }),
         ("quitting".into(), after(vec![typed(), quit])),
         (
             "find bar".into(),

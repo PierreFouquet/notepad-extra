@@ -15,7 +15,8 @@ use std::path::Path;
 /// What is waited for before something closes (#452).
 #[derive(Debug, PartialEq, Eq)]
 pub enum Waiting<'a> {
-    /// The app closes once these files are written, each named once.
+    /// The app closes once these files are written, each named once. Without a file, it
+    /// waits for the settings (#603).
     App(Vec<&'a Path>),
     /// This tab closes once its file is written.
     Tab(TabId, &'a Path),
@@ -25,7 +26,9 @@ impl State {
     /// What the app, or else a tab, waits for before it closes. `None` if nothing does, or
     /// what closes waits for the user.
     pub fn waiting(&self) -> Option<Waiting<'_>> {
-        if self.pending_quit.is_some() && !self.saves.is_empty() {
+        // With a file in `pending_quit` and nothing being written, the app waits for the user.
+        let settings = self.writing_settings && self.pending_quit == Some(vec![]);
+        if self.pending_quit.is_some() && (!self.saves.is_empty() || settings) {
             let mut files: Vec<&Path> = Vec::new();
             for save in &self.saves {
                 if !files.contains(&save.path.as_path()) {
@@ -40,7 +43,8 @@ impl State {
         })
     }
 
-    /// Whether a tab or the app is about to close and waits for a save first.
+    /// Whether a tab or the app is about to close and waits for a save, or the app for the
+    /// settings (#603).
     pub fn closing_waits_for_save(&self) -> bool {
         self.pending_quit.is_some() || !self.pending_close.is_empty()
     }
@@ -204,13 +208,17 @@ pub(super) fn go_on_quitting(state: &mut State) -> Vec<Effect> {
         state.pending_quit = Some(vec![id]);
         return Vec::from_iter(confirm_overwrite(state, id, path));
     }
+    // The user can go on typing while the settings are written, and is asked then.
+    if state.writing_settings {
+        return vec![];
+    }
     // The user can go on typing while a question is open, so ask again if something
     // is unsaved now.
     quit_or_ask(state)
 }
 
 /// Quit if nothing is unsaved but what the user has given up, and only when every save has
-/// ended. Otherwise let the shell ask. An earlier answer no longer counts then, so that a
+/// ended and the settings are written. Otherwise let the shell ask. An earlier answer no longer counts then, so that a
 /// save does not quit the app after the user cancels.
 fn quit_or_ask(state: &mut State) -> Vec<Effect> {
     state.pending_quit = None;
@@ -219,7 +227,7 @@ fn quit_or_ask(state: &mut State) -> Vec<Effect> {
     if state.docs.iter().any(|d| d.dirty() && !is_given_up(d)) {
         return vec![Effect::ConfirmQuit];
     }
-    if state.saves.is_empty() {
+    if state.saves.is_empty() && !state.writing_settings {
         return vec![Effect::Quit];
     }
     state.pending_quit = Some(vec![]); // see `go_on_quitting`
@@ -233,6 +241,42 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
     use std::collections::{HashMap, HashSet};
+
+    #[test]
+    fn quitting_waits_for_the_settings_to_be_written() {
+        let mut s = State::default();
+        assert!(!update(&mut s, Message::ZoomIn).is_empty());
+        assert_eq!(s.waiting(), None);
+        assert_eq!(update(&mut s, Message::QuitRequested), []);
+        assert_eq!(s.waiting(), Some(Waiting::App(vec![])));
+        assert_eq!(update(&mut s, Message::SettingsWritten), [Effect::Quit]);
+
+        update(&mut s, Message::ZoomIn);
+        update(&mut s, Message::QuitRequested);
+        assert_eq!(update(&mut s, Message::QuitAnyway), [Effect::Quit]);
+    }
+
+    #[test]
+    fn what_is_typed_while_the_settings_are_written_is_asked_about() {
+        let mut s = State::default();
+        update(&mut s, Message::ZoomIn);
+        update(&mut s, Message::QuitRequested);
+        assert_eq!(update(&mut s, Message::Edited("new".into())), []);
+        assert_eq!(
+            update(&mut s, Message::SettingsWritten),
+            [Effect::ConfirmQuit]
+        );
+    }
+
+    #[test]
+    fn save_all_asks_its_question_while_the_settings_are_written() {
+        let mut s = State::default();
+        let id = edited_and_changed_on_disk(&mut s, "/t/a.txt");
+        update(&mut s, Message::ZoomIn);
+        update(&mut s, Message::QuitRequested);
+        assert_eq!(asked(&update(&mut s, Message::QuitSaveAll)), [id]);
+        assert_eq!(s.waiting(), None, "the app waits for the answer");
+    }
 
     #[test]
     fn the_app_says_which_files_it_waits_for_before_it_quits() {

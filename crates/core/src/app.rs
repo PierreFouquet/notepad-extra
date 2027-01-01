@@ -199,6 +199,9 @@ pub struct State {
     discarded: Vec<(TabId, u64)>,
     /// The saves that have not ended, oldest first (#353).
     saves: Vec<Save>,
+    /// Whether an [`Effect::SavePreferences`] has no [`Message::SettingsWritten`] yet. The
+    /// app does not quit before that (#603, ADR-0345).
+    writing_settings: bool,
     next_id: TabId,
 }
 
@@ -215,6 +218,7 @@ impl Default for State {
             saves_all: false,
             discarded: Vec::new(),
             saves: Vec::new(),
+            writing_settings: false,
             next_id: 1,
         };
         let id = state.alloc_id();
@@ -423,6 +427,9 @@ pub enum Message {
     /// The user does not want to wait for the saves any longer (#452): [`Effect::Quit`]
     /// follows at once. It does nothing if the app is not waiting to quit.
     QuitAnyway,
+    /// The shell has no more settings to write: the newest ones are in the file, or
+    /// writing them has failed (#603).
+    SettingsWritten,
 
     // ---- Find / Replace / Go-to-line (#33) ----
     /// Open the find bar and count the matches. The caret stays where it is, also
@@ -683,10 +690,12 @@ pub enum Effect {
     ShowError { file: PathBuf, message: String },
     /// The app can exit now: nothing is unsaved, the user chose to discard the
     /// changes, or every save before quitting is done, and no file is being written.
-    /// [`Message::QuitAnyway`] is the one way past that. The shell closes the window (#69). The core never ends the program itself.
+    /// The settings are written too (#603). [`Message::QuitAnyway`] is the one way past that.
+    /// The shell closes the window (#69). The core never ends the program itself.
     Quit,
     /// Save the settings of the app (#38). Emitted when a saved setting changes;
     /// the shell writes the JSON and does not report a write error (ADR-0051).
+    /// The shell answers with [`Message::SettingsWritten`] when nothing is left to write.
     SavePreferences(Preferences),
     /// Open `url` in the user's browser, for a link in the About panel (#40). The
     /// core has already checked it with [`crate::io::is_safe_external_url`], and
@@ -699,6 +708,12 @@ pub enum Effect {
 pub fn update(state: &mut State, message: Message) -> Vec<Effect> {
     let mut effects = apply(state, message);
     // Any message can end what quitting waits for (#313).
+    if effects
+        .iter()
+        .any(|e| matches!(e, Effect::SavePreferences(_)))
+    {
+        state.writing_settings = true;
+    }
     effects.extend(closing::go_on_quitting(state));
     effects
 }
@@ -797,6 +812,8 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
         Message::QuitSaveAll => closing::quit_save_all(state),
 
         Message::QuitAnyway => closing::quit_anyway(state),
+
+        Message::SettingsWritten => settings::written(state),
 
         // ---- Find / Replace / Go-to-line (#33) ----
         Message::FindOpened => find_bar::open(state),
@@ -1287,6 +1304,7 @@ mod tests {
                     .prop_map(|counted| Message::QuitDiscardAll { counted }),
                 Just(Message::QuitSaveAll),
                 Just(Message::QuitAnyway),
+                Just(Message::SettingsWritten),
             ],
             // A file to open (#209). There are only a few names, so that some of the files
             // are open already.
@@ -1484,6 +1502,7 @@ mod tests {
         QuitDiscardAll,
         QuitSaveAll,
         QuitAnyway,
+        SettingsWritten,
         FindOpened,
         FindOpenedWith,
         FindClosed,

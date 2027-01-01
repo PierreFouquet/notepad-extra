@@ -116,6 +116,12 @@ pub(super) fn set_ui_font(state: &mut State, name: String) -> Vec<Effect> {
     state.change_preference(|p| p.ui_font = name)
 }
 
+/// [`Message::SettingsWritten`].
+pub(super) fn written(state: &mut State) -> Vec<Effect> {
+    state.writing_settings = false;
+    vec![]
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{Message, update};

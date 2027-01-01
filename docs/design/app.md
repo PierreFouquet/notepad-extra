@@ -149,12 +149,8 @@ Each is a function in `theme.rs`. Styles are written there and nowhere else.
 - An error has a card of its own under the tabs, above the questions, with a `×`. It stays until it
   is closed, or its file is opened or saved without a problem. Typing does not close it. It names the
   file and says what to do (ADR-0346).
-
-Accepted in #240, #452 and #603, and part of the list once it is built:
-
 - While the app or a tab waits to close, a card under the tabs says what it waits for. After 10
-  seconds, the app's card has the red button `Quit anyway` (ADR-0345). It is in the list once #603 is
-  built.
+  seconds, the app's card has the red button `Quit anyway` (ADR-0345).
 
 ## Words
 

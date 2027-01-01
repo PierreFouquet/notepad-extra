@@ -1,7 +1,7 @@
 //! The file of the settings (#38): where it is on each system, and that only one write of it
 //! runs at a time (ADR-0052).
 
-use crate::fonts;
+use crate::{fonts, on_own_thread};
 use iced::Task;
 use notepad_core as core;
 use std::path::{Path, PathBuf};
@@ -81,12 +81,12 @@ impl PrefsFile {
         prefs
     }
 
-    /// Write `prefs` in the background, with a task that has to be run and gives nothing.
-    /// Only one write runs at a time, and the newest settings are the ones written last
+    /// Write `prefs` in the background, with a task that has to be run, and that gives `()`
+    /// when nothing is left to write, whether the writes have worked or not. Only one write runs at a time, and the newest settings are the ones written last
     /// (ADR-0052): while a write runs, the task is empty, and the running one goes on with
     /// them. Missing folders are made, but not the folder `data` of a portable app. A failure
     /// is not reported (ADR-0051). Without a path, nothing happens.
-    pub fn save<T: Send + 'static>(&self, prefs: core::Preferences) -> Task<T> {
+    pub fn save(&self, prefs: core::Preferences) -> Task<()> {
         let Some(path) = self.path.clone() else {
             return Task::none();
         };
@@ -98,17 +98,30 @@ impl PrefsFile {
         writes.running = true;
         let writes = Arc::clone(&self.writes);
         let portable = self.portable;
+        // On a thread of its own, so that a drive that hangs holds up nothing else.
         Task::future(async move {
-            write_all(&writes, |prefs| {
-                if portable && !path.parent().is_some_and(Path::is_dir) {
-                    return;
-                }
-                // A temporary file takes the place of the real one, so a crash cannot
-                // leave half a file, which would reset all settings (ADR-0052).
-                let _ = core::io::write_file_atomic(&path, &prefs.to_json());
+            let shared = Arc::clone(&writes);
+            let written = on_own_thread(move || {
+                write_all(&shared, |prefs| {
+                    if portable && !path.parent().is_some_and(Path::is_dir) {
+                        return;
+                    }
+                    // A temporary file takes the place of the real one, so a crash cannot
+                    // leave half a file, which would reset all settings (ADR-0052).
+                    let _ = core::io::write_file_atomic(&path, &prefs.to_json());
+                });
             });
+            // Without a thread, nothing is written, and the app must not wait for it.
+            if written.await.is_none() {
+                let mut writes = writes.lock().unwrap();
+                (writes.running, writes.waiting) = (false, None);
+            }
         })
-        .discard()
+    }
+
+    /// Whether settings are still to be written.
+    pub fn is_writing(&self) -> bool {
+        self.writes.lock().unwrap().running
     }
 }
 
@@ -223,16 +236,17 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let file = PrefsFile::at(Some(dir.path().join("preferences.json")));
 
-        let first = file.save::<()>(size(15));
+        let first = file.save(size(15));
         for font_size in [16, 18] {
-            let write = file.save::<()>(size(font_size));
+            let write = file.save(size(font_size));
             assert_eq!(write.units(), 0, "a second write at the same time");
         }
-        assert!(finish(first).is_empty());
+        assert_eq!(finish(first), [()], "not told that all is written");
+        assert!(!file.is_writing());
         assert_eq!(file.load(), size(18), "not the newest settings");
 
         // Nothing runs any more, so the next change is written again.
-        finish(file.save::<()>(size(20)));
+        finish(file.save(size(20)));
         assert_eq!(file.load(), size(20));
     }
 
@@ -240,20 +254,20 @@ mod tests {
     fn changes_during_a_write_are_written_next_and_only_the_newest() {
         let file = PrefsFile::at(Some("not written".into()));
         // The task is not run: `write_all` stands in for it, with a `write` of its own.
-        let _task = file.save::<()>(size(15));
+        let _task = file.save(size(15));
         let mut written = Vec::new();
         write_all(&file.writes, |prefs| {
             assert!(file.writes.try_lock().is_ok(), "locked during a write");
             if written.is_empty() {
                 for font_size in [16, 18] {
-                    let write = file.save::<()>(size(font_size));
+                    let write = file.save(size(font_size));
                     assert_eq!(write.units(), 0, "a second write at the same time");
                 }
             }
             written.push(prefs.font_size);
         });
         assert_eq!(written, [15, 18]);
-        let next = file.save::<()>(size(20));
+        let next = file.save(size(20));
         assert_eq!(next.units(), 1, "nothing is written any more");
     }
 
@@ -263,7 +277,7 @@ mod tests {
         let path = dir.path().join("notepad-extra").join("preferences.json");
         let save = |path, prefs| {
             let file = PrefsFile::at(path);
-            finish(file.save::<()>(prefs));
+            finish(file.save(prefs));
             assert!(
                 !file.writes.lock().unwrap().running,
                 "no other write would ever start"
@@ -328,6 +342,16 @@ mod tests {
 
         let file = PrefsFile::at(Some(path));
         assert_eq!(file.load(), core::Preferences::default());
+    }
+
+    #[test]
+    fn without_a_thread_nothing_is_written_and_nothing_waits() {
+        let file = PrefsFile::at(Some("not written".into()));
+        crate::test_support::NO_THREAD.set(true);
+        let told = finish(file.save(size(15)));
+        crate::test_support::NO_THREAD.set(false);
+        assert_eq!(told, [()]);
+        assert!(!file.is_writing());
     }
 
     #[test]
@@ -425,10 +449,10 @@ mod tests {
             portable: true,
             ..PrefsFile::at(Some(data.join("preferences.json")))
         };
-        finish(file.save::<()>(size(18)));
+        finish(file.save(size(18)));
         assert!(!data.exists());
         std::fs::create_dir(&data).unwrap();
-        finish(file.save::<()>(size(18)));
+        finish(file.save(size(18)));
         assert_eq!(file.load(), size(18));
     }
 

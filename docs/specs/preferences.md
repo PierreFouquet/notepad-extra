@@ -40,6 +40,14 @@ button to save them: a setting is changed where it is used, and kept from then o
   that file's place, for example because the file or its folder is read-only, the setting is not saved
   (ADR-0236).
 
+### Closing while they are written
+
+- Closing the app waits, without a time limit, until the newest settings are written (ADR-0345). After
+  1 second, a card under the tabs says `Saving the settings. The app closes when it is done.` After
+  10 seconds of waiting, it has the red button `Quit anyway`, which closes the app at once. While
+  files are being saved too, the card names the files; see [unsaved changes](unsaved-changes.md).
+- If the write fails, the app closes without a message.
+
 ### When something is wrong
 
 - A missing file or a missing setting is no error. What is missing starts at its first value
@@ -53,7 +61,8 @@ button to save them: a setting is changed where it is used, and kept from then o
 - A crash or power cut while saving leaves the old file or the new one, never half of one
   (ADR-0052). Only on a drive that cannot be waited for can a power cut leave a part of the new one
   (ADR-0269). After a crash, or if the app is closed while it saves, a file like
-  `preferences.json.525d152d2504878b.tmp` can be left beside it. It can be deleted (ADR-0236).
+  `preferences.json.525d152d2504878b.tmp` can be left beside it. It can be deleted (ADR-0236). The app
+  waits for the write before it closes, so that takes `Quit anyway` or ending it from outside.
 - When many changes come quickly, such as several zoom steps, the last state is the one that is
   kept.
 - If the settings cannot be saved, the app says nothing and goes on working (ADR-0051). They last
@@ -107,6 +116,13 @@ button to save them: a setting is changed where it is used, and kept from then o
   `prefs_file::tests::changes_during_a_write_are_written_next_and_only_the_newest`,
   `prefs_file::tests::a_write_replaces_the_old_file_and_always_ends`,
   `tests::the_shell_writes_the_users_settings_one_at_a_time`.
+- Closing while they are written: `waiting::tests::closing_waits_until_the_newest_settings_are_written`,
+  `waiting::tests::a_write_that_fails_does_not_keep_the_app_open`,
+  `waiting::tests::the_end_of_an_older_write_does_not_count_while_another_runs`,
+  `app::closing::tests::quitting_waits_for_the_settings_to_be_written`,
+  `app::closing::tests::what_is_typed_while_the_settings_are_written_is_asked_about`,
+  `app::closing::tests::save_all_asks_its_question_while_the_settings_are_written`,
+  `prefs_file::tests::without_a_thread_nothing_is_written_and_nothing_waits`.
 - No test: the app goes on working when the settings cannot be saved.
 - No test: a link of another user in `/tmp`, which needs a second user and a setting of the system.
 - First contact: `evals/preferences.md`.

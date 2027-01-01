@@ -2292,7 +2292,10 @@ mod tests {
         hear_all(&mut shell, written);
         assert_eq!(std::fs::read_to_string(&b).expect("b.txt"), "theirs");
         // The app asks once more, and does not only report an error (#628).
-        assert_eq!((overwrite_question(&shell), &shell.error), (Some(id), &None));
+        assert_eq!(
+            (overwrite_question(&shell), &shell.error),
+            (Some(id), &None)
+        );
     }
 
     #[test]

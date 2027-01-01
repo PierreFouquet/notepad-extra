@@ -6,7 +6,7 @@
 //! `questions.rs`. What happens when another program changes an open file is in
 //! `outside_changes.rs`.
 
-use super::{Chrome, Message, PendingLoad, Question, Shell, core, look_at_file};
+use super::{Chrome, Message, PendingLoad, Question, Shell, core, look_at_file, on_own_thread};
 use crate::large_file::why_large;
 use crate::questions::loses_edits;
 use crate::theme;
@@ -111,13 +111,18 @@ impl Shell {
     /// dropped one (#42) and one that a tab needs again all come this way. If the task is
     /// chained behind another one, as in [`Shell::open`], this happens in the background.
     pub(super) fn read_file(file: FileToRead) -> Task<Message> {
-        Task::perform(
-            async move {
-                let result = decode(&file, core::io::read_file_bytes(&file.path));
-                (file, result)
-            },
-            |(file, result)| Message::FileRead { file, result },
-        )
+        // On a thread of its own, as a save is (#353, #396): iced's pool has one thread per
+        // processor, and the shortcuts need one of them.
+        Task::future(async move {
+            let kept = file.clone();
+            let read = on_own_thread(move || {
+                let bytes = core::io::read_file_bytes(&file.path);
+                decode(&file, bytes)
+            });
+            let error = "Failed to read file: the read could not be started. Try again.";
+            let result = read.await.unwrap_or_else(|| Err(error.to_owned()));
+            Message::FileRead { file: kept, result }
+        })
     }
 
     /// Take in the text of a file that was read. Every file comes through here (#236).
@@ -263,6 +268,24 @@ mod tests {
     use crate::DiskStatus;
     use crate::large_file::tests::long_line;
     use crate::test_support::*;
+
+    /// A read runs on a thread of its own, as a save does (#396). Without one it does not
+    /// read at all, so the pool of iced, where the reads of as many files as there are
+    /// processors would stop the shortcuts, is left alone.
+    #[test]
+    fn a_file_is_read_on_a_thread_of_its_own() {
+        let (_shell, path, _dir) = open_a_real_file();
+        NO_THREAD.set(true);
+        let (messages, _) = outcome(Shell::read_file(FileToRead::opening(&path)));
+        NO_THREAD.set(false);
+        assert!(
+            matches!(
+                messages.as_slice(),
+                [Message::FileRead { result: Err(_), .. }]
+            ),
+            "the file was read on iced's pool: {messages:?}",
+        );
+    }
 
     #[test]
     fn boot_opens_cli_files_one_tab_each_and_focuses_the_last() {

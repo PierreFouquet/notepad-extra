@@ -195,8 +195,6 @@ How files are opened and saved. The app changes nothing in them that the user di
   that the other is saving it; see [unsaved changes](unsaved-changes.md).
 - #424: if a file is on a drive that hangs, the window can stand still; see [changes from
   outside](changes-from-outside.md).
-- #396: if as many files are being read from a slow drive as the computer has processors, the
-  keyboard shortcuts do nothing until one of them is read.
 - #452: nothing says that a tab or the app waits for a save before it closes.
 - #337: letters that are typed before the file picker has appeared go into the text.
 

@@ -407,9 +407,10 @@ not fix one in passing without the numbers its issue asks for, and do not add an
 - #717: with `.*` on, a search such as `a(.*b)?` takes 4.4 s in a line of 80,000 bytes, and again after each key. Twice
   the length takes four times as long.
 - #718: in a line of endlessly joined emoji, a key takes 0.17 s at 16 KB and 0.66 s at 32 KB.
-- #728: in at least 21 languages, some texts that were made up for it leave more and more open for the highlighter. 1,200
-  lines of 40 `[` in D (49 KB) take 7 s and 1.2 GB, and twice the lines four times as long. A file of 400 KB can use up
-  all the memory.
+- #728: in at least 33 languages, some texts that were made up for it leave more and more open for the highlighter.
+  1,200 lines of 40 `[` in D (49 KB) take 7 s and 1.2 GB, and twice the lines four times as long. At the end of 936
+  lines of JavaScript (38 KB), each letter takes 6 s to show. A file of 50 KB can end the app with a stack overflow, and
+  one of 400 KB can use up all the memory.
 
 ### Adding a cache or a fast path
 

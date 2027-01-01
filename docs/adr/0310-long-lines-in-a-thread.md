@@ -44,5 +44,6 @@ colours are painted at most every 0.1 s, because the whole window is painted for
   over before, although nobody needs it any more. The other tabs wait for that too.
 - If the system has no thread for us, the window does the work itself.
 - If the parser ever panics in the thread, the line has no colours, and the thread goes on. In a line of up to 1 KB, a
-  panic still ends the app. We know of no text that causes one.
+  panic still ends the app. We know of no text that causes one. A full stack is no panic: it ends the app in the thread
+  too (#728).
 - The next version of syntect will be able to pause inside a line. Then the thread can go.

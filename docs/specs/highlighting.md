@@ -94,9 +94,11 @@ name, and the user can choose another one.
 - #515: on Linux, some Japanese and Chinese names that are not UTF-8 are cut off in the middle of a
   letter, and the file gets no language.
 - #728: a small file that was made for it can need over 1 GB of memory and several seconds for its
-  colours, for example one in D with very many `[` that are never closed. A larger one can use up all
-  the memory, and then the app crashes. At least 21 languages have this problem, such as JavaScript
-  and TOML.
+  colours, for example one in D with very many `[` that are never closed. In some of these files, the
+  window also stands still for seconds after each key, and some make the app crash. At least 33
+  languages have this problem, such as JavaScript and TOML.
+- #731: if every line on the screen repeats one sign almost 1,000 times, the window can stand still for
+  up to 30 s, for example with blanks in SystemVerilog.
 
 ## Out of scope
 

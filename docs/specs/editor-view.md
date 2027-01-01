@@ -52,7 +52,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   further right than just inside the edge, and so is the block of a selected line break there. The text
   does not move.
 - When the text area gets lower, as when a message or a question appears above the text, and the end of
-  the text was in view, it stays in view. So you can keep watching the end of a growing log. If the end was
+  the text was in view, it stays in view. So you can keep watching the end of a growing log. A caret (or
+  the moving end of a selection) that was in view stays in view too, and that comes first. If the end was
   not in view, the view does not move.
 - With wrapping on, the text moves sideways only for the caret in a word wider than the window. When the
   caret goes to a row that fits, all rows are shown from their start again.

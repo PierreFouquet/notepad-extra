@@ -1,6 +1,6 @@
 # ADR-0358: A mistake in a regular expression is named by its kind
 
-Status: proposed
+Status: accepted
 Date: 2027-01-01
 Issue: #241
 Governs: crates/core/src/find.rs, crates/core/Cargo.toml

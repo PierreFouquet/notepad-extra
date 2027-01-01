@@ -2618,6 +2618,21 @@ where
         // NOTEPAD-EXTRA(#381)
         let caret = internal.editor.caret();
 
+        // NOTEPAD-EXTRA(#382)
+        // With wrapping on, a space at the end of a full row hangs over the edge. Draw what
+        // stands there, `width` wide, just inside the edge. Only a row that fits has such a
+        // space; in a wider one, the view scrolls to it instead.
+        let inside = |mut rect: Rectangle| {
+            let right = text_bounds.x - text_origin.x + text_bounds.width;
+            if self.wrapping != Wrapping::None
+                && rect.x + rect.width > right
+                && internal.editor.visible_width(Some(rect.y)) <= text_bounds.width
+            {
+                rect.x = right - rect.width;
+            }
+            rect
+        };
+
         // NOTEPAD-EXTRA(#41)
         // --- The caret's line, behind the text ---
         // A faint band across the text area. There is none while text is selected,
@@ -2735,6 +2750,9 @@ where
         // drawn only with focus, and blinks.
         if let Some(ends) = internal.selection_bounds() {
             // NOTEPAD-EXTRA(#374)
+            // NOTEPAD-EXTRA(#382)
+            let line_breaks = line_breaks.map(inside);
+            // NOTEPAD-EXTRA(#374)
             let ranges = internal.editor.selected_rows(ends).chain(line_breaks);
             for range in ranges.filter_map(|range| text_bounds.intersection(&(range + translation)))
             {
@@ -2781,15 +2799,16 @@ where
             // NOTEPAD-EXTRA(#33)
             && let Some(focus) = state.focus.as_ref()
         {
-            let cursor = Rectangle::new(
-                position + translation,
+            // NOTEPAD-EXTRA(#382)
+            let cursor = inside(Rectangle::new(
+                position,
                 Size::new(
-                    1.0,
+                    CARET_WIDTH,
                     self.line_height
                         .to_absolute(self.text_size.unwrap_or_else(|| renderer.default_size()))
                         .into(),
                 ),
-            );
+            )) + translation;
 
             if let Some(clipped_cursor) = text_bounds.intersection(&cursor) {
                 // NOTEPAD-EXTRA(#420)
@@ -3636,7 +3655,8 @@ mod tests {
         // (#283), showing the caret when it has not moved (#284), the place of the bottom
         // scrollbar (#285), the sideways position of each tab (#290), a double-click on a word
         // (#307), a click on a line number (#318), a double-click on an empty line (#322), the
-        // selected rows (#325), selected line breaks (#374), where the caret is (#381), cutting
+        // selected rows (#325), selected line breaks (#374), where the caret is (#381), the caret
+        // at the end of a full row (#382), cutting
         // off the text (#411), what a blink of the caret paints (#420), room for wide digits
         // (#427), the rows of lines that are not on screen (#461), the brackets without a partner
         // (#658), how strong the boxes behind brackets are (#666), list numbers in Markdown
@@ -3646,7 +3666,7 @@ mod tests {
         // tests (#78).
         for expected in [
             25u32, 33, 34, 41, 77, 78, 79, 126, 137, 138, 144, 153, 161, 162, 220, 228, 229, 239,
-            251, 283, 284, 285, 290, 307, 318, 322, 325, 348, 374, 381, 411, 420, 427, 461, 658,
+            251, 283, 284, 285, 290, 307, 318, 322, 325, 348, 374, 381, 382, 411, 420, 427, 461, 658,
             666, 667, 668, 670, 704, 710, 721,
         ] {
             assert!(
@@ -6055,6 +6075,54 @@ mod tests {
             let (caret, _) = window.caret_and_text();
             assert!(in_view(caret), "unwrapped: the caret is at {caret}");
         }
+    }
+
+    /// With wrapping on, cosmic-text lets the space at the end of a full row hang over the
+    /// edge. The caret and the block of a selected line break behind it are drawn just inside
+    /// the edge, and so is a caret behind a letter that ends right at the edge (#382).
+    #[test]
+    fn the_caret_at_the_end_of_a_full_wrapped_row_is_inside_the_edge() {
+        use iced_core::renderer::Headless;
+        // The text area is from 5 to 395.
+        let mut hanging = 0;
+        for (narrow, wide) in (20..31).flat_map(|wide| (0..40).map(move |narrow| (narrow, wide))) {
+            let row = format!("{}{} ", "i".repeat(narrow), "a".repeat(wide));
+            let mut window = Window::new(&format!("{row}\nx"));
+            window.line_numbers = false;
+            window.wrapping = Wrapping::Word;
+            let click = Point::new(80.0, 100.0);
+            window.drag(click, click);
+            window.next_frame(false);
+            put_caret(&mut window.content, 0, row.len());
+            window.next_frame(false);
+            let caret = window.content.0.borrow().editor.caret().expect("on screen");
+            // A word wider than the window has no such space.
+            let width = window.content.0.borrow().editor.visible_width(Some(0.0));
+            if caret.y > 0.0 || width > 390.0 || caret.x + CARET_WIDTH <= 390.0 {
+                continue;
+            }
+            hanging += 1;
+
+            window.next_frame(true);
+            let size = Size::new(400, 200);
+            let picture = window.renderer.screenshot(size, 1.0, Color::WHITE);
+            let dark = |x: usize| (6..24).any(|y| picture[(y * 400 + x) * 4] < 128);
+            assert!(dark(394), "{narrow}, {wide}: no caret for x {}", caret.x);
+
+            window.content.move_to(Cursor {
+                position: Position { line: 1, column: 0 },
+                selection: Some(Position {
+                    line: 0,
+                    column: row.len(),
+                }),
+            });
+            let block = window.frame().0.expect("the line break is drawn");
+            assert!(
+                block.1 < 395 && block.1 - block.0 >= 8,
+                "{narrow}, {wide}: the block is at {block:?}"
+            );
+        }
+        assert!(hanging > 3, "only {hanging} rows had a hanging space");
     }
 
     /// At the far right, the text is at the same place whether the caret or the scrollbar

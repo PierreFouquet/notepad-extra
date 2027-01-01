@@ -46,6 +46,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - Turning on the line numbers, zooming, another font, or a narrower window does not push the caret or the
   selection out of view. If it was in view before, the view follows it sideways. If you had scrolled away
   from it, the view stays.
+- With wrapping on, the caret at the end of a full row is in view, also behind a space. It is drawn no
+  further right than just inside the edge, and so is the block of a selected line break there. The text
+  does not move.
 - With wrapping on, the text moves sideways only for the caret in a word wider than the window. When the
   caret goes to a row that fits, all rows are shown from their start again.
 - The view is never further to the right than the longest line on screen and the caret behind it need.
@@ -162,9 +165,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   goes on with a single character that looks the same, but is another one.
 - #677: after a word from an input method, or a key that types two letters, the caret can stay dark for up
   to half a second.
-- #382: with wrapping on, the caret is out of sight behind a space at the end of a full row, and hardly
-  visible behind a letter that ends right at the edge. The block of a selected line break is cut off or
-  missing there in the same way.
 - #383: with wrapping on, the end of a Hebrew or Arabic word that is wider than the window is out of
   sight at the left edge, and the view cannot go there.
 - #665: with wrapping on and the caret more than about two window widths into a very long word, the text
@@ -209,6 +209,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::the_caret_behind_a_line_that_just_fits_is_in_view`,
   `text_editor::tests::a_new_selection_comes_into_view_sideways`,
   `text_editor::tests::a_caret_that_was_in_view_stays_in_view_when_the_room_for_it_changes`,
+  `text_editor::tests::the_caret_at_the_end_of_a_full_wrapped_row_is_inside_the_edge`,
   `text_editor::tests::a_key_that_does_not_move_the_caret_brings_it_into_view_too`,
   `text_editor::tests::showing_the_caret_does_not_take_it_to_another_row`,
   `text_editor::tests::a_key_at_the_edge_of_a_wrapped_row_stays_there_and_shows_that_row`,

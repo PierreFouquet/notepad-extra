@@ -1,6 +1,6 @@
 # ADR-0339: A `\` is part of a file name that is not UTF-8, except on Windows
 
-Status: proposed
+Status: accepted
 Date: 2027-01-01
 Issue: #515
 Governs: crates/core/src/text.rs, crates/core/src/document.rs

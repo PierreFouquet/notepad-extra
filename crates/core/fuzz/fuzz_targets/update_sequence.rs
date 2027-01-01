@@ -71,6 +71,7 @@ const MESSAGES: &[Make] = &[
     },
     |u| {
         Ok(Message::SaveFailed {
+            partly: u.arbitrary()?,
             id: arb_id(u)?,
             path: arb_path(u)?,
             content: String::arbitrary(u)?.into(),

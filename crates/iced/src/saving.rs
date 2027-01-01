@@ -191,7 +191,23 @@ impl Shell {
             },
             Err(NotSaved::Failed(e)) => {
                 self.error = Some(e);
-                core::Message::SaveFailed { id, path, content }
+                let partly = None;
+                core::Message::SaveFailed {
+                    id,
+                    path,
+                    content,
+                    partly,
+                }
+            }
+            Err(NotSaved::Partly { message, what }) => {
+                self.error = Some(message);
+                let partly = Some(what);
+                core::Message::SaveFailed {
+                    id,
+                    path,
+                    content,
+                    partly,
+                }
             }
         };
         let next = self.apply_core(ended);

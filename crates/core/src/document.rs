@@ -92,6 +92,9 @@ pub struct Document {
     /// Whether the file may not hold that text any more: changes are being saved, or a
     /// save has failed, which can leave half a file. Then no text counts as saved (#353).
     pub(crate) outdated: bool,
+    /// Set after a save that has left only a part of the text in the document's own file,
+    /// until the document is saved or loaded: what went wrong.
+    pub(crate) partly: Option<String>,
     /// Goes up with every change of the text or the encoding. A save, or an answer of the
     /// user, keeps the number to say which text it is about (#353).
     pub(crate) revision: u64,
@@ -168,6 +171,7 @@ impl Document {
                 lossy: false,
             },
             outdated: false,
+            partly: None,
             revision: 0,
             loaded: 0,
             asks_to_overwrite: None,
@@ -350,6 +354,12 @@ impl Document {
         self.saved.lossy
     }
 
+    /// What went wrong, if a save has left only a part of the text in the document's file,
+    /// and it has not been saved or loaded since (#503).
+    pub fn partly_saved(&self) -> Option<&str> {
+        self.partly.as_deref()
+    }
+
     /// The language in use: the one chosen by hand, or else the one found from the
     /// path. The status bar shows it, and the shell colours the text with it
     /// (#32).
@@ -475,6 +485,7 @@ impl Document {
             lossy,
         };
         self.outdated = false;
+        self.partly = None;
         self.content = Arc::new(text);
         self.eol = eol;
         self.encoding = encoding;
@@ -505,6 +516,7 @@ impl Document {
             lossy: false,
         };
         self.outdated = false;
+        self.partly = None;
         self.refresh_dirty();
     }
 

@@ -56,6 +56,8 @@ decision to the user.
 - A file that is deleted, renamed or no longer readable:
   `“name” was deleted or moved on disk. Your text is kept here.` with `Save As…` and
   `Keep in editor`.
+- A file that a failed save has left with only a part of the text: the words and the one button that
+  [opening and saving](open-and-save.md) names, in place of the announcements above.
 - If the file gets its old content back, the announcement goes away.
 - If several tabs have the file, each of them shows the announcement and is answered on its own.
 

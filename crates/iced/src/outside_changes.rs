@@ -28,7 +28,7 @@ impl Shell {
             Some(Question::Overwrite(_)) => true,
             _ => false,
         };
-        doc.disk_status.is_announced()
+        (doc.disk_status.is_announced() || doc.partly_saved().is_some())
             && !is_asked
             && !self.core.is_being_saved(doc.id)
             && !self.core.closing_waits_for_save()
@@ -207,7 +207,8 @@ impl Shell {
     /// Reload and Keep mine. With unsaved edits, Reload would lose them, so it is the
     /// red button, and there is Save As too. If the file was deleted or moved, the text
     /// stays in the editor, and the bar offers Save As and Keep in editor. A change on
-    /// disk never throws away edits without asking.
+    /// disk never throws away edits without asking. After a save that has left only a
+    /// part of the text in the file, it says so and offers only Save As (#503).
     pub(super) fn disk_change_bar(&self) -> Element<'_, Message> {
         let doc = self.core.active_doc();
         let chrome = self.chrome();
@@ -215,6 +216,16 @@ impl Shell {
         let id = doc.id;
         let name = doc.title();
         let inner = match doc.disk_status {
+            // The file holds a part of the text, so "Reload" must not be offered (#503).
+            _ if let Some(what) = doc.partly_saved() => row![
+                chrome.text(format!(
+                    "{what}, so \u{201c}{name}\u{201d} was only partly saved. Save it somewhere \
+                     else, or your changes will be lost."
+                )),
+                chrome
+                    .button("Save As\u{2026}", theme::accent(t))
+                    .on_press(Message::SaveTabAs(id)),
+            ],
             // `view` only calls this while something is announced.
             DiskStatus::InSync | DiskStatus::Kept(_) | DiskStatus::Gone { answered: true, .. } => {
                 return row![].into();
@@ -259,11 +270,20 @@ impl Shell {
                     .on_press(Message::KeepMyChanges(id, doc.disk_status)),
             ],
         };
-        let bar = container(inner.spacing(8).align_y(iced::Alignment::Center))
-            .padding(10)
-            .style(theme::card(t));
+        let inner = inner.spacing(8).align_y(iced::Alignment::Center);
+        // The long sentence of a cut off file takes the buttons onto a second line if needed.
+        let bar = if doc.partly_saved().is_some() {
+            container(inner.wrap())
+        } else {
+            container(inner)
+        };
+        let bar = bar.padding(10).style(theme::card(t));
         // What the words depend on.
-        let says = (discriminant(&doc.disk_status), doc.dirty());
+        let says = (
+            discriminant(&doc.disk_status),
+            doc.dirty(),
+            doc.partly_saved().is_some(),
+        );
         pause((id, says), bar)
     }
 }
@@ -1833,8 +1853,33 @@ mod ui_tests {
     use crate::test_support::{ui::checked, ui::*, *};
     use crate::text_editor;
     use iced_test::simulator;
+    use notepad_core::io::NotSaved;
 
     // ---- External-change watch (#51) ----
+
+    #[test]
+    fn a_file_that_was_only_partly_saved_is_not_offered_to_reload() {
+        // Regression (#503): the app said that the file had changed on disk.
+        let (mut shell, _) = Shell::new();
+        let id = open_file(&mut shell, "/tmp/a.txt", "old");
+        let _ = shell.update(Message::Edit(paste("much longer ")));
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        let failed = Err(NotSaved::Partly {
+            message: "Failed to save file: full".into(),
+            what: "The disk is full".into(),
+        });
+        let _ = shell.update(file_saved(id, "/tmp/a.txt", "much longer old", failed));
+        let _ = shell.update(checked(&shell, Some(changed_meta())));
+        let says = "The disk is full, so \u{201c}a.txt\u{201d} was only partly saved. \
+                    Save it somewhere else, or your changes will be lost.";
+        let mut ui = simulator(shell.view());
+        assert!(ui.find(says).is_ok());
+        assert!(ui.find("Save As\u{2026}").is_ok());
+        assert!(ui.find("Reload").is_err() && ui.find("Keep mine").is_err());
+        drop(ui);
+        saved(&mut shell, id, "/tmp/b.txt", changed_meta());
+        assert!(simulator(shell.view()).find(says).is_err());
+    }
 
     #[test]
     fn disk_changed_bar_keep_mine_button_dismisses_it() {

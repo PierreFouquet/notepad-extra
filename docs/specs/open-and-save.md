@@ -158,8 +158,12 @@ How files are opened and saved. The app changes nothing in them that the user di
   The older one is gone if its save does not work.
 - If the tab is still open and was not loaded again, nothing comes back, also if the user has undone the saved
   text in the meantime and typed something else.
-- If a failed save has left something else in the file, the app says that the file has changed, and the next
-  save asks first, because the app cannot tell whose text that is; see
+- If a save to the tab's own file fails after the app has started to write into the old file, the tab
+  says `The disk is full, so “a.txt” was only partly saved. Save it somewhere else, or your changes will
+  be lost.` For another error, the first words are what went wrong. The only button is `Save As…`, with
+  no `Reload`, and this stays until the tab is saved (#503). The next `Save` to the same file asks first.
+- If a failed save has left something else in the file in another way, the app says that the file has
+  changed, and the next save asks first, because the app cannot tell whose text that is; see
   [changes from outside](changes-from-outside.md).
 - When one of several files cannot be read, the others still open.
 
@@ -363,7 +367,10 @@ How files are opened and saved. The app changes nothing in them that the user di
   `shortcuts::tests::shift_picks_the_second_command_of_a_key`.
 - A failed save: `app::saving::tests::after_a_save_that_failed_no_text_counts_as_saved`,
   `app::saving::tests::a_failed_save_that_nothing_has_asked_for_changes_nothing`,
-  `saving::tests::a_write_that_panics_has_failed`.
+  `saving::tests::a_write_that_panics_has_failed`,
+  `io::tests::a_save_into_an_old_file_that_fails_says_that_only_a_part_is_there`,
+  `app::saving::tests::a_tab_says_that_its_file_holds_a_part_of_the_text_until_it_is_saved`,
+  `outside_changes::ui_tests::a_file_that_was_only_partly_saved_is_not_offered_to_reload`.
 - A text that comes back:
   `app::saving::tests::a_saved_text_that_no_tab_has_any_more_comes_back_as_an_unsaved_tab`,
   `app::saving::tests::a_saved_text_comes_back_only_if_it_would_be_lost`,

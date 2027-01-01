@@ -3060,7 +3060,7 @@ mod tests {
                 Message::Saved { id, result, .. } => match result {
                     Ok(_) => tab = Some(*id),
                     Err(NotSaved::Changed(_)) => held_back = Some(*id),
-                    Err(NotSaved::Failed(_)) => self.may_stay_open(*id),
+                    Err(NotSaved::Failed(_) | NotSaved::Partly { .. }) => self.may_stay_open(*id),
                 },
                 _ => {}
             }

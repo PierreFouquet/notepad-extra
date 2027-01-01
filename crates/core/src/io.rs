@@ -110,6 +110,21 @@ pub enum NotSaved {
     Changed(Result<DiskMeta, Look>),
     /// Saving did not work, and this is the message for the user. The file can be cut off now.
     Failed(String),
+    /// The same, after the app had started to write into the old file, so that holds only
+    /// a part of the text now (#503). `what` says in a few words what went wrong.
+    Partly { message: String, what: String },
+}
+
+impl NotSaved {
+    /// For an `error` that came after the old file was emptied.
+    fn partly(error: io::Error) -> Self {
+        let what = match error.kind() {
+            io::ErrorKind::StorageFull => "The disk is full".into(),
+            _ => error.to_string(),
+        };
+        let message = save_failed(error);
+        NotSaved::Partly { message, what }
+    }
 }
 
 impl From<String> for NotSaved {
@@ -191,12 +206,21 @@ fn write_into(
     #[cfg(target_os = "linux")]
     let is_new = !path.exists();
     create_parent(path)?;
+    // A device or a pipe has no old text that could be cut off.
+    let is_old = path.is_file();
     let mut file = File::create(path)?;
-    file.write_all(bytes)?;
+    let failed = |e: io::Error| {
+        if is_old {
+            NotSaved::partly(e)
+        } else {
+            e.into()
+        }
+    };
+    file.write_all(bytes).map_err(failed)?;
     // Before the wait, or what another program writes during it could pass for this save (#500).
     // Windows may set the time only with the wait.
     let mut modified = time_of(file.metadata());
-    wait(&file)?;
+    wait(&file).map_err(failed)?;
     if cfg!(windows) {
         modified = time_of(file.metadata());
     }
@@ -1070,6 +1094,27 @@ mod tests {
         fs::write(path, "hers")?;
         let file = File::options().write(true).open(path)?;
         file.set_modified(SystemTime::UNIX_EPOCH)
+    }
+
+    #[test]
+    fn a_save_into_an_old_file_that_fails_says_that_only_a_part_is_there() {
+        let dir = tempdir().expect("tempdir");
+        let path = dir.path().join("a.txt");
+        let full = |_: &File| Err(io::ErrorKind::StorageFull.into());
+        // There is no old file at first, so there is nothing to cut off.
+        let new = write_into(&path, b"new", full);
+        assert!(matches!(new, Err(NotSaved::Failed(_))), "{new:?}");
+        let broken = |_: &File| Err(io::Error::other("it broke"));
+        type Wait = fn(&File) -> io::Result<()>;
+        let waits: [(Wait, &str); 2] = [(full, "The disk is full"), (broken, "it broke")];
+        for (wait, expected) in waits {
+            let failed = write_into(&path, b"longer", wait);
+            let Err(NotSaved::Partly { message, what }) = failed else {
+                panic!("the old file was written into: {failed:?}");
+            };
+            assert!(message.starts_with("Failed to save file: "), "{message}");
+            assert_eq!(what, expected);
+        }
     }
 
     #[cfg(unix)]

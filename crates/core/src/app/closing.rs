@@ -2140,7 +2140,12 @@ mod tests {
             let text = content.clone();
             self.may_stay_open(id);
             let content = content.into();
-            let failed = Message::SaveFailed { id, path, content };
+            let failed = Message::SaveFailed {
+                id,
+                path,
+                content,
+                partly: None,
+            };
             self.send(s, failed)?;
             self.stays(s, id, save, &text)
         }

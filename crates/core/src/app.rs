@@ -343,6 +343,9 @@ pub enum Message {
         id: TabId,
         path: PathBuf,
         content: Arc<String>,
+        /// What went wrong, in a few words, if the file holds only a part of the text now
+        /// (`NotSaved::Partly`).
+        partly: Option<String>,
     },
     /// The shell has not written document `id` to `path`, because the file is not the one that
     /// the [`Effect::WriteFile`] expected there. `found` is what it is now, as for
@@ -743,7 +746,12 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             encoding,
         } => saving::save_done(state, id, path, disk, content, encoding),
 
-        Message::SaveFailed { id, path, content } => saving::save_failed(state, id, path, content),
+        Message::SaveFailed {
+            id,
+            path,
+            content,
+            partly,
+        } => saving::save_failed(state, id, path, content, partly),
 
         Message::SaveHeldBack {
             id,
@@ -1248,6 +1256,7 @@ mod tests {
                 match kind {
                     0 => Message::SavePathChosen { id, path },
                     1 => Message::SaveFailed {
+                        partly: None,
                         id,
                         path,
                         content: c.into(),

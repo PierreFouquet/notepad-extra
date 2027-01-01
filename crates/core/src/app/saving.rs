@@ -198,6 +198,7 @@ pub(super) fn save_failed(
     id: TabId,
     path: PathBuf,
     content: Arc<String>,
+    partly: Option<String>,
 ) -> Vec<Effect> {
     let Some(index) = state.saves.iter().position(|save| save.path == path) else {
         return vec![]; // nothing has asked for this write
@@ -207,6 +208,10 @@ pub(super) fn save_failed(
         && let Some(doc) = state.doc_mut(id)
     {
         doc.outdated = true; // the file can be empty or cut off now
+        // Only the tab's own file, as it was loaded, is one that it must not be read from.
+        if partly.is_some() && doc.path.as_ref() == Some(&path) && doc.loaded <= failed.revision {
+            doc.partly = partly;
+        }
     }
     // Neither the tab nor the app closes (ADR-0042). If the next save to this file
     // is a newer one of the same document, that one decides.
@@ -741,6 +746,7 @@ mod tests {
         assert_eq!(s.pending_close, [id]);
         assert!(!s.active_doc().dirty());
         let failed = Message::SaveFailed {
+            partly: None,
             id,
             path: "/u/a.txt".into(),
             content: Arc::new("other".into()),
@@ -1174,6 +1180,35 @@ mod tests {
             assert!(s.pending_close.is_empty() && s.pending_quit.is_none());
             assert!(s.is_unsaved(id) && s.docs.len() == 2);
         }
+    }
+
+    #[test]
+    fn a_tab_says_that_its_file_holds_a_part_of_the_text_until_it_is_saved() {
+        // Regression (#503): "Reload" was offered for the cut-off file.
+        let partly = |fx: &[Effect]| match write_failed(fx) {
+            Message::SaveFailed {
+                id, path, content, ..
+            } => Message::SaveFailed {
+                id,
+                path,
+                content,
+                partly: Some("The disk is full".into()),
+            },
+            other => other,
+        };
+        let mut s = State::default();
+        load(&mut s, "/t/a.txt", "old");
+        let id = s.active_doc().id;
+        let save = type_and_save(&mut s, "much longer");
+        update(&mut s, partly(&save));
+        assert_eq!(s.active_doc().partly_saved(), Some("The disk is full"));
+        let elsewhere = save_as(&mut s, id, "/t/b.txt");
+        update(&mut s, write_done(&elsewhere));
+        assert_eq!(s.active_doc().partly_saved(), None);
+        // A "Save As" that fails says nothing about the tab's own file.
+        let other = save_as(&mut s, id, "/t/c.txt");
+        update(&mut s, partly(&other));
+        assert_eq!(s.active_doc().partly_saved(), None);
     }
 
     #[test]

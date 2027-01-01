@@ -398,3 +398,4 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #704 | In text with single carriage returns, the editor remembers where its lines start until the next edit. So moving the caret there no longer goes through all lines. Every position stays the same (ADR-0027) | accepted |
 | #719 | A text with one endlessly long syllable of an Indic script no longer crashes the app | accepted |
 | #720 | With wrapping on, a text with 125 direction signs, one inside the other, no longer crashes the app | accepted |
+| #557 | Up, Down, Page Up and Page Down start from the column where the caret is after a click, a drag, typing, pasting, deleting, or a command such as Find, Go to Line or Undo, and no longer go back to an older column. Pressed one after the other, they still keep their column over short lines | proposed |

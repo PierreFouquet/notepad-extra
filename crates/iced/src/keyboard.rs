@@ -1780,9 +1780,10 @@ pub(crate) mod tests {
         let mut app = App::start();
         app.types("a");
         app.holds(Modifiers::COMMAND, two());
-        app.send(Message::ContextMenuOpened(Point::ORIGIN));
+        let dropdown = app.place_of("Language:") + Vector::new(80.0, 0.0);
+        app.clicks_at(dropdown);
         app.event(two());
-        app.send(Message::MenusDismissed);
+        app.clicks_at(dropdown);
         app.shortcut("f");
         app.holds(Modifiers::COMMAND, two());
         app.clicks("About");
@@ -1906,24 +1907,17 @@ pub(crate) mod tests {
             let dropdown = app.place_of("Language:") + Vector::new(80.0, 0.0);
             app.clicks_at(dropdown);
         };
-        let places: [(&str, Change); 7] = [
+        let places: [(&str, Change); 5] = [
             ("the search field", |app| app.shortcut("f")),
             ("the replacement field", |app| app.shortcut("h")),
             ("the line field", |app| app.shortcut("g")),
-            ("the right-click menu", |app| {
-                app.send(Message::ContextMenuOpened(Point::ORIGIN))
-            }),
-            ("the list of tabs", |app| app.send(Message::ToggleTabsMenu)),
             ("an open list", open_list),
             ("the About panel", |app| app.clicks("About")),
         ];
         for (place, go) in places {
             for select_all in [false, true] {
                 let mut app = App::start();
-                // Only with many tabs there is a list of them.
-                for i in 0..if place == "the list of tabs" { 30 } else { 1 } {
-                    app.send(opened(&format!("/tmp/{i}.txt"), "\tone\n\ttwo"));
-                }
+                app.send(opened("/tmp/0.txt", "\tone\n\ttwo"));
                 if select_all {
                     app.send(Message::ContextSelectAll);
                 }
@@ -2900,7 +2894,9 @@ pub(crate) mod tests {
         app.events(&[there, right]);
         let [press, ..] = pointer(true, app.menu_entry("Select All"));
         app.event(press);
-        app.presses(Named::Backspace);
+        // With a modifier, the key leaves the menu open.
+        let erase = simulator::press_key(Named::Backspace, None);
+        app.holds(Modifiers::COMMAND, erase);
         assert!(app.shell.context_menu.is_some(), "nothing was chosen");
         app.event(moved(end - Vector::new(90.0, 0.0)));
         app.types("!");

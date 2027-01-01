@@ -136,10 +136,11 @@ decision to the user.
 - If parts of the file could not be read, the question says that as well; see
   [encodings](encodings.md).
 - The question goes away when the file is read again, and then it counts as cancelled. It also goes
-  away when a save of the tab that was still running is done, and then closing or quitting goes on. That
-  is so even if it is a `Save As…` to another file, and nothing is written to the file of the question
-  then (#629). What was typed since that save began stays unsaved. The question stays if the tab had
-  already left the file of that save, and while another tab is about to write over the tab's file.
+  away when a save of the tab to the file of the question is done, and then closing or quitting goes on.
+  What was typed since that save began stays unsaved. The question stays while another tab is about to
+  write over that file.
+- When an earlier save to another file is done, such as a `Save As…`, the question stays until it is
+  answered (#629). It still goes if a newer save of the tab was started after the question came up.
 - The question has the name of the file that it is about. `Overwrite` writes the tab's text to that file,
   also if the tab goes to another one by then. After that the tab belongs to the file of the question.
 - Each answer is about the tab of the question, even if another one is active. `Overwrite` writes its
@@ -401,6 +402,7 @@ decision to the user.
   `questions::tests::a_refused_reopen_leaves_the_overwrite_question`,
   `questions::tests::a_finished_save_takes_back_the_question_of_a_second_save`,
   `questions::tests::a_finished_save_as_takes_back_the_question_about_the_old_file`,
+  `questions::tests::the_question_to_overwrite_stays_when_a_save_as_to_another_file_ends`,
   `questions::tests::a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question`,
   `questions::tests::the_question_about_reopening_stays_when_a_save_to_the_file_the_tab_leaves_ends`.
 - Saving over a change when closing or quitting: see [unsaved changes](unsaved-changes.md).

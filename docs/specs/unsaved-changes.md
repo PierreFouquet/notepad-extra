@@ -276,7 +276,7 @@ The app shows which files have unsaved edits and asks before it throws any of th
   `app::saving::tests::after_cancel_the_loaded_text_is_saved_again`,
   `app::saving::tests::an_answer_that_writes_ends_the_wait_and_a_failed_write_is_unsaved`,
   `app::saving::tests::save_as_waits_until_a_file_is_picked_or_not`,
-  `app::saving::tests::a_question_that_a_finished_save_has_taken_away_leaves_no_mark`,
+  `app::saving::tests::a_question_about_another_file_stays_when_a_save_is_done`,
   `app::saving::tests::a_save_of_another_file_leaves_the_question_about_overwriting`,
   `questions::tests::a_save_of_another_file_that_ends_leaves_the_question_about_overwriting`,
   `app::saving::tests::an_older_save_leaves_the_question_while_another_tab_waits_to_write_the_file`,

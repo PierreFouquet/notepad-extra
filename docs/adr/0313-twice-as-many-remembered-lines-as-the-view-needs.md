@@ -31,4 +31,5 @@ takes the place of ADR-0174.
 
 - A window with 47 rows keeps 158 lines for each tab. For ordinary code that is less than 1 MB, and for lines of 4 KB
   of JSON about 12 MB. The most it can be is about 80 MB, with 158 different lines of 16 KB of JSON (ADR-0304).
+  Only the texts that #728 is about need more.
 - If the window gets lower, the lines that are too many go with the next line that is coloured.

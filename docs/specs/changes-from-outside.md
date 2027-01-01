@@ -155,7 +155,8 @@ decision to the user.
   changes faster than the user can answer, such as a log that gets a line each second. `Save As…` with the
   same name overwrites such a file.
 - That also holds for a file that is not the tab's (#628). The app only reports an error then if the tab
-  was closed or loaded again meanwhile. If the app has not looked at such a file yet when `Overwrite` is chosen, it asks again.
+  was closed or loaded again meanwhile. If the app has not looked at such a file yet when `Overwrite` is
+  chosen, it asks again.
 - If the tab was closed with `Don’t Save` during the save, was loaded again meanwhile, or has gone to
   another file, nobody can be asked. The file is left alone then, a message says so, and neither the tab
   closes nor the app quits. In the first two cases the text that the user had saved comes back as a new

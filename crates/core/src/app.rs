@@ -370,7 +370,7 @@ pub enum Message {
     SaveAbandoned { id: TabId, asks_still: bool },
     /// The file that was picked in "Save As" for document `id` belongs to another tab
     /// ([`State::other_tab_with`]). Nothing is written, the app goes to that tab and says
-    /// why, and a close or quit that waited for the save is called off (ADR-0221).
+    /// why, and a close or quit that waited for the save is called off (ADR-0360).
     /// `asks_still` is that of [`Message::SaveAbandoned`].
     SavePathTaken {
         id: TabId,

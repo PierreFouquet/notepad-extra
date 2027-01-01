@@ -151,7 +151,7 @@ pub(crate) fn saved(shell: &mut Shell, id: TabId, path: &str, disk: DiskMeta) {
 }
 
 /// The same pick, but the core gets it at once. So a tab gets a file that another tab has,
-/// which "Save As" refuses (ADR-0221), as it can with a hard link.
+/// which "Save As" refuses (ADR-0360), as it can with a hard link.
 pub(crate) fn onto_an_open_file(picked: Message) -> Message {
     match picked {
         Message::SavePicked {

@@ -33,11 +33,11 @@ belongs to its file, so switching away and back changes nothing.
 - `Save As` onto a file that is open in another tab, or that another tab is being saved to, writes
   nothing, also through a link. The app goes to that tab and shows
   `Error: “a.txt” is already open in another tab, so nothing was saved.` A close or quit that waited
-  for the save is called off. To replace the file, close that tab first (ADR-0221).
+  for the save is called off. To replace the file, close that tab first (ADR-0360).
 - Two tabs can still have one file: if the file has hard links, if it is opened by another path after
   another program has changed it, or if it was opened again while a `Save As` that then failed was
-  taking its tab elsewhere. An edit in one of the two does not show in the other. Both are told when the app notices that the file
-  has changed.
+  taking its tab elsewhere. An edit in one of the two does not show in the other. Both are told when
+  the app notices that the file has changed.
 - A tab shows the file name without its folder (ADR-0040), or `Untitled`. The tab of the licences
   is called `THIRD-PARTY-LICENSES.txt`, although it has no file
   ([About and links](about-and-links.md), ADR-0277).

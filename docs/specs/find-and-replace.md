@@ -41,7 +41,9 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - After the last match comes the first, and before the first the last.
 - F3 and Shift+F3 also work while the bar is closed, with the last search text.
 - The bar shows where you are: `3 / 10` when a match is selected, `10 matches` when none is,
-  `No matches`, or nothing when `Find` is empty (ADR-0033).
+  `No matches`, or nothing when `Find` is empty (ADR-0033). The number of a match is shown only while
+  that match is what is selected. An empty match, such as one of `$`, counts as selected while the
+  caret is at it and nothing else is selected.
 - The count follows the text while it is edited, undone or changed by a text operation, and follows
   the tab when another one is selected.
 - The selected match can be seen while the cursor is in the find bar.
@@ -107,7 +109,6 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   and `)` around the search text, which the user did not type.
 - #244: in a narrow window, `Go` and `×` are cut off.
 - #245: one match reads `1 matches`.
-- #714: the bar still says `2 / 9` after the caret has moved away from the match.
 - #717: with `.*` on, a search such as `a(.*b)?` takes seconds in a very long line, after each key.
 - #679: a mark that is typed onto a letter in the middle of a field, such as an Arabic vowel sign, moves the
   caret one letter too far.
@@ -154,6 +155,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `keyboard::tests::a_drag_in_the_text_goes_on_after_a_letter`,
   `keyboard::tests::a_click_counts_when_the_button_is_let_go_and_not_at_a_letter_before_that`,
   `keyboard::tests::a_key_during_a_drag_in_a_field_is_like_one_after_it`.
+- The number of a match: `find_bar::ui_tests::the_number_of_a_match_goes_when_the_match_is_no_longer_selected`,
+  `find_bar::ui_tests::an_empty_match_has_its_number_while_the_caret_is_on_it`.
 - Finding: `app::find_bar::tests::incremental_find_reveals_first_match_and_counts`,
   `find_bar::tests::find_query_selects_the_match_in_the_editor`,
   `find_bar::tests::find_next_scrolls_back_to_the_only_match`,

@@ -414,6 +414,9 @@ impl Keyboard<'_> {
             };
         if closes {
             shell.publish(Message::MenusDismissed);
+            // The menu is on the screen until the window is made anew, and would still count
+            // for the keys that come next.
+            self.keys_wait = true;
         } else if typed && (self.screen.covered || menu_open && before.0 == Some(TEXT)) {
             return;
         }
@@ -1643,6 +1646,17 @@ pub(crate) mod tests {
         assert_eq!(app.shell.core.find.query, "de");
         assert_eq!(app.text(), "abc");
         assert!(!menu_is_open(&app));
+    }
+
+    /// The menu is still on the screen when the next key has arrived with the first one.
+    #[test]
+    fn keys_right_after_the_one_that_closes_a_menu_wait_until_it_is_gone() {
+        for open in MENUS {
+            let mut app = with_a_menu(&open);
+            app.events(&[character("x"), ctrl("a"), character("y")]);
+            app.draws();
+            assert_eq!(app.text(), "y", "{open:?}");
+        }
     }
 
     #[test]

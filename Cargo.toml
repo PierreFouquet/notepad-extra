@@ -15,9 +15,13 @@ resolver = "2"
 #
 # iced_tiny_skia 0.14.1 paints the window. Why a copy: ADR-0309. What it changes and when to
 # drop it: vendor/iced_tiny_skia/VENDORED.md.
+#
+# syntect 5.3.0 works out the colours. Why a copy: ADR-0319. What it changes and when to drop
+# it: vendor/syntect/VENDORED.md.
 [patch.crates-io]
 cosmic-text = { path = "vendor/cosmic-text" }
 iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
+syntect = { path = "vendor/syntect" }
 
 # The version of the app. Every crate takes it from here with `version.workspace = true`,
 # and so does every package (#43, ADR-0179).

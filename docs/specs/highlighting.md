@@ -216,3 +216,4 @@ name, and the user can choose another one.
 | #700 | After a key, only the lines whose colours can have changed are read again, and no longer all from there to the end of the view | accepted |
 | #144 | If a text changes twice before the window is drawn again, the colours follow both changes | accepted |
 | #716 | No text freezes the app for good any more while it gets its colours. Until now, an empty line in a `.help` file did, as in `/usr/share/X11/xman.help`, and so did a few short lines of Fish or Scala. If the rules of a language get no further at one place, everything behind it in that line has one colour, and the next line goes on from there, so the lines behind it can have other colours than without it (ADR-0319) | accepted |
+| #663 | The known costs in `AGENTS.md` also name other lines that are slow to colour, such as 1,000 backticks in Typst, or 16 KB of `*` in VimL, each with its time | accepted |

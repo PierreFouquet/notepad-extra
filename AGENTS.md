@@ -360,16 +360,20 @@ avoided. None is a bug to fix in passing. A change to one of them is a separate 
   in a view of 47 rows 7 to 66 ms. No other frame does this.
 - After a jump, the highlighter reads all lines up to the view, for 8 ms in each frame (ADR-0300). That
   is almost as much work as colouring them, but the window reacts. A frame can take longer by the time for one
-  line of up to 1 KB, because a line cannot be interrupted: up to 35 ms in TypeScript, and 0.4 to 0.8 s with 1,000
-  blanks in a row in Less, Sass, SCSS, or SystemVerilog (ADR-0303). After a jump to the end of a log with 500,000
-  lines (27 MB), one processor is busy for about 25 s.
+  line of up to 1 KB, because a line cannot be interrupted: up to 35 ms in TypeScript. The same sign 1,000 times in a
+  row can take much longer: 1.3 s with backticks in Typst, 0.6 to 0.9 s with blanks in Less, Sass, SCSS, or
+  SystemVerilog (ADR-0303), 0.6 s with backticks or `~` in Markdown, and 0.2 to 0.4 s with a letter in C#, JavaScript,
+  or TypeScript. In the thread for longer lines, 16 KB of `*` in VimL take 7 s. After a jump to the end of a log with
+  500,000 lines (27 MB), one processor is busy for about 25 s.
 - While long lines wait for their colours, the old ones of each are looked up again for every picture (ADR-0311). With
   47 such lines on screen that takes up to 2 ms at 8 KB a line and 7 ms at 16 KB, and with 120 lines 10 and 33 ms.
 - In a very large window full of long lines, the window's thread is busy until all of them have their colours. With
   4.3 KB of JSON in each line that takes about 1 s at 1920 × 1080, 7 s at 1200 × 4000, and 10 s at 3840 × 2160 with
   letters of 6 pt.
 - The lines on screen of up to 1 KB each are coloured in one go. If all of them are nearly that long, that takes
-  0.05 to 0.24 s in a minified JavaScript library, and 1 to 2 s in the slowest TypeScript that we could make up.
+  0.05 to 0.24 s in a minified JavaScript library, and 1 to 2 s in TypeScript with many different signs. If each of them
+  repeats one sign, as above, the times add up: a screen full of such lines holds up the window for 6 s in TypeScript,
+  20 s with blanks in Less, and 30 s with blanks in SystemVerilog (#731).
 - In a very long line without any sign that ends a word, such as one with only digits and commas,
   `Document::splice` counts all of it again (ADR-0306): 72 ms per keystroke at 12 MB. The question before
   opening a file with such a line limits this (`LARGE_FILE_LINE_BYTES`, 500 KB; ADR-0298).

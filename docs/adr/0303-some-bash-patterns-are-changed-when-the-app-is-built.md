@@ -26,7 +26,7 @@ as before, because what has to come after the blanks is never a blank itself.
 - There is no copy of the Bash rules to look after. The build stops if one of the three beginnings
   is no longer found in a new `two-face`.
 - A test compares what both versions find in thousands of short lines.
-- Other languages have such patterns too. 1,000 blanks in a row take 0.4 to 0.8 s in SystemVerilog, Less, Sass,
-  and SCSS, and up to 0.13 s in any other, but 100 take no more than 25 ms. They stay as they are, because
+- Other languages have such patterns too. 1,000 blanks in a row take 0.6 to 0.9 s in SystemVerilog, Less, Sass,
+  and SCSS, and up to 0.2 s in any other, but 100 take no more than 25 ms. They stay as they are, because
   such lines are rare, and one of more than 1 KB holds up nothing any more (ADR-0310).
 - When syntect uses an engine that does this itself, the list goes.

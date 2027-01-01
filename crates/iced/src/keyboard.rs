@@ -1174,7 +1174,7 @@ pub(crate) mod tests {
         press
     }
 
-    const KEYS: usize = 26;
+    const KEYS: usize = 28;
 
     /// One of [`KEYS`] events from the keyboard, most of them presses.
     fn key(which: usize) -> Event {
@@ -1201,6 +1201,8 @@ pub(crate) mod tests {
             19 | 20 => with(Modifiers::SHIFT, named(Named::ArrowLeft)),
             21 | 22 => character("b"),
             23 => character(TWO_LETTERS[0]),
+            24 => ctrl("w"),
+            25 => with(Modifiers::CTRL, tab()),
             _ => character("a"),
         }
     }
@@ -1677,6 +1679,117 @@ pub(crate) mod tests {
         app.types("def");
         assert_eq!(app.text(), "abcdef");
         assert!(!menu_is_open(&app));
+    }
+
+    /// #248
+    #[test]
+    fn ctrl_w_closes_the_active_tab_as_its_close_button_does() {
+        let mut app = App::start();
+        app.send(opened("/tmp/a.txt", "a"));
+        app.send(opened("/tmp/b.txt", "b"));
+        app.shortcut("f");
+        app.types("q");
+        app.shortcut("w");
+        assert_eq!(app.shell.core.docs.len(), 1);
+        assert_eq!(app.text(), "a");
+        assert_eq!(
+            app.shell.core.find.query, "q",
+            "nothing else happens in the field"
+        );
+        app.types("x");
+        app.shortcut("w");
+        assert_eq!(
+            app.shell.asks_to_close(),
+            Some(app.shell.core.active_doc().id)
+        );
+        assert_eq!(
+            app.shell.core.docs.len(),
+            1,
+            "unsaved changes are asked about first"
+        );
+        app.send(Message::CloseChoiceMade {
+            id: app.shell.core.active_doc().id,
+            choice: crate::CloseChoice::Discard,
+        });
+        assert_eq!(
+            app.shell.core.docs.len(),
+            1,
+            "an empty tab takes the place of the last one"
+        );
+        assert_eq!(app.shell.core.active_doc().title(), "Untitled");
+    }
+
+    /// Ctrl+Tab, also on a Mac, and with Shift the other way.
+    fn changes_tabs(app: &mut App, back: bool) {
+        let shift = if back {
+            Modifiers::SHIFT
+        } else {
+            Modifiers::NONE
+        };
+        app.presses_tab(Modifiers::CTRL | shift);
+    }
+
+    /// #248
+    #[test]
+    fn ctrl_tab_goes_through_all_tabs_and_types_nothing() {
+        let mut app = App::start();
+        for i in 0..30 {
+            app.send(opened(&format!("/tmp/{i}.txt"), &format!("{i}")));
+        }
+        assert!(!app.shell.tab_split().overflow.is_empty());
+        app.send(Message::ContextSelectAll);
+        changes_tabs(&mut app, false);
+        assert_eq!(app.text(), "0", "from the last to the first");
+        changes_tabs(&mut app, true);
+        assert_eq!(app.text(), "29", "and back");
+        changes_tabs(&mut app, true);
+        assert_eq!(app.text(), "28");
+        app.shortcut("f");
+        app.types("q");
+        changes_tabs(&mut app, false);
+        assert_eq!(app.text(), "29");
+        assert_eq!(app.shell.core.find.query, "q");
+        app.types("x");
+        assert_eq!(
+            app.text(),
+            "x",
+            "the keyboard is with the text, where all is selected"
+        );
+        let texts = app.shell.core.docs.iter().map(|doc| doc.content());
+        assert!(texts.clone().all(|text| !text.contains('\t')));
+    }
+
+    /// #248
+    #[test]
+    fn with_one_tab_ctrl_tab_changes_nothing() {
+        let mut app = App::start();
+        app.types("cat cat");
+        app.shortcut("f");
+        app.types("cat");
+        let find = app.shell.core.find.clone();
+        for back in [false, true] {
+            changes_tabs(&mut app, back);
+        }
+        assert_eq!(app.shell.core.find.current, find.current);
+        assert_eq!(app.shell.core.find.query, "cat");
+        assert_eq!(app.text(), "cat cat");
+        app.types("s");
+        assert_eq!(
+            app.shell.core.find.query, "cats",
+            "the field keeps the keyboard"
+        );
+    }
+
+    /// #248
+    #[test]
+    fn what_is_typed_right_after_ctrl_tab_or_ctrl_w_goes_into_the_tab_that_comes() {
+        for press in [with(Modifiers::CTRL, tab()), ctrl("w")] {
+            let mut app = App::start();
+            app.send(opened("/tmp/a.txt", "a"));
+            app.send(opened("/tmp/b.txt", "b"));
+            app.events(&[press, character("x")]);
+            assert_eq!(app.text(), "xa");
+        }
     }
 
     /// What is on its way to the text or a field while the window that picks a file has
@@ -2243,7 +2356,8 @@ pub(crate) mod tests {
                 assert_eq!(app.shell.goto_input, "", "{place}");
             }
         }
-        // Ctrl+Tab, Alt+Tab and the like are for the system or for #248.
+        // Ctrl+Tab changes tabs (#248), of which there is one here. Alt+Tab and the like are for
+        // the system.
         let mut app = App::start();
         app.send(opened("/tmp/notes.txt", "\tone\n\ttwo"));
         for select_all in [false, true] {

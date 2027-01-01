@@ -19,6 +19,8 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 | Open | Ctrl+O | Cmd+O |
 | Save | Ctrl+S | Cmd+S |
 | Save As | Ctrl+Shift+S | Cmd+Shift+S |
+| Close the tab | Ctrl+W | Cmd+W |
+| Next tab, previous tab | Ctrl+Tab, Ctrl+Shift+Tab | Ctrl+Tab, Ctrl+Shift+Tab |
 | Undo | Ctrl+Z | Cmd+Z |
 | Redo | Ctrl+Shift+Z or Ctrl+Y | Cmd+Shift+Z or Cmd+Y |
 | Find | Ctrl+F | Cmd+F |
@@ -44,7 +46,7 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 - A file opens as soon as it has been read. What is typed at that moment goes into its tab.
 - Undo and Redo change the document, unless the cursor is in a field of the find bar (see
   [below](#in-the-find-bar)).
-- Caps Lock makes no difference. Shift matters only for S, Z and F3, and for a digit or a sign that a key
+- Caps Lock makes no difference. Shift matters only for S, Z, F3 and Tab, and for a digit or a sign that a key
   types only with Shift. So on a French keyboard the normal size is Ctrl, Shift and the key marked 0. The
   `0` of the number pad needs Num Lock.
 - A Latin letter counts wherever its key is, so on a French keyboard Undo is Ctrl and the key marked Z.
@@ -62,6 +64,9 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   that too while it is open (see [find and replace](find-and-replace.md#the-find-bar)).
 - F3 and Shift+F3 also work while the find bar is closed, with the last search text.
 - Quit asks about unsaved edits first, like closing the window.
+- Ctrl+W does what the `×` of the active tab does, so it asks about unsaved edits first. Ctrl+Tab goes
+  through all tabs, also those behind `▾ N more`, from the last one to the first and back. With one tab
+  it does nothing. Neither types anything (see [tabs](tabs.md#switching)).
 - Escape closes one thing at a time, About before the find bar. With neither open, it does nothing.
 
 ### In the text
@@ -147,7 +152,6 @@ open. While the About panel is open, only Escape works; see [About and links](ab
 
 ## Out of scope
 
-- Closing a tab with Ctrl+W and changing tabs with Ctrl+Tab (#248).
 - Shortcuts for wrapping, line numbers, the theme, About, the fonts, the language and the text
   operations.
 - Reaching buttons, dropdowns, tabs and questions with the keyboard (#82, #242).
@@ -168,6 +172,11 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   `tests::on_event_leaves_keys_and_window_events_alone`,
   `keyboard::tests::a_shortcut_works_once_whatever_is_open`,
   `keyboard::tests::no_shortcut_does_anything_behind_the_about_panel`.
+- Tabs: `shortcuts::tests::ctrl_tab_changes_tabs_and_uses_ctrl_on_a_mac_too`,
+  `keyboard::tests::ctrl_w_closes_the_active_tab_as_its_close_button_does`,
+  `keyboard::tests::ctrl_tab_goes_through_all_tabs_and_types_nothing`,
+  `keyboard::tests::with_one_tab_ctrl_tab_changes_nothing`,
+  `keyboard::tests::what_is_typed_right_after_ctrl_tab_or_ctrl_w_goes_into_the_tab_that_comes`.
 - What was typed before it: `keyboard::tests::a_letter_typed_right_after_undo_is_not_what_it_takes_back`,
   `keyboard::tests::undo_and_redo_right_after_escape_are_for_the_text`,
   `keyboard::tests::keys_right_after_the_escape_that_closes_the_about_panel_are_not_lost`.

@@ -82,6 +82,8 @@ prints: `notepad-extra` for an installed package, `./notepad-extra-*.AppImage` f
 | Open | `Ctrl/Cmd + O` |
 | Save | `Ctrl/Cmd + S` |
 | Save As | `Ctrl/Cmd + Shift + S` |
+| Close tab | `Ctrl/Cmd + W` |
+| Next / previous tab | `Ctrl + Tab` / `Ctrl + Shift + Tab` |
 | Undo / Redo | `Ctrl/Cmd + Z` / `Ctrl/Cmd + Shift + Z` or `Ctrl/Cmd + Y` |
 | Find | `Ctrl/Cmd + F` |
 | Replace | `Ctrl/Cmd + H` |

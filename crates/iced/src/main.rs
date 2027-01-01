@@ -340,6 +340,12 @@ enum Message {
     Core(core::Message),
     SaveAs,
     TabSelected(usize),
+    /// Close the active tab, as its `×` does (#248).
+    CloseActiveTab,
+    /// Go to the next tab, or with `back` to the previous one, round the ends (#248).
+    NextTab {
+        back: bool,
+    },
     /// The user answered the close-with-unsaved prompt for document `id` (#31).
     CloseChoiceMade {
         id: TabId,
@@ -874,6 +880,17 @@ impl Shell {
                 // tab is now the active one and so has a place on the strip (#70).
                 self.tabs_menu_open = false;
                 self.apply_core(core::Message::TabSelected(i))
+            }
+            Message::CloseActiveTab => {
+                self.apply_core(core::Message::TabClosed(self.core.active_doc().id))
+            }
+            Message::NextTab { back } => {
+                let tabs = self.core.docs.len();
+                if tabs == 1 {
+                    return Task::none();
+                }
+                let step = if back { tabs - 1 } else { 1 };
+                self.dispatch(Message::TabSelected((self.core.active + step) % tabs))
             }
             Message::CloseChoiceMade { id, choice } => self.close_answered(id, choice),
 

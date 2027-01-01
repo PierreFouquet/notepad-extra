@@ -42,6 +42,8 @@ belongs to its file, so switching away and back changes nothing.
 ### Switching
 
 - Clicking a tab switches to it.
+- Ctrl+Tab switches to the next tab and Ctrl+Shift+Tab to the previous one, with Ctrl on a Mac too. They
+  go through all tabs, also those behind `▾ N more`, from the last one to the first and back.
 - Each tab keeps its own text, caret, selection, undo history, and scroll position, also sideways
   (ADR-0041, ADR-0301).
 - Each tab keeps its own language, encoding and line ending.
@@ -51,6 +53,7 @@ belongs to its file, so switching away and back changes nothing.
 
 ### Closing
 
+- Ctrl+W (Cmd+W on a Mac) does what the `×` of the active tab does.
 - Every tab has a `×`. It closes that tab, active or not. A busy app can get both clicks of a
   double-click on a `×` of the strip before it draws again. Only that tab closes then, and not the one
   that takes its place.
@@ -90,7 +93,6 @@ belongs to its file, so switching away and back changes nothing.
 ## Out of scope
 
 - Moving a tab by dragging it, pinning a tab, and two tabs side by side.
-- Switching to a tab or closing one from the keyboard (#248).
 - Opening the tabs of the last session again: #81.
 
 ## Acceptance
@@ -133,6 +135,8 @@ belongs to its file, so switching away and back changes nothing.
   `app::closing::tests::closing_a_tab_left_of_the_active_one_keeps_the_same_tab_active`,
   `tests::closing_the_active_tab_keeps_the_caret_of_the_tab_that_stays`,
   `app::closing::tests::a_second_close_of_the_same_tab_closes_nothing`,
+  `keyboard::tests::ctrl_w_closes_the_active_tab_as_its_close_button_does`,
+  `keyboard::tests::ctrl_tab_goes_through_all_tabs_and_types_nothing`,
   `keyboard::tests::a_double_click_on_the_close_button_of_a_tab_closes_one_tab`.
 - Tabs that do not fit: `tab_bar::tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`,
   `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,

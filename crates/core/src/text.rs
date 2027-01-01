@@ -65,10 +65,38 @@ impl EndOfLine {
 /// The last part of a path. It splits at both `/` and `\`, so a Windows path on
 /// Linux also gives the bare file name, and the other way round. A name that is not
 /// UTF-8 has `\u{FFFD}` where it cannot be read, and only then is it a new string.
+/// Except on Windows, a `\` in such a name is part of it (ADR-0339).
 pub fn basename(path: &Path) -> Cow<'_, str> {
     let bytes = path.as_os_str().as_encoded_bytes();
-    let mut parts = bytes.rsplit(|&b| b == b'/' || b == b'\\');
-    String::from_utf8_lossy(parts.next().unwrap_or(bytes))
+    let last = after_last(bytes, b'/');
+    String::from_utf8_lossy(if keeps_backslashes(last) {
+        last
+    } else {
+        after_last(last, b'\\')
+    })
+}
+
+/// `path` for [`notepad_syntax::detect`], which takes every `\` for the end of a folder. The
+/// ones that are part of the name (see [`basename`]) are replaced.
+pub(crate) fn for_detection(path: &Path) -> Cow<'_, str> {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    let text = path.to_string_lossy();
+    if !keeps_backslashes(after_last(bytes, b'/')) {
+        return text;
+    }
+    let (folders, name) = text.split_at(text.rfind('/').map_or(0, |slash| slash + 1));
+    Cow::Owned([folders, &name.replace('\\', "\u{FFFD}")].concat())
+}
+
+fn after_last(bytes: &[u8], separator: u8) -> &[u8] {
+    let mut parts = bytes.rsplit(|&b| b == separator);
+    parts.next().unwrap_or(bytes)
+}
+
+/// Whether a `\` in `name`, the part of a path after its last `/`, belongs to the name. In
+/// some old encodings, its byte is a half of many letters (ADR-0339).
+fn keeps_backslashes(name: &[u8]) -> bool {
+    cfg!(not(windows)) && std::str::from_utf8(name).is_err()
 }
 
 /// What a double-click at `at` in `line` selects, as its start and its end, all counted in

@@ -137,8 +137,6 @@ The app shows which files have unsaved edits and asks before it throws any of th
 - #465: if two tabs have the same file by different paths, which happens with hard links or after
   `Save As` onto a link to an open file, one does not know that the other is being saved. `Save all`
   can lose one of the two texts. If the two writes overlap, the file ends up with a mix of both.
-- #240: if one of several saves fails, the message about it goes away as soon as another file is
-  written. Its tab stays open, but nothing says why.
 - #452: nothing says that the app or a tab waits for a save before it closes. If the drive never
   answers, the app can only be ended from outside.
 - #217: on a Mac, the system may end the app on Cmd+Q before the question can be asked.

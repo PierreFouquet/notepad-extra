@@ -620,6 +620,9 @@ struct Shell {
     /// Whether a dragged file is over the window (#42). [`Shell::view`] then shows the
     /// "drop to open" overlay.
     drag_hover: bool,
+    /// How many windows that pick a file have been asked for and have not answered yet.
+    /// Meanwhile nothing is typed or pasted (#337).
+    pickers: usize,
     /// Where the editor's context menu is open, or `None` if it is closed (#97 item 3,
     /// ADR-0302). The place is counted from the editor's top left corner, so
     /// [`Shell::view`] does not need to know where the editor is in the window.
@@ -705,6 +708,7 @@ impl Shell {
                 questions: VecDeque::new(),
                 next_load_id: 0,
                 drag_hover: false,
+                pickers: 0,
                 context_menu: None,
                 prefs_file: PrefsFile::of_user(),
                 repaint_nudge: 0,
@@ -788,6 +792,12 @@ impl Shell {
             self.close_menus();
         }
         task
+    }
+
+    /// A window that picks a file has answered. In a test, an answer can come without
+    /// having been asked for.
+    fn picker_answered(&mut self) {
+        self.pickers = self.pickers.saturating_sub(1);
     }
 
     /// Close the right-click menu and the list of tabs.
@@ -905,8 +915,10 @@ impl Shell {
             // `FileRead`. If the read fails, because the file is missing or is a folder,
             // that shows the error and opens no tab. #42 wants that for a dropped folder.
             // Binary files do open (ADR-0034).
-            Message::OpenPicked(Some(path)) => self.open(path),
-            Message::OpenPicked(None) => Task::none(),
+            Message::OpenPicked(path) => {
+                self.picker_answered();
+                path.map_or_else(Task::none, |path| self.open(path))
+            }
             Message::FileDropped(path) => {
                 // The files have been dropped, so hide the overlay. With several files
                 // this comes once for each, which does no harm.
@@ -935,11 +947,13 @@ impl Shell {
                 Task::none()
             }
 
-            Message::SavePicked {
-                id,
-                path: Some(path),
-            } => self.save_picked(id, path),
-            Message::SavePicked { id, path: None } => self.save_cancelled(id),
+            Message::SavePicked { id, path } => {
+                self.picker_answered();
+                match path {
+                    Some(path) => self.save_picked(id, path),
+                    None => self.save_cancelled(id),
+                }
+            }
 
             Message::Saved {
                 id,
@@ -1155,9 +1169,15 @@ impl Shell {
     /// [`Shell::ask`].
     fn run_effect(&mut self, effect: Effect, by_itself: bool) -> Task<Message> {
         match effect {
-            Effect::PickOpenPath => Task::perform(pick_open(), Message::OpenPicked),
+            Effect::PickOpenPath => {
+                self.pickers += 1;
+                Task::perform(pick_open(), Message::OpenPicked)
+            }
             Effect::ReadFile(file) => Self::read_file(file),
-            Effect::PickSavePath { id } => self.pick_save_path(id),
+            Effect::PickSavePath { id } => {
+                self.pickers += 1;
+                self.pick_save_path(id)
+            }
             Effect::WriteFile {
                 id,
                 path,
@@ -1407,6 +1427,7 @@ impl Shell {
             document: self.core.active_doc().id,
             find_open: self.core.find.open,
             menu_open,
+            picking: self.pickers > 0,
             covered: self.core.about_open(),
         };
         keyboard::keyboard(float(content.into(), in_front), screen)

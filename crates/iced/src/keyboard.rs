@@ -31,6 +31,9 @@ pub struct Screen {
     pub find_open: bool,
     /// The right-click menu or the list of tabs is open. Typing closes them (ADR-0332).
     pub menu_open: bool,
+    /// A window that picks a file has been asked for and has not answered yet. Of all keys
+    /// only the shortcuts of the app, Copy and Select All do something (#337).
+    pub picking: bool,
     /// The About panel covers everything else. Of all keys only Escape does something.
     pub covered: bool,
 }
@@ -133,6 +136,15 @@ fn copies(event: &Event) -> bool {
         event,
         Event::Keyboard(keyboard::Event::KeyPressed { key, physical_key, modifiers, .. })
             if modifiers.command() && matches!(key.to_latin(*physical_key), Some('c' | 'x'))
+    )
+}
+
+/// Whether `event` is Copy or Select All, which leave the text as it is.
+fn only_reads(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Keyboard(keyboard::Event::KeyPressed { key, physical_key, modifiers, .. })
+            if modifiers.command() && matches!(key.to_latin(*physical_key), Some('a' | 'c'))
     )
 }
 
@@ -315,6 +327,10 @@ impl Keyboard<'_> {
         // typed before them. Closing the window would throw it away without a question.
         if let Some(message) = on_window_event(event) {
             shell.publish(message);
+        }
+        // Before the window that picks a file is there, what is typed is meant for it (#337).
+        if typed && self.screen.picking && !only_reads(event) {
+            return;
         }
         let closes = self.screen.menu_open
             && match event {
@@ -1569,6 +1585,69 @@ pub(crate) mod tests {
         app.types("def");
         assert_eq!(app.text(), "abcdef");
         assert!(!menu_is_open(&app));
+    }
+
+    /// What is on its way to the text or a field while the window that picks a file has
+    /// been asked for (#337).
+    fn tries_to_type(app: &mut App) {
+        app.types("my");
+        app.event(Event::InputMethod(input_method::Event::Commit("n".into())));
+        app.presses(Named::Enter);
+        app.presses_tab(Modifiers::NONE);
+        app.presses(Named::Backspace);
+        app.shortcut("v");
+        app.shortcut("x");
+        app.send(Message::ContextPaste(Some("clip".into())));
+    }
+
+    #[test]
+    fn nothing_is_typed_while_a_file_is_being_picked() {
+        let id = |app: &App| app.shell.core.active_doc().id;
+        for ask in ["s", "o"] {
+            let mut app = App::start();
+            app.types("abc");
+            app.send(Message::ContextSelectAll);
+            app.clipboard.0 = "clip".into();
+            app.shortcut(ask);
+            tries_to_type(&mut app);
+            assert_eq!(app.text(), "abc", "Ctrl+{ask}");
+            app.shortcut("f");
+            tries_to_type(&mut app);
+            assert!(app.shell.core.find.open, "a shortcut still works");
+            assert_eq!(app.shell.core.find.query, "abc", "Ctrl+{ask}");
+            app.presses(Named::Escape);
+            let cancelled = match ask {
+                "s" => Message::SavePicked {
+                    id: id(&app),
+                    path: None,
+                },
+                _ => Message::OpenPicked(None),
+            };
+            app.send(cancelled);
+            app.types("d");
+            assert_eq!(app.text(), "d", "after Ctrl+{ask} was cancelled");
+        }
+    }
+
+    #[test]
+    fn letters_right_after_save_wait_for_every_file_picker() {
+        let mut app = App::start();
+        let presses = [ctrl("s"), character("m"), character("y")];
+        app.events(&presses);
+        assert_eq!(app.text(), "", "the same batch as Ctrl+S");
+        app.shortcut("o");
+        app.send(Message::OpenPicked(None));
+        app.types("x");
+        assert_eq!(app.text(), "", "the first window is still open");
+        app.send(Message::SavePicked {
+            id: app.shell.core.active_doc().id,
+            path: None,
+        });
+        app.types("d");
+        assert_eq!(app.text(), "d");
+        app.clicks("Save");
+        app.types("x");
+        assert_eq!(app.text(), "d", "after a click on Save");
     }
 
     /// Each message would build the window again and paint all of the text (#670).

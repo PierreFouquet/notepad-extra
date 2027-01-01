@@ -85,7 +85,7 @@ name, and the user can choose another one.
   there. A new letter has the colour of the one before it. So the line and those after it can have wrong colours
   for that time (ADR-0311).
 - A line of more than 16 KB has no colours (ADR-0304).
-- No text keeps the app busy for ever. In a few odd lines, such as `mail: me@-` in Scala, the rules of the language get
+- No line keeps the app busy for ever. In a few odd ones, such as `mail: me@-` in Scala, the rules of the language get
   no further at one place. Everything behind it in that line has one colour, and the next line goes on as usual
   (ADR-0319).
 
@@ -139,7 +139,7 @@ name, and the user can choose another one.
   `the_bash_rules_find_the_same_as_those_of_two_face`,
   `the_numbered_parts_of_a_pattern_have_their_colours`,
   `a_line_that_is_not_finished_changes_no_colours_after_it`.
-- No text keeps the app busy for ever: `syntect_comes_to_an_end_in_every_line`,
+- No line keeps the app busy for ever: `syntect_comes_to_an_end_in_every_line`,
   `rules_may_take_33_steps_at_one_place`, `behind_such_a_place_only_the_rest_of_the_line_has_one_colour`.
 - A choice by hand: `app::language_and_encoding::tests::set_language_overrides_detection_without_losing_it`,
   `app::language_and_encoding::tests::set_language_none_reverts_to_auto_detect`,

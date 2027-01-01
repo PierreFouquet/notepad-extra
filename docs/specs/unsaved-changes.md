@@ -20,6 +20,8 @@ The app shows which files have unsaved edits and asks before it throws any of th
 - After a save that failed, the tab is unsaved until a save or `Reload` works; see [opening and
   saving](open-and-save.md). That is also so if unsaved edits were not written because another program
   has changed the file.
+- A tab whose file another program has deleted or moved is unsaved, also after `Keep in editor`, because
+  its text may be in no file. That ends when the tab is saved or the file is there again (ADR-0133).
 - After `Keep mine`, for a file that another program has changed, the tab is unsaved until it is saved or
   loaded again, because its text is in no file (ADR-0250).
 - While the app asks whether to overwrite a file with the text of a tab, that tab is unsaved, even if
@@ -138,8 +140,6 @@ The app shows which files have unsaved edits and asks before it throws any of th
 - #452: nothing says that the app or a tab waits for a save before it closes. If the drive never
   answers, the app can only be ended from outside.
 - #217: on a Mac, the system may end the app on Cmd+Q before the question can be asked.
-- #208: a tab whose file was deleted by another program is not unsaved, so it closes without asking,
-  although its text exists nowhere else. It should count as unsaved (ADR-0133).
 - #233: with several `Untitled` tabs, `Save all` asks for all places at once, and nothing
   says which file picker belongs to which tab.
 - #244: in a narrow window, `Don’t Save` and `Cancel` can be cut off.
@@ -158,6 +158,8 @@ The app shows which files have unsaved edits and asks before it throws any of th
   `tests::going_back_to_the_saved_text_clears_the_dirty_dot`,
   `app::language_and_encoding::tests::set_encoding_on_a_clean_titled_tab_converts_and_marks_it_unsaved`,
   `document::tests::mark_saved_makes_the_text_and_encoding_the_saved_ones`.
+- A file that is gone: `app::outside_changes::tests::a_tab_whose_file_is_gone_is_unsaved_until_the_file_is_back`,
+  `outside_changes::tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`.
 - Changes during a save: `app::saving::tests::an_edit_during_a_save_stays_unsaved_until_it_is_undone`,
   `app::saving::tests::an_encoding_chosen_during_a_save_stays_unsaved`,
   `app::saving::tests::after_a_save_an_undo_during_it_is_compared_with_the_written_text`,
@@ -274,7 +276,7 @@ The app shows which files have unsaved edits and asks before it throws any of th
   `app::saving::tests::after_cancel_the_loaded_text_is_saved_again`,
   `app::saving::tests::an_answer_that_writes_ends_the_wait_and_a_failed_write_is_unsaved`,
   `app::saving::tests::save_as_waits_until_a_file_is_picked_or_not`,
-  `app::saving::tests::a_question_that_a_finished_save_has_taken_away_leaves_no_mark`,
+  `app::saving::tests::a_question_about_another_file_stays_when_a_save_is_done`,
   `app::saving::tests::a_save_of_another_file_leaves_the_question_about_overwriting`,
   `questions::tests::a_save_of_another_file_that_ends_leaves_the_question_about_overwriting`,
   `app::saving::tests::an_older_save_leaves_the_question_while_another_tab_waits_to_write_the_file`,
@@ -286,7 +288,7 @@ The app shows which files have unsaved edits and asks before it throws any of th
   `app::closing::tests::cancelling_the_overwrite_after_save_all_keeps_the_app_open`,
   `app::closing::tests::cancelling_an_older_question_about_the_loaded_text_keeps_the_app_open`,
   `saving::tests::a_closed_file_picker_leaves_the_question_that_came_up_meanwhile`,
-  `saving::tests::a_save_as_that_fails_leaves_the_question_that_came_up_meanwhile`,
+  `saving::tests::a_save_as_that_fails_takes_back_the_question_that_it_came_after`,
   `saving::tests::a_closed_file_picker_calls_off_closing_and_quitting_although_the_question_stays`,
   `saving::tests::a_closed_file_picker_ends_the_wait_of_its_tab_while_another_tab_is_asked_about`,
   `app::saving::tests::a_closed_file_picker_leaves_the_tab_unsaved_while_the_question_stays`,

@@ -98,9 +98,9 @@ pub struct Document {
     /// The `revision` of the last load. The text of an older save is not in the tab any more,
     /// and not in its undo history either (#211).
     pub(crate) loaded: u64,
-    /// Set while the app waits for an answer: may this text go over a file? After an answer
+    /// Set while the app waits for an answer: may this text go over this file? After an answer
     /// that opens the file picker, it is set until that is closed.
-    pub(crate) asks_to_overwrite: bool,
+    pub(crate) asks_to_overwrite: Option<PathBuf>,
 }
 
 /// Counts for the whole document: two that the status bar shows (ADR-0122), and the
@@ -170,7 +170,7 @@ impl Document {
             outdated: false,
             revision: 0,
             loaded: 0,
-            asks_to_overwrite: false,
+            asks_to_overwrite: None,
         }
     }
 
@@ -308,21 +308,22 @@ impl Document {
     /// not converted yet. Changing the text back clears that (ADR-0019), but not while the
     /// changes are being saved, nor after a save that failed (#353). A text that was kept
     /// with "Keep mine" is unsaved as well, because the file has another one (ADR-0250),
-    /// and so is one that the app asks about writing over a file (#575).
+    /// and so is one whose file is gone (ADR-0133), or that the app asks about writing
+    /// over a file (#575).
     /// O(1) (#126, #140).
     pub fn dirty(&self) -> bool {
-        self.asks_to_overwrite || self.has_changes()
+        self.asks_to_overwrite() || self.has_changes()
     }
 
     /// Whether the app asks whether to overwrite a file with this text.
     pub fn asks_to_overwrite(&self) -> bool {
-        self.asks_to_overwrite
+        self.asks_to_overwrite.is_some()
     }
 
     /// Whether reading the file again loses something. A question about overwriting does
     /// not count while the file still has what was read from it.
     pub fn loses_changes_if_read_again(&self) -> bool {
-        self.has_changes() || self.asks_to_overwrite && self.disk_status != DiskStatus::InSync
+        self.has_changes() || self.asks_to_overwrite() && self.disk_status != DiskStatus::InSync
     }
 
     /// [`Document::dirty`] without the question about overwriting.
@@ -330,7 +331,10 @@ impl Document {
         self.saved.text.is_some()
             || self.encoding != self.saved.encoding
             || self.outdated
-            || matches!(self.disk_status, DiskStatus::Kept(_))
+            || matches!(
+                self.disk_status,
+                DiskStatus::Kept(_) | DiskStatus::Gone { .. }
+            )
     }
 
     /// The encoding that the file had when it was last loaded or saved. Another one may

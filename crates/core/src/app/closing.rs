@@ -1772,7 +1772,7 @@ mod tests {
             });
             // The shell drops the question if the core does not wait for it any more.
             if let Some(id) = written
-                && !s.docs.iter().any(|d| d.id == id && d.asks_to_overwrite)
+                && !s.docs.iter().any(|d| d.id == id && d.asks_to_overwrite())
             {
                 self.overwrite.retain(|asked| asked.0 != id);
             }
@@ -1875,7 +1875,7 @@ mod tests {
                 let other_tab = place.and_then(|path| self.newest.get(path));
                 let replaced = !doc.dirty() && other_tab.is_some_and(|(id, _)| *id != Some(doc.id));
                 prop_assert!(discards || told || in_file || replaced, "a text is lost");
-                let waits = doc.asks_to_overwrite && !by_itself;
+                let waits = doc.asks_to_overwrite() && !by_itself;
                 prop_assert!(discards || !waits, "closed before the answer");
             }
             // Whatever waits can still go on: its save is on its way, or the user is asked.
@@ -1890,7 +1890,7 @@ mod tests {
             for doc in &s.docs {
                 let is_asked = self.overwrite.iter().any(|asked| asked.0 == doc.id);
                 let waits = is_asked || self.picking.contains(&doc.id);
-                prop_assert!(waits || !doc.asks_to_overwrite, "a mark stays behind");
+                prop_assert!(waits || !doc.asks_to_overwrite(), "a mark stays behind");
                 let is_covered = doc.dirty() || s.is_being_saved(doc.id);
                 prop_assert!(
                     !is_asked || is_covered,

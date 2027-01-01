@@ -1439,6 +1439,49 @@ mod tests {
     }
 
     #[test]
+    fn the_question_about_reopening_stays_when_a_save_to_the_file_the_tab_leaves_ends() {
+        // Regression (#587): the question went away without an answer.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let [path, other] = ["a.txt", "b.txt"].map(|name| dir.path().join(name));
+        let mut shell = edited_file(&path, b"abc");
+        let id = shell.core.active_doc().id;
+        // Neither of the two writes is done, as on a slow drive.
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        let _ = shell.update(Message::SavePicked {
+            id,
+            path: Some(other),
+        });
+        let _ = shell.update(Message::Edit(paste("more ")));
+        let reopen = Message::Core(core::Message::ReopenAs("ISO-8859-2".to_string()));
+        update_and_finish(&mut shell, reopen);
+        assert_eq!(queued(&shell), [path.as_path()]);
+        let done = file_saved(id, &path, "mine abc", Ok(fingerprint(&path, b"mine abc")));
+        let _ = shell.update(done);
+        assert_eq!(queued(&shell), [path.as_path()]);
+    }
+
+    #[test]
+    fn the_question_to_overwrite_stays_when_a_save_as_to_another_file_ends() {
+        // Regression (#629): the question went away, and the file that was picked last was
+        // not written.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let [path, other] = ["own.txt", "elsewhere.txt"].map(|name| dir.path().join(name));
+        // A byte order mark, and a byte that is not UTF-8.
+        let mut shell = edited_file(&path, b"\xef\xbb\xbfa\xffb");
+        let id = shell.core.active_doc().id;
+        // The write is not done, as on a slow drive.
+        let picked = Some(other.clone());
+        let _ = shell.update(Message::SavePicked { id, path: picked });
+        let _ = shell.update(Message::Edit(paste("more ")));
+        let picked = Some(path);
+        let _ = shell.update(Message::SavePicked { id, path: picked });
+        assert_eq!(shell.asks_to_overwrite(), Some(id));
+        let disk = fingerprint(&other, b"mine a");
+        let _ = shell.update(file_saved(id, &other, "mine a", Ok(disk)));
+        assert_eq!(shell.asks_to_overwrite(), Some(id));
+    }
+
+    #[test]
     fn reopening_asks_about_an_encoding_that_was_picked_and_not_saved() {
         // That makes a tab unsaved without an edit, and closing the tab asks too.
         let dir = tempfile::tempdir().expect("tempdir");

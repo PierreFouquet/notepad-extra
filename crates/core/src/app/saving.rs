@@ -154,12 +154,14 @@ pub(super) fn save_done(
             doc.disk_status = DiskStatus::InSync;
             doc.disk = disk;
         }
-        // Another tab can still be about to write over the same file. Otherwise nobody
-        // has to answer a question about this tab any more (#575).
-        let is_asked = (state.docs.iter())
-            .any(|d| d.id == id && d.asks_to_overwrite && needs_an_answer(state, d));
-        if let Some(doc) = state.doc_mut(id) {
-            doc.asks_to_overwrite = is_asked;
+        // A question about another file than the written one stays (#629), and so does one
+        // about this file while another tab is about to write over it. Otherwise nobody has
+        // to answer a question about this tab any more (#575).
+        let stays =
+            |d: &Document| d.asks_to_overwrite.as_ref() != Some(&path) || needs_an_answer(state, d);
+        let is_asked = (state.docs.iter()).any(|d| d.id == id && d.asks_to_overwrite() && stays(d));
+        if !is_asked && let Some(doc) = state.doc_mut(id) {
+            doc.asks_to_overwrite = None;
         }
         if !is_saving && !is_asked {
             // If the tab was waiting for this save to close (#31), close it now, or
@@ -289,7 +291,7 @@ pub(super) fn save_abandoned(state: &mut State, id: TabId, asks_still: bool) -> 
         closing::keep_app_open(state);
     }
     if !asks_still && let Some(doc) = state.doc_mut(id) {
-        doc.asks_to_overwrite = false;
+        doc.asks_to_overwrite = None;
     }
     vec![]
 }
@@ -387,7 +389,7 @@ fn bring_back(state: &mut State, id: TabId, save: &Save, content: Arc<String>) {
 /// save after which there is nothing to ask any more ([`Message::FileSaved`]).
 pub(super) fn confirm_overwrite(state: &mut State, id: TabId, path: PathBuf) -> Option<Effect> {
     let doc = state.doc_mut(id)?;
-    doc.asks_to_overwrite = true;
+    doc.asks_to_overwrite = Some(path.clone());
     Some(Effect::ConfirmOverwrite { id, path })
 }
 
@@ -405,7 +407,7 @@ fn write(
 ) -> Option<Effect> {
     closing::take_back_discard_all(state);
     let doc = state.docs.iter_mut().find(|d| d.id == id)?;
-    doc.asks_to_overwrite = false;
+    doc.asks_to_overwrite = None;
     // The newest one of the document counts too: after "Save As" it can have to come back
     // to `path`, although that file is just getting this very text.
     let of_file_or_doc = |save: &&Save| save.path == path || save.id == Some(id);
@@ -1440,16 +1442,16 @@ mod tests {
     }
 
     #[test]
-    fn a_question_that_a_finished_save_has_taken_away_leaves_no_mark() {
-        // "Save As" is on its way when the user picks the own file again, which has
-        // unreadable bytes. When the first write is done, the shell drops the question.
+    fn a_question_about_another_file_stays_when_a_save_is_done() {
+        // Regression (#629): "Save As" is on its way when the user picks the own file again,
+        // which has unreadable bytes. The question went away when the first write was done.
         let mut s = State::default();
         load_lossy(&mut s, "/t/a.txt");
         let id = s.active_doc().id;
         let elsewhere = save_as(&mut s, id, "/t/elsewhere.txt");
         assert_eq!(asked(&save_as(&mut s, id, "/t/a.txt")), [id]);
         update(&mut s, write_done(&elsewhere));
-        assert!(!s.is_unsaved(id));
+        assert!(s.is_unsaved(id));
     }
 
     #[test]

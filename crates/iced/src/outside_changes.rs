@@ -399,6 +399,11 @@ mod tests {
             "the buffer is kept in memory when the source file is gone"
         );
         let _ = shell.view(); // the bar for a deleted file can be built
+        // The text is in no file, so closing the tab and quitting ask first (#208).
+        let _ = shell.update(close_tab(&shell, 0));
+        assert_eq!(shell.asks_to_close(), Some(id));
+        let _ = shell.update(Message::Core(core::Message::QuitRequested));
+        assert_eq!(shell.asks_to_quit(), Some(vec![id]));
     }
 
     #[test]

@@ -71,7 +71,7 @@ only to decide the colour of the title bar.
 
 Text is in good shape: tests in `theme.rs`, such as
 `the_text_of_every_style_stands_out_from_its_background`, hold it to 4.5 to 1. Outlines are faint. Those
-of buttons, dropdowns, and fields have 1.2 to 1.5 to 1 against what is around them, worked out from the
+of buttons, dropdowns, and fields have 1.3 to 1.5 to 1 against what is around them, worked out from the
 colours in `theme.rs`. [WCAG 2.2](https://www.w3.org/TR/WCAG22/#non-text-contrast) asks for 3 to 1 where
 an outline is what shows that something is there, as with an empty text field.
 
@@ -83,29 +83,33 @@ a line under it, and errors are written out. The focused field of the find bar g
 also has the caret.
 
 Some labels are only a sign, though: `#`, `×`, `Aa`, `W`, and `.*`. The app has no tooltips, so nothing
-says what they do.
+says what they do (#246).
 
 ## The target we suggest
 
-For you to decide: **by 1.0, everything the app can do works with the keyboard alone, and you can see where
+For the maintainer to decide: **by 1.0, everything the app can do works with the keyboard alone, and you can see where
 the focus is.** We can reach this in our own code, and it also helps people who have no disability. Screen
 reader support would wait for iced, and the README would say that there is none.
 
 ## Follow-ups
 
-They go into one issue about accessibility, with a PR of its own. The order is by how much they help among
-those we can do now.
+Some of these already have an issue of their own in the epic #302, and stay there: #242, #248, #87, and #246.
+The new issue about accessibility, with a PR of its own, is for the rest only. The order is by how much they
+help among those we can do now.
 
-1. Answer and cancel every question from the keyboard, and close menus with Escape (#242). Without this,
-   someone without a mouse cannot quit with unsaved edits or open a file that the app asks about.
-2. Switch and close tabs from the keyboard (#248).
+1. Answer and cancel every question from the keyboard, and close menus with Escape. Without this, someone
+   without a mouse cannot quit with unsaved edits or open a file that the app asks about. All of it is #242,
+   so nothing is left for the new issue.
+2. Switch and close tabs from the keyboard. This is #248, with nothing left for the new issue.
 3. Reach the toolbar, the dropdowns, the find options, and `Replace all` from the keyboard, with a focus
-   that can be seen. This probably means widgets of our own or a change to iced's.
-4. Say in the README what works without a mouse, and that screen readers do not.
-5. Let the user make the text of the whole window larger.
-6. Give text fields and dropdowns outlines of 3 to 1, and follow the system's light, dark (#87), and high
-   contrast settings.
-7. Give `#`, `×`, `Aa`, `W`, and `.*` words or an explanation that can be brought up.
+   that can be seen. This probably means widgets of our own or a change to iced's. It is for the new issue,
+   except Tab between the fields of the find bar, which is in #242.
+4. Say in the README what works without a mouse, and that screen readers do not. For the new issue.
+5. Let the user make the text of the whole window larger. For the new issue.
+6. Give text fields and dropdowns outlines of 3 to 1, and follow the system's high contrast setting, which
+   are for the new issue. Following its light or dark setting is #87.
+7. Give `#`, `×`, `Aa`, `W`, and `.*` an explanation that can be brought up. This is #246. The new issue only
+   has to see that the keyboard can bring it up too, which #246 already mentions.
 
 Screen reader support is not in this list, although for blind people it would help more than all of it,
 since without it they cannot use the app. It is a large job that starts in iced. The next step would be

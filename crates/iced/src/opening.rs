@@ -189,7 +189,7 @@ impl Shell {
                         None => {}
                     }
                 }
-                let kept = is_pipe_like(&file.path).then(|| (content, encoding, lossy, disk));
+                let kept = is_pipe_like(&file.path).then_some((content, encoding, lossy, disk));
                 let pending = PendingLoad {
                     id: self.next_load_id,
                     file,

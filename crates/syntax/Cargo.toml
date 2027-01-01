@@ -17,9 +17,10 @@ redundant_homepage = "deny"
 # `notepad-iced` highlights with the same sets.
 [dependencies]
 # syntect with the **fancy-regex** engine (ADR-0062). The default features would
-# bring in `regex-onig`, a C library. `default-fancy` is the same but for
-# `regex-fancy` in its place. `scripts/no-c-code.sh` fails if it comes back.
-syntect = { version = "5", default-features = false, features = ["default-fancy"] }
+# bring in `regex-onig`, a C library. `scripts/no-c-code.sh` fails if it comes back.
+# `default-fancy` needs syntect's own languages and themes, which our copy leaves out
+# (ADR-0319).
+syntect = { version = "5", default-features = false, features = ["parsing", "regex-fancy"] }
 
 # The themes, and most of the languages (ADR-0063). The default feature `syntect-onig` would
 # bring oniguruma back. `syntect-fancy` takes the files made for the fancy-regex
@@ -32,10 +33,13 @@ two-face = { version = "0.5", default-features = false, features = ["syntect-fan
 # (ADR-0096).
 serde = { version = "1.0", features = ["derive"] }
 
-# `build.rs` puts the languages together with these two (ADR-0285).
+# `build.rs` puts the languages together with these two (ADR-0285). `yaml-load` reads those in
+# `syntaxes/`. Only this and the tests need it, and it brings in `yaml-rust`, which nobody
+# maintains any more, so the app goes without it.
 [build-dependencies]
-syntect = { version = "5", default-features = false, features = ["default-fancy"] }
+syntect = { version = "5", default-features = false, features = ["parsing", "regex-fancy", "yaml-load"] }
 two-face = { version = "0.5", default-features = false, features = ["syntect-fancy"] }
 
 [dev-dependencies]
 proptest = "1"
+syntect = { version = "5", default-features = false, features = ["yaml-load"] }

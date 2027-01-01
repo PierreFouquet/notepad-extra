@@ -458,6 +458,7 @@ mod tests {
     use super::super::*;
     use super::*;
     use proptest::prelude::*;
+    use proptest::test_runner::TestCaseError;
     use std::collections::HashSet;
 
     #[test]
@@ -1889,6 +1890,126 @@ mod tests {
         }
     }
 
+    /// What [`a_changed_file_is_never_overwritten_without_an_answer`] checks for one row of steps.
+    fn check_what_is_overwritten(steps: Vec<(u8, usize)>) -> Result<(), TestCaseError> {
+        let mut s = State::default();
+        let mut unreadable = HashSet::new();
+        edited_and_changed_on_disk(&mut s, "/t/a.txt");
+        for path in ["/t/b.txt", "/t/c.txt"] {
+            load_lossy(&mut s, path);
+            update(&mut s, Message::Edited("edited".into()));
+            unreadable.insert(s.active_doc().id);
+        }
+        update(&mut s, Message::NewTab);
+        let mut running = Vec::new();
+        for (serial, (kind, tab)) in steps.into_iter().enumerate() {
+            let index = tab.min(s.docs.len() - 1);
+            let id = s.docs[index].id;
+            let own = s.docs[index].path.clone();
+            let answered = matches!(kind, 0 | 1) || (kind == 14 && own.is_none());
+            let message = match kind {
+                0 => Message::OverwriteConfirmed {
+                    id,
+                    path: own.clone().unwrap_or_else(|| "/t/asked.txt".into()),
+                    look: None,
+                },
+                1 => Message::SavePathChosen {
+                    id,
+                    path: PathBuf::from("/t/new.txt"),
+                },
+                2 => Message::Edited(format!("typed {serial}")),
+                3 => Message::TabSelected(index),
+                4 => Message::SaveRequested,
+                5 => Message::TabCloseSave(id),
+                6 => Message::QuitSaveAll,
+                7 => Message::SaveAbandoned {
+                    id,
+                    asks_still: false,
+                },
+                8 => Message::TabCloseDiscard(id),
+                9 if serial % 2 == 0 => disk_changed(id, GONE),
+                9 => disk_changed(id, Err(Ok((None, 5)))), // unreadable
+                10 => disk_changed(id, Ok(meta(serial as u64, 5))),
+                11 => Message::KeepMine { id },
+                12 | 13 => Message::FileReloaded {
+                    id,
+                    content: format!("read {serial}"),
+                    encoding: FileEncoding::default(),
+                    lossy: kind == 12,
+                    disk: Some(meta(serial as u64, 5)),
+                },
+                14 => Message::SavePathChosen {
+                    id,
+                    path: own.unwrap_or("/t/new.txt".into()),
+                },
+                _ if tab >= running.len() => continue,
+                15 => write_done(&[running.remove(tab)]),
+                _ => held_back(&[running.remove(tab)], Ok(meta(1_000 + serial as u64, 9))),
+            };
+            let mut has_to_ask = unreadable.clone();
+            if kind != 14 {
+                let nothing_to_lose = |d: &&Document| match d.disk_status {
+                    DiskStatus::InSync => true,
+                    DiskStatus::Gone { answered, look } => {
+                        answered && look == Err(ErrorKind::NotFound)
+                    }
+                    DiskStatus::Modified(_) | DiskStatus::Kept(_) => false,
+                };
+                let changed = s.docs.iter().filter(|d| !nothing_to_lose(d));
+                has_to_ask.extend(changed.map(|d| d.id));
+            }
+            // A save that waits for a running one has had its answer already. After
+            // "Save As" it still goes to the old file, so only the tab's own file counts,
+            // and only while no save of the tab goes there.
+            let has_to_ask: Vec<_> = (s.docs.iter())
+                .filter(|d| {
+                    let to_own_file =
+                        |save: &Save| save.id == Some(d.id) && d.path.as_ref() == Some(&save.path);
+                    has_to_ask.contains(&d.id) && !s.saves.iter().any(to_own_file)
+                })
+                .map(|d| (d.id, d.path.clone()))
+                .collect();
+            if let Message::FileReloaded { id, .. } | Message::FileSaved { id, .. } = &message {
+                unreadable.remove(id);
+            }
+            if let Message::FileReloaded {
+                id, lossy: true, ..
+            } = &message
+            {
+                unreadable.insert(*id);
+            }
+            let found = match &message {
+                Message::SaveHeldBack { found, .. } => found.ok().map(|file| file.look()),
+                _ => None,
+            };
+            let fx = update(&mut s, message);
+            let unasked = |e: &Effect| {
+                matches!(e, Effect::WriteFile { id, path, expected, .. }
+                    if has_to_ask.contains(&(*id, Some(path.clone())))
+                        || expected.is_some_and(|file| Some(file.look) == found))
+            };
+            prop_assert!(answered || !fx.iter().any(unasked));
+            prop_assert!(asked(&fx).len() <= 1);
+            prop_assert!(!has_quit(&fx) || s.docs.iter().all(|d| !d.dirty()));
+            running.extend(
+                fx.into_iter()
+                    .filter(|e| matches!(e, Effect::WriteFile { .. })),
+            );
+        }
+        Ok(())
+    }
+
+    /// The random test below can miss some of the code by luck, and then the coverage
+    /// falls (ADR-0105).
+    #[test]
+    fn a_changed_file_is_not_overwritten_after_the_same_random_steps_as_every_time() {
+        check_the_same_rows(
+            60,
+            prop::collection::vec((0u8..17, 0usize..4), 0..60),
+            check_what_is_overwritten,
+        );
+    }
+
     proptest! {
         /// Whatever the order of messages, a file that another program has changed, or
         /// that has bytes that could not be read (#214), is written only after
@@ -1902,98 +2023,7 @@ mod tests {
         fn a_changed_file_is_never_overwritten_without_an_answer(
             steps in prop::collection::vec((0u8..17, 0usize..4), 0..60),
         ) {
-            let mut s = State::default();
-            let mut unreadable = HashSet::new();
-            edited_and_changed_on_disk(&mut s, "/t/a.txt");
-            for path in ["/t/b.txt", "/t/c.txt"] {
-                load_lossy(&mut s, path);
-                update(&mut s, Message::Edited("edited".into()));
-                unreadable.insert(s.active_doc().id);
-            }
-            update(&mut s, Message::NewTab);
-            let mut running = Vec::new();
-            for (serial, (kind, tab)) in steps.into_iter().enumerate() {
-                let index = tab.min(s.docs.len() - 1);
-                let id = s.docs[index].id;
-                let own = s.docs[index].path.clone();
-                let answered = matches!(kind, 0 | 1) || (kind == 14 && own.is_none());
-                let message = match kind {
-                    0 => Message::OverwriteConfirmed {
-                        id,
-                        path: own.clone().unwrap_or_else(|| "/t/asked.txt".into()),
-                        look: None,
-                    },
-                    1 => Message::SavePathChosen { id, path: PathBuf::from("/t/new.txt") },
-                    2 => Message::Edited(format!("typed {serial}")),
-                    3 => Message::TabSelected(index),
-                    4 => Message::SaveRequested,
-                    5 => Message::TabCloseSave(id),
-                    6 => Message::QuitSaveAll,
-                    7 => Message::SaveAbandoned { id, asks_still: false },
-                    8 => Message::TabCloseDiscard(id),
-                    9 if serial % 2 == 0 => disk_changed(id, GONE),
-                    9 => disk_changed(id, Err(Ok((None, 5)))), // unreadable
-                    10 => disk_changed(id, Ok(meta(serial as u64, 5))),
-                    11 => Message::KeepMine { id },
-                    12 | 13 => Message::FileReloaded {
-                        id,
-                        content: format!("read {serial}"),
-                        encoding: FileEncoding::default(),
-                        lossy: kind == 12,
-                        disk: Some(meta(serial as u64, 5)),
-                    },
-                    14 => Message::SavePathChosen {
-                        id,
-                        path: own.unwrap_or("/t/new.txt".into()),
-                    },
-                    _ if tab >= running.len() => continue,
-                    15 => write_done(&[running.remove(tab)]),
-                    _ => held_back(&[running.remove(tab)], Ok(meta(1_000 + serial as u64, 9))),
-                };
-                let mut has_to_ask = unreadable.clone();
-                if kind != 14 {
-                    let nothing_to_lose = |d: &&Document| match d.disk_status {
-                        DiskStatus::InSync => true,
-                        DiskStatus::Gone { answered, look } => {
-                            answered && look == Err(ErrorKind::NotFound)
-                        }
-                        DiskStatus::Modified(_) | DiskStatus::Kept(_) => false,
-                    };
-                    let changed = s.docs.iter().filter(|d| !nothing_to_lose(d));
-                    has_to_ask.extend(changed.map(|d| d.id));
-                }
-                // A save that waits for a running one has had its answer already. After
-                // "Save As" it still goes to the old file, so only the tab's own file counts,
-                // and only while no save of the tab goes there.
-                let has_to_ask: Vec<_> = (s.docs.iter())
-                    .filter(|d| {
-                        let to_own_file =
-                            |save: &Save| save.id == Some(d.id) && d.path.as_ref() == Some(&save.path);
-                        has_to_ask.contains(&d.id) && !s.saves.iter().any(to_own_file)
-                    })
-                    .map(|d| (d.id, d.path.clone()))
-                    .collect();
-                if let Message::FileReloaded { id, .. } | Message::FileSaved { id, .. } = &message {
-                    unreadable.remove(id);
-                }
-                if let Message::FileReloaded { id, lossy: true, .. } = &message {
-                    unreadable.insert(*id);
-                }
-                let found = match &message {
-                    Message::SaveHeldBack { found, .. } => found.ok().map(|file| file.look()),
-                    _ => None,
-                };
-                let fx = update(&mut s, message);
-                let unasked = |e: &Effect| {
-                    matches!(e, Effect::WriteFile { id, path, expected, .. }
-                        if has_to_ask.contains(&(*id, Some(path.clone())))
-                            || expected.is_some_and(|file| Some(file.look) == found))
-                };
-                prop_assert!(answered || !fx.iter().any(unasked));
-                prop_assert!(asked(&fx).len() <= 1);
-                prop_assert!(!has_quit(&fx) || s.docs.iter().all(|d| !d.dirty()));
-                running.extend(fx.into_iter().filter(|e| matches!(e, Effect::WriteFile { .. })));
-            }
+            check_what_is_overwritten(steps)?;
         }
     }
 

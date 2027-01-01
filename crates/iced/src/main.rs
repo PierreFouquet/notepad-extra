@@ -621,6 +621,8 @@ struct Shell {
     /// Whether a dragged file is over the window (#42). [`Shell::view`] then shows the
     /// "drop to open" overlay.
     drag_hover: bool,
+    /// How often the open dropdowns had to close, which each dropdown is told (#419).
+    lists_closed: u64,
     /// Where the editor's context menu is open, or `None` if it is closed (#97 item 3,
     /// ADR-0302). The place is counted from the editor's top left corner, so
     /// [`Shell::view`] does not need to know where the editor is in the window.
@@ -706,6 +708,7 @@ impl Shell {
                 questions: VecDeque::new(),
                 next_load_id: 0,
                 drag_hover: false,
+                lists_closed: 0,
                 context_menu: None,
                 prefs_file: PrefsFile::of_user(),
                 repaint_nudge: 0,
@@ -787,6 +790,7 @@ impl Shell {
         // answer would only do that (#291).
         if self.notices() != notices {
             self.close_menus();
+            self.lists_closed += 1;
         }
         task
     }
@@ -1271,7 +1275,7 @@ impl Shell {
     /// font while the app runs.
     fn chrome(&self) -> Chrome {
         let font = fonts::resolve(&self.core.preferences().ui_font);
-        Chrome::new(font, self.tokens())
+        Chrome::new(font, self.tokens()).closing_lists(self.lists_closed)
     }
 
     fn view(&self) -> Element<'_, Message> {

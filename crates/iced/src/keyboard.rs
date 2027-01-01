@@ -885,7 +885,7 @@ pub(crate) mod tests {
             self.holds(Modifiers::COMMAND, at_key(place, letter));
         }
 
-        fn clicks_at(&mut self, place: Point) {
+        pub(crate) fn clicks_at(&mut self, place: Point) {
             click_at(place).for_each(|event| self.event(event));
         }
 

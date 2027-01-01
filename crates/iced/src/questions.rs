@@ -14,6 +14,7 @@ use super::Effect;
 use super::{CloseChoice, Message, OverwriteChoice, Question, QuitChoice, Shell, core, theme};
 use crate::opening::decode;
 use crate::pause::pause;
+use iced::widget::text::Wrapping;
 use iced::widget::{Button, Container, Row, container, row};
 use iced::{Element, Task};
 use notepad_core::{DiskMeta, FileToRead, Look, TabId};
@@ -266,7 +267,9 @@ impl Shell {
         let answers = Row::with_children(answers.into_iter().map(Element::from)).spacing(8);
         // If the words took the width that is left, the answers would be at the right edge
         // and not beside them.
-        let bar = row![chrome.text(words), answers]
+        // A long name without spaces breaks between two letters (#244).
+        let words = chrome.text(words).wrapping(Wrapping::WordOrGlyph);
+        let bar = row![words, answers]
             .spacing(8)
             .align_y(iced::Alignment::Center)
             .wrap();

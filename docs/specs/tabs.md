@@ -80,7 +80,7 @@ belongs to its file, so switching away and back changes nothing.
 - #542: a double-click on the `×` of a tab also closes the next one if that brings its `×` under the
   pointer: in the menu of `▾ N more`, and on the strip if the names are equally long and the app is not
   busy.
-- #244: in a narrow window the `×` of the active tab can be cut off.
+- #690: with a very long file name, the `×` of the tab can be cut off.
 - #252: in the menu of `▾ N more`, the scroll bar covers the `×` of the entries.
 - #517: a file that is opened while it is being saved for the first time gets a second tab or an
   error.

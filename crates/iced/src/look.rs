@@ -482,17 +482,6 @@ const NARROW: [f32; 3] = [1024.0, 800.0, 600.0];
 /// The labels that are cut off today, with the state and the widths of the window. All of them are
 /// #244.
 const CUT_OFF: &[(&str, &[&str], &[f32])] = &[
-    ("find bar", &["Go", "×"], &[600.0]),
-    ("find bar, no match", &["No matches", "Go", "×"], &[600.0]),
-    (
-        "find bar, wrong pattern",
-        &[
-            "⚠ regex parse error:\n    (?:()\n    ^\nerror: unclosed group",
-            "Go",
-            "×",
-        ],
-        &[600.0],
-    ),
     // With a very long name of the file, the tab has no room for its × at 800 px.
     ("twelve files, long name", &["▾ 11 more", "×"], &NARROW),
     ("open file, long name", &["×"], &[800.0]),
@@ -641,6 +630,39 @@ fn an_arabic_or_hebrew_name_turns_no_sentence_and_no_tab_around() {
             for thing in texts {
                 assert!(!turned_around(&thing.says), "{state}: {:?}", thing.says);
             }
+        }
+    }
+}
+
+#[test]
+fn a_question_about_a_name_without_spaces_keeps_its_words_and_answers_in_the_window() {
+    let (mut shell, _) = Shell::new();
+    let path = format!("/tmp/{}.txt", "a_long_name_".repeat(20));
+    open_file(&mut shell, &path, "hello");
+    send(vec![Message::Edit(paste("!"))], &mut shell);
+    let _ = shell.update(close_tab(&shell, shell.core.active));
+    for width in WIDTHS {
+        shell.window_width = width;
+        let things = things(&mut simulator(shell.view(), width));
+        let of_the_question = things.iter().filter(|thing| {
+            thing.says.ends_with("has unsaved edits.")
+                || ["Don’t Save", "Cancel"].contains(&&*thing.says)
+        });
+        let of_the_question: Vec<_> = of_the_question.collect();
+        assert_eq!(of_the_question.len(), 3, "{width} px: {of_the_question:#?}");
+        for thing in of_the_question {
+            let end = thing.words.x + thing.words.width;
+            assert!(end <= width, "{width} px: {thing:#?}");
+            // A name that runs out of the window does not show in the bounds, but the text
+            // then has too few rows.
+            let row = thing.words.height;
+            let in_one = needs(&thing.says, f32::INFINITY).into_iter();
+            let in_one = in_one.filter(|size| (size.height - 20.8).abs() < 0.5);
+            let in_one = in_one.map(|size| size.width).fold(0.0, f32::max);
+            assert!(
+                thing.says.len() < 20 || row / 20.8 * thing.words.width >= in_one - 1.0,
+                "{width} px: {in_one} px of words in {thing:#?}"
+            );
         }
     }
 }

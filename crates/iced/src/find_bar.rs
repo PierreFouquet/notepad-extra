@@ -291,7 +291,8 @@ impl Shell {
                 .on_press(Message::Core(core::Message::FindClosed)),
         ]
         .spacing(6)
-        .align_y(iced::Alignment::Center);
+        .align_y(iced::Alignment::Center)
+        .wrap();
 
         let replace_row = row![
             field(
@@ -308,21 +309,26 @@ impl Shell {
             chrome
                 .button("All", theme::btn(t))
                 .on_press(Message::ReplaceAll),
-            chrome.text("Go to line:"),
-            field(
+            row![
+                chrome.text("Go to line:"),
+                field(
+                    chrome
+                        .input("n", &self.goto_input)
+                        .id(FindField::GoTo.id())
+                        .on_input(Message::GoToInputChanged)
+                        .on_submit(Message::GoToSubmit)
+                        .width(Length::Fixed(70.0))
+                ),
                 chrome
-                    .input("n", &self.goto_input)
-                    .id(FindField::GoTo.id())
-                    .on_input(Message::GoToInputChanged)
-                    .on_submit(Message::GoToSubmit)
-                    .width(Length::Fixed(70.0))
-            ),
-            chrome
-                .button("Go", theme::btn(t))
-                .on_press(Message::GoToSubmit),
+                    .button("Go", theme::btn(t))
+                    .on_press(Message::GoToSubmit),
+            ]
+            .spacing(6)
+            .align_y(iced::Alignment::Center),
         ]
         .spacing(6)
-        .align_y(iced::Alignment::Center);
+        .align_y(iced::Alignment::Center)
+        .wrap();
 
         // The bar is on the right, a few pixels from the edge (#70). It is part of the
         // layout and does not float over the editor (ADR-0165).

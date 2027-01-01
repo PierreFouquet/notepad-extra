@@ -54,7 +54,6 @@ file is stored. An error is shown there too.
 ### Known problems
 
 - #245: one line reads `1 lines`, one word `1 words` and one character `1 chars`.
-- #244: in a narrow window, parts of the bar are cut off.
 
 ## Out of scope
 
@@ -65,6 +64,8 @@ file is stored. An error is shown there too.
 
 ## Acceptance
 
+- Nothing squeezed in any width: `status_bar::ui_tests::the_status_bar_squeezes_nothing_in_any_width`,
+  `status_bar::ui_tests::the_status_bar_has_two_rows_in_a_narrow_window`.
 - Position and counts: `status::tests::empty_document_starts_at_line_one_column_one`,
   `status::tests::caret_reports_one_based_line_and_column`,
   `status::tests::column_counts_characters_not_bytes`,

@@ -94,6 +94,9 @@ mod shortcuts;
 // The pause before a question or another message with buttons can be answered (ADR-0273).
 mod pause;
 
+// Two parts of a bar, one at each end, or one below the other if they do not fit (ADR-0324).
+mod ends;
+
 // Notices when another program changes an open file (#51). It watches the files with
 // `notify` and reports the changed ones as `Message::DiskEvent`. What a change means is
 // decided in `notepad_core` (ADR-0004).

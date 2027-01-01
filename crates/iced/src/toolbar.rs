@@ -4,15 +4,14 @@
 //! `dispatch`, Find is in `find_bar.rs` and About in `about.rs`.
 
 use super::{Chrome, Message, Shell, core, theme};
-use crate::chrome::group_header;
-use iced::widget::{Column, Row, Space, container, pick_list, row};
+use crate::chrome::{PICKER_TEXT_SIZE, group_header};
+use iced::widget::{Button, Column, Row, Space, button, container, pick_list, row};
 use iced::{Element, Fill, Length, Task, border};
 use std::fmt;
-use std::sync::OnceLock;
 
 impl Shell {
     /// The toolbar, in one row, or in more if the window is too narrow.
-    pub(super) fn toolbar(&self, chrome: Chrome) -> Element<'_, Message> {
+    pub(super) fn toolbar<'a>(&'a self, chrome: Chrome) -> Element<'a, Message> {
         let t = chrome.tokens;
         // The theme button (#36) names the theme it switches *to* (ADR-0167). Both
         // symbols, moon and sun, are in the built-in DejaVu Sans Mono. The 🌙 emoji is
@@ -23,72 +22,49 @@ impl Shell {
             "\u{263E} Dark" // ☾, a click switches to dark
         };
         // New, Open and Save are filled buttons, most others are plain ones (ghost).
-        // The toggles below have the accent colour while they are on.
-        let tb = |label: &'static str| chrome.button(label, theme::btn(t));
-        let gh = |label: &'static str| chrome.button(label, theme::ghost(t));
+        // The toggles have the accent colour while they are on.
         // A thin vertical line between groups of buttons.
         let sep = || {
             container(Space::new())
-                .width(Length::Fixed(1.0))
+                .width(Length::Fixed(SEPARATOR))
                 .height(Length::Fixed(20.0))
                 .style(theme::bar(t.divider))
         };
         // The toolbar has two groups: file and edit actions, and the view toggles. Each
-        // control comes with an estimate of its width, `GLYPH_W` for each character, as
-        // on the tab strip. If the window is wide enough, both groups are in one row,
-        // with the view group at the right end. If not, the controls go on in further
-        // rows (ADR-0056).
-        const GLYPH_W: f32 = 9.5;
-        const BTN_CHROME: f32 = 28.0;
-        const SEP_W: f32 = 13.0;
-        const ZOOM_W: f32 = 168.0; // the three-button "A− 16 pt A+" group
-        const PICKER_CHROME: f32 = 46.0; // pick_list padding + the arrow
+        // control comes with its width (ADR-0326). If the window is wide enough, both
+        // groups are in one row, with the view group at the right end. If not, the
+        // controls go on in further rows (ADR-0056).
         const SPACING: f32 = 6.0;
-        let bw = |chars: usize| chars as f32 * GLYPH_W + BTN_CHROME;
-        // A pick_list is as wide as its widest option, even while it shows the
-        // placeholder.
-        let picker_w = textop_widest_label() as f32 * GLYPH_W + PICKER_CHROME;
-        let edit_items: Vec<(f32, Element<'_, Message>)> = vec![
-            (
-                bw(3),
-                tb("New")
-                    .on_press(Message::Core(core::Message::NewTab))
-                    .into(),
-            ),
-            (
-                bw(4),
-                tb("Open")
-                    .on_press(Message::Core(core::Message::OpenRequested))
-                    .into(),
-            ),
-            (
-                bw(4),
-                tb("Save")
-                    .on_press(Message::Core(core::Message::SaveRequested))
-                    .into(),
-            ),
-            (bw(7), gh("Save As").on_press(Message::SaveAs).into()),
-            (SEP_W, sep().into()),
-            (
-                bw(4),
-                tb("Undo")
-                    .on_press(Message::Core(core::Message::Undo))
-                    .into(),
-            ),
-            (
-                bw(4),
-                tb("Redo")
-                    .on_press(Message::Core(core::Message::Redo))
-                    .into(),
-            ),
-            (
-                // Find (#33), in the accent colour while the find bar is open.
-                bw(4),
-                chrome
-                    .button("Find", theme::toggle(t, self.core.find.open))
-                    .on_press(Message::ToggleFind)
-                    .into(),
-            ),
+        let item = |label: &str, button: Button<'a, Message>, message: Message| -> Item<'a> {
+            let width = chrome.width(label) + button::DEFAULT_PADDING.x();
+            (width, button.on_press(message).into())
+        };
+        // A `pick_list` is as wide as its widest option, even while it shows the
+        // placeholder. The width is set, so that it cannot differ from the one counted.
+        let picker_w = text_ops_width(chrome);
+        let tb = |label: &'static str, message| {
+            item(label, chrome.button(label, theme::btn(t)), message)
+        };
+        let gh = |label: &'static str, message| {
+            item(label, chrome.button(label, theme::ghost(t)), message)
+        };
+        let toggle = |label: &'static str, is_on, message| {
+            item(
+                label,
+                chrome.button(label, theme::toggle(t, is_on)),
+                message,
+            )
+        };
+        let edit_items: Vec<Item<'a>> = vec![
+            tb("New", Message::Core(core::Message::NewTab)),
+            tb("Open", Message::Core(core::Message::OpenRequested)),
+            tb("Save", Message::Core(core::Message::SaveRequested)),
+            gh("Save As", Message::SaveAs),
+            (SEPARATOR, sep().into()),
+            tb("Undo", Message::Core(core::Message::Undo)),
+            tb("Redo", Message::Core(core::Message::Redo)),
+            // Find (#33), in the accent colour while the find bar is open.
+            toggle("Find", self.core.find.open, Message::ToggleFind),
             (
                 // Line and text operations (#54). Every entry is an action, so none is
                 // ever shown as chosen and the placeholder stays. The action changes
@@ -98,57 +74,39 @@ impl Shell {
                     pick_list(TEXT_OPS, None::<TextEntry>, |entry: TextEntry| {
                         Message::SelectTextOp(entry.op())
                     })
-                    .placeholder(TEXT_OPS_PLACEHOLDER),
+                    .placeholder(TEXT_OPS_PLACEHOLDER)
+                    .width(Length::Fixed(picker_w)),
                 ),
             ),
         ];
-        let view_items: Vec<(f32, Element<'_, Message>)> = vec![
+        let view_items: Vec<Item<'a>> = vec![
             // Zoom (#35): smaller, back to the normal size, larger, as one control.
-            (ZOOM_W, self.zoom_group(chrome)),
-            (
-                // Word wrap (#34), in the accent colour while it is on.
-                bw(4),
-                chrome
-                    .button("Wrap", theme::toggle(t, self.core.preferences().word_wrap))
-                    .on_press(Message::Core(core::Message::ToggleWordWrap))
-                    .into(),
+            (self.zoom_width(chrome), self.zoom_group(chrome)),
+            // Word wrap (#34), in the accent colour while it is on.
+            toggle(
+                "Wrap",
+                self.core.preferences().word_wrap,
+                Message::Core(core::Message::ToggleWordWrap),
             ),
-            (
-                // Line numbers (#41), in the accent colour while they show.
-                bw(1),
-                chrome
-                    .button(
-                        "#",
-                        theme::toggle(t, self.core.preferences().show_line_numbers),
-                    )
-                    .on_press(Message::Core(core::Message::ToggleLineNumbers))
-                    .into(),
+            // Line numbers (#41), in the accent colour while they show.
+            toggle(
+                "#",
+                self.core.preferences().show_line_numbers,
+                Message::Core(core::Message::ToggleLineNumbers),
             ),
-            (
-                // The theme button (#36), named after the theme it switches *to*.
-                bw(theme_label.chars().count()),
-                gh(theme_label)
-                    .on_press(Message::Core(core::Message::ToggleTheme))
-                    .into(),
-            ),
-            (
-                // The About panel (#40), in the accent colour while it is open.
-                bw(5),
-                chrome
-                    .button("About", theme::toggle(t, self.core.about_open()))
-                    .on_press(Message::ToggleAbout)
-                    .into(),
-            ),
+            // The theme button (#36), named after the theme it switches *to*.
+            gh(theme_label, Message::Core(core::Message::ToggleTheme)),
+            // The About panel (#40), in the accent colour while it is open.
+            toggle("About", self.core.about_open(), Message::ToggleAbout),
         ];
         // The width of a group in one row, with the gaps between its items.
-        let group_w = |items: &[(f32, Element<'_, Message>)]| -> f32 {
+        let group_w = |items: &[Item<'_>]| -> f32 {
             items.iter().map(|(w, _)| *w).sum::<f32>()
                 + SPACING * items.len().saturating_sub(1) as f32
         };
-        // Do both fit in one row? With a little to spare, so that the bar wraps just
-        // before something would be cut off.
-        let one_row = group_w(&edit_items) + SPACING + group_w(&view_items) + 20.0
-            <= self.window_width.max(1.0);
+        // Do both fit in one row, with the usual gap between them?
+        let available = self.window_width.max(1.0) - 2.0 * BAR_PADDING;
+        let one_row = group_w(&edit_items) + SPACING + group_w(&view_items) <= available;
         let toolbar_rows: Element<'_, Message> = if one_row {
             let edit = Row::with_children(edit_items.into_iter().map(|(_, e)| e))
                 .spacing(SPACING)
@@ -162,44 +120,57 @@ impl Shell {
         } else {
             let mut all = edit_items;
             all.extend(view_items);
-            wrap_items(all, self.window_width.max(1.0) - 20.0, SPACING)
+            wrap_items(all, available, SPACING)
         };
-        container(container(toolbar_rows).padding([6, 8]).width(Fill))
-            .style(theme::bar(t.toolbar_bg))
-            .width(Fill)
-            .into()
+        container(
+            container(toolbar_rows)
+                .padding([6.0, BAR_PADDING])
+                .width(Fill),
+        )
+        .style(theme::bar(t.toolbar_bg))
+        .width(Fill)
+        .into()
     }
 
     /// The zoom control (`A− │ A │ A+`, #35): three [`theme::segment`] buttons side by
     /// side within one rounded border ([`theme::segment_group`]). The middle one shows
     /// the font size. A click on it sets the normal size again, like Ctrl+0 (#39).
-    fn zoom_group(&self, chrome: Chrome) -> Element<'_, Message> {
+    fn zoom_group<'a>(&self, chrome: Chrome) -> Element<'a, Message> {
         let t = chrome.tokens;
         let seg = |label: String, msg: Message, corners: border::Radius| {
             chrome
                 .button(label, theme::segment(t, corners))
-                .padding([4, 9])
+                .padding([4.0, SEGMENT_PADDING])
                 .on_press(msg)
         };
-        let size = format!("{} pt", self.core.preferences().font_size);
+        let [smaller, size, larger] = self.zoom_labels();
         let left = border::left(theme::SEGMENT_CORNER);
         let right = border::right(theme::SEGMENT_CORNER);
         container(
             row![
-                seg(
-                    "A\u{2212}".to_owned(),
-                    Message::Core(core::Message::ZoomOut),
-                    left
-                ),
+                seg(smaller, Message::Core(core::Message::ZoomOut), left),
                 seg(size, Message::Core(core::Message::ZoomReset), 0.into()),
-                seg("A+".to_owned(), Message::Core(core::Message::ZoomIn), right),
+                seg(larger, Message::Core(core::Message::ZoomIn), right),
             ]
             .spacing(0),
         )
-        .padding(1)
+        .padding(ZOOM_OUTLINE)
         .style(theme::segment_group(t))
         .clip(true)
         .into()
+    }
+
+    /// The words on the buttons of [`Shell::zoom_group`].
+    fn zoom_labels(&self) -> [String; 3] {
+        let size = format!("{} pt", self.core.preferences().font_size);
+        ["A\u{2212}".to_owned(), size, "A+".to_owned()]
+    }
+
+    /// How wide [`Shell::zoom_group`] is.
+    fn zoom_width(&self, chrome: Chrome) -> f32 {
+        let labels = self.zoom_labels();
+        let segments = labels.iter().map(|label| chrome.width(label));
+        segments.map(|w| w + 2.0 * SEGMENT_PADDING).sum::<f32>() + 2.0 * ZOOM_OUTLINE
     }
 
     /// Line and text operations (#54). A group heading, which has no operation, does
@@ -214,15 +185,21 @@ impl Shell {
     }
 }
 
+/// A control of the toolbar with its width.
+type Item<'a> = (f32, Element<'a, Message>);
+
+/// The room left and right of the rows of the toolbar.
+const BAR_PADDING: f32 = 8.0;
+/// The width of the line between two groups of buttons.
+const SEPARATOR: f32 = 1.0;
+/// The room left and right of the words on a zoom button, and around the three.
+const SEGMENT_PADDING: f32 = 9.0;
+const ZOOM_OUTLINE: f32 = 1.0;
+
 /// Put the controls of the toolbar into as many rows as `available` makes necessary,
-/// each filled from the left (ADR-0056). Each item comes with an *estimate* of its
-/// width, a little on the wide side, so that a row ends just before something would be
-/// cut off. If everything fits, there is one row.
-fn wrap_items<'a>(
-    items: Vec<(f32, Element<'a, Message>)>,
-    available: f32,
-    spacing: f32,
-) -> Element<'a, Message> {
+/// each filled from the left (ADR-0056). Each item comes with its width. If everything
+/// fits, there is one row.
+fn wrap_items<'a>(items: Vec<Item<'a>>, available: f32, spacing: f32) -> Element<'a, Message> {
     let mut rows: Vec<Element<'a, Message>> = Vec::new();
     let mut current: Vec<Element<'a, Message>> = Vec::new();
     let mut used = 0.0f32;
@@ -327,41 +304,22 @@ pub(crate) fn text_op(label: &str) -> Message {
     Message::SelectTextOp(Some(entry.and_then(|entry| entry.op()).expect(label)))
 }
 
-/// The length of the longest label of [`TEXT_OPS`], in characters. The `pick_list`
-/// is as wide as that label. Counted once (ADR-0162).
-fn textop_widest_label() -> usize {
-    static WIDEST: OnceLock<usize> = OnceLock::new();
-    *WIDEST.get_or_init(|| {
-        TEXT_OPS
-            .iter()
-            .map(|entry| entry.to_string().chars().count())
-            .max()
-            .unwrap_or(0)
-    })
+/// How wide the picker is: its widest entry at the text size of a dropdown, and what iced
+/// puts around it, which is the padding of a `pick_list` and room for the arrow, as wide
+/// as the text is high.
+fn text_ops_width(chrome: Chrome) -> f32 {
+    let entries = TEXT_OPS.iter().map(ToString::to_string);
+    let words = entries.chain([TEXT_OPS_PLACEHOLDER.to_owned()]);
+    let widest = words
+        .map(|words| chrome.picker_text_width(&words))
+        .fold(0.0, f32::max);
+    widest + PICKER_TEXT_SIZE + button::DEFAULT_PADDING.left + button::DEFAULT_PADDING.x()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_support::*;
-
-    #[test]
-    fn the_widest_textop_label_matches_the_options() {
-        // The toolbar works out the width of the text-ops picker from this number,
-        // which is only counted once (#126). It has to be the length of the picker's
-        // longest option.
-        let expected = TEXT_OPS
-            .iter()
-            .map(|entry| entry.to_string().chars().count())
-            .max()
-            .expect("the picker has options");
-        assert_eq!(textop_widest_label(), expected);
-        assert_eq!(
-            textop_widest_label(),
-            "Sort Lines A\u{2192}Z (ignore case)".chars().count(),
-            "the widest entry today"
-        );
-    }
 
     #[test]
     fn every_text_operation_in_the_list_does_what_it_says_and_headers_do_nothing() {
@@ -504,6 +462,17 @@ mod ui_tests {
             matches!(messages[..], [Message::SelectTextOp(Some(op))] if op == sorted),
             "{messages:?}"
         );
+    }
+
+    /// The widths used to be guessed, too generously (#254).
+    #[test]
+    fn buttons_that_fit_stay_in_one_row() {
+        let (mut shell, _) = Shell::new();
+        let size = iced::Size::new(1240.0, 768.0);
+        let _ = shell.update(Message::WindowResized(size.width));
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, shell.view());
+        let [first, last] = ["New", "About"].map(|label| ui.find(label).expect(label).bounds());
+        assert_eq!(first.center_y(), last.center_y(), "{first:?} {last:?}");
     }
 
     /// The zoom buttons start inside the outline around them, and the ones at its ends

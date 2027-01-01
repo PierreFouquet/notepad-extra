@@ -83,12 +83,16 @@ use iced_core::time::{Duration, Instant};
 use iced_core::widget::operation;
 use iced_core::widget::{self, Widget};
 use iced_core::window;
+// NOTEPAD-EXTRA(#254)
+use crate::measure;
 use iced_core::{
     Background, Border, Color, Element, Event, InputMethod, Length, Padding, Pixels, Point,
     Rectangle, Shell, Size, SmolStr, Theme, Vector,
 };
 
 use std::borrow::Cow;
+// NOTEPAD-EXTRA(#254)
+use std::cell::Cell;
 use std::cell::RefCell;
 use std::fmt;
 use std::ops;
@@ -1002,10 +1006,29 @@ where
     }
 
     /// The width of the strip with the line numbers, or `0.0` when they are off (#41).
-    fn gutter_width(&self, editor: &Renderer::Editor, renderer: &Renderer) -> f32 {
-        let text_size = self.text_size.unwrap_or_else(|| renderer.default_size());
+    fn gutter_width(&self, internal: &Internal<Renderer>, renderer: &Renderer) -> f32 {
+        // NOTEPAD-EXTRA(#254)
+        let digit = self.digit_width(internal, renderer);
         // NOTEPAD-EXTRA(#79)
-        geometry::gutter_width(self.line_numbers, editor.line_count(), text_size.0)
+        geometry::gutter_width(self.line_numbers, internal.editor.line_count(), digit)
+    }
+
+    // NOTEPAD-EXTRA(#254)
+    /// How wide a digit of the line numbers is. It is needed with every event, so it is
+    /// measured once for each font and size. Ten digits are measured, so that rounding up
+    /// to a whole pixel does not add up over the digits of a number.
+    fn digit_width(&self, internal: &Internal<Renderer>, renderer: &Renderer) -> f32 {
+        let font = self.font.unwrap_or_else(|| renderer.default_font());
+        let size = self.text_size.unwrap_or_else(|| renderer.default_size()).0;
+        match internal.digit.get() {
+            Some((of, at, width)) if of == font && at == size => width,
+            _ => {
+                let width =
+                    measure::text_width::<Renderer::Paragraph>("0000000000", font, size) / 10.0;
+                internal.digit.set(Some((font, size, width)));
+                width
+            }
+        }
     }
 
     // NOTEPAD-EXTRA(#228)
@@ -1023,7 +1046,7 @@ where
         let editor = &internal.editor;
         let inner = bounds.shrink(self.padding);
         let gutter = Rectangle {
-            width: self.gutter_width(editor, renderer),
+            width: self.gutter_width(internal, renderer),
             ..inner
         };
         let text_bounds = inset_left(inner, gutter.width);
@@ -1300,6 +1323,9 @@ where
     // NOTEPAD-EXTRA(#284)
     /// Set by [`Content::show_caret`] until the next frame.
     show_caret: bool,
+    // NOTEPAD-EXTRA(#254)
+    /// The width of a digit of the line numbers, with the font and size it was measured in.
+    digit: Cell<Option<(R::Font, f32, f32)>>,
     // NOTEPAD-EXTRA(#220)
     /// Whether the editor selects whole lines, as after [`Action::SelectLine`]. It goes on
     /// like that until nothing is selected any more, also with Shift and an arrow key. The
@@ -1378,6 +1404,9 @@ where
             editor: R::Editor::with_text(text),
             // NOTEPAD-EXTRA(#284)
             show_caret: false,
+            // NOTEPAD-EXTRA(#220)
+            // NOTEPAD-EXTRA(#254)
+            digit: Cell::new(None),
             // NOTEPAD-EXTRA(#220)
             selects_lines: false,
             // NOTEPAD-EXTRA(#144)
@@ -1968,7 +1997,7 @@ where
         // NOTEPAD-EXTRA(#41)
         // The line numbers take their space from the text. The editor must wrap at
         // the width that is left, or the end of each line would be out of sight.
-        let gutter = self.gutter_width(&internal.editor, renderer);
+        let gutter = self.gutter_width(&internal, renderer);
         let viewport = {
             let v = limits.shrink(self.padding).max();
             // NOTEPAD-EXTRA(#162)
@@ -2844,6 +2873,8 @@ where
             // only to a text whose clip rectangle reaches beyond it, so the clip rectangle must
             // be the row and not `gutter`.
             renderer.start_layer(gutter);
+            // NOTEPAD-EXTRA(#254)
+            let digit = self.digit_width(&internal, renderer);
             // NOTEPAD-EXTRA(#41)
             // A thin line between the numbers and the text.
             renderer.fill_quad(
@@ -2876,10 +2907,11 @@ where
                 // Do not use `Alignment::Right`. iced would draw the number to the left
                 // of the position, but repaint the area to the right of it. So the
                 // numbers would change only when the whole window is drawn again.
-                // Instead, start further left, by the estimated width of the number. The
-                // estimate is 0.6 em per digit, as for the width of the strip.
-                let est_w = label.len() as f32 * text_size.0 * 0.6;
-                let left = (right - est_w).max(gutter.x + 1.0);
+                // Instead, start further left, by the width of the number.
+                // NOTEPAD-EXTRA(#254)
+                let width = label.len() as f32 * digit;
+                // NOTEPAD-EXTRA(#41)
+                let left = (right - width).max(gutter.x + 1.0);
                 renderer.fill_text(
                     Text {
                         content: label,
@@ -2887,7 +2919,7 @@ where
                         // iced breaks a text that is wider than this, whatever `wrapping`
                         // says, and the end would be out of sight. It must not be infinite,
                         // or iced would draw every number again with each blink of the caret.
-                        bounds: Size::new(2.0 * est_w, line_h),
+                        bounds: Size::new(2.0 * width, line_h),
                         // NOTEPAD-EXTRA(#41)
                         size: text_size,
                         line_height: self.line_height,
@@ -3605,11 +3637,11 @@ mod tests {
         // (#667), how thick the line under a bracket is (#668), what a movement of the pointer
         // costs (#670), keeping where the lines start (#704), the lines that a frame colours
         // (#710), lines that have lost their colours (#721), the licence text (#77) and these
-        // tests (#78).
+        // tests (#78), and the width of the digits of the line numbers (#254).
         for expected in [
             25u32, 33, 34, 41, 77, 78, 79, 126, 137, 138, 144, 153, 161, 162, 220, 228, 229, 239,
-            251, 283, 284, 285, 290, 307, 318, 322, 325, 374, 381, 411, 420, 427, 461, 658, 666,
-            667, 668, 670, 704, 710, 721,
+            251, 254, 283, 284, 285, 290, 307, 318, 322, 325, 374, 381, 411, 420, 427, 461, 658,
+            666, 667, 668, 670, 704, 710, 721,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -6206,6 +6238,41 @@ mod tests {
                 check(&[(moved, position)], "drag", x);
             }
         }
+    }
+
+    /// The strip takes its width from the digits of the editor's font (#254).
+    #[test]
+    fn the_strip_of_the_line_numbers_has_room_for_the_digits_of_the_font() {
+        use iced_core::renderer::Headless;
+        // The fonts are the same for the whole process, so this needs one of its own.
+        if !crate::test_support::alone(
+            "text_editor::tests::the_strip_of_the_line_numbers_has_room_for_the_digits_of_the_font",
+        ) {
+            return;
+        }
+        let font = crate::fonts::resolve(crate::fonts::load_wide());
+        let renderer = iced_test::futures::futures::executor::block_on(
+            <iced::Renderer as Headless>::new(font, Pixels(16.0), None),
+        )
+        .expect("the software renderer");
+        let content = Content::<iced::Renderer>::with_text(&"x\n".repeat(200));
+        let widget: TextEditor<'_, _, (), iced::Theme, _> = TextEditor::new(&content)
+            .line_numbers(true)
+            .font(font)
+            .size(16.0);
+        let strip = widget.gutter_width(&content.0.borrow(), &renderer);
+        let number =
+            measure::text_width::<<iced::Renderer as text::Renderer>::Paragraph>("201", font, 16.0);
+        let needed = number + 2.0 * geometry::GUTTER_PAD;
+        assert!(
+            (needed..needed + 1.5).contains(&strip),
+            "{strip} for {needed}"
+        );
+
+        // A width that is kept does not outlive the size that it was measured in.
+        let larger = widget.size(32.0);
+        let strip = larger.gutter_width(&content.0.borrow(), &renderer);
+        assert!(strip > 1.5 * needed, "{strip}");
     }
 
     // --- The line numbers stay inside the editor (#283) ---

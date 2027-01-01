@@ -17,19 +17,17 @@ pub fn digit_count(n: usize) -> u32 {
     n.max(1).ilog10() + 1
 }
 
-/// Width in logical px of the line-number gutter for `line_count` lines at
-/// `text_size` px, or `0.0` when it is switched off (#41): room for the widest line
-/// number, and [`GUTTER_PAD`] on each side.
+/// Width in logical px of the line-number gutter for `line_count` lines, whose numbers
+/// are drawn with digits `digit_width` px wide, or `0.0` when it is switched off (#41):
+/// room for the widest line number, and [`GUTTER_PAD`] on each side.
 ///
 /// The widget must use this width everywhere, or clicks land in the wrong column.
-pub fn gutter_width(enabled: bool, line_count: usize, text_size: f32) -> f32 {
+pub fn gutter_width(enabled: bool, line_count: usize, digit_width: f32) -> f32 {
     if !enabled {
         return 0.0;
     }
-    // A digit of the default font is about 0.6 em wide. [`GUTTER_PAD`] covers the
-    // rest.
     let digits = digit_count(line_count) as f32;
-    (digits * text_size * 0.6).ceil() + GUTTER_PAD * 2.0
+    (digits * digit_width).ceil() + GUTTER_PAD * 2.0
 }
 
 /// What is left of `width` px after taking off the `gutter`. Never negative, also
@@ -110,14 +108,14 @@ mod tests {
     #[test]
     fn gutter_width_is_the_exact_reserved_strip() {
         // The tests above only check that the width grows, and a wrong formula such
-        // as `digits + text_size` grows too. So this one checks the numbers
-        // themselves: ceil(digits * text_size * 0.6) + GUTTER_PAD * 2.
-        assert_eq!(gutter_width(true, 9, 14.0), 21.0); // 1 digit: ceil(8.4) + 12
-        assert_eq!(gutter_width(true, 99, 14.0), 29.0); // 2 digits: ceil(16.8) + 12
-        assert_eq!(gutter_width(true, 999, 14.0), 38.0); // 3 digits: ceil(25.2) + 12
+        // as `digits + digit_width` grows too. So this one checks the numbers
+        // themselves: ceil(digits * digit_width) + GUTTER_PAD * 2.
+        assert_eq!(gutter_width(true, 9, 8.4), 21.0); // 1 digit: ceil(8.4) + 12
+        assert_eq!(gutter_width(true, 99, 8.4), 29.0); // 2 digits: ceil(16.8) + 12
+        assert_eq!(gutter_width(true, 999, 8.4), 38.0); // 3 digits: ceil(25.2) + 12
         // Half the font size is not half the gutter, because the padding stays the
         // same.
-        assert_eq!(gutter_width(true, 9, 7.0), 17.0); // ceil(4.2) + 12
+        assert_eq!(gutter_width(true, 9, 4.2), 17.0); // ceil(4.2) + 12
     }
 
     #[test]

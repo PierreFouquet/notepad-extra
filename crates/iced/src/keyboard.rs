@@ -618,7 +618,7 @@ pub(crate) mod tests {
     /// is just enough room for the right-click menu.
     const IN_THE_TEXT: Point = Point::new(400.0, 650.0);
     /// The same at the height of its first line.
-    const IN_THE_FIRST_LINE: Point = Point::new(400.0, 172.0);
+    const IN_THE_FIRST_LINE: Point = Point::new(400.0, 135.0);
     /// A place on the toolbar without a button.
     const BESIDE_THE_BUTTONS: Point = Point::new(900.0, 2.0);
     /// The upper part of the scrollbar beside a long text, with the find bar open.

@@ -3,13 +3,16 @@
 //! the place of a menu's card are here too.
 
 use crate::dropdown::guarded;
-use crate::measure::text_width;
+use crate::measure::kept_width;
 use crate::theme::{self, Tokens};
 use iced::widget::text::IntoFragment;
 use iced::widget::{Button, PickList, Space, Text, TextInput, button, container, mouse_area};
 use iced::widget::{text, text_input};
 use iced::{Element, Fill, Font, Theme, Vector, mouse};
 use std::borrow::Borrow;
+
+/// The size of the text in a dropdown.
+pub const PICKER_TEXT_SIZE: f32 = 14.0;
 
 /// The interface font and the colours of one frame, which make the controls that carry text or
 /// close a menu. Each comes back as the widget of iced, so its caller sets what is its own, such
@@ -39,7 +42,12 @@ impl Chrome {
     /// How wide [`Chrome::text`] makes `words`, and with it the label of a button.
     pub fn width(self, words: &str) -> f32 {
         let size = iced::Settings::default().default_text_size.0;
-        text_width(words, self.font, size)
+        kept_width(words, self.font, size)
+    }
+
+    /// How wide `words` are in a dropdown.
+    pub fn picker_text_width(self, words: &str) -> f32 {
+        kept_width(words, self.font, PICKER_TEXT_SIZE)
     }
 
     /// A piece of text of the interface.
@@ -82,7 +90,7 @@ impl Chrome {
             list.style(theme::picker(self.tokens))
                 .menu_style(theme::picker_menu(self.tokens))
                 .font(self.font)
-                .text_size(14),
+                .text_size(PICKER_TEXT_SIZE),
             self.closes,
         )
     }

@@ -62,6 +62,8 @@ the fonts and the language. There is no menu bar.
 ### Narrow windows
 
 - When the window is too narrow, both bars wrap onto more rows, so nothing is cut off (ADR-0056).
+- The toolbar goes on in another row only when its buttons don't fit, as wide as they are drawn
+  (ADR-0326).
 - A dropdown in the controls bar stays on one row with its name.
 
 ### Known problems
@@ -86,8 +88,10 @@ the fonts and the language. There is no menu bar.
   `find_bar::tests::toggling_find_opens_and_closes_the_bar`, `tests::undo_with_nothing_to_undo_is_harmless`,
   `toolbar::tests::wrap_toggle_flips_core_state_without_touching_the_buffer`,
   `toolbar::tests::line_numbers_toggle_flips_core_state_and_the_view_still_builds`.
+- Widths are measured: `toolbar::ui_tests::buttons_that_fit_stay_in_one_row`,
+  `text_editor::tests::the_strip_of_the_line_numbers_has_room_for_the_digits_of_the_font`.
 - Text ops…: `toolbar::tests::every_text_operation_in_the_list_does_what_it_says_and_headers_do_nothing`,
-  `toolbar::tests::the_widest_textop_label_matches_the_options`.
+  `toolbar::ui_tests::picking_a_text_operation_sends_the_operation`.
 - Controls bar: `controls_bar::tests::font_pickers_change_the_core_fonts_independently`,
   `controls_bar::tests::the_picker_says_whether_the_language_was_detected_or_chosen`, `controls_bar::tests::selecting_a_group_header_does_nothing`,
   `controls_bar::ui_tests::the_controls_bar_wraps_a_picker_instead_of_squeezing_it_off_the_edge`.

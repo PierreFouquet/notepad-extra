@@ -9,6 +9,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 
 ### The find bar
 
+- In a narrow window, what does not fit moves to another row. `Go to line:`, its field and `Go` stay
+  together.
 - `Find` opens the bar with the cursor in the `Find` field, and closes it again.
 - Ctrl+F opens it at `Find`, Ctrl+H at `Replace with`, and Ctrl+G at `Go to line:`. If the bar is
   already open, they move the cursor to that field.
@@ -41,7 +43,9 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 - After the last match comes the first, and before the first the last.
 - F3 and Shift+F3 also work while the bar is closed, with the last search text.
 - The bar shows where you are: `3 / 10` when a match is selected, `10 matches` when none is,
-  `No matches`, or nothing when `Find` is empty (ADR-0033).
+  `No matches`, or nothing when `Find` is empty (ADR-0033). The number of a match is shown only while
+  that match is what is selected. An empty match, such as one of `$`, counts as selected while the
+  caret is at it and nothing else is selected.
 - The count follows the text while it is edited, undone or changed by a text operation, and follows
   the tab when another one is selected.
 - The selected match can be seen while the cursor is in the find bar.
@@ -105,15 +109,14 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 
 - #241: the message for an invalid regular expression covers several lines and shows `(?:`
   and `)` around the search text, which the user did not type.
-- #244: in a narrow window, `Go` and `×` are cut off.
 - #245: one match reads `1 matches`.
-- #714: the bar still says `2 / 9` after the caret has moved away from the match.
 - #717: with `.*` on, a search such as `a(.*b)?` takes seconds in a very long line, after each key.
 - #679: a mark that is typed onto a letter in the middle of a field, such as an Arabic vowel sign, moves the
   caret one letter too far.
 - With Enter pressed right before or right after a `\r`, the editor shows an empty line. But the text
   now holds `\n\r` or `\r\n`, which is one ending (ADR-0223). So with `.*`, `^$` does not find that
-  line, and `^` does not find its start.
+  line, and `^` does not find its start. The same is so for the empty lines of a file that ends every
+  line with `\n\r`, which the app keeps as it is (#653).
 
 ## Out of scope
 
@@ -123,6 +126,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 
 ## Acceptance
 
+- In a narrow window: `look::every_label_has_the_room_it_needs`.
 - The bar: `find_bar::tests::toggling_find_opens_and_closes_the_bar`,
   `find_bar::ui_tests::find_button_reveals_the_find_bar`, `find_bar::tests::pressing_ctrl_f_again_does_not_close_the_find_bar`,
   `find_bar::ui_tests::the_fields_of_the_find_bar_have_the_ids_that_the_shortcuts_focus`,
@@ -154,6 +158,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `keyboard::tests::a_drag_in_the_text_goes_on_after_a_letter`,
   `keyboard::tests::a_click_counts_when_the_button_is_let_go_and_not_at_a_letter_before_that`,
   `keyboard::tests::a_key_during_a_drag_in_a_field_is_like_one_after_it`.
+- The number of a match: `find_bar::ui_tests::the_number_of_a_match_goes_when_the_match_is_no_longer_selected`,
+  `find_bar::ui_tests::an_empty_match_has_its_number_while_the_caret_is_on_it`.
 - Finding: `app::find_bar::tests::incremental_find_reveals_first_match_and_counts`,
   `find_bar::tests::find_query_selects_the_match_in_the_editor`,
   `find_bar::tests::find_next_scrolls_back_to_the_only_match`,
@@ -186,7 +192,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `find::tests::replace_next_passes_over_the_middle_of_an_lf_cr`,
   `find::tests::matches_around_line_endings_match_the_reference`,
   `app::find_bar::tests::a_regex_finds_no_empty_line_inside_an_lf_cr`,
-  `app::find_bar::tests::a_regex_finds_each_empty_line_of_an_opened_file_with_lf_cr`,
+  `app::find_bar::tests::a_regex_sees_only_the_last_empty_line_of_an_opened_file_with_lf_cr`,
   `stress::a_long_run_of_lf_cr_is_read_only_once`,
   `app::find_bar::tests::case_sensitivity_toggle_changes_match_count`,
   `app::find_bar::tests::whole_word_toggle_restricts_matches`,
@@ -279,3 +285,4 @@ Finding text in the active tab, replacing it, and going to a line by its number.
 | #535 | `Replace` changes the text in place and no longer builds a new one. The result, the undo step, and the selected match are the same (ADR-0307) | accepted |
 | #701 | While the find bar is open, a key in the text counts the matches only in the lines it touched, unless `.*` is on. The number is the same as before, and typing in a very long text no longer waits for a search of all of it (ADR-0305) | accepted |
 | #701 | While the find bar is open and `.*` is on, a key in the text counts the matches only in the lines it touched, if the search surely stays within one line, as `\d+` and `^#` do. Any other, such as `\s+` or `[^x]`, still searches the whole text (ADR-0305) | accepted |
+| #714 | The find bar says `2 / 9` only while the second match is what is selected. After a click, an arrow key or `Go to line` has moved away from it, the bar says `9 matches`. For an empty match, such as `$`, the caret counts as on it while it is there with nothing selected | accepted |

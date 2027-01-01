@@ -40,7 +40,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - The mouse wheel moves the view by four rows for each step, except while a dropdown, the right-click
   menu, the list of tabs or the About panel is open. With Shift held, and with a wheel or touchpad that
   turns sideways, it moves the view sideways, as far for each step. A turn in both directions at once, as
-  from a touchpad, counts only in the larger one.
+  from a touchpad, counts only in the larger one. With Ctrl (Cmd on a Mac) it changes the text size instead;
+  see [Zoom and fonts](zoom-and-fonts.md#zoom).
 - A key that acts at the caret brings it back into view, sideways too. That goes for typing, for Delete,
   and for Ctrl+Home when the caret is already at the start. Copying does not move the view.
 - What a command selects, such as a search result, comes into view in the same way, also if it was
@@ -134,9 +135,11 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   The exception is a field of the find bar while the cursor is in it; see
   [Find and replace](find-and-replace.md).
 - A key that types two letters at once, such as `لا` on an Arabic keyboard, types both, in the text and in
-  the fields of the find bar.
-- While the right-click menu, the list of tabs or the list of a dropdown is open, typing does not reach
-  the text. The same goes for the About panel; see [About and links](about-and-links.md).
+  the fields of the find bar. While it is held down, each repeat types the same two letters. After a dead
+  key such as `'`, a letter that is held down repeats alone.
+- While the list of a dropdown is open, typing does not reach the text. The same goes for the About panel;
+  see [About and links](about-and-links.md). What typing does with a menu open is under
+  [Right-click menu](#right-click-menu).
 - A click in the text puts the caret there. A click on a line number puts it at
   the left end of that row, and the view goes there if it was scrolled sideways.
 - However far the text is scrolled sideways, clicking and dragging take the character under the pointer.
@@ -148,6 +151,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   goes for a Hebrew or Arabic word in an English line. At the end of a wrapped row it is behind the last
   character.
 - Up and Down go to the row above or below. With none there, the caret stays where it is.
+- Pressed one after the other, Up, Down, Page Up and Page Down keep their column over short lines. Once
+  anything else has put the caret somewhere else, such as a click, typing or Find, they start from there.
 - Each tab keeps its own caret, selection, and scroll position, also sideways (ADR-0041, ADR-0301).
 
 ### Right-click menu
@@ -164,6 +169,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   right before or after it (ADR-0024).
 - Every choice closes the menu. So does a click anywhere outside it, in the text or on a button, a tab
   or a bar. That click then does nothing else.
+- A key closes the menu, and the list of `▾ N more` too, and then does what it always does. What you type
+  goes into the text, or into the field of the find bar if the cursor is there. Shift, Ctrl, Alt or Cmd
+  alone close nothing, and shortcuts and Escape do what they do without this (ADR-0332).
 
 ### Known problems
 
@@ -172,12 +180,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #453: without wrapping, the start of Hebrew and Arabic lines goes out of view when scrolling down
   brings a wider line into view. When making the window higher does that, the text can also jump back to
   the caret.
-- #312: the right-click menu and the list of tabs stay open while you type, and what you type is lost.
 - #351: on a touch screen, a tap into the text may not put the caret there.
-- #676: on Linux with Wayland, the Arabic key for `لا` types both letters once. While it is held down, it
-  goes on with a single character that looks the same, but is another one.
-- #677: after a word from an input method, or a key that types two letters, the caret can stay dark for up
-  to half a second.
 - #383: with wrapping on, the end of a Hebrew or Arabic word that is wider than the window is out of
   sight at the left edge, and the view cannot go there.
 - #665: with wrapping on and the caret more than about two window widths into a very long word, the text
@@ -310,6 +313,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::a_key_right_after_the_wheel_brings_the_caret_into_view`,
   `text_editor::tests::the_caret_stays_in_view_when_the_text_around_it_changes`.
 - Up and Down: `text_editor::tests::up_in_the_first_row_and_down_in_the_last_one_leave_the_caret_alone`,
+  `text_editor::tests::down_starts_from_the_column_where_the_caret_was_put`,
   `text_editor::tests::a_key_goes_on_from_the_row_and_the_place_of_the_caret`,
   `text_editor::tests::a_key_goes_on_from_its_row_where_no_glyph_starts_or_ends`,
   `text_editor::tests::down_and_up_keep_the_place_in_a_word_that_runs_against_its_line`,
@@ -335,16 +339,20 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `keyboard::tests::what_comes_and_goes_around_the_text_does_not_reset_the_editor`.
 - A key that types two letters: `keyboard::tests::a_key_that_types_two_letters_types_both`,
   `keyboard::tests::a_key_that_types_two_letters_types_both_in_a_field_of_the_find_bar`,
+  `keyboard::tests::a_key_that_types_two_letters_types_the_same_while_it_is_held`,
   `keyboard::tests::a_key_that_types_two_letters_types_nothing_where_a_letter_does_not`,
   `keyboard::tests::a_control_character_is_not_one_of_the_letters_of_a_key`.
 - Typing behind something that is open:
-  `keyboard::tests::typing_does_not_reach_the_text_while_a_dropdown_is_open`,
-  `keyboard::tests::typing_does_not_reach_the_text_while_a_menu_is_open`.
+  `keyboard::tests::typing_does_not_reach_the_text_while_a_dropdown_is_open`.
 - Right-click menu: `context_menu::tests::right_click_opens_the_menu_and_every_action_closes_it`,
   `context_menu::tests::cut_copy_and_paste_close_the_menu_after_they_did_something_too`,
   `context_menu::ui_tests::each_entry_sends_its_own_message`,
   `context_menu::ui_tests::a_right_click_opens_the_menu_at_the_pointer`,
   `keyboard::tests::a_right_click_right_after_closing_the_menu_opens_it_at_the_pointer`,
+  `keyboard::tests::what_is_typed_after_a_right_click_is_not_lost`,
+  `keyboard::tests::a_key_closes_a_menu_and_then_does_what_it_always_does`,
+  `keyboard::tests::modifiers_shortcuts_and_f3_leave_a_menu_open`,
+  `keyboard::tests::a_key_with_a_menu_open_goes_to_the_field_that_has_the_caret`,
   `context_menu::tests::context_select_all_selects_the_whole_buffer`,
   `context_menu::tests::context_paste_inserts_the_clipboard_through_the_core_edit_path`,
   `context_menu::tests::context_cut_deletes_the_selection_while_copy_leaves_it`,
@@ -426,3 +434,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 | #715 | Without wrapping, dragging the scrollbar on the right all the way down always shows the last row as a whole | accepted |
 | #724 | When a message or a question above the text makes the text area lower, and the end of the text was in view, it stays in view. So you can keep watching the end of a growing log. If the end was not in view, the view does not move | accepted |
 | #249 | Shift+click selects from the caret to the pointer. Ctrl+Backspace and Ctrl+Delete (Option on macOS) delete a word, as far as Ctrl+arrow goes, or only the selection if there is one. A drag past an edge of the text scrolls on and keeps selecting. The wheel with Shift, and a sideways wheel, scroll sideways | accepted |
+| #557 | Up, Down, Page Up and Page Down start from the column where the caret is after a click, a drag, typing, pasting, deleting, or a command such as Find, Go to Line or Undo, and no longer go back to an older column. Pressed one after the other, they still keep their column over short lines | accepted |
+| #312 | While the right-click menu or the list of `▾ N more` is open, a key closes it and then does what it always does, so what you type is no longer lost. It goes into the text, or into the field of the find bar if the cursor is there. Shift, Ctrl, Alt or Cmd alone close nothing, shortcuts and Escape do what they do today, and the list of a dropdown stays as it is (ADR-0332) | accepted |
+| #676 | On Linux, holding down a key that types two letters, such as `لا` on an Arabic keyboard, repeats the same two letters as the first press. The repeats are no longer the single character `ﻻ`, which a search for `لا` does not find | accepted |
+| #677 | After a word from an input method, such as Chinese, Japanese or Korean, the caret starts blinking anew, as after a key. So it is no longer dark for up to half a second | accepted |

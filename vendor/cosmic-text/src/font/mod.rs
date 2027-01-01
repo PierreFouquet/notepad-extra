@@ -19,7 +19,8 @@ use alloc::vec::Vec;
 use self_cell::self_cell;
 
 pub mod fallback;
-pub use fallback::{Fallback, PlatformFallback};
+// NOTEPAD-EXTRA(#706): all but the first two, for our tests
+pub use fallback::{Fallback, HanRegion, PlatformFallback, Script, han_region};
 
 pub use self::system::*;
 mod system;

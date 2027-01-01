@@ -361,6 +361,20 @@ impl Shell {
         pause((pending.id, says), bar)
     }
 
+    /// The name of the file in the question about overwriting it, in quotes. If another
+    /// tab has a different file with the same name, the folder comes after it (#314).
+    fn file_in_overwrite_question(&self, pending: &PendingOverwrite) -> String {
+        let name = core::text::basename(&pending.path);
+        let same_name = self.core.docs.iter().any(|doc| {
+            let other = doc.path.as_ref().filter(|_| doc.id != pending.id);
+            other.is_some_and(|path| *path != pending.path && core::text::basename(path) == name)
+        });
+        match pending.path.parent().filter(|_| same_name) {
+            Some(folder) => format!("\u{201c}{name}\u{201d} in {}", folder.display()),
+            None => format!("\u{201c}{name}\u{201d}"),
+        }
+    }
+
     /// The bar that asks before a save writes over a file (see [`PendingOverwrite`]) and
     /// says why. Save As writes to another file, Overwrite writes anyway, and Cancel does
     /// not write.
@@ -375,7 +389,7 @@ impl Shell {
         // What the tab knows is about its own file, which can be another one (#538).
         let doc = self.core.docs.iter().find(|doc| doc.id == id);
         let doc = doc.filter(|doc| doc.path.as_ref() == Some(&pending.path));
-        let name = format!("\u{201c}{}\u{201d}", core::text::basename(&pending.path));
+        let name = self.file_in_overwrite_question(pending);
         let changed = doc.is_some_and(|doc| doc.disk_status.save_asks());
         let lossy = doc.is_some_and(|doc| doc.lossy());
         let prompt = match (changed, lossy) {
@@ -1929,6 +1943,46 @@ mod tests {
         assert_eq!(overwrite_question(&shell), Some(id));
         written(&mut shell, id);
         assert_eq!(overwrite_question(&shell), None);
+    }
+
+    #[test]
+    fn the_overwrite_question_names_the_folder_if_two_open_files_have_the_same_name() {
+        // The steps of #314.
+        let (mut shell, _) = Shell::new();
+        for path in ["/tmp/x/notes.txt", "/tmp/y/notes.txt", "/tmp/y/other.txt"] {
+            open_edited_and_changed(&mut shell, path);
+        }
+        for (tab, question) in [
+            (
+                0,
+                "\u{201c}notes.txt\u{201d} in /tmp/x changed on disk. Overwrite it?",
+            ),
+            (
+                1,
+                "\u{201c}notes.txt\u{201d} in /tmp/y changed on disk. Overwrite it?",
+            ),
+            (
+                2,
+                "\u{201c}other.txt\u{201d} changed on disk. Overwrite it?",
+            ),
+        ] {
+            let _ = shell.update(Message::TabSelected(tab));
+            let _ = shell.update(Message::Core(core::Message::SaveRequested));
+            assert!(shows(&shell, question), "{question}");
+        }
+    }
+
+    #[test]
+    fn every_form_of_the_overwrite_question_can_name_the_folder() {
+        let (mut shell, _) = Shell::new();
+        open_unreadable(&mut shell, "/tmp/x/old.txt");
+        open_unreadable(&mut shell, "/tmp/y/old.txt");
+        let _ = shell.update(Message::DismissError);
+        let _ = shell.update(Message::Core(core::Message::SaveRequested));
+        assert!(shows(
+            &shell,
+            "Parts of \u{201c}old.txt\u{201d} in /tmp/y could not be read. Overwrite it and lose them?"
+        ));
     }
 
     #[test]

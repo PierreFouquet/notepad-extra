@@ -113,6 +113,9 @@ decision to the user.
 - `Save`, while a change is announced or after `Keep mine`, asks first:
   `“name” changed on disk. Overwrite it?` with `Save As…`, `Overwrite` and `Cancel`. `Save` in the
   question about closing a tab and `Save all` when quitting ask the same.
+- If another open tab has a different file with the same name, the question also names the folder, with
+  its whole path: `“notes.txt” in /home/me/x changed on disk. Overwrite it?` This holds for each form of
+  the question.
 - While another tab is still saving to the file, the question says `Another tab is saving “name”. Overwrite
   it?`, because nothing has changed on the disk yet. Once that save has ended, it says that the file changed.
   That goes for a save that failed too, because it can leave the file cut off.
@@ -204,8 +207,6 @@ decision to the user.
 - #684: if the save of another tab to the file fails, the question can say that the file changed, although
   nothing was written.
 - #319: an Arabic or Hebrew file name turns the whole question around.
-- #314: if two open files have the same name, the question about overwriting does not say which one
-  it is about.
 - #250: nothing marks a tab whose file changed until that tab is selected.
 - #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
   exists nowhere else. It should count as unsaved (ADR-0133).
@@ -401,6 +402,9 @@ decision to the user.
   `questions::tests::a_finished_save_as_takes_back_the_question_about_the_old_file`,
   `questions::tests::a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question`.
 - Saving over a change when closing or quitting: see [unsaved changes](unsaved-changes.md).
+- Two files with the same name:
+  `questions::tests::the_overwrite_question_names_the_folder_if_two_open_files_have_the_same_name`,
+  `questions::tests::every_form_of_the_overwrite_question_can_name_the_folder`.
 - The question: `questions::tests::one_question_names_both_reasons_not_to_overwrite_a_file`,
   `questions::tests::the_bar_speaks_of_the_file_that_overwrite_writes`,
   `questions::tests::the_overwrite_bar_says_when_another_tab_is_just_saving_the_file`,

@@ -52,7 +52,7 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0037](0037-reopen-refused-if-bytes-do-not-fit.md) | Reopening in another encoding is refused if the bytes do not fit | accepted |
 | [0038](0038-two-encoding-controls.md) | Changing the encoding and reopening are separate controls | accepted |
 | [0039](0039-opening-replaces-an-untouched-untitled-tab.md) | Opening a file replaces an untouched Untitled tab | accepted |
-| [0040](0040-title-is-the-file-name.md) | A tab and the window show the file name, not its path | accepted |
+| [0040](0040-title-is-the-file-name.md) | A tab and the window show the file name, not its path | superseded by ADR-0339 |
 | [0041](0041-one-editor-buffer-per-tab.md) | Each tab keeps its own editor buffer | accepted |
 | [0042](0042-a-cancelled-save-cancels-quitting.md) | A cancelled save cancels quitting | accepted |
 | [0043](0043-outside-changes-are-announced.md) | A change made outside the app is announced, never just loaded | accepted |
@@ -313,4 +313,9 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0317](0317-slow-painting-shows-new-colours-less-often.md) | When painting is slow, new colours are shown less often | accepted |
 | [0318](0318-lines-out-of-sight-lose-their-colours-too.md) | Lines out of sight lose their colours, too | accepted |
 | [0319](0319-a-copy-of-syntect-that-never-runs-for-ever.md) | We carry a copy of syntect that stops where it gets no further | accepted |
+| [0324](0324-the-status-bar-gets-its-widths-from-the-layout.md) | The status bar learns from the layout whether it fits in one row | accepted |
 | [0332](0332-typing-closes-a-menu.md) | Typing closes the right-click menu and the list of tabs | accepted |
+| [0335](0335-config-d-in-ssh-is-told-by-the-folder-above.md) | Files in `config.d` inside `.ssh` are told by the folder above, too | accepted |
+| [0336](0336-a-pipe-keeps-its-text-while-the-question-waits.md) | A pipe or command keeps its text while the large-file question waits | accepted |
+| [0339](0339-a-backslash-is-part-of-a-name-that-is-not-utf-8.md) | A `\` is part of a file name that is not UTF-8, except on Windows | accepted |
+| [0360](0360-save-as-refuses-a-file-of-another-tab.md) | `Save As` writes nothing into a file that another tab has | accepted |

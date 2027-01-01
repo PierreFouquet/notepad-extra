@@ -39,6 +39,8 @@ window use.
 - A font installed while the app runs appears after the next start.
 - If a remembered font is no longer installed, its name stays in the dropdown and the text is shown
   in another font. Once it is installed again, it is used from the next start on.
+- Chinese characters that the chosen font lacks are taken from the font for the language of the system:
+  Japanese, Korean, Traditional Chinese for Taiwan (also `zh-Hant`) or Hong Kong, and else Simplified Chinese.
 
 ### Known problems
 
@@ -89,6 +91,9 @@ window use.
   `chrome::tests::only_this_file_makes_a_control_that_needs_the_font`,
   `chrome::tests::a_control_that_is_made_by_hand_is_noticed`.
 - No test: which font is shown when the remembered one is missing.
+- The font for Chinese characters:
+  `text_editor::tests::the_font_for_chinese_characters_follows_the_language_of_the_system`.
+- Not tried: what it looks like on a Japanese or Korean system.
 - No test: `UI font:` leaves the editor alone on screen, and the size leaves the toolbar alone.
 - First contact: `evals/zoom-and-fonts.md`.
 
@@ -100,4 +105,5 @@ window use.
 | #253 | `A−`, the size and `A+` look like one group: a thin outline with round corners goes around all three | accepted |
 | #280 | `Iced-Icons`, a font without letters that comes with iced, is not in the lists. If the saved settings name it, the built-in font is used instead | accepted |
 | #261 | The controls that several parts of the window use are made in one shared file, which gives each one the font of `UI font:`. The app looks and behaves as before | accepted |
+| #706 | On a system set to Japanese or Korean, Chinese characters that the chosen font lacks are taken from the Japanese or Korean font, and no longer from the one for Simplified Chinese. A system set to Traditional Chinese with the script named, as in `zh-Hant-TW`, gets the font for Taiwan. This holds on Linux, Windows and macOS | accepted |
 | #333 | Ctrl (Cmd on a Mac) and the mouse wheel make the text larger or smaller in the same steps as `A+` and `A−`, everywhere in the window, also over a closed dropdown. On a touchpad, small moves add up to one step. An open list or menu goes on scrolling, and while the About panel is open the text size does not change | accepted |

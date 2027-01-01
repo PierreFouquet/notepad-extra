@@ -53,9 +53,10 @@ the other encoding.
   for `哋`, for example. So a file from Hong Kong with `嘅` and `哋` could not be saved, and it stayed whole.
   Now it is written without a word, and `iconv` and Python stop at the first `嘅`. The app still reads it,
   and so does every program that follows the same standard. #458 is about writing the other code.
-- Always writing GB 18030 would be simpler, but it would change every `€` in a GBK file. As it is, a file
-  in GB 18030 that has a `€` but no code of four bytes gets `80` for it, as before (#451). The app cannot
-  tell the two files apart by their text.
+- Always writing GB 18030 would be simpler, but it would change every `€` in a GBK file. The text of a
+  file in GB 18030 that has a `€` but no code of four bytes does not tell it apart from a GBK file. So the
+  app looks at the bytes when it reads a file as `GBK`, remembers an `A2 E3` with the encoding, and then
+  writes GB 18030 (#451).
 - Finding the codes takes 1 to 4 ms. Only a save that needs them or is refused does it, so they are not
   kept. A text that needs GB 18030 is encoded twice, because the app only finds that out on the way. All
   other saves take as long as before.

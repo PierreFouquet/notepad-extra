@@ -46,7 +46,8 @@ the fonts and the language. There is no menu bar.
 
 - When the tabs do not fit, `▾ N more` at their end opens a list of the ones that are not shown
   (ADR-0055). Choosing one goes to it.
-- A long list scrolls. This holds for the tabs and for every dropdown.
+- A long list scrolls. This holds for the tabs and for every dropdown. An entry that is cut in half at an
+  edge of the list stays inside it.
 - Over a closed dropdown the mouse wheel does not change its choice. With Ctrl (Cmd on a Mac) it changes
   the text size, as everywhere else; see [Zoom and fonts](zoom-and-fonts.md#zoom).
 - A right-click in the text opens a menu for cutting, copying, pasting and selecting all.
@@ -68,8 +69,6 @@ the fonts and the language. There is no menu bar.
 
 ### Known problems
 
-- #354: when an open dropdown is scrolled, the entry at the upper edge of its list is drawn over the
-  dropdown itself.
 - #419: a question that appears while a dropdown is open takes two clicks to answer. The first one only
   closes the dropdown.
 
@@ -95,6 +94,7 @@ the fonts and the language. There is no menu bar.
 - Controls bar: `controls_bar::tests::font_pickers_change_the_core_fonts_independently`,
   `controls_bar::tests::the_picker_says_whether_the_language_was_detected_or_chosen`, `controls_bar::tests::selecting_a_group_header_does_nothing`,
   `controls_bar::ui_tests::the_controls_bar_wraps_a_picker_instead_of_squeezing_it_off_the_edge`.
+- An entry that is cut in half: `chrome::tests::an_entry_that_is_cut_in_half_stays_inside_the_list`.
 - Every dropdown: `ui_tests::ctrl_and_the_wheel_only_change_the_text_size`,
   `ui_tests::a_click_opens_a_dropdown_and_the_wheel_scrolls_its_list`,
   `ui_tests::a_click_beside_an_open_dropdown_only_closes_it`,
@@ -129,3 +129,4 @@ the fonts and the language. There is no menu bar.
 | #616 | The controls bar, with the pickers for the fonts and the language, is in a file of its own, `crates/iced/src/controls_bar.rs`, with its tests (ADR-0280). The app does the same as before. No new test: the tests move with the code | accepted |
 | #616 | The right-click menu of the text is in a file of its own, `crates/iced/src/context_menu.rs`, with its tests (ADR-0280). The app does the same as before. The tests move with the code. Two are new, because no test noticed if `Copy` cut the text, or if the menu stayed open after `Cut` or `Copy` had done something | accepted |
 | #695 | ADR-0159 names what to try first if the app gets a menu bar after all: `MenuBar` from the crate `iced_aw`. It also says what version 0.14.1 lacks: it works with the mouse only, so not even Escape closes a menu, and a right-click beside an open menu does not close it. There is still no menu bar, and no crate is added. No test: only the text of a decision changes | accepted |
+| #354 | In a scrolled dropdown list, an entry that is cut in half at the edge is no longer drawn over the closed dropdown or anything else outside the list. The fix is our own, in the copy of iced's painter in `vendor/iced_tiny_skia` (ADR-0309) | accepted |

@@ -1,6 +1,6 @@
 # ADR-0040: A tab and the window show the file name, not its path
 
-Status: accepted
+Status: superseded by ADR-0339
 Date: 2026-07-11
 Issue: #97
 Governs: crates/core/src/document.rs

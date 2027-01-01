@@ -71,6 +71,7 @@ const MESSAGES: &[Make] = &[
     },
     |u| {
         Ok(Message::SaveFailed {
+            partly: u.arbitrary()?,
             id: arb_id(u)?,
             path: arb_path(u)?,
             content: String::arbitrary(u)?.into(),
@@ -125,6 +126,14 @@ const MESSAGES: &[Make] = &[
     |u| {
         let (id, asks_still) = (arb_id(u)?, u.arbitrary()?);
         Ok(Message::SaveAbandoned { id, asks_still })
+    },
+    |u| {
+        let (id, asks_still) = (arb_id(u)?, u.arbitrary()?);
+        Ok(Message::SavePathTaken {
+            id,
+            path: arb_path(u)?,
+            asks_still,
+        })
     },
     // Zoom (#35), mixed with everything else, so that the limits of the font
     // size are tested too.

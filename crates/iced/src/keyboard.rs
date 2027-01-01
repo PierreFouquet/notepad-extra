@@ -51,11 +51,25 @@ pub fn types(held: Modifiers, system: &str) -> bool {
     }
 }
 
-/// What a key does in the text: the same as in every editor of iced, and Tab (#223). With
-/// another key than Shift held down, Tab is not for the text.
+/// What a key does in the text: the same as in every editor of iced, Tab (#223), and the
+/// keys that delete a word (#249). With another key than Shift held down, Tab is not for
+/// the text.
 pub fn in_the_text(press: KeyPress) -> Option<Binding<Message>> {
+    let word = match press.key {
+        Key::Named(Named::Backspace) => Some(false),
+        Key::Named(Named::Delete) => Some(true),
+        _ => None,
+    };
     if press.key != Key::Named(Named::Tab) {
-        return Binding::from_key_press(press);
+        let binding = Binding::from_key_press(press.clone());
+        return match (binding, word) {
+            (Some(Binding::Backspace | Binding::Delete), Some(forward))
+                if press.modifiers.jump() =>
+            {
+                Some(Binding::Custom(Message::WordKeyPressed { forward }))
+            }
+            (binding, _) => binding,
+        };
     }
     let shift = press.modifiers.shift();
     let for_the_text = matches!(press.status, Status::Focused { .. })
@@ -2150,6 +2164,77 @@ pub(crate) mod tests {
         assert!(app.shell.asks_to_quit().is_none(), "one click is enough");
     }
 
+    /// #249: the window gives the widget the keys that are held with a click, and the keys
+    /// that delete a word.
+    #[test]
+    fn shift_and_a_click_select_and_a_word_can_be_deleted() {
+        let mut app = App::start();
+        app.types("one two");
+        let jump = if cfg!(target_os = "macos") {
+            Modifiers::ALT
+        } else {
+            Modifiers::CTRL
+        };
+        let backspace = simulator::press_key(Named::Backspace, None);
+        app.holds(jump, backspace);
+        assert_eq!(app.text(), "one ");
+        app.types("three");
+        app.presses(Named::Home);
+        app.event(Event::Keyboard(KeyEvent::ModifiersChanged(
+            Modifiers::SHIFT,
+        )));
+        app.clicks_at(IN_THE_FIRST_LINE);
+        app.event(Event::Keyboard(KeyEvent::ModifiersChanged(Modifiers::NONE)));
+        app.types("x");
+        assert_eq!(app.text(), "x");
+    }
+
+    /// #249: on a busy app, the key that deletes a word comes with the key that selected,
+    /// before the editor has done that. It still deletes only the selection.
+    #[test]
+    fn a_word_key_right_after_a_selecting_key_deletes_only_the_selection() {
+        let jump = if cfg!(target_os = "macos") {
+            Modifiers::ALT
+        } else {
+            Modifiers::CTRL
+        };
+        let mut app = App::start();
+        app.types("one two three");
+        app.presses(Named::Home);
+        app.presses(Named::End);
+        let select = with(
+            Modifiers::SHIFT,
+            simulator::press_key(Named::ArrowLeft, None),
+        );
+        let delete = with(jump, simulator::press_key(Named::Backspace, None));
+        app.events(&[select, delete]);
+        assert_eq!(app.text(), "one two thre");
+    }
+
+    /// #249: Ctrl+Backspace and Ctrl+Delete, with Option on macOS, delete as far as the arrow
+    /// keys go with the same key held.
+    #[test]
+    fn a_word_is_deleted_with_the_key_that_moves_by_words() {
+        let jump = if cfg!(target_os = "macos") {
+            Modifiers::ALT
+        } else {
+            Modifiers::CTRL
+        };
+        let key = |key| simulator::press_key(key, None);
+        let mut app = App::start();
+        app.types("one two three four");
+        app.holds(jump, key(Named::Backspace));
+        assert_eq!(app.text(), "one two three ");
+        app.presses(Named::Home);
+        app.holds(jump, key(Named::Delete));
+        assert_eq!(app.text(), " two three ");
+        app.holds(jump, key(Named::Delete));
+        assert_eq!(app.text(), " three ");
+        // At the start of the text there is nothing before the caret.
+        app.holds(jump, key(Named::Backspace));
+        assert_eq!(app.text(), " three ");
+    }
+
     #[test]
     fn a_click_beside_the_about_panel_only_closes_it() {
         let mut app = App::start();
@@ -2725,6 +2810,22 @@ pub(crate) mod tests {
         app.events(&simulator::click().collect::<Vec<_>>());
         app.types("s");
         assert_eq!(app.text(), "scats");
+    }
+
+    /// #358. The text holds `\n`, and what goes to the clipboard is what the system expects.
+    #[test]
+    fn ctrl_c_and_ctrl_x_copy_the_line_breaks_of_the_system() {
+        let lines = if cfg!(windows) {
+            "one\r\ntwo"
+        } else {
+            "one\ntwo"
+        };
+        for key in ["c", "x"] {
+            let mut app = App::start();
+            app.clipboard.0 = "one\ntwo".into();
+            app.events(&[ctrl("v"), ctrl("a"), ctrl(key)]);
+            assert_eq!(app.clipboard.0, lines, "Ctrl+{key}");
+        }
     }
 
     /// #432. They take what is selected at once, so they have to wait for every message.

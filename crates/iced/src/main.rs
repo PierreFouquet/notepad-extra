@@ -94,6 +94,9 @@ mod shortcuts;
 // The pause before a question or another message with buttons can be answered (ADR-0273).
 mod pause;
 
+// Two parts of a bar, one at each end, or one below the other if they do not fit (ADR-0324).
+mod ends;
+
 // Notices when another program changes an open file (#51). It watches the files with
 // `notify` and reports the changed ones as `Message::DiskEvent`. What a change means is
 // decided in `notepad_core` (ADR-0004).
@@ -117,6 +120,9 @@ mod status_bar;
 
 // The menu that a right click on the text opens.
 mod context_menu;
+
+// What Copy and Cut put on the clipboard (#358).
+mod clipboard_text;
 
 // The About panel and the links of the project (#40).
 mod about;
@@ -536,6 +542,11 @@ enum Message {
     TabKeyPressed {
         shift: bool,
     },
+    /// Ctrl+Backspace or Ctrl+Delete, with Option on macOS (#249): delete the selection,
+    /// or else the word before or after the caret.
+    WordKeyPressed {
+        forward: bool,
+    },
 
     // ---- About dialog + external links (#40) ----
     /// Show or hide the About panel.
@@ -710,7 +721,7 @@ impl Shell {
         buffers.sync(&core.docs);
         // The first frame is drawn before any `update`, so the readouts have to be
         // there already (#126).
-        let readouts = buffers.readouts(core.active_doc());
+        let readouts = buffers.readouts(core.active_doc(), core.find.current);
         (
             Shell {
                 core,
@@ -748,7 +759,8 @@ impl Shell {
     fn title(&self) -> String {
         let doc = self.core.active_doc();
         let dot = if doc.dirty() { "\u{2022} " } else { "" };
-        format!("{dot}{} — Notepad Extra", doc.title())
+        let name = core::text::isolated(doc.title());
+        format!("{dot}{name} — Notepad Extra")
     }
 
     /// Where every message from iced comes in. After [`Shell::dispatch`] has handled
@@ -1128,6 +1140,24 @@ impl Shell {
                 }
             }
 
+            // Looked up here for the same reason.
+            Message::WordKeyPressed { forward } => {
+                let editor = self.active_editor();
+                editor.show_caret();
+                let (motion, delete) = if forward {
+                    (text_editor::Motion::WordRight, text_editor::Edit::Delete)
+                } else {
+                    (text_editor::Motion::WordLeft, text_editor::Edit::Backspace)
+                };
+                let select = if editor.selection_bounds().is_none() {
+                    self.dispatch(Message::Edit(text_editor::Action::Select(motion)))
+                } else {
+                    Task::none()
+                };
+                let delete = self.dispatch(Message::Edit(text_editor::Action::Edit(delete)));
+                Task::batch([select, delete])
+            }
+
             // ---- About dialog + external links (#40) ----
             Message::ToggleAbout => self.toggle_about(),
             // The link has been opened, or could not be. Either way there is nothing to
@@ -1322,7 +1352,8 @@ impl Shell {
     /// or change the document. [`Shell::boot_with`] calls it too, because the files it
     /// opens go straight to `dispatch`.
     fn refresh_readouts(&mut self) {
-        self.readouts = self.buffers.readouts(self.core.active_doc());
+        let found = self.core.find.current;
+        self.readouts = self.buffers.readouts(self.core.active_doc(), found);
     }
 
     /// What makes the controls of the window, in the font of the interface (#61), from the

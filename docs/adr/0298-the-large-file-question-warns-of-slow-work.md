@@ -47,11 +47,11 @@ This takes the place of ADR-0048.
 - A file of several million lines still holds up the window for some seconds while it opens.
 - Several large files at once wait in a queue, and the question says how many are left. Each answer belongs to
   the file it was shown for (ADR-0273).
-- The text is not kept while the question is open. A yes reads the file again, and the tab gets what is in the
-  file then.
+- The text of a normal file is not kept while the question is open. A yes reads the file again, and the tab gets
+  what is in the file then.
 - After a yes, the file is read on the spot. In the background, its tab could be edited, saved or closed between
   the yes and the load. The price is that the window does not react while a slow drive delivers the file. If a
   network drive is lost while the question waits, a yes hangs the window until the system gives up.
 - After a yes, only a normal file is read. The output of a command can be read only once, and reading a pipe
-  again can hang the window for good, so the app shows an error instead (#366).
+  again can hang the window for good. So its text is kept while the question is open (ADR-0336).
 - After a yes nobody is asked again, even if the file has grown since the question came up.

@@ -82,7 +82,8 @@ impl PrefsFile {
     }
 
     /// Write `prefs` in the background, with a task that has to be run, and that gives `()`
-    /// when nothing is left to write, whether the writes have worked or not. Only one write runs at a time, and the newest settings are the ones written last
+    /// when nothing is left to write, whether the writes have worked or not. Only one write
+    /// runs at a time, and the newest settings are the ones written last
     /// (ADR-0052): while a write runs, the task is empty, and the running one goes on with
     /// them. Missing folders are made, but not the folder `data` of a portable app. A failure
     /// is not reported (ADR-0051). Without a path, nothing happens.

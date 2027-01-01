@@ -85,10 +85,7 @@ impl Shell {
     /// longer. A wait of the app that follows one of a tab is a new one. Returns the timers
     /// of a wait that begins.
     pub(super) fn count_the_wait(&mut self) -> Option<Task<Message>> {
-        let of = self.core.waiting().map(|waiting| match waiting {
-            Waiting::App(_) => None,
-            Waiting::Tab(id, _) => Some(id),
-        });
+        let of = self.core.who_waits();
         if self.waits.now.as_ref().map(|wait| wait.of) == of {
             return None;
         }

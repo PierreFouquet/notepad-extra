@@ -74,12 +74,12 @@ A file `broken.txt`, which says it is UTF-8 and has one byte that UTF-8 does not
 10. The file is not saved. A message says that one character cannot be written in this encoding.
 11. The file is saved. It shows `你好😀` and the new word, and the encoding is the same as before.
 12. It shows `Größe gepr` and one replacement character `�`. A message says that parts of the file could
-    not be read. Once it is closed, the status bar shows UTF-8.
+    not be read. The status bar shows UTF-8.
 13. The text shows `�` between the two words. A message names the file and says that parts of it could
     not be read.
 14. The app asks both times before it writes, and says that something would be lost. The file on the
     disk is not changed.
 15. The file is saved after the answer. The next save asks nothing.
 16. It shows `2026-12-26 服务已启动`, and below that `2026-12-26 错误` with one replacement character `�`. A message
-    says that parts of the file could not be read. Once it is closed, the status bar shows GBK.
+    says that parts of the file could not be read. The status bar shows GBK.
 17. The replacement character is now the full stop `。`, and no message says that something could not be read.

@@ -1,6 +1,5 @@
 //! The row at the bottom of the window (#37): where the caret is, how large the document
-//! is, its language, line ending and encoding with the two lists that change it (#50), or
-//! (#97).
+//! is, its language, line ending and encoding with the two lists that change it (#50).
 //!
 //! Not here: the values are worked out once per update by `Shell::refresh_readouts` in
 //! `main.rs`, because the bracket highlight needs them too. The language is picked on the

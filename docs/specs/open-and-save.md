@@ -148,10 +148,6 @@ How files are opened and saved. The app changes nothing in them that the user di
 
 ### When it goes wrong
 
-- A failed read or save takes the place of the status bar, as `Error: ` and what went wrong, for
-  example `Error: Failed to read file: …` or `Error: Failed to save file: …`.
-- The message goes away with its `×`, with the next typing in the text, or with the next file that is
-  opened, or saved without a problem. Moving the caret does not remove it.
 - When a save fails, the text stays in the tab. The tab is unsaved until a save or `Reload` works, also
   if nothing was changed before or Undo brings the older text back, because the file can be empty or
   cut off now. If another save of the same file was waiting, that one is done now. One of the same tab
@@ -181,7 +177,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 
 - An error has a card of its own under the tabs, above any question, and the status bar stays
   (ADR-0346). It begins with the name of the file, as in `“missing.txt”: Failed to read file: …`,
-  unless its sentence begins with a quoted name.
+  unless its sentence names the file already.
 - It goes with its `×`, or when the same file, by its path, is then opened or saved without a problem.
   Typing does not close it, and neither does another file. The `×` works when the message has been on
   the screen for half a second (ADR-0273).
@@ -384,7 +380,7 @@ How files are opened and saved. The app changes nothing in them that the user di
 - Messages: `errors::tests::an_error_names_its_file_and_stays_while_other_files_open_and_the_user_types`,
   `errors::tests::errors_are_shown_one_after_the_other_the_oldest_first`,
   `errors::tests::an_error_goes_when_its_own_file_opens_or_is_saved`,
-  `errors::tests::a_sentence_that_begins_with_a_name_gets_none_before_it`,
+  `errors::tests::a_sentence_that_names_its_file_gets_no_name_before_it`,
   `errors::tests::the_name_in_front_keeps_its_direction_to_itself`,
   `errors::tests::a_long_error_leaves_room_for_its_close_button`,
   `pause::tests::an_error_in_the_place_of_another_one_has_a_new_pause`,

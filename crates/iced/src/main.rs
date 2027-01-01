@@ -140,6 +140,7 @@ mod outside_changes;
 // The questions of the app: how each is drawn, the list of those that are open, and what
 // the answers do (#616).
 mod questions;
+use questions::{PendingLoad, PendingOverwrite};
 
 // The errors from opening and saving, and the card that shows them (#240).
 mod errors;
@@ -147,7 +148,6 @@ use errors::FileError;
 
 // The card that says what the app waits for before it closes (#452).
 mod waiting;
-use questions::{PendingLoad, PendingOverwrite};
 use waiting::{Waited, Waits};
 
 // What build.rs embeds in the Windows exe (#193), included here for its tests.
@@ -1051,9 +1051,8 @@ impl Shell {
                 self.overwrite_answered(id, path, choice)
             }
 
-            // Close the error banner (#97 item 7). Only the shell knows about the
-            // error, so the core is not asked. The next frame shows the status bar
-            // again.
+            // Close the card of the oldest error (#97 item 7). Only the shell knows about
+            // the errors, so the core is not asked.
             Message::DismissError => {
                 self.errors.pop_front();
                 Task::none()

@@ -49,7 +49,7 @@ impl Shell {
     }
 
     /// Cut: copy the selection, then delete it as an ordinary edit. So this
-    /// closes an error banner and can be undone, like deleting with the
+    /// can be undone, like deleting with the
     /// keyboard. If nothing is selected, only close the menu.
     pub(super) fn context_cut(&mut self) -> Task<Message> {
         self.context_menu = None;

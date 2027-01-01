@@ -373,7 +373,7 @@ mod tests {
         assert_eq!(shell.core.active_doc().content(), "# ok");
         assert!(
             shell.error().is_some(),
-            "the status bar shows that a file could not be read"
+            "the card says that a file could not be read"
         );
     }
 
@@ -407,7 +407,7 @@ mod tests {
 
     #[test]
     fn boot_ignores_arguments_that_a_launcher_adds() {
-        // Regression: on the first start the banner said "Failed to read file … (os
+        // Regression: on the first start the window said "Failed to read file … (os
         // error 2)", because `-psn_…` from the Finder was taken for a missing file. Any
         // switch and any empty argument has to be ignored, so the app starts just as it
         // does without arguments.
@@ -509,7 +509,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         let id = open_file(&mut shell, "/tmp/x.txt", "plain");
         // A reopen as UTF-16 LE with an odd number of bytes, which cannot be valid.
-        // They are refused, so the banner says so and the buffer stays as it is. A save
+        // They are refused, so the error card says so and the buffer stays as it is. A save
         // that would lose characters is stopped in the same way.
         let utf_16 = core::FileEncoding::from_label("UTF-16 LE").unwrap();
         let _ = shell.update(file_read_again(

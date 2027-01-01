@@ -14,14 +14,15 @@ pub(super) struct FileError {
 }
 
 impl FileError {
-    /// What the card says: the name of the file, and the sentence. A sentence that begins
-    /// with a quoted name gets none before it.
+    /// What the card says: the name of the file, and the sentence. A sentence that has the
+    /// quoted name in it, or begins with a quoted path, gets none before it.
     fn words(&self) -> String {
-        if self.text.starts_with('\u{201c}') {
+        let name = core::text::isolated(core::text::basename(&self.file));
+        let name = format!("\u{201c}{name}\u{201d}");
+        if self.text.starts_with('\u{201c}') || self.text.contains(&name) {
             return self.text.clone();
         }
-        let name = core::text::isolated(core::text::basename(&self.file));
-        format!("\u{201c}{name}\u{201d}: {}", self.text)
+        format!("{name}: {}", self.text)
     }
 }
 
@@ -134,12 +135,16 @@ mod tests {
     }
 
     #[test]
-    fn a_sentence_that_begins_with_a_name_gets_none_before_it() {
+    fn a_sentence_that_names_its_file_gets_no_name_before_it() {
         let (mut shell, _) = Shell::new();
         let sentence =
             "\u{201c}a.txt\u{201d} is already open in another tab, so nothing was saved.";
         shell.show_error("/tmp/a.txt".into(), sentence.into());
         assert!(shows(&shell, sentence));
+        let _ = shell.update(Message::DismissError);
+        let later = "Parts of \u{201c}a.txt\u{201d} could not be read.";
+        shell.show_error("/tmp/a.txt".into(), later.into());
+        assert!(shows(&shell, later));
     }
 
     #[test]

@@ -1057,8 +1057,8 @@ pub(crate) mod tests {
             let mut ui = Simulator::with_size(Settings::default(), SIZE, self.shell.view());
             let _ = ui.find(|found: iced_test::selector::Candidate<'_>| {
                 let bounds = found.bounds();
-                let closes =
-                    matches!(found, iced_test::selector::Candidate::Text { content, .. } if content == "\u{d7}");
+                use iced_test::selector::Candidate::Text;
+                let closes = matches!(found, Text { content, .. } if content == "\u{d7}");
                 if closes && (bounds.center_y() - y).abs() < 2.0 {
                     at = Some(bounds.center());
                 }

@@ -10,6 +10,7 @@
 use super::Message;
 use super::saving::{confirm_overwrite, file_of, needs_an_answer, save};
 use super::{Document, Effect, State, TabId, about, remove_doc, resync_find_after_doc_change};
+use std::collections::HashSet;
 use std::path::Path;
 
 /// What is waited for before something closes (#452).
@@ -26,21 +27,28 @@ impl State {
     /// What the app, or else a tab, waits for before it closes. `None` if nothing does, or
     /// what closes waits for the user.
     pub fn waiting(&self) -> Option<Waiting<'_>> {
+        match self.who_waits()? {
+            None => {
+                let mut seen = HashSet::new();
+                let paths = self.saves.iter().map(|save| save.path.as_path());
+                Some(Waiting::App(
+                    paths.filter(|&path| seen.insert(path)).collect(),
+                ))
+            }
+            Some(id) => Some(Waiting::Tab(id, self.saving_to(id)?)),
+        }
+    }
+
+    /// Who [waits](State::waiting): `Some(None)` is the app. Unlike the list of the files,
+    /// this is cheap enough to ask for with every message.
+    pub fn who_waits(&self) -> Option<Option<TabId>> {
         // With a file in `pending_quit` and nothing being written, the app waits for the user.
         let settings = self.writing_settings && self.pending_quit == Some(vec![]);
         if self.pending_quit.is_some() && (!self.saves.is_empty() || settings) {
-            let mut files: Vec<&Path> = Vec::new();
-            for save in &self.saves {
-                if !files.contains(&save.path.as_path()) {
-                    files.push(&save.path);
-                }
-            }
-            return Some(Waiting::App(files));
+            return Some(None);
         }
-        self.pending_close.iter().find_map(|&id| {
-            let path = self.saving_to(id)?;
-            Some(Waiting::Tab(id, path))
-        })
+        let mut closing = self.pending_close.iter().copied();
+        closing.find(|&id| self.is_being_saved(id)).map(Some)
     }
 
     /// Whether a tab or the app is about to close and waits for a save, or the app for the
@@ -218,8 +226,8 @@ pub(super) fn go_on_quitting(state: &mut State) -> Vec<Effect> {
 }
 
 /// Quit if nothing is unsaved but what the user has given up, and only when every save has
-/// ended and the settings are written. Otherwise let the shell ask. An earlier answer no longer counts then, so that a
-/// save does not quit the app after the user cancels.
+/// ended and the settings are written. Otherwise let the shell ask. An earlier answer no
+/// longer counts then, so that a save does not quit the app after the user cancels.
 fn quit_or_ask(state: &mut State) -> Vec<Effect> {
     state.pending_quit = None;
     state.saves_all = false;
@@ -282,9 +290,7 @@ mod tests {
     fn the_app_says_which_files_it_waits_for_before_it_quits() {
         let mut s = State::default();
         load(&mut s, "/t/a.txt", "a");
-        let first = s.active_doc().id;
         load(&mut s, "/t/b.txt", "b");
-        let second = s.active_doc().id;
         assert_eq!(s.waiting(), None);
         // Two saves of one file, and one of another.
         update(&mut s, Message::SaveRequested);
@@ -295,7 +301,6 @@ mod tests {
         assert_eq!(update(&mut s, Message::QuitRequested), []);
         let files = vec![Path::new("/t/b.txt"), Path::new("/t/a.txt")];
         assert_eq!(s.waiting(), Some(Waiting::App(files)));
-        assert!(first != second);
     }
 
     #[test]

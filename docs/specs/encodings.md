@@ -48,7 +48,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
 
 - When a file with such bytes is read, a message about the file says so (see
   [open and save](open-and-save.md)), for example
-  `“notes.txt”: Parts of “notes.txt” could not be read and show as �. If the encoding is wrong, close this
+  `Parts of “notes.txt” could not be read and show as �. If the encoding is wrong, close this
   message and choose another one under “Reopen as…”.` This also holds for `Reload`.
 - A save would write the `�` into the file, and the bytes would be lost. So the first save asks:
   `Parts of “notes.txt” could not be read. Overwrite it and lose them?` with `Save As…`,

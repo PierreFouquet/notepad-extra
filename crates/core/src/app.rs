@@ -143,7 +143,6 @@ pub use crate::document::Document;
 
 mod about;
 mod closing;
-pub use closing::Waiting;
 mod find_bar;
 mod language_and_encoding;
 mod opening;
@@ -151,6 +150,7 @@ mod outside_changes;
 mod saving;
 mod settings;
 mod text_operations;
+pub use closing::Waiting;
 use find_bar::resync_find_after_doc_change;
 pub use find_bar::{FindOption, FindState};
 use saving::Save;
@@ -688,10 +688,10 @@ pub enum Effect {
     /// Show this message about `file` where errors from reading and saving are shown
     /// (ADR-0346).
     ShowError { file: PathBuf, message: String },
-    /// The app can exit now: nothing is unsaved, the user chose to discard the
-    /// changes, or every save before quitting is done, and no file is being written.
-    /// The settings are written too (#603). [`Message::QuitAnyway`] is the one way past that.
-    /// The shell closes the window (#69). The core never ends the program itself.
+    /// The app can exit now: nothing is unsaved, the user chose to discard the changes, or
+    /// every save before quitting is done, no file is being written, and the settings are
+    /// written too (#603). [`Message::QuitAnyway`] is the one way past that. The shell
+    /// closes the window (#69). The core never ends the program itself.
     Quit,
     /// Save the settings of the app (#38). Emitted when a saved setting changes;
     /// the shell writes the JSON and does not report a write error (ADR-0051).

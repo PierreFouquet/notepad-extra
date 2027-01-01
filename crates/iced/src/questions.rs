@@ -1886,7 +1886,7 @@ mod tests {
         let id = open_unreadable(&mut shell, "/tmp/old.txt");
         assert!(shows(
             &shell,
-            "\u{201c}old.txt\u{201d}: Parts of \u{201c}old.txt\u{201d} could not be read and show as \u{FFFD}. If the \
+            "Parts of \u{201c}old.txt\u{201d} could not be read and show as \u{FFFD}. If the \
              encoding is wrong, close this message and choose another one under \
              \u{201c}Reopen as\u{2026}\u{201d}."
         ));

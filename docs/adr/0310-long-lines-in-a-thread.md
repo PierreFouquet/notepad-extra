@@ -38,13 +38,12 @@ colours are painted at most every 0.1 s, because the whole window is painted for
 - Lines below it can have the wrong colours for that moment, for example if it opens a comment.
 - The answer holds the text and the state that it is about. So one that comes too late cannot colour
   another text.
-- A line of up to 1 KB can still hold up the window, for 14 to 35 ms in TypeScript, and longer with many blanks in a
-  row (ADR-0303).
+- A line of up to 1 KB can still hold up the window, for 14 to 35 ms in TypeScript, and longer if the same sign comes
+  many times in a row (ADR-0303).
 - After a new theme, another language or a reload, the thread first finishes the line that the tab had handed
   over before, although nobody needs it any more. The other tabs wait for that too.
 - If the system has no thread for us, the window does the work itself.
 - If the parser ever panics in the thread, the line has no colours, and the thread goes on. In a line of up to 1 KB, a
-  panic still ends the app. We know of no text that causes one.
-- If the parser never comes back from a line, no long line gets colours any more until the app is started again
-  (#716).
+  panic still ends the app. We know of no text that causes one. A full stack is no panic: it ends the app in the thread
+  too (#728).
 - The next version of syntect will be able to pause inside a line. Then the thread can go.

@@ -609,7 +609,6 @@ fn every_label_has_the_room_it_needs() {
 #[test]
 fn what_is_in_one_row_has_the_same_middle() {
     let mut off = Vec::new();
-    let mut further_tabs_are_off = false;
     for window in WINDOWS.iter() {
         let in_view = window.things.iter().filter(|thing| thing.in_view);
         let in_view: Vec<_> = in_view.collect();
@@ -625,22 +624,17 @@ fn what_is_in_one_row_has_the_same_middle() {
                 if !in_one_row || apart < 0.5 {
                     continue;
                 }
-                if !b.says.starts_with('▾') {
-                    off.push(((&*a.says, &*b.says), window.place()));
-                } else if apart > 1.5 {
-                    // A tab has a line of 2 px on top, so its name is always 1 px lower.
-                    further_tabs_are_off = true;
+                // A tab has a line of 2 px on top, so its name is always 1 px lower than the
+                // button of the further tabs.
+                if b.says.starts_with('▾') && apart <= 1.5 {
+                    continue;
                 }
+                off.push(((&*a.says, &*b.says), window.place()));
             }
         }
     }
     let off = once(off);
     assert!(off.is_empty(), "these pairs are not in line: {off:#?}");
-    assert!(
-        further_tabs_are_off,
-        "the button of the further tabs is in line now. Report it here from now on, like the others, if \
-         it is more than 1.5 px off (#252)"
-    );
 }
 
 #[test]

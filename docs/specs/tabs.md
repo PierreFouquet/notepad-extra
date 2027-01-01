@@ -73,6 +73,7 @@ belongs to its file, so switching away and back changes nothing.
   (ADR-0326).
 - The active tab is always on the strip. If it would not fit, the last tab before it goes into the
   menu instead.
+- The button stands in the middle of the strip's height and stays on one line.
 - The button opens a menu with the tabs that are left out. Each entry shows the name, the ` •` if it
   is unsaved, and a `×`.
 - Choosing an entry switches to that tab and closes the menu. A click anywhere outside the menu closes
@@ -80,12 +81,12 @@ belongs to its file, so switching away and back changes nothing.
 - The `×` of an entry leaves the menu open, unless the app has to ask about unsaved edits.
 - When all tabs fit again, the menu closes, for example after a few were closed in it, or after a save
   has taken the ` •` off a name. It opens again only with the button.
-- The menu scrolls when it has more entries than fit.
+- The menu scrolls when it has more entries than fit. The scroll bar has room of its own beside the
+  entries.
 
 ### Known problems
 
 - #244: in a narrow window the `×` of the active tab can be cut off.
-- #252: in the menu of `▾ N more`, the scroll bar covers the `×` of the entries.
 - #517: a file that is opened while it is being saved for the first time gets a second tab or an
   error.
 - #515: on Linux, some Japanese and Chinese names that are not UTF-8 are cut off in the middle of a
@@ -143,6 +144,8 @@ belongs to its file, so switching away and back changes nothing.
   `tab_bar::ui_tests::the_same_holds_in_the_menu_of_the_other_tabs`.
 - Tabs that do not fit: `tab_bar::tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`,
   `tab_bar::ui_tests::with_long_chinese_names_the_button_for_more_tabs_stays_in_the_window`,
+  `tab_bar::ui_tests::the_button_for_more_tabs_is_in_line_with_the_tabs`,
+  `tab_bar::ui_tests::the_scroll_bar_of_the_menu_covers_no_close_button`,
   `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,
   `ui_tests::a_click_beside_an_open_menu_only_closes_it`,
   `tab_bar::ui_tests::the_wheel_scrolls_a_long_list_of_tabs`,

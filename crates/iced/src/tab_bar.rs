@@ -142,7 +142,7 @@ impl Shell {
     ) -> Element<'a, Message> {
         let t = chrome.tokens;
         let active = self.core.active;
-        let mut tabs = row![].spacing(0);
+        let mut tabs = row![].spacing(0).align_y(iced::Alignment::Center);
         for &i in &split.visible {
             // Cloning a borrowed name only copies a pointer. Only the name of a tab
             // with unsaved changes, or one that is not UTF-8, is a real `String` clone
@@ -160,7 +160,7 @@ impl Shell {
             // toolbar.
             tabs = tabs.push(
                 chrome
-                    .button(
+                    .button_on_one_line(
                         more(split.overflow.len()),
                         theme::toggle(t, self.tabs_menu_open),
                     )
@@ -210,7 +210,12 @@ impl Shell {
         const ROW_H: f32 = 34.0;
         const MAX_H: f32 = 360.0;
         let list_h = (split.overflow.len() as f32 * ROW_H).min(MAX_H);
-        let card = container(scrollable(list).height(Length::Fixed(list_h)))
+        // The scroll bar gets room beside the entries, or it would cover their `×`.
+        let bar = scrollable::Scrollbar::default().spacing(4);
+        let list = scrollable(list)
+            .direction(scrollable::Direction::Vertical(bar))
+            .height(Length::Fixed(list_h));
+        let card = container(list)
             .padding(6)
             .width(Length::Fixed(260.0))
             .clip(true)
@@ -453,6 +458,66 @@ mod ui_tests {
             button.width > 40.0 && button.x + button.width <= size.width,
             "{button:?}"
         );
+    }
+
+    /// The button stands in the middle of the strip, and stays on one line also if the
+    /// active tab leaves it too little room (#252).
+    #[test]
+    fn the_button_for_more_tabs_is_in_line_with_the_tabs() {
+        let mut shell = shell_with_ten_files();
+        let label = |shell: &Shell| format!("\u{25be} {} more", shell.tab_split().overflow.len());
+        let mut ui = simulator(shell.view());
+        let tab = ui.find("file-9.txt").expect("the active tab").bounds();
+        let more = ui
+            .find(label(&shell).as_str())
+            .expect("the button")
+            .bounds();
+        // The line of 2 px along the top of a tab puts its name 1 px below the middle.
+        assert_eq!(more.center_y() + 1.0, tab.center_y(), "{more:?} {tab:?}");
+        drop(ui);
+
+        let name = format!("/tmp/{}.txt", "m".repeat(36));
+        let _ = shell.update(file_read(name, read_as(b"text")));
+        let size = iced::Size::new(600.0, 768.0);
+        let _ = shell.update(Message::WindowResized(size.width));
+        let mut ui = Simulator::with_size(iced::Settings::default(), size, shell.view());
+        let squeezed = ui
+            .find(label(&shell).as_str())
+            .expect("the button")
+            .bounds();
+        assert_eq!(squeezed.height, more.height, "{squeezed:?}");
+    }
+
+    /// The scroll bar of the menu has room of its own beside the `×` of the entries (#252).
+    #[test]
+    fn the_scroll_bar_of_the_menu_covers_no_close_button() {
+        use iced_test::selector::Candidate;
+
+        let mut shell = shell_with_ten_files();
+        for _ in 0..20 {
+            let _ = shell.update(Message::Core(core::Message::NewTab));
+        }
+        let _ = shell.update(Message::ToggleTabsMenu);
+        let mut right_ends = Vec::new();
+        let mut ui = simulator(shell.view());
+        let _ = ui.find(|found: Candidate<'_>| {
+            if let Candidate::Text {
+                content: "\u{00d7}",
+                bounds,
+                ..
+            } = found
+                && bounds.y > 190.0
+            {
+                right_ends.push(bounds.x + bounds.width);
+            }
+            None::<()>
+        });
+        assert!(right_ends.len() > 10, "{right_ends:?}");
+        // The window is 1024 px wide, and the card, before it is moved 8 px to the left,
+        // ends with it. It has 6 px of padding, the scroll bar is 10 px wide, and the
+        // button 10 px around its sign.
+        let clear = 1024.0 - 6.0 - 10.0 - 10.0;
+        assert!(right_ends.iter().all(|&end| end <= clear), "{right_ends:?}");
     }
 
     #[test]

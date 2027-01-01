@@ -64,6 +64,15 @@ impl Chrome {
         button(self.text(label)).style(style)
     }
 
+    /// The same, and the label is never broken onto a second line.
+    pub fn button_on_one_line<'a, Message>(
+        self,
+        label: impl IntoFragment<'a>,
+        style: impl Fn(&Theme, button::Status) -> button::Style + 'a,
+    ) -> Button<'a, Message> {
+        button(self.text(label).wrapping(text::Wrapping::None)).style(style)
+    }
+
     /// A text field.
     pub fn input<'a, Message: Clone>(
         self,

@@ -1814,8 +1814,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// What is on its way to the text or a field while the window that picks a file has
-    /// been asked for (#337).
     /// The window that picks a file answers. It was asked for after `round` clicks into the
     /// text had ended a wait.
     fn answered(round: u64, answer: Message) -> Message {
@@ -1839,6 +1837,8 @@ pub(crate) mod tests {
         assert_eq!(app.text(), "xlate");
     }
 
+    /// What is on its way to the text or a field while the window that picks a file has
+    /// been asked for (#337).
     fn tries_to_type(app: &mut App) {
         app.types("my");
         app.event(Event::InputMethod(input_method::Event::Commit("n".into())));

@@ -213,7 +213,7 @@ impl Shell {
         let chrome = self.chrome();
         let t = chrome.tokens;
         let id = doc.id;
-        let name = doc.title();
+        let name = core::text::isolated(doc.title());
         let (words, answers) = match doc.disk_status {
             // `view` only calls this while something is announced.
             DiskStatus::InSync | DiskStatus::Kept(_) | DiskStatus::Gone { answered: true, .. } => {

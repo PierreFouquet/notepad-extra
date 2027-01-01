@@ -8,6 +8,7 @@ use crate::chrome::lifted;
 use iced::widget::{Space, column, container, row, scrollable};
 use iced::{Element, Fill, Length, Vector};
 use notepad_core::TabId;
+use notepad_core::text::isolated;
 use std::borrow::Cow;
 use std::collections::HashSet;
 
@@ -87,9 +88,9 @@ impl Shell {
                 // `dirty()` only reads flags (#126). Only the marker, and a name that
                 // is not UTF-8, need a new string.
                 if doc.dirty() {
-                    Cow::Owned(format!("{} \u{2022}", doc.title()))
+                    Cow::Owned(format!("{} \u{2022}", isolated(doc.title())))
                 } else {
-                    doc.title()
+                    isolated(doc.title())
                 }
             })
             .collect();
@@ -99,7 +100,10 @@ impl Shell {
         const OVERFLOW_W: f32 = 130.0;
         let widths: Vec<f32> = names
             .iter()
-            .map(|s| s.chars().count() as f32 * GLYPH_W + TAB_CHROME_W)
+            .map(|s| {
+                let seen = s.chars().filter(|c| !matches!(c, '\u{2068}' | '\u{2069}'));
+                seen.count() as f32 * GLYPH_W + TAB_CHROME_W
+            })
             .collect();
         let (visible, overflow) =
             split_tabs_for_width(&widths, self.window_width, OVERFLOW_W, self.core.active);

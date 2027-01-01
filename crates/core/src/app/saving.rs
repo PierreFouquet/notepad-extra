@@ -14,7 +14,7 @@ use super::closing::{self, close_or_ask};
 use super::outside_changes;
 use super::{DiskMeta, DiskStatus, Document, Effect, Expected, Look, State, TabId};
 use crate::encoding::FileEncoding;
-use crate::text::EndOfLine;
+use crate::text::{self, EndOfLine};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -256,7 +256,7 @@ pub(super) fn save_held_back(
         bring_back(state, id, &held_back, content);
         fx.push(Effect::ShowError(format!(
             "Failed to save file: another program has changed {}",
-            path.display()
+            text::isolated(path.display().to_string().into())
         )));
         return fx;
     };

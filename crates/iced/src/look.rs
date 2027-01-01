@@ -578,6 +578,73 @@ fn every_label_has_the_room_it_needs() {
     );
 }
 
+/// Whether a line of `text` is laid out from right to left.
+fn turned_around(text: &str) -> bool {
+    use iced::advanced::graphics::text::Paragraph;
+    let paragraph = Paragraph::with_text(text::Text {
+        content: text,
+        bounds: Size::new(f32::INFINITY, f32::INFINITY),
+        size: 13.0.into(),
+        line_height: Default::default(),
+        font: fonts::resolve(fonts::BUNDLED_FAMILY),
+        align_x: Default::default(),
+        align_y: iced::alignment::Vertical::Top,
+        shaping: Default::default(),
+        wrapping: Default::default(),
+    });
+    paragraph.buffer().layout_runs().any(|run| run.rtl)
+}
+
+#[test]
+fn an_arabic_or_hebrew_name_turns_no_sentence_and_no_tab_around() {
+    for name in ["مذكرة", "שלום"] {
+        let path = format!("/tmp/{name}.txt");
+        // Each state, with the number of texts that have the name.
+        let open = |bytes: &[u8]| {
+            let (mut shell, _) = Shell::new();
+            let _ = shell.update(file_read(&path, read_as(bytes)));
+            shell
+        };
+        let mut states = Vec::new();
+        let mut closing = open(b"hello");
+        send(vec![Message::Edit(paste("!"))], &mut closing);
+        let _ = closing.update(close_tab(&closing, closing.core.active));
+        states.push(("closing", closing, 2));
+        let mut changed = open(b"hello");
+        let _ = changed.update(checked(&changed, Some(changed_meta())));
+        states.push(("changed", changed, 2));
+        let mut deleted = open(b"hello");
+        let _ = deleted.update(checked(&deleted, None));
+        send(vec![Message::Edit(paste("!"))], &mut deleted);
+        states.push(("deleted and edited", deleted, 2));
+        let mut overwriting = open(b"hello");
+        let _ = overwriting.update(checked(&overwriting, Some(changed_meta())));
+        send(
+            vec![Message::Core(core::Message::SaveRequested)],
+            &mut overwriting,
+        );
+        states.push(("overwriting", overwriting, 2));
+        states.push(("large file", open(many_lines().as_bytes()), 1));
+        states.push(("unreadable bytes", open(b"\xEF\xBB\xBFa\xFFb\n"), 2));
+
+        for (state, shell, expected) in states {
+            // A large file has no tab before the answer.
+            let title = shell.title();
+            let named = shell.core.active_doc().path.is_some();
+            assert!(
+                !named || (title.contains(name) && !turned_around(&title)),
+                "{state}: the window title {title:?}"
+            );
+            let things = things(&mut simulator(shell.view(), 1920.0));
+            let texts: Vec<_> = things.iter().filter(|t| t.says.contains(name)).collect();
+            assert_eq!(texts.len(), expected, "{state}: {texts:#?}");
+            for thing in texts {
+                assert!(!turned_around(&thing.says), "{state}: {:?}", thing.says);
+            }
+        }
+    }
+}
+
 // ---- Rows and edges ----
 
 #[test]

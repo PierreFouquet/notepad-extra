@@ -13,7 +13,7 @@ use super::{
 };
 use crate::document::Document;
 use crate::encoding::{Decode, FileEncoding};
-use crate::text::EndOfLine;
+use crate::text::{self, EndOfLine};
 use std::path::PathBuf;
 
 /// The title of the tab with the licences (ADR-0277).
@@ -128,7 +128,7 @@ fn lossy_effect(doc: &Document) -> Option<Effect> {
             "Parts of \u{201c}{}\u{201d} could not be read and show as \u{FFFD}. If the encoding \
              is wrong, close this message and choose another one under \
              \u{201c}Reopen as\u{2026}\u{201d}.",
-            doc.title()
+            text::isolated(doc.title())
         ))
     })
 }

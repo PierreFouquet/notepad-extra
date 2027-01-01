@@ -206,7 +206,6 @@ decision to the user.
   editor`.
 - #684: if the save of another tab to the file fails, the question can say that the file changed, although
   nothing was written.
-- #319: an Arabic or Hebrew file name turns the whole question around.
 - #250: nothing marks a tab whose file changed until that tab is selected.
 - #208: a tab whose file was deleted is not unsaved, so it closes without asking, although its text
   exists nowhere else. It should count as unsaved (ADR-0133).
@@ -402,6 +401,8 @@ decision to the user.
   `questions::tests::a_finished_save_as_takes_back_the_question_about_the_old_file`,
   `questions::tests::a_close_or_quit_goes_on_when_a_finished_save_takes_back_its_question`.
 - Saving over a change when closing or quitting: see [unsaved changes](unsaved-changes.md).
+- Arabic and Hebrew names: `look::an_arabic_or_hebrew_name_turns_no_sentence_and_no_tab_around`,
+  `text::tests::a_name_that_is_not_ascii_is_kept_to_itself`.
 - Two files with the same name:
   `questions::tests::the_overwrite_question_names_the_folder_if_two_open_files_have_the_same_name`,
   `questions::tests::every_form_of_the_overwrite_question_can_name_the_folder`.

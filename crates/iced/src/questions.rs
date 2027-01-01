@@ -91,6 +91,7 @@ fn load_prompt(pending: &PendingLoad, loses_edits: bool, waiting: usize) -> Stri
         || path.display().to_string(),
         |n| n.to_string_lossy().into_owned(),
     );
+    let name = core::text::isolated(name.into());
     let Some(reason) = &pending.large else {
         return format!(
             "\u{201c}{name}\u{201d} has unsaved edits. Loading it again will lose them."
@@ -145,7 +146,7 @@ impl Shell {
                     Err(format!(
                         "\u{201c}{}\u{201d} cannot be read a second time. Save its text to \
                          a file and open that.",
-                        path.display()
+                        core::text::isolated(path.display().to_string().into())
                     ))
                 } else {
                     core::io::read_file_bytes(path)
@@ -280,7 +281,8 @@ impl Shell {
         let t = chrome.tokens;
         // Read when the bar is drawn, because "Save As" can change it while the bar is open.
         let title = self.title_of(id);
-        let prompt = format!("\u{201c}{title}\u{201d} has unsaved edits.");
+        let name = core::text::isolated(Cow::Borrowed(&title));
+        let prompt = format!("\u{201c}{name}\u{201d} has unsaved edits.");
         let answer = |choice| Message::CloseChoiceMade { id, choice };
         let bar = self.question_bar(
             prompt,
@@ -369,9 +371,13 @@ impl Shell {
             let other = doc.path.as_ref().filter(|_| doc.id != pending.id);
             other.is_some_and(|path| *path != pending.path && core::text::basename(path) == name)
         });
+        let name = format!("\u{201c}{}\u{201d}", core::text::isolated(name));
         match pending.path.parent().filter(|_| same_name) {
-            Some(folder) => format!("\u{201c}{name}\u{201d} in {}", folder.display()),
-            None => format!("\u{201c}{name}\u{201d}"),
+            Some(folder) => {
+                let folder = core::text::isolated(folder.display().to_string().into());
+                format!("{name} in {folder}")
+            }
+            None => name,
         }
     }
 

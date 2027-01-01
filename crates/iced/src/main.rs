@@ -728,7 +728,8 @@ impl Shell {
     fn title(&self) -> String {
         let doc = self.core.active_doc();
         let dot = if doc.dirty() { "\u{2022} " } else { "" };
-        format!("{dot}{} — Notepad Extra", doc.title())
+        let name = core::text::isolated(doc.title());
+        format!("{dot}{name} — Notepad Extra")
     }
 
     /// Where every message from iced comes in. After [`Shell::dispatch`] has handled

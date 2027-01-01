@@ -2,7 +2,8 @@
 
 use unicode_script::Script;
 
-use super::Fallback;
+// NOTEPAD-EXTRA(#706)
+use super::{Fallback, HanRegion, han_region};
 
 /// A platform-specific font fallback list, for `MacOS`.
 #[derive(Debug)]
@@ -42,18 +43,14 @@ fn forbidden_fallback() -> &'static [&'static str] {
     &[".LastResort"]
 }
 
+// NOTEPAD-EXTRA(#706)
 fn han_unification(locale: &str) -> &'static [&'static str] {
-    match locale {
-        // Japan
-        "ja" => &["Hiragino Sans"],
-        // Korea
-        "ko" => &["Apple SD Gothic Neo"],
-        // Hong Kong
-        "zh-HK" => &["PingFang HK"],
-        // Taiwan
-        "zh-TW" => &["PingFang TC"],
-        // Simplified Chinese is the default (also catches "zh-CN" for China)
-        _ => &["PingFang SC"],
+    match han_region(locale) {
+        HanRegion::Japan => &["Hiragino Sans"],
+        HanRegion::Korea => &["Apple SD Gothic Neo"],
+        HanRegion::HongKong => &["PingFang HK"],
+        HanRegion::Taiwan => &["PingFang TC"],
+        HanRegion::China => &["PingFang SC"],
     }
 }
 

@@ -95,6 +95,8 @@ use std::ops;
 use std::ops::DerefMut;
 use std::sync::Arc;
 
+// NOTEPAD-EXTRA(#358)
+use crate::clipboard_text::for_clipboard;
 // NOTEPAD-EXTRA(#381)
 use iced_graphics::text::cosmic_text::{BufferLine, LayoutGlyph, LayoutLine, LayoutRun, ShapeLine};
 // NOTEPAD-EXTRA(#79)
@@ -2379,6 +2381,10 @@ where
                     }
                     Ime::Commit(text) => {
                         shell.publish(on_edit(Action::Edit(Edit::Paste(Arc::new(text)))));
+                        // NOTEPAD-EXTRA(#677)
+                        if let Some(focus) = &mut state.focus {
+                            focus.updated_at = Instant::now();
+                        }
                     }
                 },
                 Update::Binding(binding) => {
@@ -2408,11 +2414,15 @@ where
                             }
                             Binding::Copy => {
                                 if let Some(selection) = content.selection() {
+                                    // NOTEPAD-EXTRA(#358)
+                                    let selection = for_clipboard(selection, cfg!(windows));
                                     clipboard.write(clipboard::Kind::Standard, selection);
                                 }
                             }
                             Binding::Cut => {
                                 if let Some(selection) = content.selection() {
+                                    // NOTEPAD-EXTRA(#358)
+                                    let selection = for_clipboard(selection, cfg!(windows));
                                     clipboard.write(clipboard::Kind::Standard, selection);
 
                                     publish(Action::Edit(Edit::Delete));
@@ -3604,12 +3614,13 @@ mod tests {
         // (#658), how strong the boxes behind brackets are (#666), list numbers in Markdown
         // (#667), how thick the line under a bracket is (#668), what a movement of the pointer
         // costs (#670), keeping where the lines start (#704), the lines that a frame colours
-        // (#710), lines that have lost their colours (#721), the licence text (#77) and these
-        // tests (#78).
+        // (#710), lines that have lost their colours (#721), the caret after a word of an input
+        // method (#677), the line breaks of what is copied on Windows (#358), the licence text
+        // (#77) and these tests (#78).
         for expected in [
             25u32, 33, 34, 41, 77, 78, 79, 126, 137, 138, 144, 153, 161, 162, 220, 228, 229, 239,
-            251, 283, 284, 285, 290, 307, 318, 322, 325, 374, 381, 411, 420, 427, 461, 658, 666,
-            667, 668, 670, 704, 710, 721,
+            251, 283, 284, 285, 290, 307, 318, 322, 325, 358, 374, 381, 411, 420, 427, 461, 658,
+            666, 667, 668, 670, 677, 704, 710, 721,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -4016,6 +4027,43 @@ mod tests {
         assert!(
             differs.iter().all(|&pixel| caret.contains(pixel)),
             "{differs:?}"
+        );
+    }
+
+    /// A word from an input method starts the blink of the caret anew, as a key does (#677).
+    /// The click gave the focus 400 ms before the word. The caret is lit 250 ms after the word
+    /// and dark 650 ms after the click, so it is lit only if the word started the blink.
+    #[test]
+    fn a_word_from_an_input_method_starts_the_blink_anew() {
+        use iced_core::input_method;
+        let mut window = Window::new("some text");
+        let in_the_text = Point::new(100.0, 15.0);
+        assert!(window.drag(in_the_text, in_the_text) > 0, "no focus");
+        std::thread::sleep(Duration::from_millis(400));
+        // The word is sent at `sent`, and the widget takes its time from then. The frame is
+        // 250 ms later, so the margin is the cost of one message, not of a loaded machine.
+        let mut sent = None;
+        window.run(|ui, renderer, actions| {
+            let commit = Event::InputMethod(input_method::Event::Commit("字".to_owned()));
+            let cursor = mouse::Cursor::Unavailable;
+            sent = Some(Instant::now());
+            let _ = ui.update(&[commit], cursor, renderer, &mut clipboard::Null, actions);
+        });
+        let time = sent.expect("the word was sent") + Duration::from_millis(250);
+        let caret = window
+            .frame_at(time, true)
+            .expect("the editor has the focus");
+        let caret = caret.expand(1.0);
+        let lit = rectangles(&mut window.renderer)
+            .iter()
+            .flatten()
+            .any(|(quad, background)| {
+                quad.bounds.is_within(&caret)
+                    && matches!(background, iced::Background::Color(color) if color.a > 0.0)
+            });
+        assert!(
+            lit,
+            "the caret is dark right after a word from an input method"
         );
     }
 
@@ -7973,6 +8021,148 @@ mod tests {
             }
         }
     }
+
+    /// Up and Down go on from the column where the caret is after anything but Up and Down has
+    /// put it there (#557).
+    #[test]
+    fn down_starts_from_the_column_where_the_caret_was_put() {
+        type Way = fn(&mut Content<iced::Renderer>, f32);
+        // The second line is short. Down from column 8 ends behind it.
+        let down_to_the_short_line = || {
+            let text = "abcdefghij\nab\nabcdefghij\nabcdefghij";
+            let mut content = lay_out_at(400.0, Wrapping::None, text);
+            put_caret(&mut content, 0, 8);
+            content.perform(Action::Move(Motion::Down));
+            let row = content.0.borrow().editor.line_height();
+            (content, row)
+        };
+        let ways: [(&str, Way); 9] = [
+            ("a click", |content, row| {
+                content.perform(Action::Click(Point::new(0.0, row * 1.5)));
+            }),
+            ("a drag and Right", |content, row| {
+                content.perform(Action::Drag(Point::new(0.0, row * 1.5)));
+                content.perform(Action::Move(Motion::Right));
+            }),
+            ("typing", |content, _| {
+                content.perform(Action::Edit(Edit::Insert('x')));
+            }),
+            ("pasting", |content, _| {
+                content.perform(Action::Edit(Edit::Paste(Arc::new("x".to_owned()))));
+            }),
+            ("Enter", |content, _| {
+                content.perform(Action::Edit(Edit::Enter));
+            }),
+            ("Backspace", |content, _| {
+                content.perform(Action::Edit(Edit::Backspace));
+            }),
+            ("Delete", |content, _| {
+                content.perform(Action::Edit(Edit::Delete));
+            }),
+            ("a command", |content, _| put_caret(content, 1, 1)),
+            ("a command that selects, and Right", |content, _| {
+                content.move_to(Cursor {
+                    position: Position { line: 1, column: 1 },
+                    selection: Some(Position { line: 1, column: 0 }),
+                });
+                content.perform(Action::Move(Motion::Right));
+            }),
+        ];
+        for (what, way) in ways {
+            let (mut content, row) = down_to_the_short_line();
+            way(&mut content, row);
+            let Position { line, column } = content.cursor().position;
+            content.perform(Action::Move(Motion::Down));
+            let below = Position {
+                line: line + 1,
+                column,
+            };
+            assert_eq!(content.cursor().position, below, "Down after {what}");
+        }
+        // Scrolling, and Shift with Down and then Down, which only ends the selection, keep it.
+        for keys in [
+            [Action::Move(Motion::Down), Action::Scroll { lines: 1 }],
+            [Action::Select(Motion::Down), Action::Move(Motion::Down)],
+        ] {
+            let text = "abcdefghij\nab\nabcdefghij";
+            let mut content = lay_out_at(400.0, Wrapping::None, text);
+            put_caret(&mut content, 0, 8);
+            for key in keys.clone() {
+                content.perform(key);
+            }
+            content.perform(Action::Move(Motion::Down));
+            let expected = Position { line: 2, column: 8 };
+            assert_eq!(content.cursor().position, expected, "{keys:?}");
+        }
+    }
+
+    /// A system reports its language with a region, as in `ja-JP`. Chinese characters then come
+    /// from the font of that language, and not from the one for Simplified Chinese (#706).
+    #[test]
+    fn the_font_for_chinese_characters_follows_the_language_of_the_system() {
+        use iced_graphics::text::cosmic_text::{
+            Fallback, HanRegion, PlatformFallback, Script, han_region,
+        };
+        let regions = [
+            HanRegion::Japan,
+            HanRegion::Korea,
+            HanRegion::HongKong,
+            HanRegion::Taiwan,
+            HanRegion::China,
+        ];
+        // Japan, Korea, Hong Kong, Taiwan and China.
+        let fonts = if cfg!(target_os = "windows") {
+            [
+                "Yu Gothic",
+                "Malgun Gothic",
+                "MingLiU_HKSCS",
+                "Microsoft JhengHei UI",
+                "Microsoft YaHei UI",
+            ]
+        } else if cfg!(target_os = "macos") {
+            [
+                "Hiragino Sans",
+                "Apple SD Gothic Neo",
+                "PingFang HK",
+                "PingFang TC",
+                "PingFang SC",
+            ]
+        } else {
+            [
+                "Noto Sans CJK JP",
+                "Noto Sans CJK KR",
+                "Noto Sans CJK HK",
+                "Noto Sans CJK TC",
+                "Noto Sans CJK SC",
+            ]
+        };
+        for (locale, region) in LANGUAGES_OF_SYSTEMS {
+            let chosen = PlatformFallback.script_fallback(Script::Han, locale);
+            assert_eq!(chosen, [fonts[region]], "{locale}");
+            // Windows and macOS ask this, so their match is tried on every system.
+            assert_eq!(han_region(locale), regions[region], "{locale}");
+        }
+    }
+
+    /// What a system can report, and which of the five above it leads to.
+    const LANGUAGES_OF_SYSTEMS: [(&str, usize); 16] = [
+        ("ja", 0),
+        ("ja-JP", 0),
+        ("ja_JP.UTF-8", 0),
+        ("ko", 1),
+        ("ko-KR", 1),
+        ("zh-HK", 2),
+        ("zh_HK.UTF-8", 2),
+        ("zh-TW", 3),
+        ("zh-Hant", 3),
+        ("zh-Hant-TW", 3),
+        ("zh", 4),
+        ("zh-CN", 4),
+        ("zh-Hans", 4),
+        ("zh-Hans-HK", 4),
+        ("en-US", 4),
+        ("", 4),
+    ];
 
     /// With less than a page left, a page key goes as far as it can. A short row in between does not
     /// change the column.

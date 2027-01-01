@@ -15,6 +15,10 @@ window use.
 - The three look like one group. A thin outline with round corners goes around them, also while one of
   them is pointed at or pressed.
 - Ctrl+`=` or Ctrl+`+`, Ctrl+`-` and Ctrl+`0` do the same (Cmd on a Mac), wherever the cursor is.
+- Ctrl (Cmd on a Mac) and the mouse wheel do the same as `A+` and `A−`, one step for each notch,
+  everywhere in the window, also over a closed dropdown. On a touchpad, small moves add up to one step.
+  While a dropdown, a menu, the list of tabs or the About panel is open, the size does not change, and
+  the list still scrolls.
 - The size runs from 6 to 96 in steps of 1 (ADR-0058). At either end, going further does nothing.
 - The size is the same in every tab. It changes the text in the editor and the line numbers, not the
   toolbar, the tabs or the status bar.
@@ -35,6 +39,8 @@ window use.
 - A font installed while the app runs appears after the next start.
 - If a remembered font is no longer installed, its name stays in the dropdown and the text is shown
   in another font. Once it is installed again, it is used from the next start on.
+- Chinese characters that the chosen font lacks are taken from the font for the language of the system:
+  Japanese, Korean, Traditional Chinese for Taiwan (also `zh-Hant`) or Hong Kong, and else Simplified Chinese.
 
 ### Known problems
 
@@ -45,7 +51,6 @@ window use.
 
 ## Out of scope
 
-- Zooming with Ctrl and the mouse wheel.
 - A size for one tab only, or for the toolbar, tabs and status bar.
 - Choosing bold, italic, line spacing, or ligatures.
 - Loading a font from a file that is not installed.
@@ -60,6 +65,11 @@ window use.
   `app::settings::tests::zoom_stays_in_range_and_reset_is_exact`,
   `toolbar::tests::zoom_messages_change_the_core_font_size_without_touching_the_buffer`,
   `shortcuts::tests::both_characters_of_each_zoom_key_work`.
+- The wheel: `keyboard::tests::ctrl_and_the_wheel_change_the_text_size`,
+  `keyboard::tests::small_moves_on_a_touchpad_add_up_to_one_step`,
+  `keyboard::tests::the_wheel_leaves_the_text_size_alone_while_something_is_open`,
+  `ui_tests::ctrl_and_the_wheel_only_change_the_text_size`.
+- No test: how far a real wheel or touchpad has to move for one step.
 - The outline: `toolbar::ui_tests::the_zoom_buttons_leave_their_outline_visible`.
 - No test: the outline looks whole on screen and the buttons in it touch each other, also while one is
   pointed at or pressed.
@@ -81,6 +91,9 @@ window use.
   `chrome::tests::only_this_file_makes_a_control_that_needs_the_font`,
   `chrome::tests::a_control_that_is_made_by_hand_is_noticed`.
 - No test: which font is shown when the remembered one is missing.
+- The font for Chinese characters:
+  `text_editor::tests::the_font_for_chinese_characters_follows_the_language_of_the_system`.
+- Not tried: what it looks like on a Japanese or Korean system.
 - No test: `UI font:` leaves the editor alone on screen, and the size leaves the toolbar alone.
 - First contact: `evals/zoom-and-fonts.md`.
 
@@ -92,3 +105,5 @@ window use.
 | #253 | `A−`, the size and `A+` look like one group: a thin outline with round corners goes around all three | accepted |
 | #280 | `Iced-Icons`, a font without letters that comes with iced, is not in the lists. If the saved settings name it, the built-in font is used instead | accepted |
 | #261 | The controls that several parts of the window use are made in one shared file, which gives each one the font of `UI font:`. The app looks and behaves as before | accepted |
+| #706 | On a system set to Japanese or Korean, Chinese characters that the chosen font lacks are taken from the Japanese or Korean font, and no longer from the one for Simplified Chinese. A system set to Traditional Chinese with the script named, as in `zh-Hant-TW`, gets the font for Taiwan. This holds on Linux, Windows and macOS | accepted |
+| #333 | Ctrl (Cmd on a Mac) and the mouse wheel make the text larger or smaller in the same steps as `A+` and `A−`, everywhere in the window, also over a closed dropdown. On a touchpad, small moves add up to one step. An open list or menu goes on scrolling, and while the About panel is open the text size does not change | accepted |

@@ -245,6 +245,8 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
     fn set_cursor(&mut self, cursor: Cursor) {
         if self.cursor != cursor {
             self.cursor = cursor;
+            // NOTEPAD-EXTRA(#557): Up and Down start from where the caret was put
+            self.cursor_x_opt = None;
             self.cursor_moved = true;
             self.with_buffer_mut(|buffer| buffer.set_redraw(true));
         }
@@ -918,6 +920,11 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
                     buffer.set_scroll(scroll);
                 });
             }
+        }
+
+        // NOTEPAD-EXTRA(#557): the column of Up and Down holds only while the caret moves
+        if !matches!(action, Action::Motion(_) | Action::Scroll { .. }) {
+            self.cursor_x_opt = None;
         }
 
         if old_cursor != self.cursor {

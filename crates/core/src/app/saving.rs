@@ -159,7 +159,7 @@ pub(super) fn save_done(
         if let Some(doc) = state.doc_mut(id) {
             // After Save As the file may have another name or folder, so detect the
             // language again. One that the user picked stays (ADR-0065).
-            doc.detected_lang = notepad_syntax::detect(&path.to_string_lossy());
+            doc.detected_lang = notepad_syntax::detect(&text::for_detection(&path));
             doc.path = Some(path.clone());
             doc.mark_saved(content, encoding);
             doc.outdated = is_saving; // a newer save has another text or file

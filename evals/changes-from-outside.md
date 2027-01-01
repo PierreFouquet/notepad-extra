@@ -68,8 +68,8 @@ while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
     the file changed, keep the text you have. Type nothing, wait ten seconds, and close the tab.
 20. Only on Linux or macOS: run `cp busy.log locked.log`, open `locked.log` in the app, and run
     `rm locked.log; echo secret > locked.log; chmod 200 locked.log`. When the app says that something
-    happened to the file, choose to keep the text in the editor. Let the line from above run, and wait
-    ten seconds. Then save.
+    happened to the file, choose to keep the text in the editor. Let the line from above run, run
+    `echo more >> locked.log`, and wait ten seconds. Then save.
 21. Only on Linux or macOS: run `mkdir -p top/sub; echo one > top/sub/text.txt` and open
     `top/sub/text.txt` in the app. Run `mv top old; mkdir -p top/sub; echo two > top/sub/text.txt`, add a
     word in the app and save. Do not overwrite the file. Then run `rm -r top`, save again, and do not
@@ -109,7 +109,8 @@ while ($true) { Get-Date >> busy.log; Start-Sleep -Milliseconds 100 }
 18. The app says both times that `text.txt` changed on disk.
 19. The message goes away and stays away, and the tab shows that it is unsaved. The app asks before it
     closes the tab.
-20. The message goes away and stays away. The save asks before it writes over the file.
+20. The app says that the file is there but cannot be read. The message goes away and stays away. The save
+    asks before it writes over the file.
 21. Both saves ask before anything is written. After the first one, `top/sub/text.txt` still says `two`.
     After the second one, there is no folder `top`.
 22. The first file has your text. The app is still open and asks about the second file, which still has

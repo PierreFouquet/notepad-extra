@@ -431,7 +431,7 @@ Then add the invariant to the table above.
 
 - Measure in a release build: `cargo build --release --package notepad-iced` (thin LTO, one codegen unit,
   no symbols). In debug builds only the highlighter runs at its real speed, because `[profile.dev.package.*]`
-  optimises syntect, fancy-regex and regex-automata.
+  optimises syntect, fancy-regex, regex-automata, regex-syntax, aho-corasick and memchr.
 - To measure one function, write a temporary `#[test]` with `std::time::Instant` in
   `crates/core/tests/stress.rs`, and run it with `cargo test --release -p notepad-core
   --test stress <name> -- --nocapture`. Commit a cost pin instead of it.

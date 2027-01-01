@@ -13,12 +13,15 @@ Optimising everything would slow down every rebuild and make debugging harder.
 
 ## Decision
 
-In debug builds, `syntect`, `fancy-regex` and `regex-automata` are compiled with `opt-level = 3`.
-Everything else, our own crates above all, keeps the default.
+In debug builds, `syntect`, `fancy-regex` and `regex-automata` are compiled with `opt-level = 3`. So are
+`regex-syntax`, `aho-corasick` and `memchr`, the matchers under them, which the tests that go through all
+languages use (#730). Everything else, our own crates above all, keeps the default.
 
 ## Consequences
 
 - Highlighting in a debug build is about as fast as in a release. Other timings from a debug build
   still say little about a release.
+- In a debug build, the slowest of the tests that go through all languages takes about half the time, and
+  another one about a fifth to two fifths less (#730). A release build does not change.
 - The three crates take longer to compile, but only the first time.
 - Release builds are not affected (ADR-0094).

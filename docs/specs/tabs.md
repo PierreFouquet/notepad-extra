@@ -38,11 +38,12 @@ belongs to its file, so switching away and back changes nothing.
   another program has changed it, or if it was opened again while a `Save As` that then failed was
   taking its tab elsewhere. An edit in one of the two does not show in the other. Both are told when
   the app notices that the file has changed.
-- A tab shows the file name without its folder (ADR-0040), or `Untitled`. The tab of the licences
+- A tab shows the file name without its folder (ADR-0339), or `Untitled`. The tab of the licences
   is called `THIRD-PARTY-LICENSES.txt`, although it has no file
   ([About and links](about-and-links.md), ADR-0277).
 - On Linux a name can hold bytes that are not valid UTF-8. The tab and the window show `�` where
-  it cannot be read. Some names in old encodings are also cut short (#515).
+  it cannot be read. Except on Windows, a `\` in such a name is part of it and does not end a folder,
+  because in `Shift_JIS`, `Big5` and `GBK` its byte is a half of many letters.
 - An unsaved tab shows ` •` after the name. The window title is the name of the active file, then
   ` — Notepad Extra`, with `• ` in front while that file is unsaved.
 
@@ -89,8 +90,6 @@ belongs to its file, so switching away and back changes nothing.
   busy.
 - #244: in a narrow window the `×` of the active tab can be cut off.
 - #252: in the menu of `▾ N more`, the scroll bar covers the `×` of the entries.
-- #515: on Linux, some Japanese and Chinese names that are not UTF-8 are cut off in the middle of a
-  letter, and the file gets no language.
 
 ## Out of scope
 
@@ -123,7 +122,8 @@ belongs to its file, so switching away and back changes nothing.
 - `Save As` onto a file of another tab:
   `app::saving::tests::save_as_onto_the_file_of_another_tab_writes_nothing`,
   `saving::tests::save_as_onto_a_file_of_another_tab_goes_to_that_tab`.
-- Names: `document::tests::title_is_the_basename_or_untitled`,
+- Names: `app::opening::tests::a_name_that_is_not_utf_8_is_not_cut_at_a_backslash` (not on Windows),
+  `document::tests::title_is_the_basename_or_untitled`,
   `app::tests::title_is_the_basename_not_the_full_path`,
   `tab_bar::tests::the_name_of_a_saved_tab_is_not_copied_and_an_unsaved_one_gets_a_dot`,
   `tests::title_keeps_dirty_marker_and_app_name_across_updates`,
@@ -177,5 +177,6 @@ belongs to its file, so switching away and back changes nothing.
 | #595 | The window works out its title from the active tab itself, and the core no longer sends it. The title says the same as before | accepted |
 | #616 | The row of tabs and the menu of those that do not fit are in a file of their own, `crates/iced/src/tab_bar.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code. Two are new and one checks more, because no test noticed if the active tab was not on the strip, if the menu stayed open after a choice, or if there was no room for the button that opens it | accepted |
 | #356 | The menu of `▾ N more` closes when all tabs fit again, so it no longer opens by itself later | accepted |
+| #515 | On Linux and macOS, if a file name is not valid UTF-8, a `\` in it is part of the name and no longer counts as the end of a folder. So Japanese and Chinese names in `Shift_JIS`, `Big5` or `GBK` are not cut off, and the file gets its language (ADR-0339, which takes the place of ADR-0040) | accepted |
 | #422 | If the file picked in `Save As` is open in another tab, or another tab is being saved to it, nothing is written. The app goes to that tab and shows `Error: “a.txt” is already open in another tab, so nothing was saved.` A close or quit that waited for the save is called off | accepted |
 | #517 | Opening a file that a tab is being saved to goes to that tab, also if the file does not exist yet, and a tab that was going to close stays open. The file that the tab is leaving opens in a tab of its own, even if that `Save As` then fails | accepted |

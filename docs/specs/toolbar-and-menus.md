@@ -55,6 +55,8 @@ the fonts and the language. There is no menu bar.
 - While one of the three is open, nothing beside it reacts to the pointer: no button lights up, and the
   wheel does not scroll the text.
 - No part of the text is ever drawn over an open list.
+- Typing closes the right-click menu and the list of tabs, and goes where it would go without them, see
+  [Editor view](editor-view.md#right-click-menu). The list of a dropdown stays open and takes the keys.
 - A question or an error that appears closes the right-click menu and the list of tabs too, so one click
   is enough to answer it. Dragging a file over the window or resizing the window also closes them.
 

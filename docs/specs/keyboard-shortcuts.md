@@ -109,8 +109,9 @@ open. While the About panel is open, only Escape works; see [About and links](ab
   caret, wherever the caret is in it. The caret and the selection stay beside the same text (ADR-0261).
 - Each press is one step for Undo, and one that changes nothing is none.
 - A line is what the editor shows as one, also in a file with the line endings of the classic Mac OS.
-- Tab does nothing in a field of the find bar, while a menu or a list is open, or together with Ctrl,
-  Alt, Cmd or the Windows key.
+- Tab does nothing in a field of the find bar, while the list of a dropdown is open, or together with
+  Ctrl, Alt, Cmd or the Windows key. With the right-click menu or the list of `▾ N more` open, it closes
+  that first.
 
 ### In the find bar
 

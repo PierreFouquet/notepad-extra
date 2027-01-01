@@ -3,7 +3,7 @@
 //!
 //! In iced the text loses the keyboard with every click beside it and with Escape, and it
 //! does not have it at the start. The widget here is around the whole window and gives it
-//! back. Why not a `focus` after each message: ADR-0226. It also keeps a key pressed with
+//! back. Why not a `focus` after each message: ADR-0332. It also keeps a key pressed with
 //! Ctrl or Alt from typing (ADR-0227).
 
 use crate::shortcuts::on_key;
@@ -29,6 +29,8 @@ pub struct Screen {
     pub document: TabId,
     /// The find bar is open.
     pub find_open: bool,
+    /// The right-click menu or the list of tabs is open. Typing closes them (ADR-0332).
+    pub menu_open: bool,
     /// The About panel covers everything else. Of all keys only Escape does something.
     pub covered: bool,
 }
@@ -134,6 +136,17 @@ fn copies(event: &Event) -> bool {
     )
 }
 
+/// Whether the press of `key` with `held` closes the right-click menu and the list of tabs
+/// (ADR-0332). A modifier alone does not, and neither do a shortcut, F3 and Escape.
+fn closes_a_menu(key: &Key, held: Modifiers) -> bool {
+    use Named::{Alt, AltGraph, Control, Escape, F3, Meta, Shift, Super};
+    types(held, OS)
+        && !matches!(
+            key,
+            Key::Named(Shift | Control | Alt | AltGraph | Super | Meta | F3 | Escape)
+        )
+}
+
 /// What a key types, without control characters such as the one that comes with Enter.
 fn letters(typed: &str) -> impl Iterator<Item = char> {
     typed.chars().filter(|c| !c.is_control())
@@ -200,7 +213,7 @@ impl Keyboard<'_> {
         let mut menu_open = false;
         // An open list or menu gets each event first. The shell does not know of a list. A
         // tooltip would count as one too, and nothing typed would reach the text while it is
-        // shown (ADR-0226).
+        // shown (ADR-0332).
         if let Some(mut list) = content.overlay(inner, layout, renderer, viewport, Vector::ZERO) {
             let list = list.as_overlay_mut();
             let node = list.layout(renderer, viewport.size());
@@ -303,7 +316,16 @@ impl Keyboard<'_> {
         if let Some(message) = on_window_event(event) {
             shell.publish(message);
         }
-        if typed && (self.screen.covered || menu_open && before.0 == Some(TEXT)) {
+        let closes = self.screen.menu_open
+            && match event {
+                Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
+                    closes_a_menu(key, *modifiers)
+                }
+                _ => typed,
+            };
+        if closes {
+            shell.publish(Message::MenusDismissed);
+        } else if typed && (self.screen.covered || menu_open && before.0 == Some(TEXT)) {
             return;
         }
         content.update(
@@ -1453,27 +1475,100 @@ pub(crate) mod tests {
         );
     }
 
-    #[test]
-    fn typing_does_not_reach_the_text_while_a_menu_is_open() {
-        for (open, close) in [
-            (
-                Message::ContextMenuOpened(Point::ORIGIN),
-                Message::MenusDismissed,
-            ),
-            (Message::ToggleTabsMenu, Message::ToggleTabsMenu),
-        ] {
-            let mut app = App::start();
-            for i in 0..30 {
-                app.send(opened(&format!("/tmp/{i}.txt"), "abc"));
-            }
-            app.send(Message::ContextSelectAll);
-            app.send(open.clone());
-            app.types("x");
-            assert_eq!(app.text(), "abc", "{open:?}");
-            app.send(close);
-            app.types("d");
-            assert_eq!(app.text(), "d", "closed again after {open:?}");
+    /// The right-click menu and the list of tabs, with all of the text selected behind them.
+    fn with_a_menu(open: &Message) -> App {
+        let mut app = App::start();
+        for i in 0..30 {
+            app.send(opened(&format!("/tmp/{i}.txt"), "abc"));
         }
+        app.send(Message::ContextSelectAll);
+        app.send(open.clone());
+        app
+    }
+
+    fn menu_is_open(app: &App) -> bool {
+        app.shell.context_menu.is_some() || app.shell.tabs_menu_open
+    }
+
+    const MENUS: [Message; 2] = [
+        Message::ContextMenuOpened(Point::ORIGIN),
+        Message::ToggleTabsMenu,
+    ];
+
+    #[test]
+    fn a_key_closes_a_menu_and_then_does_what_it_always_does() {
+        let word = || Event::InputMethod(input_method::Event::Commit("é".into()));
+        let named = |key| simulator::press_key(key, None);
+        for open in MENUS {
+            for (press, left) in [
+                (character("x"), "x"),
+                (character(TWO_LETTERS[0]), TWO_LETTERS[0]),
+                (word(), "é"),
+                (named(Named::Backspace), ""),
+                (tab(), "\t"),
+            ] {
+                let mut app = with_a_menu(&open);
+                app.event(press.clone());
+                assert!(!menu_is_open(&app), "{open:?}, {press:?}");
+                assert_eq!(app.text(), left, "{open:?}, {press:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn modifiers_shortcuts_and_f3_leave_a_menu_open() {
+        for open in MENUS {
+            let mut app = with_a_menu(&open);
+            for held in [
+                Named::Shift,
+                Named::Control,
+                Named::Alt,
+                Named::AltGraph,
+                Named::Super,
+                Named::Meta,
+                Named::F3,
+            ] {
+                app.presses(held);
+                assert!(menu_is_open(&app), "{open:?}, {held:?}");
+            }
+            for key in ["c", "v", "x", "a"] {
+                app.shortcut(key);
+                assert!(menu_is_open(&app), "{open:?}, Ctrl+{key}");
+            }
+            assert_eq!(app.text(), "abc", "{open:?}");
+        }
+    }
+
+    #[test]
+    fn a_key_with_a_menu_open_goes_to_the_field_that_has_the_caret() {
+        let mut app = App::start();
+        app.types("abc");
+        app.shortcut("f");
+        app.event(Event::Mouse(CursorMoved {
+            position: IN_THE_TEXT,
+        }));
+        app.event(Event::Mouse(ButtonPressed(Button::Right)));
+        app.event(Event::Mouse(ButtonReleased(Button::Right)));
+        assert!(app.shell.context_menu.is_some(), "the menu is open");
+        app.types("de");
+        assert_eq!(app.shell.core.find.query, "de");
+        assert_eq!(app.text(), "abc");
+        assert!(!menu_is_open(&app));
+    }
+
+    #[test]
+    fn what_is_typed_after_a_right_click_is_not_lost() {
+        let mut app = App::start();
+        app.types("abc");
+        app.event(Event::Mouse(CursorMoved {
+            position: IN_THE_TEXT,
+        }));
+        app.event(Event::Mouse(ButtonPressed(Button::Right)));
+        app.event(Event::Mouse(ButtonReleased(Button::Right)));
+        assert!(app.shell.context_menu.is_some(), "the menu is open");
+        app.types("def");
+        assert_eq!(app.text(), "abcdef");
+        assert!(!menu_is_open(&app));
     }
 
     /// Each message would build the window again and paint all of the text (#670).

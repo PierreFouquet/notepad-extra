@@ -145,6 +145,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   right before or after it (ADR-0024).
 - Every choice closes the menu. So does a click anywhere outside it, in the text or on a button, a tab
   or a bar. That click then does nothing else.
+- A key closes the menu, and the list of `▾ N more` too, and then does what it always does. What you type
+  goes into the text, or into the field of the find bar if the cursor is there. Shift, Ctrl, Alt or Cmd
+  alone close nothing, and shortcuts and Escape do what they do without this (ADR-0332).
 
 ### Known problems
 
@@ -153,7 +156,6 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - #453: without wrapping, the start of Hebrew and Arabic lines goes out of view when scrolling down
   brings a wider line into view. When making the window higher does that, the text can also jump back to
   the caret.
-- #312: the right-click menu and the list of tabs stay open while you type, and what you type is lost.
 - #351: on a touch screen, a tap into the text may not put the caret there.
 - #676: on Linux with Wayland, the Arabic key for `لا` types both letters once. While it is held down, it
   goes on with a single character that looks the same, but is another one.
@@ -316,13 +318,16 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `keyboard::tests::a_key_that_types_two_letters_types_nothing_where_a_letter_does_not`,
   `keyboard::tests::a_control_character_is_not_one_of_the_letters_of_a_key`.
 - Typing behind something that is open:
-  `keyboard::tests::typing_does_not_reach_the_text_while_a_dropdown_is_open`,
-  `keyboard::tests::typing_does_not_reach_the_text_while_a_menu_is_open`.
+  `keyboard::tests::typing_does_not_reach_the_text_while_a_dropdown_is_open`.
 - Right-click menu: `context_menu::tests::right_click_opens_the_menu_and_every_action_closes_it`,
   `context_menu::tests::cut_copy_and_paste_close_the_menu_after_they_did_something_too`,
   `context_menu::ui_tests::each_entry_sends_its_own_message`,
   `context_menu::ui_tests::a_right_click_opens_the_menu_at_the_pointer`,
   `keyboard::tests::a_right_click_right_after_closing_the_menu_opens_it_at_the_pointer`,
+  `keyboard::tests::what_is_typed_after_a_right_click_is_not_lost`,
+  `keyboard::tests::a_key_closes_a_menu_and_then_does_what_it_always_does`,
+  `keyboard::tests::modifiers_shortcuts_and_f3_leave_a_menu_open`,
+  `keyboard::tests::a_key_with_a_menu_open_goes_to_the_field_that_has_the_caret`,
   `context_menu::tests::context_select_all_selects_the_whole_buffer`,
   `context_menu::tests::context_paste_inserts_the_clipboard_through_the_core_edit_path`,
   `context_menu::tests::context_cut_deletes_the_selection_while_copy_leaves_it`,

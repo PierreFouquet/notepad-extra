@@ -1355,7 +1355,7 @@ impl Shell {
         //
         // The questions and the find bar have a place in it even while they are not
         // shown. Otherwise what comes after them would move, and iced would forget its
-        // state (ADR-0226).
+        // state (ADR-0332).
         let mut questions = column![].width(Fill);
         if let Some(question) = self.questions.front() {
             questions = questions.push(match question {
@@ -1406,6 +1406,7 @@ impl Shell {
         let screen = keyboard::Screen {
             document: self.core.active_doc().id,
             find_open: self.core.find.open,
+            menu_open,
             covered: self.core.about_open(),
         };
         keyboard::keyboard(float(content.into(), in_front), screen)
@@ -1413,7 +1414,7 @@ impl Shell {
 }
 
 /// Put `over` on top of `under`. `under` keeps its place in the tree of widgets, and with
-/// it its state, whether there is something on top or not (ADR-0226).
+/// it its state, whether there is something on top or not (ADR-0332).
 ///
 /// To iced a `column` is the same as a `stack`. With nothing on top it must be the
 /// `column`: a `stack` asks `under` for the shape of the pointer once more per frame, and

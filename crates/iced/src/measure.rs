@@ -66,6 +66,17 @@ mod tests {
     }
 
     #[test]
+    fn a_kept_width_costs_no_measurement() {
+        let start = std::time::Instant::now();
+        for _ in 0..200_000 {
+            kept_width("Remove Duplicate Lines", Font::DEFAULT, 14.0);
+        }
+        // Measuring it each time takes over 5 s in a debug build.
+        let took = start.elapsed();
+        assert!(took.as_secs() < 3, "{took:?}");
+    }
+
+    #[test]
     fn the_kept_widths_start_over_when_there_are_too_many() {
         for i in 0..=MOST {
             kept_width(&i.to_string(), Font::DEFAULT, 16.0);

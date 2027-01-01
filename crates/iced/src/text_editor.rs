@@ -6269,6 +6269,15 @@ mod tests {
             "{strip} for {needed}"
         );
 
+        // The width is kept, because it is asked for with every event. Measuring it each
+        // time takes over 5 s in a debug build.
+        let start = std::time::Instant::now();
+        for _ in 0..200_000 {
+            widget.gutter_width(&content.0.borrow(), &renderer);
+        }
+        let took = start.elapsed();
+        assert!(took.as_secs() < 3, "{took:?}");
+
         // A width that is kept does not outlive the size that it was measured in.
         let larger = widget.size(32.0);
         let strip = larger.gutter_width(&content.0.borrow(), &renderer);

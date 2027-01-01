@@ -93,8 +93,10 @@ name, and the user can choose another one.
 
 - #515: on Linux, some Japanese and Chinese names that are not UTF-8 are cut off in the middle of a
   letter, and the file gets no language.
-- #728: a small file in D or JavaScript that was made for it can need over 1 GB of memory and half a
-  minute for its colours, for example one with very many `[` that are never closed.
+- #728: a small file that was made for it can need over 1 GB of memory and several seconds for its
+  colours, for example one in D with very many `[` that are never closed. A larger one can use up all
+  the memory, and then the app crashes. At least 21 languages have this problem, such as JavaScript
+  and TOML.
 
 ## Out of scope
 

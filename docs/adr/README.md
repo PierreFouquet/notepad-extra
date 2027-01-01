@@ -313,4 +313,5 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0317](0317-slow-painting-shows-new-colours-less-often.md) | When painting is slow, new colours are shown less often | accepted |
 | [0318](0318-lines-out-of-sight-lose-their-colours-too.md) | Lines out of sight lose their colours, too | accepted |
 | [0319](0319-a-copy-of-syntect-that-never-runs-for-ever.md) | We carry a copy of syntect that stops where it gets no further | accepted |
-| [0345](0345-closing-waits-and-says-for-what.md) | Closing waits for saves and settings without a time limit, and says for what | proposed |
+| [0345](0345-closing-waits-and-says-for-what.md) | Closing waits for saves and settings without a time limit, and says for what | accepted |
+| [0346](0346-an-error-stays-until-it-is-closed.md) | An error has a card of its own and stays until it is closed | accepted |

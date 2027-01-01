@@ -1,6 +1,6 @@
 # ADR-0345: Closing waits for saves and settings without a time limit, and says for what
 
-Status: proposed
+Status: accepted
 Date: 2027-01-01
 Issue: #603
 Governs: crates/core/src/app/closing.rs, crates/iced/src/prefs_file.rs

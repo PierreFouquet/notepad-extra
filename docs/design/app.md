@@ -150,7 +150,8 @@ Each is a function in `theme.rs`. Styles are written there and nowhere else.
 Accepted in #240, #452 and #603, and part of the list once it is built:
 
 - An error has a card of its own under the tabs, above the questions, with a `×`, and typing does not
-  close it. The status bar stays (ADR-0346). This takes the place of the rule above that an error takes the place of the status bar.
+  close it. The status bar stays (ADR-0346). This takes the place of the rule above that an error takes the
+  place of the status bar.
 - While the app or a tab waits to close, a card under the tabs says what it waits for. After 10
   seconds, the app's card has the red button `Quit anyway` (ADR-0345).
 

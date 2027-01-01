@@ -154,6 +154,10 @@ pub trait ScrollOffset {
     /// wrapped line appears once, with its first row, so it gets one number (#41).
     // NOTEPAD-EXTRA(#381)
     fn visible_line_tops(&self, viewport_height: f32) -> impl Iterator<Item = (usize, f32)>;
+    // NOTEPAD-EXTRA(#724)
+    /// Where the last row of the text ends, if that is in a view `height` high. Like the
+    /// caret's y, it is counted from the top of the view. It looks only at the lines on screen.
+    fn end_in_view(&self, height: f32) -> Option<f32>;
     // NOTEPAD-EXTRA(#710)
     /// The lines on screen, as iced's `highlight` counts them. It colours no line after these.
     fn coloured_lines(&self) -> ops::Range<usize>;
@@ -319,6 +323,15 @@ impl ScrollOffset for iced_graphics::text::Editor {
     // NOTEPAD-EXTRA(#34)
     fn line_height(&self) -> f32 {
         self.buffer().metrics().line_height
+    }
+
+    // NOTEPAD-EXTRA(#724)
+    fn end_in_view(&self, height: f32) -> Option<f32> {
+        let (line, top) = self.visible_line_tops(height).last()?;
+        let lines = &self.buffer().lines;
+        let rows = lines[line].layout_opt().map_or(1, Vec::len);
+        let end = top + rows as f32 * self.line_height();
+        (line + 1 == lines.len() && end <= height + 0.5).then_some(end)
     }
 
     // NOTEPAD-EXTRA(#41)
@@ -2040,6 +2053,14 @@ where
             viewport.width
         };
 
+        // NOTEPAD-EXTRA(#724)
+        // Where the text ends, if the area is getting lower and the end is in view.
+        let old_height = internal.editor.bounds().height;
+        let end = (viewport.height < old_height)
+            .then(|| internal.editor.end_in_view(old_height))
+            .flatten();
+
+        // NOTEPAD-EXTRA(#34)
         internal.editor.update(
             // NOTEPAD-EXTRA(#126)
             Size::new(bounds_width, viewport.height),
@@ -2051,6 +2072,23 @@ where
             // NOTEPAD-EXTRA(#144)
             highlighter.borrow_mut().deref_mut(),
         );
+
+        // NOTEPAD-EXTRA(#724)
+        // Then keep it in view, by whole rows. The editor stops at the end of the text.
+        if let Some(end) = end
+            && end > viewport.height
+        {
+            let lines = ((end - viewport.height) / internal.editor.line_height()).ceil() as i32;
+            internal.editor.perform(Action::Scroll { lines });
+            internal.editor.update(
+                Size::new(bounds_width, viewport.height),
+                font,
+                text_size,
+                self.line_height,
+                self.wrapping,
+                highlighter.borrow_mut().deref_mut(),
+            );
+        }
 
         // NOTEPAD-EXTRA(#284)
         // cosmic-text scrolls up or down to the caret only after it has moved. How many rows a
@@ -3685,12 +3723,12 @@ mod tests {
         // (#667), how thick the line under a bracket is (#668), what a movement of the pointer
         // costs (#670), keeping where the lines start (#704), the lines that a frame colours
         // (#710), lines that have lost their colours (#721), movements on the
-        // scrollbar that arrive together (#532), the last row at the end of that scrollbar (#715), the licence text (#77) and these
+        // scrollbar that arrive together (#532), the last row at the end of that scrollbar (#715), the end of the text under a message (#724), the licence text (#77) and these
         // tests (#78).
         for expected in [
             25u32, 33, 34, 41, 77, 78, 79, 126, 137, 138, 144, 153, 161, 162, 220, 228, 229, 239,
             251, 283, 284, 285, 290, 307, 318, 322, 325, 348, 374, 381, 382, 411, 420, 427, 461,
-            532, 658, 666, 667, 668, 670, 704, 710, 715, 721,
+            532, 658, 666, 667, 668, 670, 704, 710, 715, 721, 724,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -5273,6 +5311,39 @@ mod tests {
                 below < 0.5,
                 "{height}: {below} px of the text are below the view"
             );
+        }
+    }
+
+    /// When the text area gets lower, as when a message appears above it, the end of the
+    /// text stays in view if it was in view (#724). Otherwise the view does not move.
+    #[test]
+    fn the_end_of_the_text_stays_in_view_when_the_text_area_gets_lower() {
+        let text = format!("{}end", "a line of the log\n".repeat(99));
+        let view = |window: &Window| {
+            let internal = window.content.0.borrow();
+            let editor = &internal.editor;
+            let extent = editor.vertical_extent();
+            let below = extent.content_height - extent.scroll_top - editor.bounds().height;
+            (extent.scroll_top, below)
+        };
+        for wrapping in [Wrapping::None, Wrapping::Word] {
+            let mut window = Window::new(&text);
+            window.wrapping = wrapping;
+            window.next_frame(false);
+            window.content.perform(Action::Move(Motion::DocumentEnd));
+            window.next_frame(false);
+            assert!(view(&window).1 < 0.5, "the end is not in view");
+            window.height = 150.0;
+            window.next_frame(false);
+            let below = view(&window).1;
+            assert!(below < 0.5, "{wrapping:?}: {below} px are below the view");
+
+            window.content.perform(Action::Scroll { lines: -10 });
+            window.next_frame(false);
+            let (before, _) = view(&window);
+            window.height = 100.0;
+            window.next_frame(false);
+            assert_eq!(view(&window).0, before, "{wrapping:?}: the view moved");
         }
     }
 

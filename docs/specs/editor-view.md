@@ -51,6 +51,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - With wrapping on, the caret at the end of a full row is in view, also behind a space. It is drawn no
   further right than just inside the edge, and so is the block of a selected line break there. The text
   does not move.
+- When the text area gets lower, as when a message or a question appears above the text, and the end of
+  the text was in view, it stays in view. So you can keep watching the end of a growing log. If the end was
+  not in view, the view does not move.
 - With wrapping on, the text moves sideways only for the caret in a word wider than the window. When the
   caret goes to a row that fits, all rows are shown from their start again.
 - The view is never further to the right than the longest line on screen and the caret behind it need.
@@ -212,6 +215,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::a_new_selection_comes_into_view_sideways`,
   `text_editor::tests::a_caret_that_was_in_view_stays_in_view_when_the_room_for_it_changes`,
   `text_editor::tests::the_caret_at_the_end_of_a_full_wrapped_row_is_inside_the_edge`,
+  `text_editor::tests::the_end_of_the_text_stays_in_view_when_the_text_area_gets_lower`,
   `text_editor::tests::a_key_that_does_not_move_the_caret_brings_it_into_view_too`,
   `text_editor::tests::showing_the_caret_does_not_take_it_to_another_row`,
   `text_editor::tests::a_key_at_the_edge_of_a_wrapped_row_stays_there_and_shows_that_row`,

@@ -2325,7 +2325,15 @@ where
                                 // "Here" is where the movements before this one will have led.
                                 let asked = self.content.0.borrow().asked;
                                 let from = extent.scroll_top + asked as f32 * line_height;
-                                let delta_lines = ((desired - from) / line_height).round() as i32;
+                                let lines = (desired - from) / line_height;
+                                // NOTEPAD-EXTRA(#715)
+                                // Round up with the handle at the bottom, or the last row can
+                                // stay cut in half. The editor stops at the end of the text.
+                                let delta_lines = if desired >= bar.max_offset {
+                                    lines.ceil() as i32
+                                } else {
+                                    lines.round() as i32
+                                };
                                 // NOTEPAD-EXTRA(#34)
                                 if delta_lines != 0 {
                                     // NOTEPAD-EXTRA(#532)
@@ -3677,12 +3685,12 @@ mod tests {
         // (#667), how thick the line under a bracket is (#668), what a movement of the pointer
         // costs (#670), keeping where the lines start (#704), the lines that a frame colours
         // (#710), lines that have lost their colours (#721), movements on the
-        // scrollbar that arrive together (#532), the licence text (#77) and these
+        // scrollbar that arrive together (#532), the last row at the end of that scrollbar (#715), the licence text (#77) and these
         // tests (#78).
         for expected in [
             25u32, 33, 34, 41, 77, 78, 79, 126, 137, 138, 144, 153, 161, 162, 220, 228, 229, 239,
             251, 283, 284, 285, 290, 307, 318, 322, 325, 348, 374, 381, 382, 411, 420, 427, 461,
-            532, 658, 666, 667, 668, 670, 704, 710, 721,
+            532, 658, 666, 667, 668, 670, 704, 710, 715, 721,
         ] {
             assert!(
                 issues.contains(&expected),
@@ -5246,6 +5254,28 @@ mod tests {
         }
     }
 
+    /// With the handle of the scrollbar on the right at the bottom, the last row is in view
+    /// as a whole, at any height of the window (#715).
+    #[test]
+    fn dragging_the_scrollbar_to_the_bottom_shows_the_whole_last_row() {
+        let line = 16.0 * 1.3;
+        for height in (200..222).step_by(3) {
+            let mut window = Window::new(&format!("{}end", "line\n".repeat(2_999)));
+            window.height = height as f32;
+            window.next_frame(false);
+            let sent = window.drag(Point::new(396.0, 10.0), Point::new(396.0, 1_000.0));
+            assert_eq!(sent, 1, "the pointer missed the handle and hit the text");
+            window.next_frame(false);
+            let internal = window.content.0.borrow();
+            let view = internal.editor.bounds().height;
+            let below = 3_000.0 * line - internal.editor.scroll_top() - view;
+            assert!(
+                below < 0.5,
+                "{height}: {below} px of the text are below the view"
+            );
+        }
+    }
+
     /// Dragging selects the text under the pointer, also when the lines on screen need
     /// less scrolling than the last position of the scrollbar (#228). The text is then
     /// drawn further to the right than that position says.
@@ -6135,6 +6165,9 @@ mod tests {
             window.line_numbers = false;
             window.wrapping = Wrapping::Word;
             let click = Point::new(80.0, 100.0);
+            // A frame at the time before the click finds the caret in the lit half of its
+            // blink, however busy the computer is.
+            let before = Instant::now();
             window.drag(click, click);
             window.next_frame(false);
             put_caret(&mut window.content, 0, row.len());
@@ -6147,7 +6180,7 @@ mod tests {
             }
             hanging += 1;
 
-            window.next_frame(true);
+            window.frame_at(before, true);
             let size = Size::new(400, 200);
             let picture = window.renderer.screenshot(size, 1.0, Color::WHITE);
             let dark = |x: usize| (6..24).any(|y| picture[(y * 400 + x) * 4] < 128);

@@ -6,12 +6,27 @@
 use super::{Chrome, Message, Shell, core, theme};
 use crate::chrome::lifted;
 use crate::close_guard::{Closed, guard};
-use iced::widget::{Space, column, container, row, scrollable};
+use iced::widget::{Space, button, column, container, row, scrollable};
 use iced::{Element, Fill, Length, Vector};
 use notepad_core::TabId;
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::HashSet;
+
+/// The sign on the button that closes a tab.
+const CLOSE: &str = "\u{00d7}";
+
+/// The room left and right of the two buttons of a tab, and between them.
+const TAB_PADDING: f32 = 10.0;
+const BUTTON_GAP: f32 = 2.0;
+
+/// The room left and right of the words on `▾ N more`.
+const MORE_PADDING: f32 = 10.0;
+
+/// The words on the button for the `count` tabs that are not on the strip.
+fn more(count: usize) -> String {
+    format!("\u{25be} {count} more")
+}
 
 /// The tabs of one frame (#70): the name of each, which ones are on the strip and which
 /// behind `▾ N more`. Worked out once per [`Shell::view`], for [`Shell::tab_strip`] and
@@ -63,23 +78,21 @@ impl Shell {
                 guard(
                     closed,
                     chrome
-                        .button("\u{00d7}", theme::tab_close(t))
+                        .button(CLOSE, theme::tab_close(t))
                         .on_press(Message::Core(core::Message::TabClosed(id))),
                 ),
             ]
-            .spacing(2)
+            .spacing(BUTTON_GAP)
             .align_y(iced::Alignment::Center)
-            .padding([5, 10]),
+            .padding([5.0, TAB_PADDING]),
         )
         .style(theme::tab_body(active, t));
         column![strip, body].width(Length::Shrink).into()
     }
 
     /// The name of each tab, and which tabs are on the strip and which in the overflow
-    /// menu (#70). `view` cannot measure text, so the widths are estimated for iced's
-    /// default text size of about 16px (ADR-0055). The constants cover the padding of
-    /// the tab and of its two buttons, the `×` and the gaps. They have to be generous.
-    /// If they are too small, a tab is cut off before the overflow button appears.
+    /// menu (#70, ADR-0055). The names are measured as [`Shell::tab_widget`] and the
+    /// button of [`Shell::tab_strip`] will draw them (ADR-0326).
     /// [`Shell::view`] calls this once per frame and gives the result to
     /// [`Shell::tab_strip`] and [`Shell::tabs_overflow_menu`], so that both agree. While
     /// the menu is open, [`Shell::update`] calls it as well, to close it once all tabs fit.
@@ -98,16 +111,18 @@ impl Shell {
                 }
             })
             .collect();
-        const GLYPH_W: f32 = 9.0;
-        const TAB_CHROME_W: f32 = 70.0;
-        // Room for the `▾ N more` button at the right end of the strip.
-        const OVERFLOW_W: f32 = 130.0;
+        let chrome = self.chrome();
+        // Each button has its padding on both sides, and so has the tab around its two.
+        let button = button::DEFAULT_PADDING.x();
+        let around = 2.0 * TAB_PADDING + 2.0 * button + BUTTON_GAP + chrome.width(CLOSE);
         let widths: Vec<f32> = names
             .iter()
-            .map(|s| s.chars().count() as f32 * GLYPH_W + TAB_CHROME_W)
+            .map(|name| chrome.width(name) + around)
             .collect();
+        // No `▾ N more` is wider than one that counts all tabs.
+        let more_width = chrome.width(&more(names.len())) + 2.0 * MORE_PADDING;
         let (visible, overflow) =
-            split_tabs_for_width(&widths, self.window_width, OVERFLOW_W, self.core.active);
+            split_tabs_for_width(&widths, self.window_width, more_width, self.core.active);
         TabSplit {
             names,
             visible,
@@ -146,10 +161,10 @@ impl Shell {
             tabs = tabs.push(
                 chrome
                     .button(
-                        format!("\u{25be} {} more", split.overflow.len()),
+                        more(split.overflow.len()),
                         theme::toggle(t, self.tabs_menu_open),
                     )
-                    .padding([6, 10])
+                    .padding([6.0, MORE_PADDING])
                     .on_press(Message::ToggleTabsMenu),
             );
         }
@@ -180,7 +195,7 @@ impl Shell {
                     guard(
                         &self.closed_by_click,
                         chrome
-                            .button("\u{00d7}", theme::tab_close(t))
+                            .button(CLOSE, theme::tab_close(t))
                             .on_press(Message::Core(core::Message::TabClosed(
                                 self.core.docs[i].id
                             ))),
@@ -420,6 +435,26 @@ mod ui_tests {
         assert_eq!(app.shell.core.docs.len(), count - 2, "after 300 ms");
     }
 
+    /// A Chinese letter is about twice as wide as a Latin one (#648).
+    #[test]
+    fn with_long_chinese_names_the_button_for_more_tabs_stays_in_the_window() {
+        let mut shell = Shell::new().0;
+        for i in 0..4 {
+            let name = format!("/tmp/{i}{}.txt", "\u{6f22}".repeat(20));
+            let _ = shell.update(file_read(name, read_as(b"text")));
+        }
+        let size = iced::Size::new(1024.0, 768.0);
+        let _ = shell.update(Message::WindowResized(size.width));
+        let more = format!("\u{25be} {} more", shell.tab_split().overflow.len());
+        let mut ui = Simulator::with_size(iced::Settings::default(), size, shell.view());
+        let button = ui.find(more.as_str()).expect("the button").bounds();
+        // Pushed out of the window, it has no width left.
+        assert!(
+            button.width > 40.0 && button.x + button.width <= size.width,
+            "{button:?}"
+        );
+    }
+
     #[test]
     fn the_wheel_scrolls_a_long_list_of_tabs() {
         let mut shell = shell_with_ten_files();
@@ -500,8 +535,11 @@ mod ui_tests {
         for (what, make_room) in ways {
             let mut shell = shell_with_ten_files();
             // As wide as the ten names, so that one `•` is too much.
-            let _ = shell.update(Message::WindowResized(1600.0));
-            assert!(shell.tab_split().overflow.is_empty(), "all of them fit");
+            let mut width = 600.0;
+            while !shell.tab_split().overflow.is_empty() {
+                width += 1.0;
+                let _ = shell.update(Message::WindowResized(width));
+            }
             let _ = shell.update(Message::Edit(paste("x")));
             assert_eq!(shell.tab_split().overflow.len(), 1, "one does not");
 

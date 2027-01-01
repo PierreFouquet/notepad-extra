@@ -3,6 +3,7 @@
 //! the place of a menu's card are here too.
 
 use crate::dropdown::guarded;
+use crate::measure::text_width;
 use crate::theme::{self, Tokens};
 use iced::widget::text::IntoFragment;
 use iced::widget::{Button, PickList, Space, Text, TextInput, button, container, mouse_area};
@@ -33,6 +34,12 @@ impl Chrome {
     /// Open dropdowns close when `closes` changes (#419).
     pub fn closing_lists(self, closes: u64) -> Self {
         Self { closes, ..self }
+    }
+
+    /// How wide [`Chrome::text`] makes `words`, and with it the label of a button.
+    pub fn width(self, words: &str) -> f32 {
+        let size = iced::Settings::default().default_text_size.0;
+        text_width(words, self.font, size)
     }
 
     /// A piece of text of the interface.

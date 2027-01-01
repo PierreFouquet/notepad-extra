@@ -109,6 +109,7 @@ use controls_bar::LanguageEntry;
 
 // The row of tabs, and the menu of those that do not fit (#70).
 mod close_guard;
+mod measure;
 mod tab_bar;
 
 // The bar for find, replace and go to line (#33).

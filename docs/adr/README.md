@@ -313,4 +313,4 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0317](0317-slow-painting-shows-new-colours-less-often.md) | When painting is slow, new colours are shown less often | accepted |
 | [0318](0318-lines-out-of-sight-lose-their-colours-too.md) | Lines out of sight lose their colours, too | accepted |
 | [0319](0319-a-copy-of-syntect-that-never-runs-for-ever.md) | We carry a copy of syntect that stops where it gets no further | accepted |
-| [0324](0324-the-status-bar-gets-its-widths-from-the-layout.md) | The status bar learns from the layout whether it fits in one row | proposed |
+| [0324](0324-the-status-bar-gets-its-widths-from-the-layout.md) | The status bar learns from the layout whether it fits in one row | accepted |

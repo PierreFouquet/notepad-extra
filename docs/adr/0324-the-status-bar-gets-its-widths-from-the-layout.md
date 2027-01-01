@@ -1,6 +1,6 @@
 # ADR-0324: The status bar learns from the layout whether it fits in one row
 
-Status: proposed
+Status: accepted
 Date: 2027-01-01
 Issue: #244
 Governs: crates/iced/src/status_bar.rs, crates/iced/src/ends.rs

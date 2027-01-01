@@ -1955,6 +1955,7 @@ mod ui_tests {
         simulator(shell.view()).find(words).is_ok()
     }
 
+    #[cfg(unix)]
     const UNREADABLE: &str =
         "\u{201c}a.txt\u{201d} is there but cannot be read. Your text is kept here.";
     const GONE_WORDS: &str =

@@ -20,8 +20,8 @@ the line alone. syntect has had the same limit on its main branch since December
 will be in syntect 6, which has no date yet, and `two-face` has to be ready for that one too.
 
 We tried the limit with the languages of the app. In 1.1 million lines from 7,440 files, in 87 languages, no place ever
-took more than 8 such steps, apart from the empty lines in `xman.help`. Two million random texts in all languages came
-to an end.
+took more than 8 such steps, apart from the empty lines in `xman.help`. The most that we found in a short text is 10, in
+a `.csv` file with a single word in its first line. Two million random texts in all languages came to an end.
 
 Not taken:
 
@@ -46,7 +46,8 @@ syntect itself, because the app has its own.
   one pattern can still take long (ADR-0303).
 - In such a line, everything behind that place has one colour. All other lines keep theirs.
 - A test tries the known texts, an empty line, and random short ones in every language.
-- It is the third copy, with 460 KB. Debian has to apply the same patch to its own package of syntect.
+- It is the third copy, with 420 KB. Debian has to apply the same patch to its own package of syntect.
 - Nine crates go, among them `plist` and `time`. syntect needs them to read theme files, and the app has none.
+- `yaml-rust`, which nobody maintains any more, is needed only to build and to test. The app goes without it.
 - The fuzz targets use the release, because they are a workspace of their own. They colour nothing.
 - The copy goes when we take a release of syntect with this limit. The test stays.

@@ -62,7 +62,7 @@ takes the notice of iced from the end of this file.
 - **Licence:** MIT, Copyright (c) 2017 Tristan Hume, Keith Hall, Google Inc and other contributors. The text,
   `LICENSE.txt`, is in the folder.
 - **Our changes:** one limit from its authors' main branch, so that it comes to an end in every line (#716). It is
-  marked `// NOTEPAD-EXTRA(#716)`. Its languages, themes, tests, benches and examples are left out.
+  marked `// NOTEPAD-EXTRA(#716)`. Its languages, themes, tests, benches, and examples are left out.
   `vendor/syntect/notepad-extra.patch` has the exact difference of the rest, and CI compares the copy with the
   release plus that patch. [vendor/syntect/VENDORED.md](vendor/syntect/VENDORED.md) says more, and when the copy
   can go.

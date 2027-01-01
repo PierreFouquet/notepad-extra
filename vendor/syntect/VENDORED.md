@@ -15,22 +15,38 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). Each ch
   place. After 33 of them it leaves the rest of the line alone, and the next line goes on from the context that was
   reached. A `pop` does not count, because each one takes a level away, so they end by themselves. At the first letter
   of a file, one of the 33 is syntect's own step into the language.
-  This is the limit of syntect's authors, from their
-  [change 705](https://github.com/trishume/syntect/pull/705) (`debf8875` on their main branch). Theirs also counts
-  `branch` and `fail`, and stops at a `pop` that takes nothing away. 5.3.0 has none of these. It turns an `embed`
-  into a `push`, so that one counts here too.
+  This is the limit of syntect's authors: commit `019797f3` in their
+  [change 705](https://github.com/trishume/syntect/pull/705), which went into their main branch with `debf8875`. Theirs
+  also counts `branch` and `fail`, and since [change 725](https://github.com/trishume/syntect/pull/725) it stops at a
+  `pop` that takes nothing away. 5.3.0 has none of these. It turns an `embed` into a `push`, so that one counts here
+  too.
 - **Not copied** are `assets`, `benches`, `examples`, `tests`, and the files that only its authors need, such as
   the changelog. `assets` holds syntect's own languages and themes. Without it, the features `default-fancy`,
-  `default-onig`, `default-syntaxes` and `default-themes` do not compile, so our crates name the features that
+  `default-onig`, `default-syntaxes`, and `default-themes` do not compile, so our crates name the features that
   they need one by one.
-- **Ours** are this file, `notepad-extra.patch` and `upstream.toml`, which holds the name, version and
+- **Ours** are this file, `notepad-extra.patch`, and `upstream.toml`, which holds the name, version, and
   crates.io sha256 of the release.
+
+A build shows one warning for `src/parsing/yaml_load.rs`. It is in the release too, but cargo shows warnings only for
+crates that do not come from crates.io. We leave that code as it is, so that the limit stays the only difference.
 
 ## When it can go
 
 With a release of syntect that has this limit, which should be 6.0.0. `two-face` has to be ready for that release too,
 because the app takes most of its languages from there. The tests in `crates/syntax/tests/every_line_ends.rs` stay, and
 have to pass with it.
+
+There may be another 5.x before that, with newer dependencies ([their issue
+737](https://github.com/trishume/syntect/issues/737)). If it comes without the limit, the copy moves to it, because we
+stay on the newest release (ADR-0214). We have not offered them the limit for 5.x.
+
+To take the copy out:
+
+1. Delete `vendor/syntect`, and its line under `[patch.crates-io]` in the root `Cargo.toml`.
+2. Ask for the new version in `crates/syntax/Cargo.toml` and `crates/iced/Cargo.toml`.
+3. Search the repository for `vendor/syntect`, `ADR-0319`, and "syntect (MIT)", and correct what still names the copy,
+   such as `THIRD-PARTY.md`, the licence part of `README.md`, and three places in `AGENTS.md`.
+4. Do what §6 of `AGENTS.md` says under "Dependencies", which makes the lockfiles and the lists in `packaging/` again.
 
 ## Checking and changing the copy
 

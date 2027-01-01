@@ -564,7 +564,7 @@ OS_FLOORS_ONLINE=1 bash scripts/os-floors.sh  # exit status sums 1 (a floor is d
   not run over it. `scripts/vendored-crates.sh` stands in for the `Cargo.lock`
   checksum and for `cargo audit`, which a copy does not get (CI runs `check` in the
   `core` job of `native-ci.yml` and `audit` in `.github/actions/audit`). Today: `vendor/cosmic-text` (ADR-0263,
-  ADR-0266), `vendor/iced_tiny_skia` (ADR-0309) and `vendor/syntect` (ADR-0319).
+  ADR-0266), `vendor/iced_tiny_skia` (ADR-0309), and `vendor/syntect` (ADR-0319).
 - **Vendored widget.** Every divergence from upstream iced is marked
   `// NOTEPAD-EXTRA(#NN)`, with nothing after it. `scripts/editor-marks.sh`
   compares the copy with iced's file and fails if a block of lines that differs

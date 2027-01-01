@@ -233,6 +233,6 @@ scripts/                 # Checks for coverage, licences, packages, copied crate
 
 Notepad Extra is licensed under GPL-3.0-or-later, see [LICENSE](LICENSE). It contains some work by
 others: iced's `text_editor` widget (MIT), patched copies of cosmic-text (MIT OR Apache-2.0), of
-iced's painter `iced_tiny_skia` (MIT) and of syntect (MIT), the language files for Racket (MIT) and for SSH
+iced's painter `iced_tiny_skia` (MIT), and of syntect (MIT), the language files for Racket (MIT) and for SSH
 (GPL-3.0), and the font DejaVu Sans Mono (based on Bitstream Vera).
 [THIRD-PARTY.md](THIRD-PARTY.md) has the details.

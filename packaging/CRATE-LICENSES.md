@@ -8,7 +8,7 @@ Gentoo #13) and for the plan for dependencies (#17). Make this file again with
 
 - **Listed for:** `x86_64-unknown-linux-gnu`, which the Linux distributions build for. Crates that only
   Windows or macOS use are left out.
-- **External crates:** 246. Our own three crates are not counted; they are GPL-3.0-or-later.
+- **External crates:** 237. Our own three crates are not counted; they are GPL-3.0-or-later.
 - **Copied code, languages and a font** (our copy of iced's `text_editor`, MIT; the language Racket,
   MIT; the languages of the SSH files, GPL-3.0; DejaVu Sans Mono) are not crates. See
   [THIRD-PARTY.md](../THIRD-PARTY.md) (#77).
@@ -24,8 +24,8 @@ in `wayland-protocols-plasma` is LGPL-2.1-or-later only (ADR-0278).
 
 | SPDX expression | Crates |
 | --- | ---: |
-| MIT OR Apache-2.0 | 103 |
-| MIT | 65 |
+| MIT OR Apache-2.0 | 96 |
+| MIT | 63 |
 | Apache-2.0 OR MIT | 19 |
 | MIT/Apache-2.0 | 10 |
 | Apache-2.0 | 8 |
@@ -64,7 +64,6 @@ in `wayland-protocols-plasma` is LGPL-2.1-or-later only (ADR-0278).
 | arrayvec | 0.7.9 | MIT OR Apache-2.0 |
 | as-raw-xcb-connection | 1.0.1 | MIT OR Apache-2.0 |
 | autocfg | 1.5.2 | Apache-2.0 OR MIT |
-| base64 | 0.23.1 | MIT OR Apache-2.0 |
 | bincode | 1.3.3 | MIT |
 | bit-set | 0.11.1 | Apache-2.0 OR MIT |
 | bit-set | 0.8.0 | Apache-2.0 OR MIT |
@@ -97,7 +96,6 @@ in `wayland-protocols-plasma` is LGPL-2.1-or-later only (ADR-0278).
 | crypto-common | 0.1.7 | MIT OR Apache-2.0 |
 | ctor | 0.10.1 | Apache-2.0 OR MIT |
 | cursor-icon | 1.2.0 | MIT OR Apache-2.0 OR Zlib |
-| deranged | 0.5.9 | MIT OR Apache-2.0 |
 | digest | 0.10.7 | MIT OR Apache-2.0 |
 | dlib | 0.5.3 | MIT |
 | downcast-rs | 1.2.1 | MIT/Apache-2.0 |
@@ -170,24 +168,20 @@ in `wayland-protocols-plasma` is LGPL-2.1-or-later only (ADR-0278).
 | nom | 8.0.0 | MIT |
 | notify | 9.0.1 | CC0-1.0 |
 | notify-types | 2.3.1 | MIT OR Apache-2.0 |
-| num-conv | 0.2.2 | MIT OR Apache-2.0 |
 | num-traits | 0.2.19 | MIT OR Apache-2.0 |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 |
 | owned_ttf_parser | 0.25.3 | Apache-2.0 |
 | percent-encoding | 2.3.2 | MIT OR Apache-2.0 |
 | pin-project-lite | 0.2.19 | Apache-2.0 OR MIT |
 | pkg-config | 0.3.34 | MIT OR Apache-2.0 |
-| plist | 1.11.0 | MIT |
 | png | 0.18.1 | MIT OR Apache-2.0 |
 | polling | 3.12.0 | Apache-2.0 OR MIT |
 | pollster | 1.0.3 | MIT OR Apache-2.0 |
-| powerfmt | 0.2.1 | MIT OR Apache-2.0 |
 | proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 |
 | proc-macro2 | 1.0.112 | MIT OR Apache-2.0 |
 | proptest | 1.12.0 | MIT OR Apache-2.0 |
 | quick-error | 1.2.3 | MIT/Apache-2.0 |
 | quick-xml | 0.41.0 | MIT |
-| quick-xml | 0.42.0 | MIT |
 | quote | 1.0.47 | MIT OR Apache-2.0 |
 | rand | 0.10.5 | MIT OR Apache-2.0 |
 | rand_core | 0.10.1 | MIT OR Apache-2.0 |
@@ -243,9 +237,6 @@ in `wayland-protocols-plasma` is LGPL-2.1-or-later only (ADR-0278).
 | thiserror | 2.0.24 | MIT OR Apache-2.0 |
 | thiserror-impl | 1.0.69 | MIT OR Apache-2.0 |
 | thiserror-impl | 2.0.24 | MIT OR Apache-2.0 |
-| time | 0.3.55 | MIT OR Apache-2.0 |
-| time-core | 0.1.9 | MIT OR Apache-2.0 |
-| time-macros | 0.2.32 | MIT OR Apache-2.0 |
 | tiny-skia | 0.11.4 | BSD-3-Clause |
 | tiny-skia-path | 0.11.4 | BSD-3-Clause |
 | tiny-xlib | 0.2.5 | MIT OR Apache-2.0 OR Zlib |

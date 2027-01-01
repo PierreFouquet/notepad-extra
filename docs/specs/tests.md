@@ -22,7 +22,7 @@ A change has every kind that applies to it (ADR-0103):
 | Kind | What it checks | Where |
 | --- | --- | --- |
 | Unit | One behaviour, as a message sent to the core and the state and effects that follow | `mod tests` in each file of `crates/core/src` and `crates/syntax/src` |
-| Property | A rule that holds for any input, on random input | the same places |
+| Property | A rule that holds for any input, on random input | the same places, `mod tests` in some files of `crates/iced/src`, and `crates/syntax/tests/every_line_ends.rs` |
 | Stress | Extreme use: millions of lines, thousands of tabs, hostile search patterns | `crates/core/tests/stress.rs` |
 | Edges and errors | Cancelled dialogs, missing files, input out of range, bytes that are no text | `mod tests` |
 | Fuzz | Nothing that parses or decodes crashes, whatever it is given (ADR-0106, ADR-0107) | `crates/core/fuzz/fuzz_targets` |
@@ -141,4 +141,6 @@ A change has every kind that applies to it (ADR-0103):
 | #673 | A test builds the window in different states and widths, with short and with long names, and fails if the label of a button does not have the room it needs or if edges do not line up. What is cut off today is named in the test with its issue, and the test also fails when that is fixed and still named (ADR-0292) | accepted |
 | #673 | With `WRITE_PICTURES=<folder>`, a test writes a picture of each of these states in both themes, for reviewers. No test compares them (ADR-0108), and they are not committed. Without it, the test only checks that a picture can be made and is not empty (ADR-0292) | accepted |
 | #696 | The speed test for a long line of jump hosts compares the shortest of five runs of each text, and no longer a single one, so that one pause of the machine does not make it fail. Its limit stays the same | accepted |
+| #528 | The test that a save which swaps files waits for the disk also passes in a folder where a save does not swap, such as an encrypted home folder (eCryptfs). It then uses `/var/tmp`. If a save does not swap there either, it says that it sees nothing, as the other tests of this kind do. On GitHub it still has to see it | accepted |
+| #142 | The random test about overwriting also runs with the same steps every time. Until now, a run with one random case could leave most of it out by luck, and then the coverage of `saving.rs` fell below its limit (ADR-0105) | accepted |
 | #730 | In a debug build, `regex-syntax`, `aho-corasick` and `memchr` are optimised too, as `syntect`, `fancy-regex` and `regex-automata` already are. The tests that go through all languages take about half the time, and a release build does not change (ADR-0180) | proposed |

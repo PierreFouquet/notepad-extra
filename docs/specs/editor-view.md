@@ -43,6 +43,9 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   selected already. Without wrapping, a selection within one line is shown from end to end. If it is
   wider than the window, its end is shown, and as much of the rest as fits.
 - A click with the left button or a drag in the text does not move it sideways.
+- Turning on the line numbers, zooming, another font, or a narrower window does not push the caret or the
+  selection out of view. If it was in view before, the view follows it sideways. If you had scrolled away
+  from it, the view stays.
 - With wrapping on, the text moves sideways only for the caret in a word wider than the window. When the
   caret goes to a row that fits, all rows are shown from their start again.
 - The view is never further to the right than the longest line on screen and the caret behind it need.
@@ -205,6 +208,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
 - The view follows the caret: `text_editor::tests::a_caret_that_has_moved_comes_into_view_sideways`,
   `text_editor::tests::the_caret_behind_a_line_that_just_fits_is_in_view`,
   `text_editor::tests::a_new_selection_comes_into_view_sideways`,
+  `text_editor::tests::a_caret_that_was_in_view_stays_in_view_when_the_room_for_it_changes`,
   `text_editor::tests::a_key_that_does_not_move_the_caret_brings_it_into_view_too`,
   `text_editor::tests::showing_the_caret_does_not_take_it_to_another_row`,
   `text_editor::tests::a_key_at_the_edge_of_a_wrapped_row_stays_there_and_shows_that_row`,

@@ -6,8 +6,8 @@ use iced::advanced::{Clipboard, Layout, Overlay, Shell, Widget};
 use iced::advanced::{layout, mouse, overlay, renderer};
 use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
 
-/// `list` as a widget that does nothing with the mouse wheel while it is closed (#219), and
-/// whose open list keeps the pointer and its clicks from what is beside it (#292).
+/// `list` as a widget whose open list keeps the pointer and its clicks from what is beside
+/// it (#292).
 pub fn guarded<'a, Message: 'static>(
     list: impl Widget<Message, Theme, Renderer> + 'a,
 ) -> Element<'a, Message> {
@@ -32,9 +32,6 @@ impl<Message: 'static, W: Widget<Message, Theme, Renderer>> Widget<Message, Them
         viewport: &Rectangle,
     ) {
         let (event, cursor) = match event {
-            // With Ctrl held, a `pick_list` picks its next entry when the wheel is turned
-            // over it. An open list does not get its events from here, so it still scrolls.
-            Event::Mouse(mouse::Event::WheelScrolled { .. }) => return,
             // A `pick_list` closes its list only for the left button. Without the pointer,
             // this press does not open a closed one.
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => (

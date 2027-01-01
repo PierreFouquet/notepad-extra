@@ -31,6 +31,9 @@ How files are opened and saved. The app changes nothing in them that the user di
   to draw it. Right before a save it compares the two, and if they ever differ, the one on the screen
   counts. It does the same before a tab or the app closes (ADR-0299).
 - An `Untitled` tab has no file, so `Save` shows the system's file picker first.
+- From the moment a file picker is asked for, for `Open`, `Save` or `Save As`, until a file is picked or
+  it is cancelled, nothing that is typed or pasted reaches the text or the find bar. The app's
+  shortcuts still work, and so do Copy and Select All.
 - `Save As`, or Ctrl+Shift+S, always shows the file picker. Afterwards the tab belongs to the new
   file: its name, and the language that goes with its name and folder.
 - The file picker of `Save As` starts in the folder of the file, with the name of the file filled in. The
@@ -196,7 +199,6 @@ How files are opened and saved. The app changes nothing in them that the user di
 - #424: if a file is on a drive that hangs, the window can stand still; see [changes from
   outside](changes-from-outside.md).
 - #452: nothing says that a tab or the app waits for a save before it closes.
-- #337: letters that are typed before the file picker has appeared go into the text.
 
 ## Out of scope
 
@@ -218,6 +220,9 @@ How files are opened and saved. The app changes nothing in them that the user di
 - What cannot be opened: `io::tests::read_file_bytes_still_errors_on_io_failure`,
   `opening::tests::dropping_a_directory_is_skipped_not_opened`,
   `opening::tests::a_failed_read_shows_an_error_without_touching_docs`.
+- Typing before the file picker is there:
+  `keyboard::tests::nothing_is_typed_while_a_file_is_being_picked`,
+  `keyboard::tests::letters_right_after_save_wait_for_every_file_picker`.
 - Saving: `app::saving::tests::save_without_path_asks_for_one_then_writes`,
   `saving::tests::a_save_writes_what_the_editor_shows`,
   `saving::tests::closing_asks_about_what_only_the_editor_shows`,
@@ -465,4 +470,5 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #295 | `Save As` also leaves the folder out if it may not be opened, if its name is not valid UTF-8, or if its drive does not answer within a second. If `Save` would ask before it overwrites the file, only the folder is filled in and the name stays empty (ADR-0293) | accepted |
 | #147 | A save no longer copies the text. The app and the save share it until the next edit. The file gets the text of the moment you saved, as before (ADR-0307) | accepted |
 | #147 | If a tab was closed with `Don’t Save` while a save was running, its text also comes back if the thread that writes breaks off or cannot start (ADR-0274) | accepted |
+| #337 | After you ask for the window that picks a file (`Open`, `Save` or `Save As`), nothing you type or paste reaches the text or the find bar until you have picked a file or cancelled. So letters typed before that window appears no longer change the document. Shortcuts still work | accepted |
 | #396 | Opening, reloading or reopening a file reads it on a thread of its own, as saving does (#353). So a slow drive can no longer stop the shortcuts, such as Ctrl+N, on a computer with few processors, and files read together no longer wait for each other | accepted |

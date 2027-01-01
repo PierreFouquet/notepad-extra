@@ -256,7 +256,7 @@ impl Shell {
             String::new()
         } else if find.count == 0 {
             "No matches".to_string()
-        } else if find.ordinal > 0 {
+        } else if find.ordinal > 0 && self.readouts.on_match {
             format!("{} / {}", find.ordinal, find.count)
         } else {
             format!("{} matches", find.count)
@@ -893,7 +893,9 @@ mod tests {
 #[cfg(test)]
 mod ui_tests {
     use super::*;
+    use crate::test_support::paste;
     use crate::test_support::ui::*;
+    use crate::text_editor;
     use iced_test::simulator;
     use std::collections::HashSet;
 
@@ -964,6 +966,68 @@ mod ui_tests {
             let _ = ui.tap_key(iced::keyboard::key::Named::Enter);
             assert_eq!(format!("{:?}", sent(ui)), message);
         }
+    }
+
+    /// #714. The number of the match stayed after the caret had left it.
+    #[test]
+    fn the_number_of_a_match_goes_when_the_match_is_no_longer_selected() {
+        let shows = |shell: &Shell, readout: &str| simulator(shell.view()).find(readout).is_ok();
+        let click = text_editor::Action::Click(iced::Point::new(5.0, 5.0));
+        let arrow = text_editor::Action::Move(text_editor::Motion::Down);
+        // The second text has a `\r`, so only the editor knows where its lines are.
+        for text in ["ab x\nab\nab", "ab x\rab\rab"] {
+            let (mut shell, _) = Shell::new();
+            let _ = shell.update(Message::Edit(paste(text)));
+            let _ = shell.update(Message::OpenFind(FindField::Find));
+            let _ = shell.update(Message::FindQueryChanged("ab".into()));
+            let _ = shell.update(Message::GoToInputChanged("3".into()));
+            let moves = [
+                Message::Edit(click.clone()),
+                Message::Edit(arrow.clone()),
+                Message::GoToSubmit,
+            ];
+            for away in moves {
+                // From wherever the caret is, on to the second match.
+                for _ in 0..3 {
+                    if !shows(&shell, "2 / 3") {
+                        let _ = shell.update(Message::FindNext);
+                    }
+                }
+                assert!(shows(&shell, "2 / 3"), "{text:?} before {away:?}");
+                let _ = shell.update(away.clone());
+                assert!(shows(&shell, "3 matches"), "{text:?} after {away:?}");
+            }
+        }
+    }
+
+    /// An empty match is selected if the caret is at it and nothing else is (#714).
+    #[test]
+    fn an_empty_match_has_its_number_while_the_caret_is_on_it() {
+        let shows = |shell: &Shell, readout: &str| simulator(shell.view()).find(readout).is_ok();
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::Edit(paste("a\nb")));
+        let _ = shell.update(Message::OpenFind(FindField::Find));
+        let _ = shell.update(Message::Core(core::Message::FindOptionToggled(
+            FindOption::Regex,
+        )));
+        let _ = shell.update(Message::FindQueryChanged("$".into()));
+        let _ = shell.update(Message::FindNext);
+        assert!(
+            shows(&shell, "2 / 2"),
+            "the caret is at the end of the text"
+        );
+        let _ = shell.update(Message::Edit(text_editor::Action::Move(
+            text_editor::Motion::Left,
+        )));
+        assert!(shows(&shell, "2 matches"));
+        let _ = shell.update(Message::Edit(text_editor::Action::Move(
+            text_editor::Motion::Right,
+        )));
+        assert!(shows(&shell, "2 / 2"), "the caret is back on it");
+        let _ = shell.update(Message::Edit(text_editor::Action::Select(
+            text_editor::Motion::Left,
+        )));
+        assert!(shows(&shell, "2 matches"));
     }
 
     #[test]

@@ -131,7 +131,9 @@ How files are opened and saved. The app changes nothing in them that the user di
 ### Line endings
 
 - A file with at least one Windows line ending counts as `CRLF`, any other as `LF`. The status bar
-  shows which.
+  shows which. Line endings are read from the start of the text, and `\n\r`, a line feed and then a
+  carriage return, is one ending too. So a file that ends every line with `\n\r` counts as `LF`, also if
+  it has empty lines, and is saved as it was.
 - Saving gives every line that ending (ADR-0021). A file that mixed the two is therefore written
   entirely as `CRLF` (ADR-0131).
 - Text that is pasted with Windows line endings takes on the ending of the file.
@@ -354,6 +356,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   `encoding::tests::valid_utf8_round_trips_byte_identically`.
 - Line endings: `text::tests::a_text_with_any_crlf_counts_as_crlf`,
   `text::tests::crlf_round_trips_through_lf_and_join`, `text::tests::joining_with_lf_changes_nothing`,
+  `text::tests::line_endings_are_read_from_the_start`,
+  `app::opening::tests::a_file_with_lf_cr_and_an_empty_line_is_saved_as_it_was`,
   `app::saving::tests::crlf_document_is_written_back_with_crlf`,
   `saving::tests::text_pasted_with_windows_line_endings_is_saved_with_the_files_own`,
   `tests::a_paste_with_windows_line_endings_over_a_selection_is_one_step`,
@@ -470,5 +474,6 @@ How files are opened and saved. The app changes nothing in them that the user di
 | #295 | `Save As` also leaves the folder out if it may not be opened, if its name is not valid UTF-8, or if its drive does not answer within a second. If `Save` would ask before it overwrites the file, only the folder is filled in and the name stays empty (ADR-0293) | accepted |
 | #147 | A save no longer copies the text. The app and the save share it until the next edit. The file gets the text of the moment you saved, as before (ADR-0307) | accepted |
 | #147 | If a tab was closed with `Don’t Save` while a save was running, its text also comes back if the thread that writes breaks off or cannot start (ADR-0274) | accepted |
+| #653 | Line endings are read from the start of the text, so `\n\r\n\r` is two `\n\r` and holds no `\r\n`. A file that ends every line with `\n\r` then opens as `LF`, also if it has empty lines, and a save keeps its endings as they are | accepted |
 | #337 | After you ask for the window that picks a file (`Open`, `Save` or `Save As`), nothing you type or paste reaches the text or the find bar until you have picked a file or cancelled. So letters typed before that window appears no longer change the document. Shortcuts still work | accepted |
 | #396 | Opening, reloading or reopening a file reads it on a thread of its own, as saving does (#353). So a slow drive can no longer stop the shortcuts, such as Ctrl+N, on a computer with few processors, and files read together no longer wait for each other | accepted |

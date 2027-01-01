@@ -118,6 +118,9 @@ mod status_bar;
 // The menu that a right click on the text opens.
 mod context_menu;
 
+// What Copy and Cut put on the clipboard (#358).
+mod clipboard_text;
+
 // The About panel and the links of the project (#40).
 mod about;
 
@@ -695,7 +698,7 @@ impl Shell {
         buffers.sync(&core.docs);
         // The first frame is drawn before any `update`, so the readouts have to be
         // there already (#126).
-        let readouts = buffers.readouts(core.active_doc());
+        let readouts = buffers.readouts(core.active_doc(), core.find.current);
         (
             Shell {
                 core,
@@ -1281,7 +1284,8 @@ impl Shell {
     /// or change the document. [`Shell::boot_with`] calls it too, because the files it
     /// opens go straight to `dispatch`.
     fn refresh_readouts(&mut self) {
-        self.readouts = self.buffers.readouts(self.core.active_doc());
+        let found = self.core.find.current;
+        self.readouts = self.buffers.readouts(self.core.active_doc(), found);
     }
 
     /// What makes the controls of the window, in the font of the interface (#61), from the

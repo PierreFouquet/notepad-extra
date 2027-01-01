@@ -927,7 +927,7 @@ mod tests {
     #[test]
     fn title_is_the_basename_not_the_full_path() {
         // The title of the window and of the tab is the name of the file, never its
-        // full path (ADR-0040). A new document is called Untitled.
+        // full path (ADR-0339). A new document is called Untitled.
         let mut s = State::default();
         assert_eq!(s.active_doc().title(), "Untitled");
 

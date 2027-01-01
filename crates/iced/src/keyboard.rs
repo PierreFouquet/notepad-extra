@@ -2570,6 +2570,22 @@ pub(crate) mod tests {
         assert_eq!(app.text(), "scats");
     }
 
+    /// #358. The text holds `\n`, and what goes to the clipboard is what the system expects.
+    #[test]
+    fn ctrl_c_and_ctrl_x_copy_the_line_breaks_of_the_system() {
+        let lines = if cfg!(windows) {
+            "one\r\ntwo"
+        } else {
+            "one\ntwo"
+        };
+        for key in ["c", "x"] {
+            let mut app = App::start();
+            app.clipboard.0 = "one\ntwo".into();
+            app.events(&[ctrl("v"), ctrl("a"), ctrl(key)]);
+            assert_eq!(app.clipboard.0, lines, "Ctrl+{key}");
+        }
+    }
+
     /// #432. They take what is selected at once, so they have to wait for every message.
     #[test]
     fn ctrl_c_and_ctrl_x_take_what_the_keys_before_them_have_selected() {

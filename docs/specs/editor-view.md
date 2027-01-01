@@ -36,7 +36,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   So the handle can move a little while you scroll. In a text that changes from one script to another, such
   as English and then Japanese, the estimate can be off by a third.
 - The mouse wheel moves the view by four rows for each step, except while a dropdown, the right-click
-  menu, the list of tabs or the About panel is open.
+  menu, the list of tabs or the About panel is open. With Ctrl (Cmd on a Mac) it changes the text size instead;
+  see [Zoom and fonts](zoom-and-fonts.md#zoom).
 - A key that acts at the caret brings it back into view, sideways too. That goes for typing, for Delete,
   and for Ctrl+Home when the caret is already at the start. Copying does not move the view.
 - What a command selects, such as a search result, comes into view in the same way, also if it was

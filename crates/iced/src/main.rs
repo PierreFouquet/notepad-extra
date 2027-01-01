@@ -3925,11 +3925,11 @@ mod ui_tests {
     }
 
     /// With Ctrl held, iced's `pick_list` picks the next entry when the wheel is turned
-    /// over it (#219). This goes over the whole window with the find bar open, so it finds
-    /// every dropdown in the bars that is not made with `dropdown`, also one that is added
-    /// later. One in a panel needs a test of its own.
+    /// over it (#219). The widget around the window takes the wheel for the text size before
+    /// that (#333). This goes over the whole window with the find bar open, so it also covers
+    /// a dropdown that is added later.
     #[test]
-    fn ctrl_and_the_wheel_only_ever_scroll() {
+    fn ctrl_and_the_wheel_only_change_the_text_size() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(Message::OpenFind(FindField::Find));
 
@@ -3946,7 +3946,7 @@ mod ui_tests {
             assert!(
                 matches!(
                     message,
-                    Message::ScrollNudge | Message::Edit(text_editor::Action::Scroll { .. })
+                    Message::Core(core::Message::ZoomIn | core::Message::ZoomOut)
                 ),
                 "the wheel sent {message:?}"
             );
@@ -3959,7 +3959,7 @@ mod ui_tests {
         Point::new(label.x + label.width + 40.0, label.center_y())
     }
 
-    /// The wheel is kept from a closed dropdown (#219), but the open list still scrolls,
+    /// The wheel over a closed dropdown picks nothing (#219), but the open list still scrolls,
     /// with and without Ctrl.
     #[test]
     fn a_click_opens_a_dropdown_and_the_wheel_scrolls_its_list() {

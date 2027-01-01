@@ -1,5 +1,5 @@
 //! Gives the keyboard to the text, unless the caret is in a field of the find bar (#221),
-//! and carries out the shortcuts (ADR-0237).
+//! and carries out the shortcuts (ADR-0237) and Ctrl with the mouse wheel (#333).
 //!
 //! In iced the text loses the keyboard with every click beside it and with Escape, and it
 //! does not have it at the start. The widget here is around the whole window and gives it
@@ -102,7 +102,15 @@ struct State {
     /// After a click a field of the find bar has the keyboard, and the button or the finger
     /// has not been let go yet. So a drag may be going on in it.
     may_drag: bool,
+    /// The modifiers that are held down.
+    held: Modifiers,
+    /// How far the wheel has turned with Ctrl or Cmd held, and has not changed the text
+    /// size yet.
+    turned: f32,
 }
+
+/// The way on a touchpad that is one step of a mouse wheel, as in the lists of iced.
+const STEP_PIXELS: f32 = 60.0;
 
 /// Where `event` leaves the pointer that was at `before`.
 fn follow(before: Option<Point>, event: &Event) -> Option<Point> {
@@ -222,6 +230,12 @@ impl Keyboard<'_> {
         let content = self.content.as_widget_mut();
         let state = tree.state.downcast_mut::<State>();
         let inner = &mut tree.children[0];
+        if let Event::Keyboard(keyboard::Event::ModifiersChanged(held)) = event {
+            state.held = *held;
+            if !held.command() {
+                state.turned = 0.0;
+            }
+        }
         let mut menu_open = false;
         // An open list or menu gets each event first. The shell does not know of a list. A
         // tooltip would count as one too, and nothing typed would reach the text while it is
@@ -242,6 +256,28 @@ impl Keyboard<'_> {
             if list.mouse_interaction(layout, cursor, renderer) != mouse::Interaction::None {
                 cursor = cursor.levitate();
             }
+        }
+        // With Ctrl or Cmd held, the wheel changes the text size, in the steps of `A−` and `A+`.
+        if let Event::Mouse(mouse::Event::WheelScrolled { delta }) = event
+            && state.held.command()
+            && !menu_open
+            && !self.screen.covered
+        {
+            state.turned += match delta {
+                mouse::ScrollDelta::Lines { y, .. } => *y,
+                mouse::ScrollDelta::Pixels { y, .. } => y / STEP_PIXELS,
+            };
+            while state.turned.abs() >= 1.0 {
+                let step = state.turned.signum();
+                state.turned -= step;
+                shell.publish(Message::Core(if step > 0.0 {
+                    core::Message::ZoomIn
+                } else {
+                    core::Message::ZoomOut
+                }));
+            }
+            shell.capture_event();
+            return;
         }
         let shortcut = matches!(
             event,
@@ -635,7 +671,7 @@ pub(crate) mod tests {
     use iced::keyboard::key::{Code, Named, Physical};
     use iced::keyboard::{Event as KeyEvent, Key, Modifiers};
     use iced::mouse::{Button, Cursor, Event::ButtonPressed, Event::ButtonReleased};
-    use iced::mouse::{Event::CursorLeft, Event::CursorMoved};
+    use iced::mouse::{Event::CursorLeft, Event::CursorMoved, Event::WheelScrolled, ScrollDelta};
     use iced::{Color, Event, Font, Pixels, Point, Settings, Size, Vector};
     use iced::{touch, window};
     use iced_test::futures::futures::{FutureExt, StreamExt, executor::block_on};
@@ -1648,6 +1684,109 @@ pub(crate) mod tests {
         app.clicks("Save");
         app.types("x");
         assert_eq!(app.text(), "d", "after a click on Save");
+    }
+
+    /// The wheel turned by `y` steps over `at`, as a mouse reports it.
+    fn turns(app: &mut App, at: Point, y: f32) {
+        let delta = ScrollDelta::Lines { x: 0.0, y };
+        app.events(&[moved(at), Event::Mouse(WheelScrolled { delta })]);
+    }
+
+    /// The same as a touchpad reports it.
+    fn swipes(app: &mut App, at: Point, y: f32) {
+        let delta = ScrollDelta::Pixels { x: 0.0, y };
+        app.events(&[moved(at), Event::Mouse(WheelScrolled { delta })]);
+    }
+
+    fn held(app: &mut App, modifiers: Modifiers) {
+        app.event(Event::Keyboard(KeyEvent::ModifiersChanged(modifiers)));
+    }
+
+    fn size(app: &App) -> u16 {
+        app.shell.core.preferences().font_size
+    }
+
+    /// #333
+    #[test]
+    fn ctrl_and_the_wheel_change_the_text_size() {
+        let mut app = App::start();
+        let usual = size(&app);
+        turns(&mut app, IN_THE_TEXT, 1.0);
+        assert_eq!(size(&app), usual, "without Ctrl");
+        held(&mut app, Modifiers::COMMAND);
+        let dropdown = app.dropdown();
+        for place in [IN_THE_TEXT, BESIDE_THE_BUTTONS, dropdown] {
+            turns(&mut app, place, 1.0);
+            assert_eq!(size(&app), usual + 1, "{place:?}");
+            turns(&mut app, place, -1.0);
+            assert_eq!(size(&app), usual, "{place:?}");
+        }
+        turns(&mut app, IN_THE_TEXT, 2.0);
+        assert_eq!(size(&app), usual + 2);
+        held(&mut app, Modifiers::NONE);
+        turns(&mut app, IN_THE_TEXT, 1.0);
+        assert_eq!(size(&app), usual + 2, "Ctrl has been let go");
+    }
+
+    /// #333
+    #[test]
+    fn small_moves_on_a_touchpad_add_up_to_one_step() {
+        let mut app = App::start();
+        let usual = size(&app);
+        held(&mut app, Modifiers::COMMAND);
+        for _ in 0..2 {
+            swipes(&mut app, IN_THE_TEXT, 25.0);
+        }
+        assert_eq!(size(&app), usual);
+        swipes(&mut app, IN_THE_TEXT, 25.0);
+        assert_eq!(size(&app), usual + 1);
+        turns(&mut app, IN_THE_TEXT, -0.5);
+        turns(&mut app, IN_THE_TEXT, -0.5);
+        assert_eq!(size(&app), usual + 1, "what was left over goes first");
+        turns(&mut app, IN_THE_TEXT, -0.5);
+        assert_eq!(size(&app), usual);
+        // What was left over is forgotten when Ctrl is let go.
+        turns(&mut app, IN_THE_TEXT, 0.9);
+        held(&mut app, Modifiers::NONE);
+        held(&mut app, Modifiers::COMMAND);
+        turns(&mut app, IN_THE_TEXT, 0.9);
+        assert_eq!(size(&app), usual);
+    }
+
+    /// #333
+    #[test]
+    fn the_wheel_leaves_the_text_size_alone_while_something_is_open() {
+        let open: [(&str, fn(&mut App)); 4] = [
+            ("a list", |app| {
+                let dropdown = app.dropdown();
+                app.clicks_at(dropdown);
+            }),
+            ("the right-click menu", |app| {
+                app.send(Message::ContextMenuOpened(Point::ORIGIN))
+            }),
+            ("the list of tabs", |app| {
+                for i in 0..30 {
+                    app.send(opened(&format!("/tmp/{i}.txt"), "abc"));
+                }
+                app.send(Message::ToggleTabsMenu);
+            }),
+            ("the About panel", |app| app.clicks("About")),
+        ];
+        for (what, open) in open {
+            let mut app = App::start();
+            let usual = size(&app);
+            let dropdown = app.dropdown();
+            open(&mut app);
+            held(&mut app, Modifiers::COMMAND);
+            for place in [IN_THE_TEXT, BESIDE_THE_BUTTONS, dropdown] {
+                let delta = ScrollDelta::Lines { x: 0.0, y: 1.0 };
+                let sent = app.messages(&[moved(place), Event::Mouse(WheelScrolled { delta })]);
+                let only_scrolls =
+                    |message: &Message| matches!(message, Message::ScrollNudge | Message::Edit(_));
+                assert!(sent.iter().all(only_scrolls), "{what}, {place:?}: {sent:?}");
+                assert_eq!(size(&app), usual, "{what}, {place:?}");
+            }
+        }
     }
 
     /// Each message would build the window again and paint all of the text (#670).

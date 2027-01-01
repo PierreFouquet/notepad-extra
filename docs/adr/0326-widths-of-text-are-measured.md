@@ -1,6 +1,6 @@
 # ADR-0326: The app measures the width of a text and does not guess it
 
-Status: proposed
+Status: accepted
 Date: 2027-01-01
 Issue: #254
 Governs: crates/iced/src/toolbar.rs, crates/iced/src/tab_bar.rs, crates/iced/src/text_editor.rs

@@ -1,6 +1,6 @@
 # ADR-0327: A second click in the same place does not close the next tab
 
-Status: proposed
+Status: accepted
 Date: 2027-01-01
 Issue: #542
 Governs: crates/iced/src/tab_bar.rs

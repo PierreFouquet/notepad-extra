@@ -2142,12 +2142,19 @@ mod tests {
         }
 
         /// ext4 begins to write a file as soon as it takes the place of another one. So nothing
-        /// is thrown away here, and this counts how often the save has to stop.
+        /// is thrown away here, and this counts how often the save has to stop. Some drives cannot
+        /// swap files, such as a home folder that is encrypted with eCryptfs.
         #[test]
         fn a_save_that_swaps_waits_for_the_disk() {
             let dir = tempdir_on_a_disk();
             let path = dir.path().join("a.txt");
             let text = [b'a'; 100_000];
+            fs::write(&path, "old").expect("seed the file");
+            let swaps = swap_in(&path, &text, None, |_| Ok(())).expect("save");
+            check_that_waiting_shows(swaps);
+            if !swaps {
+                return;
+            }
             let stops_in = |save: &dyn Fn() -> Result<bool, NotSaved>| {
                 // Something else can stop it too, so take the smallest of many counts.
                 let counts = (0..20).map(|_| {

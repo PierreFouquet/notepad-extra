@@ -31,7 +31,8 @@ have to move first.
 - **Crate:** bincode 1.3.3, unmaintained.
 - **Comes in through:** `syntect`, which uses it to load the grammars and themes that are built into
   the app.
-- **Goes when:** syntect moves to bincode 2.
+- **Goes when:** syntect stops using it. Its main branch uses another crate, `serde-wincode`, but no
+  release does yet.
 
 ### RUSTSEC-2026-0192
 

@@ -66,7 +66,8 @@ which we do not use.
 ## High contrast
 
 There is no high-contrast theme, and the app follows no setting of the system, not even light or dark
-(#87). winit [asks Windows about high contrast](https://docs.rs/winit/0.30.13/src/winit/platform_impl/windows/dark_mode.rs.html)
+(#87). winit
+[asks Windows about high contrast](https://docs.rs/winit/0.30.13/src/winit/platform_impl/windows/dark_mode.rs.html)
 only to decide the colour of the title bar.
 
 Text is in good shape: tests in `theme.rs`, such as

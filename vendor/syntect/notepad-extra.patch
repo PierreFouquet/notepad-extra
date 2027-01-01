@@ -72,3 +72,17 @@ index 7560ee4..e8c7349 100644
              let consuming = match_end > *start;
              if !consuming {
                  // The match doesn't consume any characters. If this is a
+diff --git a/src/parsing/yaml_load.rs b/src/parsing/yaml_load.rs
+index 5c1ee5d..a809a6b 100644
+--- a/src/parsing/yaml_load.rs
++++ b/src/parsing/yaml_load.rs
+@@ -815,7 +815,8 @@ struct Parser<'a> {
+ }
+ 
+ impl Parser<'_> {
+-    fn new(bytes: &[u8]) -> Parser {
++    // NOTEPAD-EXTRA(#716)
++    fn new(bytes: &[u8]) -> Parser<'_> {
+         Parser { bytes, index: 0 }
+     }
+ 

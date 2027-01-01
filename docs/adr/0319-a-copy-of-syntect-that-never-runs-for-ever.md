@@ -37,8 +37,9 @@ Not taken:
 `vendor/syntect` is 5.3.0 with one change, the limit from its main branch. If the rules take more than 33 steps at one
 place without reading a letter, the rest of the line is not read. The next line goes on from there.
 
-The copy is kept and checked like the others (ADR-0098). Nothing else goes in. It leaves out the languages and themes of
-syntect itself, because the app has its own.
+The copy is kept and checked like the others (ADR-0098). Besides it, only a missing `<'_>` goes in, which changes nothing
+in the app but stops a warning in every build. It leaves out the languages and themes of syntect itself, because the app
+has its own.
 
 ## Consequences
 

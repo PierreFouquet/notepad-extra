@@ -815,7 +815,8 @@ struct Parser<'a> {
 }
 
 impl Parser<'_> {
-    fn new(bytes: &[u8]) -> Parser {
+    // NOTEPAD-EXTRA(#716)
+    fn new(bytes: &[u8]) -> Parser<'_> {
         Parser { bytes, index: 0 }
     }
 

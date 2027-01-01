@@ -8,7 +8,8 @@ ADR-0319.
 ## What differs from the release
 
 The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). Each change is marked
-`// NOTEPAD-EXTRA(#716)`, and all are in `src/parsing/parser.rs`.
+`// NOTEPAD-EXTRA(#716)`. The limit is in `src/parsing/parser.rs`, and the corrected line in
+`src/parsing/yaml_load.rs`.
 
 - **A limit for rules that get no further (#716).** The rules of a language can `push` or `set` a context without
   reading a letter. Some do that in a circle, and then `parse_line` never came back. Now it counts such steps at each
@@ -20,15 +21,15 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). Each ch
   also counts `branch` and `fail`, and since [change 725](https://github.com/trishume/syntect/pull/725) it stops at a
   `pop` that takes nothing away. 5.3.0 has none of these. It turns an `embed` into a `push`, so that one counts here
   too.
+- **A corrected line that stops a warning (#716).** `Parser` is now `Parser<'_>` in one line, as on the main branch of
+  syntect's authors. It changes nothing in the app. Without it, every build shows a warning, because cargo hides those
+  only for crates from crates.io.
 - **Not copied** are `assets`, `benches`, `examples`, `tests`, and the files that only its authors need, such as
   the changelog. `assets` holds syntect's own languages and themes. Without it, the features `default-fancy`,
   `default-onig`, `default-syntaxes`, and `default-themes` do not compile, so our crates name the features that
   they need one by one.
 - **Ours** are this file, `notepad-extra.patch`, and `upstream.toml`, which holds the name, version, and
   crates.io sha256 of the release.
-
-A build shows one warning for `src/parsing/yaml_load.rs`. It is in the release too, but cargo shows warnings only for
-crates that do not come from crates.io. We leave that code as it is, so that the limit stays the only difference.
 
 ## When it can go
 

@@ -5541,10 +5541,11 @@ mod tests {
         let pressed = mouse::Event::ButtonPressed(mouse::Button::Left);
         let from = Point::new(100.0, 100.0);
         window.mouse(&[(pressed, from)]);
-        let drag_to = |window: &mut Window, to: Point| {
+        // One clock for all frames: the widget keeps the time at which it scrolls on.
+        let mut time = Instant::now() + Duration::from_secs(1);
+        let mut drag_to = |window: &mut Window, to: Point| {
             let moved = mouse::Event::CursorMoved { position: to };
             window.mouse(&[(moved, to)]);
-            let mut time = Instant::now();
             for _ in 0..40 {
                 time += Duration::from_millis(100);
                 window.frame_at(time, false);

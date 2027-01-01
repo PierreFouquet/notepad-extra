@@ -601,10 +601,10 @@ mod tests {
         load(&mut s, "/t/a.txt", "old");
         update(&mut s, Message::Edited("new".into()));
         let save = update(&mut s, Message::SaveRequested);
-        update(&mut s, Message::SetEncoding("Windows-1252".into()));
+        update(&mut s, Message::SetEncoding(enc("Windows-1252")));
         update(&mut s, write_done(&save));
         assert!(s.active_doc().dirty(), "the file is still in UTF-8");
-        update(&mut s, Message::SetEncoding("UTF-8".into()));
+        update(&mut s, Message::SetEncoding(enc("UTF-8")));
         assert!(!s.active_doc().dirty());
     }
 
@@ -724,7 +724,7 @@ mod tests {
         let mut s = State::default();
         load_with_meta(&mut s, "/t/a.txt", "abc", meta(1, 3));
         update(&mut s, Message::Edited("mine\n".into()));
-        update(&mut s, Message::SetEncoding("Windows-1252".into()));
+        update(&mut s, Message::SetEncoding(enc("Windows-1252")));
         let id = s.active_doc().id;
         update(&mut s, disk_changed(id, Ok(meta(2, 9))));
 
@@ -922,7 +922,7 @@ mod tests {
             load(&mut s, "/t/b.txt", "b");
             let id = s.docs[0].id;
             update(&mut s, Message::TabSelected(0));
-            update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
+            update(&mut s, Message::SetEncoding(enc("UTF-16 LE")));
             let encoding = s.docs[0].encoding;
             assert_ne!(encoding, FileEncoding::default());
             let save = type_and_save(&mut s, "mine\n");
@@ -1318,7 +1318,7 @@ mod tests {
         let messages = [
             Message::Edited("no such character left".into()),
             Message::Undo,
-            Message::SetEncoding("UTF-8".into()),
+            Message::SetEncoding(enc("UTF-8")),
             disk_changed(id, Ok(meta(2, 9))),
             Message::KeepMine { id },
         ];
@@ -2135,7 +2135,7 @@ mod tests {
         let second = update(&mut s, write_done(&first));
         assert_eq!(writes(&second), [("/t/a.txt", "one two")]);
         // Another encoding is a change too.
-        update(&mut s, Message::SetEncoding("Windows-1252".into()));
+        update(&mut s, Message::SetEncoding(enc("Windows-1252")));
         assert_eq!(update(&mut s, Message::SaveRequested), []);
         assert_eq!(writes(&update(&mut s, write_done(&second))).len(), 1);
     }
@@ -2167,9 +2167,9 @@ mod tests {
 
         // The same with an encoding that is chosen and taken back.
         load(&mut s, "/t/d.txt", "old");
-        update(&mut s, Message::SetEncoding("Windows-1252".into()));
+        update(&mut s, Message::SetEncoding(enc("Windows-1252")));
         update(&mut s, Message::SaveRequested);
-        update(&mut s, Message::SetEncoding("UTF-8".into()));
+        update(&mut s, Message::SetEncoding(enc("UTF-8")));
         assert!(s.active_doc().dirty(), "the file will be in Windows-1252");
     }
 

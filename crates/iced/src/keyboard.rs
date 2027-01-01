@@ -3234,7 +3234,7 @@ pub(crate) mod tests {
                 app.shortcut("z");
             }),
             ("a text operation", |app| {
-                app.send(Message::SelectTextOp("UPPERCASE".into()));
+                app.send(crate::test_support::text_op("UPPERCASE"));
             }),
             ("another tab", |app| app.send(Message::TabSelected(0))),
             ("another tab and back", |app| {
@@ -3249,7 +3249,7 @@ pub(crate) mod tests {
                 };
                 app.send(read_done(file, read_as(b"a fox")));
                 assert_eq!(app.text(), "a fox");
-                app.send(Message::SelectTextOp("UPPERCASE".into()));
+                app.send(crate::test_support::text_op("UPPERCASE"));
             }),
             ("a new find bar", |app| app.presses(Named::Escape)),
         ];

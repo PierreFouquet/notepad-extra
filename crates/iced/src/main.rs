@@ -104,6 +104,7 @@ mod toolbar;
 
 // The controls bar: the pickers for the fonts and the language.
 mod controls_bar;
+use controls_bar::LanguageEntry;
 
 // The row of tabs, and the menu of those that do not fit (#70).
 mod tab_bar;
@@ -510,14 +511,14 @@ enum Message {
     /// The language picker chose an entry. `Auto-detect` gives up the user's own
     /// choice (`None` for the core). A group heading changes nothing. Anything else
     /// sets the language of the active tab.
-    SetLanguage(String),
+    SetLanguage(LanguageEntry),
 
     // ---- Line & text operations (#54) ----
     /// The picker for line and text operations chose an entry. [`Shell::select_text_op`]
     /// turns it into a [`core::TextOp`]. A group heading or an unknown label does
     /// nothing. The operation changes the selection, or the whole document if there is
     /// none, and is one step to undo.
-    SelectTextOp(String),
+    SelectTextOp(Option<core::TextOp>),
     /// Tab was pressed in the text, or Shift+Tab (#223). Tab types a tab, or indents the
     /// selected lines if there are several. Shift+Tab takes a level away from the
     /// selected lines, or from the line of the caret (ADR-0261).
@@ -1051,9 +1052,9 @@ impl Shell {
             Message::ReplaceAll => self.replace_all(),
             Message::GoToSubmit => self.submit_go_to(),
 
-            Message::SetLanguage(label) => self.pick_language(label),
+            Message::SetLanguage(entry) => self.pick_language(entry),
 
-            Message::SelectTextOp(label) => self.select_text_op(&label),
+            Message::SelectTextOp(op) => self.select_text_op(op),
             // What is selected is looked up here and not when the key is pressed, because
             // the app may be busy, and an older key may still change it.
             Message::TabKeyPressed { shift: true } => self.text_operation(core::TextOp::Unindent {
@@ -1922,7 +1923,7 @@ mod tests {
             is_selected(&shell);
 
             let mut shell = click(&actions);
-            let _ = shell.update(Message::SelectTextOp("UPPERCASE".into()));
+            let _ = shell.update(text_op("UPPERCASE"));
             let text = shell.core.active_doc().content();
             assert_eq!(text, format!("a dog\n{changed}\na dog"), "{actions:?}");
             let selection = shell.active_editor().selection();
@@ -2061,7 +2062,7 @@ mod tests {
             position: at(1, 3),
             selection: Some(at(1, 0)),
         });
-        let _ = shell.update(Message::SelectTextOp("UPPERCASE".into()));
+        let _ = shell.update(text_op("UPPERCASE"));
         assert_eq!(shell.core.active_doc().content(), "one\rTWO\rthree");
         assert_eq!(shell.active_editor().text(), "one\rTWO\rthree");
     }
@@ -2083,7 +2084,7 @@ mod tests {
                 });
                 let _ = shell.update(Message::Edit(select));
                 assert_eq!(shell.status().selection, changed.len(), "in {text:?}");
-                let _ = shell.update(Message::SelectTextOp("UPPERCASE".into()));
+                let _ = shell.update(text_op("UPPERCASE"));
                 let want = text.replace(&changed.to_lowercase(), changed);
                 assert_eq!(shell.core.active_doc().content(), want);
                 assert_eq!(shell.active_editor().text(), want);
@@ -2171,7 +2172,7 @@ mod tests {
             for (label, first, second) in
                 [("Sort Lines A→Z", "b", "z"), ("Reverse Lines", "z", "b")]
             {
-                let _ = shell.update(Message::SelectTextOp(label.into()));
+                let _ = shell.update(text_op(label));
                 let changed = format!("{first}{ending}{second}{ending}a");
                 assert_eq!(shell.core.active_doc().content(), changed);
                 assert_eq!(shell.active_editor().text(), changed);
@@ -2205,7 +2206,7 @@ mod tests {
                     position,
                     selection: None,
                 });
-                let _ = shell.update(Message::SelectTextOp(label.into()));
+                let _ = shell.update(text_op(label));
                 let editor = shell.active_editor();
                 let mut text = editor.text();
                 text.insert(editor.offset_of(editor.cursor().position), '|');
@@ -2232,7 +2233,7 @@ mod tests {
         let selected = shell.active_editor().selection().expect("a selection");
         assert_eq!(selected, "two\nseventh");
         assert_eq!(shell.status().selection, selected.len());
-        let _ = shell.update(Message::SelectTextOp("UPPERCASE".into()));
+        let _ = shell.update(text_op("UPPERCASE"));
         assert_eq!(shell.core.active_doc().content(), "one TWO\nSEVENTH four");
     }
 
@@ -2514,7 +2515,7 @@ mod tests {
                     Message::GoToInputChanged(line.to_string()),
                     Message::GoToSubmit,
                 ],
-                Op::Transform(label) => vec![Message::SelectTextOp(label.to_string())],
+                Op::Transform(label) => vec![text_op(label)],
                 Op::TabKey(shift) => vec![Message::TabKeyPressed { shift }],
             };
             for message in messages {
@@ -2819,7 +2820,7 @@ mod tests {
 
         // Choosing a language counts again, and refreshes the readouts with
         // the caret as it is now.
-        let _ = shell.update(Message::SetLanguage("Python".to_string()));
+        let _ = shell.update(Message::SetLanguage(LanguageEntry::of("Python")));
         assert_ne!(shell.repaint_nudge, after_toggle);
         assert_eq!(
             (shell.status().column, shell.status().language),
@@ -3170,13 +3171,13 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("a) (a)")));
         let marks = |shell: &Shell| (marked_brackets(shell).len(), shell.active_bracket());
         assert_eq!(marks(&shell), (0, None));
-        let _ = shell.update(Message::SetLanguage("Markdown".to_string()));
+        let _ = shell.update(Message::SetLanguage(LanguageEntry::of("Markdown")));
         let pair = BracketHighlight {
             here: Position { line: 0, column: 5 },
             partner: Position { line: 0, column: 3 },
         };
         assert_eq!(marks(&shell), (1, Some(pair)));
-        let _ = shell.update(Message::SetLanguage("Plain Text".to_string()));
+        let _ = shell.update(Message::SetLanguage(LanguageEntry::of("Plain Text")));
         assert_eq!(marks(&shell), (0, None));
         open_file(&mut shell, "/tmp/list.txt", "1) a\n2) b :(\n");
         assert_eq!(marks(&shell), (0, None));
@@ -3192,9 +3193,9 @@ mod tests {
         open_file(&mut shell, "/tmp/list.md", "1) a\n> 2) b (\nc)\n[d](e\n");
         // The last `(`. The one behind the `b` belongs to the `c)`.
         assert_eq!(marks(&shell), 1);
-        let _ = shell.update(Message::SetLanguage("Rust".to_string()));
+        let _ = shell.update(Message::SetLanguage(LanguageEntry::of("Rust")));
         assert_eq!(marks(&shell), 3);
-        let _ = shell.update(Message::SetLanguage("Markdown".to_string()));
+        let _ = shell.update(Message::SetLanguage(LanguageEntry::of("Markdown")));
         assert_eq!(marks(&shell), 1);
         // The caret is at the start of the text.
         let _ = shell.update(Message::Edit(paste("a")));
@@ -3206,7 +3207,7 @@ mod tests {
         assert_eq!(marks(&shell), 1);
 
         let _ = shell.update(Message::Core(core::Message::NewTab));
-        let _ = shell.update(Message::SetLanguage("Markdown".to_string()));
+        let _ = shell.update(Message::SetLanguage(LanguageEntry::of("Markdown")));
         let _ = shell.update(Message::Edit(paste_exactly("1) a\r2) b\r(PR\r5)")));
         assert_eq!(marks(&shell), 0);
         assert!(shell.active_bracket().is_some());
@@ -3392,15 +3393,13 @@ mod tests {
         let (mut shell, _) = Shell::new();
         assert_eq!(shell.status().language, "Plain Text");
         assert_eq!(shell.status().encoding, "UTF-8");
-        let _ = shell.update(Message::SetLanguage("Python".to_string()));
+        let _ = shell.update(Message::SetLanguage(LanguageEntry::of("Python")));
         assert_eq!(
             shell.status().language,
             "Python",
             "the status bar shows the new language"
         );
-        let _ = shell.update(Message::Core(core::Message::SetEncoding(
-            "UTF-16 LE".to_string(),
-        )));
+        let _ = shell.update(Message::Core(core::Message::SetEncoding(enc("UTF-16 LE"))));
         assert_eq!(
             shell.status().encoding,
             "UTF-16 LE",
@@ -3845,7 +3844,7 @@ mod ui_tests {
         drop(ui);
         let family = &fonts::available_families()[0];
         // The entry of the list of encodings that is right above its picker.
-        let chosen = "GBK";
+        let chosen = core::FileEncoding::from_label("GBK").expect("GBK");
         for (list, below, message) in [
             (
                 editor_font,
@@ -4340,7 +4339,7 @@ mod ui_tests {
                 let _ = ui.simulate(simulator::click());
             }
             send(ui.into_messages(), &mut shell);
-            let _ = shell.update(Message::SelectTextOp("UPPERCASE".into()));
+            let _ = shell.update(text_op("UPPERCASE"));
             assert_eq!(shell.core.active_doc().content(), want, "{clicks} clicks");
         }
     }

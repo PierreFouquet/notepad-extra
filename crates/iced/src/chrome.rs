@@ -106,12 +106,6 @@ pub fn group_header(name: &str) -> String {
     format!("──  {name}  ──")
 }
 
-/// Whether a picker label is a group heading, which does nothing when it is chosen.
-/// Headings begin with the `──` from [`group_header`], and no syntax name does.
-pub fn is_group_header(label: &str) -> bool {
-    label.starts_with("──")
-}
-
 /// Move the card of a menu `by` so much, and lift it above the whole window. There it is
 /// drawn last and gets the clicks first, also before the layer in `Shell::view` that
 /// closes it. If it would reach past the right or the bottom edge of the window, it ends

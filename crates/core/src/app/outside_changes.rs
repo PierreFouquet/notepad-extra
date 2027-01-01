@@ -300,7 +300,7 @@ mod tests {
 
     /// Pick an encoding in the list and save the file in it.
     fn convert(s: &mut State, label: &str) {
-        update(s, Message::SetEncoding(label.into()));
+        update(s, Message::SetEncoding(enc(label)));
         let id = s.active_doc().id;
         saved(s, id, "/t/a.txt");
     }
@@ -341,12 +341,12 @@ mod tests {
         // Regression (#213): the file was read in the encoding chosen for the next
         // save, which it does not have.
         let mut s = opened(b"abc");
-        update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
+        update(&mut s, Message::SetEncoding(enc("UTF-16 LE")));
         assert_eq!(reload(&mut s, b"abcd"), ("abcd".to_string(), "UTF-8"));
 
         // Nor does such a choice take the place of one that was saved.
         convert(&mut s, "ISO-8859-2");
-        update(&mut s, Message::SetEncoding("UTF-16 LE".into()));
+        update(&mut s, Message::SetEncoding(enc("UTF-16 LE")));
         let polish = bytes_in("ISO-8859-2", "żółw");
         assert_eq!(reload(&mut s, &polish), ("żółw".to_string(), "ISO-8859-2"));
     }
@@ -364,7 +364,7 @@ mod tests {
         ] {
             let recognised = opened(&bytes_in(label, long));
             let mut reopened = opened(b"plain");
-            read_again_after(&mut reopened, Message::ReopenAs(label.into()), b"plain");
+            read_again_after(&mut reopened, Message::ReopenAs(enc(label)), b"plain");
             let mut converted = opened(b"plain");
             convert(&mut converted, label);
             for mut s in [recognised, reopened, converted] {
@@ -383,7 +383,7 @@ mod tests {
 
         let bare = |text| bytes_in("UTF-16 LE", text)[2..].to_vec();
         let mut s = opened(&bare("a"));
-        read_again_after(&mut s, Message::ReopenAs("UTF-16 LE".into()), &bare("a"));
+        read_again_after(&mut s, Message::ReopenAs(enc("UTF-16 LE")), &bare("a"));
         for text in ["ab", "abc", "日本"] {
             assert_eq!(reload(&mut s, &bare(text)), (text.to_string(), "UTF-16LE"));
         }
@@ -410,7 +410,7 @@ mod tests {
 
         // ASCII in a file that never had a BOM and was reopened as UTF-16.
         let mut s = opened(b"a\0");
-        read_again_after(&mut s, Message::ReopenAs("UTF-16 LE".into()), b"a\0");
+        read_again_after(&mut s, Message::ReopenAs(enc("UTF-16 LE")), b"a\0");
         assert_eq!(reload(&mut s, b"abcd").0, "扡摣");
         assert_eq!(reload(&mut s, b"abc").0, "扡�");
     }
@@ -427,7 +427,7 @@ mod tests {
             let log = log.strip_prefix(b"\xFF\xFE").unwrap_or(&log);
             for end in 0..=log.len() {
                 let mut s = opened(b"");
-                read_again_after(&mut s, Message::ReopenAs(label.into()), b"");
+                read_again_after(&mut s, Message::ReopenAs(enc(label)), b"");
                 let (expected, _) = encoding.decode_without_bom_handling(&log[..end]);
                 assert_eq!(reload(&mut s, &log[..end]).0, expected);
                 assert_eq!(reload(&mut s, log).0, text);
@@ -462,7 +462,7 @@ mod tests {
             ("Shift_JIS", japanese, damaged(japanese), "“ú–{ÿê"),
         ] {
             let mut s = opened(b"");
-            read_again_after(&mut s, Message::ReopenAs(label.into()), good);
+            read_again_after(&mut s, Message::ReopenAs(enc(label)), good);
             let (text, now) = reload(&mut s, &bad);
             assert!(text.starts_with(shown), "{text}");
             assert_eq!(now, "Windows-1252");

@@ -8,6 +8,8 @@ use super::*;
 use std::io::ErrorKind;
 use std::path::Path;
 
+pub(crate) use crate::toolbar::text_op;
+
 /// The rectangles in one layer of a frame, in the order in which they are drawn.
 type Rectangles = Vec<(iced::advanced::renderer::Quad, iced::Background)>;
 
@@ -213,6 +215,11 @@ pub(crate) fn update_and_finish(shell: &mut Shell, message: Message) -> bool {
     closes || messages.into_iter().any(|m| update_and_finish(shell, m))
 }
 
+/// The encoding with this label in the list.
+pub(crate) fn enc(label: &str) -> core::FileEncoding {
+    core::FileEncoding::from_label(label).expect("a listed encoding")
+}
+
 /// What the app gets when it reads a file with these `bytes`. The time of the file is
 /// missing.
 pub(crate) fn read_as(bytes: impl Into<Vec<u8>>) -> Result<(DiskMeta, Vec<u8>), String> {
@@ -261,7 +268,7 @@ pub(crate) fn alone(name: &str) -> bool {
 /// have no marks (ADR-0289).
 pub(crate) fn shell_with_a_rust_tab() -> Shell {
     let (mut shell, _) = Shell::new();
-    let _ = shell.update(Message::SetLanguage("Rust".to_string()));
+    let _ = shell.update(Message::SetLanguage(LanguageEntry::of("Rust")));
     shell
 }
 

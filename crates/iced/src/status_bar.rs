@@ -74,13 +74,15 @@ impl Shell {
                 let right = row![
                     mode,
                     chrome.text(s.eol),
-                    chrome.dropdown(pick_list(encoding_options(), Some(&s.encoding), |label| {
-                        Message::Core(core::Message::SetEncoding(label))
-                    })),
+                    chrome.dropdown(pick_list(
+                        encoding_options(),
+                        Some(self.core.active_doc().encoding),
+                        |encoding| Message::Core(core::Message::SetEncoding(encoding)),
+                    )),
                     chrome.dropdown(
-                        pick_list(encoding_options(), None::<String>, |label| Message::Core(
-                            core::Message::ReopenAs(label)
-                        ))
+                        pick_list(encoding_options(), None::<core::FileEncoding>, |encoding| {
+                            Message::Core(core::Message::ReopenAs(encoding))
+                        })
                         .placeholder("Reopen as…"),
                     ),
                 ]
@@ -116,15 +118,10 @@ impl Shell {
 }
 
 /// The entries of the two encoding pickers (#50), built once from the core's list, so
-/// that the two lists cannot differ. `pick_list` wants its own `String`s.
-fn encoding_options() -> &'static [String] {
-    static OPTS: OnceLock<Vec<String>> = OnceLock::new();
-    OPTS.get_or_init(|| {
-        core::encoding::options()
-            .iter()
-            .map(|s| (*s).to_string())
-            .collect()
-    })
+/// that the two lists cannot differ.
+fn encoding_options() -> &'static [core::FileEncoding] {
+    static OPTS: OnceLock<Vec<core::FileEncoding>> = OnceLock::new();
+    OPTS.get_or_init(|| core::encoding::options().collect())
 }
 
 #[cfg(test)]
@@ -251,26 +248,12 @@ mod tests {
         let (mut shell, _) = Shell::new();
         // The blank tab has no file. Choosing an encoding *converts* it all the same:
         // the encoding is noted for the next save, and the tab counts as changed.
-        let _ = shell.update(Message::Core(core::Message::SetEncoding(
-            "UTF-16 LE".to_string(),
-        )));
+        let _ = shell.update(Message::Core(core::Message::SetEncoding(enc("UTF-16 LE"))));
         assert_eq!(shell.status().encoding, "UTF-16 LE");
         assert!(
             shell.core.active_doc().dirty(),
             "a convert marks the tab dirty"
         );
-    }
-
-    #[test]
-    fn set_encoding_with_an_unknown_label_is_ignored() {
-        let (mut shell, _) = Shell::new();
-        let _ = shell.update(Message::Core(core::Message::SetEncoding(
-            "UTF-16 LE".to_string(),
-        )));
-        let _ = shell.update(Message::Core(core::Message::SetEncoding(
-            "nonsense".to_string(),
-        )));
-        assert_eq!(shell.status().encoding, "UTF-16 LE");
     }
 }
 

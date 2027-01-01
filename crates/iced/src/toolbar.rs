@@ -7,6 +7,7 @@ use super::{Chrome, Message, Shell, core, theme};
 use crate::chrome::group_header;
 use iced::widget::{Column, Row, Space, container, pick_list, row};
 use iced::{Element, Fill, Length, Task, border};
+use std::fmt;
 use std::sync::OnceLock;
 
 impl Shell {
@@ -94,8 +95,10 @@ impl Shell {
                 // the selection, or the whole document if nothing is selected.
                 picker_w,
                 chrome.dropdown(
-                    pick_list(textop_options(), None::<String>, Message::SelectTextOp)
-                        .placeholder(TEXT_OPS_PLACEHOLDER),
+                    pick_list(TEXT_OPS, None::<TextEntry>, |entry: TextEntry| {
+                        Message::SelectTextOp(entry.op())
+                    })
+                    .placeholder(TEXT_OPS_PLACEHOLDER),
                 ),
             ),
         ];
@@ -199,12 +202,12 @@ impl Shell {
         .into()
     }
 
-    /// Line and text operations (#54). A group heading or an unknown label does
+    /// Line and text operations (#54). A group heading, which has no operation, does
     /// nothing. The core changes the selection, or the whole text if there is
     /// none. Its `ApplyEdit` makes the same change in the buffer (#137). Its
     /// `RevealRange` then selects the changed text, or only moves the caret (#344).
-    pub(super) fn select_text_op(&mut self, label: &str) -> Task<Message> {
-        match textop_from_label(label) {
+    pub(super) fn select_text_op(&mut self, op: Option<core::TextOp>) -> Task<Message> {
+        match op {
             Some(op) => self.text_operation(op),
             None => Task::none(),
         }
@@ -256,92 +259,90 @@ fn wrap_items<'a>(
 /// and none stays chosen, so the picker looks like a menu and not like a setting.
 const TEXT_OPS_PLACEHOLDER: &str = "Text ops…";
 
-/// The entries of that picker: group headings, as in the language picker
-/// ([`group_header`]), and the labels that [`textop_from_label`] knows. Built once,
-/// because `pick_list` wants its own `String`s.
-fn textop_options() -> &'static [String] {
-    static OPTS: OnceLock<Vec<String>> = OnceLock::new();
-    OPTS.get_or_init(|| {
-        [
-            &group_header("Sort") as &str,
-            "Sort Lines A→Z",
-            "Sort Lines Z→A",
-            "Sort Lines A→Z (ignore case)",
-            "Sort Lines Z→A (ignore case)",
-            &group_header("Lines"),
-            "Reverse Lines",
-            "Remove Duplicate Lines",
-            "Remove Blank Lines",
-            &group_header("Case"),
-            "UPPERCASE",
-            "lowercase",
-            "Title Case",
-            "tOGGLE cASE",
-            &group_header("Whitespace"),
-            "Trim Trailing Whitespace",
-            "Tabs → Spaces",
-            "Spaces → Tabs",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect()
-    })
+/// An entry of that picker: the heading of a group, as in the language picker
+/// ([`group_header`]), or an operation and the words it is listed with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum TextEntry {
+    Heading(&'static str),
+    Op(&'static str, core::TextOp),
 }
 
-/// The length of the longest [`textop_options`] label, in characters. The `pick_list`
+impl TextEntry {
+    fn op(self) -> Option<core::TextOp> {
+        match self {
+            TextEntry::Heading(_) => None,
+            TextEntry::Op(_, op) => Some(op),
+        }
+    }
+}
+
+impl fmt::Display for TextEntry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TextEntry::Heading(name) => f.write_str(&group_header(name)),
+            TextEntry::Op(label, _) => f.write_str(label),
+        }
+    }
+}
+
+const fn sort(descending: bool, case_insensitive: bool) -> core::TextOp {
+    core::TextOp::SortLines {
+        descending,
+        case_insensitive,
+    }
+}
+
+const TAB_WIDTH: usize = core::textops::DEFAULT_TAB_WIDTH;
+
+/// The entries of that picker.
+const TEXT_OPS: &[TextEntry] = {
+    use TextEntry::{Heading, Op};
+    use core::TextOp::*;
+    &[
+        Heading("Sort"),
+        Op("Sort Lines A→Z", sort(false, false)),
+        Op("Sort Lines Z→A", sort(true, false)),
+        Op("Sort Lines A→Z (ignore case)", sort(false, true)),
+        Op("Sort Lines Z→A (ignore case)", sort(true, true)),
+        Heading("Lines"),
+        Op("Reverse Lines", ReverseLines),
+        Op("Remove Duplicate Lines", RemoveDuplicateLines),
+        Op("Remove Blank Lines", RemoveBlankLines),
+        Heading("Case"),
+        Op("UPPERCASE", Uppercase),
+        Op("lowercase", Lowercase),
+        Op("Title Case", TitleCase),
+        Op("tOGGLE cASE", ToggleCase),
+        Heading("Whitespace"),
+        Op("Trim Trailing Whitespace", TrimTrailingWhitespace),
+        Op("Tabs → Spaces", TabsToSpaces { width: TAB_WIDTH }),
+        Op("Spaces → Tabs", SpacesToTabs { width: TAB_WIDTH }),
+    ]
+};
+
+/// What picking the text operation `label` sends.
+#[cfg(test)]
+pub(crate) fn text_op(label: &str) -> Message {
+    let entry = TEXT_OPS.iter().find(|entry| entry.to_string() == label);
+    Message::SelectTextOp(Some(entry.and_then(|entry| entry.op()).expect(label)))
+}
+
+/// The length of the longest label of [`TEXT_OPS`], in characters. The `pick_list`
 /// is as wide as that label. Counted once (ADR-0162).
 fn textop_widest_label() -> usize {
     static WIDEST: OnceLock<usize> = OnceLock::new();
     *WIDEST.get_or_init(|| {
-        textop_options()
+        TEXT_OPS
             .iter()
-            .map(|s| s.chars().count())
+            .map(|entry| entry.to_string().chars().count())
             .max()
             .unwrap_or(0)
-    })
-}
-
-/// The [`core::TextOp`] for a label of that picker. A group heading or an unknown label
-/// gives `None` and so does nothing. A new label has to be added here and in
-/// [`textop_options`].
-fn textop_from_label(label: &str) -> Option<core::TextOp> {
-    use core::TextOp::*;
-    let width = core::textops::DEFAULT_TAB_WIDTH;
-    Some(match label {
-        "Sort Lines A→Z" => SortLines {
-            descending: false,
-            case_insensitive: false,
-        },
-        "Sort Lines Z→A" => SortLines {
-            descending: true,
-            case_insensitive: false,
-        },
-        "Sort Lines A→Z (ignore case)" => SortLines {
-            descending: false,
-            case_insensitive: true,
-        },
-        "Sort Lines Z→A (ignore case)" => SortLines {
-            descending: true,
-            case_insensitive: true,
-        },
-        "Reverse Lines" => ReverseLines,
-        "Remove Duplicate Lines" => RemoveDuplicateLines,
-        "Remove Blank Lines" => RemoveBlankLines,
-        "UPPERCASE" => Uppercase,
-        "lowercase" => Lowercase,
-        "Title Case" => TitleCase,
-        "tOGGLE cASE" => ToggleCase,
-        "Trim Trailing Whitespace" => TrimTrailingWhitespace,
-        "Tabs → Spaces" => TabsToSpaces { width },
-        "Spaces → Tabs" => SpacesToTabs { width },
-        _ => return None,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chrome::is_group_header;
     use crate::test_support::*;
 
     #[test]
@@ -349,9 +350,9 @@ mod tests {
         // The toolbar works out the width of the text-ops picker from this number,
         // which is only counted once (#126). It has to be the length of the picker's
         // longest option.
-        let expected = textop_options()
+        let expected = TEXT_OPS
             .iter()
-            .map(|s| s.chars().count())
+            .map(|entry| entry.to_string().chars().count())
             .max()
             .expect("the picker has options");
         assert_eq!(textop_widest_label(), expected);
@@ -381,19 +382,23 @@ mod tests {
             ("Tabs → Spaces", "\ta", "    a"),
             ("Spaces → Tabs", "    a", "\ta"),
         ];
-        let (headers, labels): (Vec<&str>, Vec<&str>) = textop_options()
-            .iter()
-            .map(String::as_str)
-            .partition(|label| is_group_header(label));
+        let (headers, entries): (Vec<TextEntry>, Vec<TextEntry>) =
+            TEXT_OPS.iter().partition(|entry| entry.op().is_none());
+        let labels: Vec<String> = entries.iter().map(ToString::to_string).collect();
         assert_eq!(labels, ops.map(|(label, ..)| label));
-        for (label, text, result) in ops {
-            let op = textop_from_label(label).expect(label);
-            assert_eq!(op.apply(text), result, "{label}");
+        for (entry, (label, text, result)) in entries.into_iter().zip(ops) {
+            assert_eq!(entry.op().expect(label).apply(text), result, "{label}");
         }
-        // A heading and an unknown label do nothing.
-        for label in headers.into_iter().chain(["not a real op"]) {
-            assert_eq!(textop_from_label(label), None);
-        }
+        let headings: Vec<String> = headers.iter().map(ToString::to_string).collect();
+        assert_eq!(
+            headings,
+            ["Sort", "Lines", "Case", "Whitespace"].map(group_header)
+        );
+        // A heading does nothing.
+        let (mut shell, _) = Shell::new();
+        let _ = shell.update(Message::Edit(paste("b\na")));
+        let _ = shell.update(Message::SelectTextOp(None));
+        assert_eq!(shell.core.active_doc().content(), "b\na");
     }
 
     #[test]
@@ -478,6 +483,27 @@ mod ui_tests {
         send(ui.into_messages(), &mut shell);
 
         assert_eq!(shell.core.docs.len(), 2, "New opened a second tab");
+    }
+
+    /// What the list sends is the operation of the entry, and not its words (#257).
+    #[test]
+    fn picking_a_text_operation_sends_the_operation() {
+        let (shell, _) = Shell::new();
+        let mut ui = simulator(shell.view());
+        let find = ui.find("Find").expect("Find").bounds();
+        let picker = iced::Point::new(find.x + find.width + 40.0, find.center_y());
+        click_at(&mut ui, picker);
+        // The second entry of the list, below its heading.
+        click_at(&mut ui, picker + iced::Vector::new(0.0, 57.0));
+        let sorted = core::TextOp::SortLines {
+            descending: false,
+            case_insensitive: false,
+        };
+        let messages = sent(ui);
+        assert!(
+            matches!(messages[..], [Message::SelectTextOp(Some(op))] if op == sorted),
+            "{messages:?}"
+        );
     }
 
     /// The zoom buttons start inside the outline around them, and the ones at its ends

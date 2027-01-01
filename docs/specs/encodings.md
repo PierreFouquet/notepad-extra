@@ -207,7 +207,7 @@ keeps it when the file is saved, and never loses a letter by saving in one that 
   `status_bar::ui_tests::a_long_error_leaves_room_for_its_close_button`,
   `opening::tests::a_reload_can_find_bytes_that_the_tab_could_not_have_before`. For an open question that goes
   away, see [changes from outside](changes-from-outside.md).
-- The list: `encoding::tests::options_match_table`.
+- The list: `encoding::tests::label_from_label_round_trip`.
 - Saving: `app::language_and_encoding::tests::set_encoding_on_a_clean_titled_tab_converts_and_marks_it_unsaved`,
   `app::language_and_encoding::tests::set_encoding_on_a_dirty_tab_converts_and_the_next_save_uses_it`,
   `app::language_and_encoding::tests::set_encoding_on_an_untitled_buffer_converts`,

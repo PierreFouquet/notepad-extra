@@ -3,7 +3,7 @@
 //! toolbar ([`super::toolbar`]). The encoding pickers are in the status bar.
 
 use super::{Chrome, Message, Shell, core, fonts, theme};
-use crate::chrome::{group_header, is_group_header};
+use crate::chrome::group_header;
 use iced::widget::{Row, container, pick_list, row};
 use iced::{Element, Fill, Length, Task};
 use std::fmt;
@@ -81,12 +81,7 @@ impl Shell {
         // placeholder is never drawn here, because something is always selected.
         let shown = selection.to_string();
         chrome.dropdown(
-            pick_list(
-                language_options(),
-                Some(selection),
-                |entry: LanguageEntry| Message::SetLanguage(entry.name.to_string()),
-            )
-            .placeholder(shown),
+            pick_list(language_options(), Some(selection), Message::SetLanguage).placeholder(shown),
         )
     }
 
@@ -94,51 +89,73 @@ impl Shell {
     /// are in [`language_options`].
     fn language_picker_selection(&self) -> LanguageEntry {
         let doc = self.core.active_doc();
-        LanguageEntry {
+        LanguageEntry::Language {
             name: doc.language(),
             detected: doc.manual_lang.is_none(),
         }
     }
 
     /// The language picker (#32). "Auto-detect" gives up the user's own choice,
-    /// a group heading does nothing, and any other label sets that language. It
-    /// applies to this tab only, and the text stays the same.
-    pub(super) fn pick_language(&mut self, label: String) -> Task<Message> {
-        if is_group_header(&label) {
-            Task::none()
-        } else {
-            let choice = (label != AUTO_DETECT_LABEL).then_some(label);
-            self.apply_core(core::Message::SetLanguage(choice))
+    /// a group heading does nothing, and a language sets it. It applies to this tab
+    /// only, and the text stays the same.
+    pub(super) fn pick_language(&mut self, entry: LanguageEntry) -> Task<Message> {
+        let choice = match entry {
+            LanguageEntry::Auto => None,
+            LanguageEntry::Heading(_) => return Task::none(),
+            LanguageEntry::Language { name, .. } => Some(name.to_string()),
+        };
+        self.apply_core(core::Message::SetLanguage(choice))
+    }
+}
+
+/// An entry of the language picker, or what it shows while it is closed.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum LanguageEntry {
+    /// Gives up the user's own choice, so that the language is detected again.
+    Auto,
+    /// The name of a group.
+    Heading(&'static str),
+    Language {
+        name: &'static str,
+        /// The user did not choose the language (#251). No entry of the list has this.
+        detected: bool,
+    },
+}
+
+impl LanguageEntry {
+    /// The entry of the list for the language `name`.
+    pub(super) fn of(name: &'static str) -> Self {
+        LanguageEntry::Language {
+            name,
+            detected: false,
         }
     }
 }
 
-/// The picker entry that gives up the user's own choice, so that the language is
-/// detected again. No syntax has this name.
-const AUTO_DETECT_LABEL: &str = "Auto-detect";
-
-/// An entry of the language picker, or what it shows while it is closed.
-#[derive(Debug, Clone, Copy)]
-struct LanguageEntry {
-    name: &'static str,
-    /// The user did not choose the language (#251). No entry of the list has this.
-    detected: bool,
-}
-
-/// By the name alone, so that the open list marks the current language also when it was
-/// detected.
+/// A language by its name alone, so that the open list marks the current one also when it
+/// was detected.
 impl PartialEq for LanguageEntry {
     fn eq(&self, other: &Self) -> bool {
-        self.name == other.name
+        use LanguageEntry::*;
+        match (self, other) {
+            (Auto, Auto) => true,
+            (Heading(a), Heading(b)) => a == b,
+            (Language { name: a, .. }, Language { name: b, .. }) => a == b,
+            _ => false,
+        }
     }
 }
 
 impl fmt::Display for LanguageEntry {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.detected {
-            write!(f, "{} (detected)", self.name)
-        } else {
-            f.write_str(self.name)
+        match self {
+            LanguageEntry::Auto => f.write_str("Auto-detect"),
+            LanguageEntry::Heading(name) => f.write_str(&group_header(name)),
+            LanguageEntry::Language {
+                name,
+                detected: true,
+            } => write!(f, "{name} (detected)"),
+            LanguageEntry::Language { name, .. } => f.write_str(name),
         }
     }
 }
@@ -148,15 +165,13 @@ impl fmt::Display for LanguageEntry {
 fn language_options() -> &'static [LanguageEntry] {
     static OPTS: OnceLock<Vec<LanguageEntry>> = OnceLock::new();
     OPTS.get_or_init(|| {
-        let entry = |name| LanguageEntry {
-            name,
-            detected: false,
-        };
-        let mut opts = vec![entry(AUTO_DETECT_LABEL), entry(notepad_syntax::PLAIN_TEXT)];
+        let mut opts = vec![
+            LanguageEntry::Auto,
+            LanguageEntry::of(notepad_syntax::PLAIN_TEXT),
+        ];
         for group in notepad_syntax::catalog() {
-            // Leaked, because the list is made once and stays until the app ends.
-            opts.push(entry(group_header(group.name).leak()));
-            opts.extend(group.languages.iter().copied().map(entry));
+            opts.push(LanguageEntry::Heading(group.name));
+            opts.extend(group.languages.iter().copied().map(LanguageEntry::of));
         }
         opts
     })
@@ -183,7 +198,7 @@ mod tests {
         let _ = shell.update(file_read("/tmp/x.rs", read_as("fn main() {}\n")));
         assert_eq!(shell.status().language, "Rust"); // auto-detected
 
-        let _ = shell.update(Message::SetLanguage("Python".to_string()));
+        let _ = shell.update(Message::SetLanguage(LanguageEntry::of("Python")));
         assert_eq!(shell.core.active_doc().language(), "Python");
         assert_eq!(
             shell.status().language,
@@ -194,7 +209,7 @@ mod tests {
 
         // "Auto-detect" gives up the user's own choice, and the detected language is
         // back.
-        let _ = shell.update(Message::SetLanguage(AUTO_DETECT_LABEL.to_string()));
+        let _ = shell.update(Message::SetLanguage(LanguageEntry::Auto));
         assert_eq!(shell.core.active_doc().language(), "Rust");
         assert_eq!(shell.core.active_doc().manual_lang, None);
     }
@@ -209,7 +224,7 @@ mod tests {
         let (mut shell, _) = Shell::new();
         // A new Untitled tab has no known language.
         assert_eq!(shown(&shell), "Plain Text (detected)");
-        let _ = shell.update(Message::SetLanguage("Plain Text".to_string()));
+        let _ = shell.update(Message::SetLanguage(LanguageEntry::of("Plain Text")));
         assert_eq!(shown(&shell), "Plain Text");
 
         let _ = shell.update(file_read(
@@ -218,9 +233,9 @@ mod tests {
         ));
         assert_eq!(shown(&shell), "TOML (detected)");
         // Choosing the language that is detected makes it a chosen one.
-        let _ = shell.update(Message::SetLanguage("TOML".to_string()));
+        let _ = shell.update(Message::SetLanguage(LanguageEntry::of("TOML")));
         assert_eq!(shown(&shell), "TOML");
-        let _ = shell.update(Message::SetLanguage(AUTO_DETECT_LABEL.to_string()));
+        let _ = shell.update(Message::SetLanguage(LanguageEntry::Auto));
         assert_eq!(shown(&shell), "TOML (detected)");
     }
 
@@ -228,7 +243,7 @@ mod tests {
     fn each_tab_says_for_itself_whether_its_language_was_chosen() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(file_read("/tmp/x.rs", read_as("fn main() {}\n")));
-        let _ = shell.update(Message::SetLanguage("Python".to_string()));
+        let _ = shell.update(Message::SetLanguage(LanguageEntry::of("Python")));
         let _ = shell.update(file_read("/tmp/y.rs", read_as("fn main() {}\n")));
         assert_eq!(shown(&shell), "Rust (detected)");
         let _ = shell.update(Message::Core(core::Message::TabSelected(0)));
@@ -252,7 +267,9 @@ mod tests {
     fn plain_text_selection_disables_highlighting_label() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(file_read("/tmp/x.rs", read_as("fn main() {}\n")));
-        let _ = shell.update(Message::SetLanguage(notepad_syntax::PLAIN_TEXT.to_string()));
+        let _ = shell.update(Message::SetLanguage(LanguageEntry::of(
+            notepad_syntax::PLAIN_TEXT,
+        )));
         assert_eq!(shell.core.active_doc().language(), "Plain Text");
     }
 
@@ -260,8 +277,8 @@ mod tests {
     fn selecting_a_group_header_does_nothing() {
         let (mut shell, _) = Shell::new();
         let _ = shell.update(file_read("/tmp/x.rs", read_as("code")));
-        let _ = shell.update(Message::SetLanguage("Python".into()));
-        let _ = shell.update(Message::SetLanguage(group_header("Popular")));
+        let _ = shell.update(Message::SetLanguage(LanguageEntry::of("Python")));
+        let _ = shell.update(Message::SetLanguage(LanguageEntry::Heading("Popular")));
         assert_eq!(
             shell.core.active_doc().manual_lang,
             Some("Python"),
@@ -272,19 +289,19 @@ mod tests {
     #[test]
     fn language_options_lead_with_auto_and_plain_text_and_include_headers() {
         let opts = language_options();
-        assert_eq!(opts[0].name, AUTO_DETECT_LABEL);
-        assert_eq!(opts[1].name, notepad_syntax::PLAIN_TEXT);
+        let shown: Vec<String> = opts.iter().map(ToString::to_string).collect();
+        assert_eq!(opts[0], LanguageEntry::Auto);
+        assert_eq!(shown[0], "Auto-detect");
+        assert_eq!(opts[1], LanguageEntry::of(notepad_syntax::PLAIN_TEXT));
+        let group = notepad_syntax::catalog()[0].name;
+        assert_eq!(opts[2], LanguageEntry::Heading(group));
+        assert_eq!(shown[2], group_header(group));
         assert!(
-            opts.iter().any(|o| is_group_header(o.name)),
-            "has group headers"
-        );
-        assert!(
-            opts.iter().any(|o| o.name == "Rust"),
+            opts.contains(&LanguageEntry::of("Rust")),
             "lists real languages"
         );
-        assert!(!is_group_header("Rust"), "a language is not a header");
         assert!(
-            opts.iter().all(|o| o.to_string() == o.name),
+            shown.iter().all(|entry| !entry.ends_with("(detected)")),
             "the list has the names alone"
         );
     }
@@ -339,7 +356,7 @@ mod ui_tests {
         let _ = ui.simulate(iced_test::simulator::click());
         let messages: Vec<_> = ui.into_messages().collect();
         assert!(
-            matches!(&messages[..], [Message::SetLanguage(name)] if name == "Plain Text"),
+            matches!(&messages[..], [Message::SetLanguage(entry)] if *entry == LanguageEntry::of("Plain Text")),
             "{messages:?}"
         );
     }

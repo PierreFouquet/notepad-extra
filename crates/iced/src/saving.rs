@@ -1684,9 +1684,9 @@ mod ui_tests {
         // Windows-1252 has no way to write a Cyrillic letter.
         let typed = text_editor::Edit::Insert('\u{44b}');
         let _ = shell.update(Message::Edit(text_editor::Action::Edit(typed)));
-        let _ = shell.update(Message::Core(core::Message::SetEncoding(
-            "Windows-1252".to_string(),
-        )));
+        let _ = shell.update(Message::Core(core::Message::SetEncoding(enc(
+            "Windows-1252",
+        ))));
         update_and_finish(&mut shell, Message::Core(core::Message::SaveRequested));
 
         let error = format!("Error: {}", shell.error.as_ref().expect("an error"));

@@ -19,5 +19,5 @@ text operations does the same.
 
 - We do not have to build our own dropdown.
 - A heading can be pointed at and clicked like an entry, and the list then closes without effect.
-- Code that handles a choice has to check first whether it is a heading. One function writes the
-  headings and another recognises them.
+- A heading is a kind of entry of its own, beside the entries that hold a value (#257). So nothing
+  has to recognise it by its text, and one function writes it.

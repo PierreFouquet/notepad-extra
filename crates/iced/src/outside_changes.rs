@@ -7,7 +7,7 @@
 
 use super::{Message, Question, Shell, core, look_at_file, on_own_thread, theme, watch};
 use crate::pause::pause;
-use iced::widget::{container, row};
+use iced::widget::row;
 use iced::{Element, Subscription, Task};
 use notepad_core::{DiskMeta, DiskStatus, Look, TabId};
 use std::collections::HashMap;
@@ -214,54 +214,56 @@ impl Shell {
         let t = chrome.tokens;
         let id = doc.id;
         let name = doc.title();
-        let inner = match doc.disk_status {
+        let (words, answers) = match doc.disk_status {
             // `view` only calls this while something is announced.
             DiskStatus::InSync | DiskStatus::Kept(_) | DiskStatus::Gone { answered: true, .. } => {
                 return row![].into();
             }
             DiskStatus::Gone {
                 answered: false, ..
-            } => row![
-                chrome.text(format!(
+            } => (
+                format!(
                     "\u{201c}{name}\u{201d} was deleted or moved on disk. Your text is kept here."
-                )),
-                chrome
-                    .button("Save As\u{2026}", theme::accent(t))
-                    .on_press(Message::SaveTabAs(id)),
-                chrome
-                    .button("Keep in editor", theme::ghost(t))
-                    .on_press(Message::KeepMyChanges(id, doc.disk_status)),
-            ],
+                ),
+                vec![
+                    chrome
+                        .button("Save As\u{2026}", theme::accent(t))
+                        .on_press(Message::SaveTabAs(id)),
+                    chrome
+                        .button("Keep in editor", theme::ghost(t))
+                        .on_press(Message::KeepMyChanges(id, doc.disk_status)),
+                ],
+            ),
             // The file and the text have both changed. Reload loses the edits, so it is
             // the red button, and Save As is there to keep both.
-            DiskStatus::Modified(_) if doc.dirty() => row![
-                chrome.text(format!(
-                    "\u{201c}{name}\u{201d} changed on disk, and you have unsaved edits."
-                )),
-                chrome
-                    .button("Keep mine", theme::accent(t))
-                    .on_press(Message::KeepMyChanges(id, doc.disk_status)),
-                chrome
-                    .button("Reload", theme::danger(t))
-                    .on_press(Message::Core(core::Message::ReloadFromDisk { id })),
-                chrome
-                    .button("Save As\u{2026}", theme::ghost(t))
-                    .on_press(Message::SaveTabAs(id)),
-            ],
+            DiskStatus::Modified(_) if doc.dirty() => (
+                format!("\u{201c}{name}\u{201d} changed on disk, and you have unsaved edits."),
+                vec![
+                    chrome
+                        .button("Keep mine", theme::accent(t))
+                        .on_press(Message::KeepMyChanges(id, doc.disk_status)),
+                    chrome
+                        .button("Reload", theme::danger(t))
+                        .on_press(Message::Core(core::Message::ReloadFromDisk { id })),
+                    chrome
+                        .button("Save As\u{2026}", theme::ghost(t))
+                        .on_press(Message::SaveTabAs(id)),
+                ],
+            ),
             // No unsaved edits: Reload loses nothing, so it is the main button.
-            DiskStatus::Modified(_) => row![
-                chrome.text(format!("\u{201c}{name}\u{201d} changed on disk.")),
-                chrome
-                    .button("Reload", theme::accent(t))
-                    .on_press(Message::Core(core::Message::ReloadFromDisk { id })),
-                chrome
-                    .button("Keep mine", theme::ghost(t))
-                    .on_press(Message::KeepMyChanges(id, doc.disk_status)),
-            ],
+            DiskStatus::Modified(_) => (
+                format!("\u{201c}{name}\u{201d} changed on disk."),
+                vec![
+                    chrome
+                        .button("Reload", theme::accent(t))
+                        .on_press(Message::Core(core::Message::ReloadFromDisk { id })),
+                    chrome
+                        .button("Keep mine", theme::ghost(t))
+                        .on_press(Message::KeepMyChanges(id, doc.disk_status)),
+                ],
+            ),
         };
-        let bar = container(inner.spacing(8).align_y(iced::Alignment::Center))
-            .padding(10)
-            .style(theme::card(t));
+        let bar = self.question_bar(words, answers);
         // What the words depend on.
         let says = (discriminant(&doc.disk_status), doc.dirty());
         pause((id, says), bar)

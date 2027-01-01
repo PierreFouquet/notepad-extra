@@ -7,14 +7,14 @@
 //! effects with which the core asks for a question. The arm of `LoadCancelled` is short and
 //! stays in `dispatch`. Reading a file, which can find that it has to ask, is in
 //! `opening.rs`. The bar about a file that has changed on disk is not one of the questions.
-//! It is in `outside_changes.rs`.
+//! It is in `outside_changes.rs`, and is drawn like them.
 
 #[cfg(doc)]
 use super::Effect;
 use super::{CloseChoice, Message, OverwriteChoice, Question, QuitChoice, Shell, core, theme};
 use crate::opening::decode;
 use crate::pause::pause;
-use iced::widget::{container, row};
+use iced::widget::{Button, Container, Row, container, row};
 use iced::{Element, Task};
 use notepad_core::{DiskMeta, FileToRead, Look, TabId};
 use std::borrow::Cow;
@@ -254,6 +254,24 @@ impl Shell {
         });
     }
 
+    /// The card of a question: its words, and its answers beside them, or all together on a
+    /// new row if there is no room (#212, #256).
+    pub(super) fn question_bar<'a>(
+        &self,
+        words: String,
+        answers: impl IntoIterator<Item = Button<'a, Message>>,
+    ) -> Container<'a, Message> {
+        let chrome = self.chrome();
+        let answers = Row::with_children(answers.into_iter().map(Element::from)).spacing(8);
+        // If the words took the width that is left, the answers would be at the right edge
+        // and not beside them.
+        let bar = row![chrome.text(words), answers]
+            .spacing(8)
+            .align_y(iced::Alignment::Center)
+            .wrap();
+        container(bar).padding(10).style(theme::card(chrome.tokens))
+    }
+
     /// The bar that asks "close with unsaved changes?" (#31, ADR-0007). Its buttons,
     /// Save, Don't Save and Cancel, send a [`CloseChoice`] with the id of the document.
     /// So the right tab closes, even if the tabs have moved meanwhile.
@@ -263,33 +281,21 @@ impl Shell {
         // Read when the bar is drawn, because "Save As" can change it while the bar is open.
         let title = self.title_of(id);
         let prompt = format!("\u{201c}{title}\u{201d} has unsaved edits.");
-        let bar = container(
-            row![
-                chrome.text(prompt),
+        let answer = |choice| Message::CloseChoiceMade { id, choice };
+        let bar = self.question_bar(
+            prompt,
+            [
                 chrome
                     .button("Save", theme::accent(t))
-                    .on_press(Message::CloseChoiceMade {
-                        id,
-                        choice: CloseChoice::Save,
-                    }),
+                    .on_press(answer(CloseChoice::Save)),
                 chrome
                     .button("Don\u{2019}t Save", theme::danger(t))
-                    .on_press(Message::CloseChoiceMade {
-                        id,
-                        choice: CloseChoice::Discard,
-                    }),
+                    .on_press(answer(CloseChoice::Discard)),
                 chrome
                     .button("Cancel", theme::ghost(t))
-                    .on_press(Message::CloseChoiceMade {
-                        id,
-                        choice: CloseChoice::Cancel,
-                    }),
-            ]
-            .spacing(8)
-            .align_y(iced::Alignment::Center),
-        )
-        .padding(10)
-        .style(theme::card(t));
+                    .on_press(answer(CloseChoice::Cancel)),
+            ],
+        );
         pause((id, title), bar)
     }
 
@@ -308,9 +314,9 @@ impl Shell {
         let t = chrome.tokens;
         let noun = if dirty == 1 { "document" } else { "documents" };
         let prompt = format!("{dirty} unsaved {noun}.");
-        let bar = container(
-            row![
-                chrome.text(prompt),
+        let bar = self.question_bar(
+            prompt,
+            [
                 chrome
                     .button("Save all", theme::accent(t))
                     .on_press(Message::QuitChoiceMade(QuitChoice::SaveAll)),
@@ -320,12 +326,8 @@ impl Shell {
                 chrome
                     .button("Cancel", theme::ghost(t))
                     .on_press(Message::QuitChoiceMade(QuitChoice::Cancel)),
-            ]
-            .spacing(8)
-            .align_y(iced::Alignment::Center),
-        )
-        .padding(10)
-        .style(theme::card(t));
+            ],
+        );
         pause(unsaved, bar)
     }
 
@@ -349,25 +351,11 @@ impl Shell {
             chrome.button(label, theme::accent(t))
         };
         let yes = yes.on_press(Message::LoadConfirmed(pending.id));
-        let bar = container(
-            row![
-                // If the text took the width that is left, the answers would be at the right
-                // edge and not beside it (#212).
-                chrome.text(prompt),
-                row![
-                    yes,
-                    chrome
-                        .button("Cancel", theme::ghost(t))
-                        .on_press(Message::LoadCancelled(pending.id)),
-                ]
-                .spacing(8),
-            ]
-            .spacing(8)
-            .align_y(iced::Alignment::Center)
-            .wrap(),
-        )
-        .padding(10)
-        .style(theme::card(t));
+        let no = chrome.button("Cancel", theme::ghost(t));
+        let bar = self.question_bar(
+            prompt,
+            [yes, no.on_press(Message::LoadCancelled(pending.id))],
+        );
         // What the words depend on.
         let says = (loses_edits, waiting);
         pause((pending.id, says), bar)
@@ -412,9 +400,9 @@ impl Shell {
             path: path.clone(),
             choice,
         };
-        let bar = container(
-            row![
-                chrome.text(prompt),
+        let bar = self.question_bar(
+            prompt,
+            [
                 chrome
                     .button("Save As\u{2026}", theme::accent(t))
                     .on_press(answer(OverwriteChoice::SaveAs)),
@@ -424,13 +412,8 @@ impl Shell {
                 chrome
                     .button("Cancel", theme::ghost(t))
                     .on_press(answer(OverwriteChoice::Cancel)),
-            ]
-            .spacing(8)
-            .align_y(iced::Alignment::Center)
-            .wrap(),
-        )
-        .padding(10)
-        .style(theme::card(t));
+            ],
+        );
         pause(asked, bar)
     }
 }

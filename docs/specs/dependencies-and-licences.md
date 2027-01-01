@@ -119,5 +119,5 @@ Which code from others the project uses, under which conditions, and how that is
 | #461 | Our copy of cosmic-text also estimates how many rows a line takes that was never on screen, for the scrollbar with wrapping on (ADR-0297) | accepted |
 | #707 | The app keeps a copy of iced's painter with small fixes of our own. The first one lets a Mac paint only what has changed (ADR-0309) | accepted |
 | #708 | Our copy of iced's painter also leaves out the letters that are far outside the part of the window that is painted (ADR-0309) | accepted |
-| #716 | The app keeps a copy of syntect with one change, a limit for rules that get no further in a line, and one corrected line that stops a warning. Its authors have the same one on their main branch. Nine crates that only read theme files are gone (ADR-0319) | accepted |
+| #716 | The app keeps a copy of syntect with one change, a limit for rules that get no further in a line, and one corrected line that stops a warning. Its authors have both on their main branch. Nine crates that only read theme files are gone (ADR-0319) | accepted |
 | #129 | The note about `bincode` says that it goes when syntect stops using it. Until now it named bincode 2, but syntect's main branch uses another crate instead | accepted |

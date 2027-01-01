@@ -2,7 +2,7 @@
 
 This is **syntect 5.3.0**, which works out the colours of a text. `[patch.crates-io]` in the root `Cargo.toml`
 makes the workspace use it instead of the release on crates.io. It is a dependency and not a member of the
-workspace (`exclude = ["vendor"]`), so our formatting, clippy and tests do not run on it. Why we have a copy:
+workspace (`exclude = ["vendor"]`), so our formatting, clippy, and tests do not run on it. Why we have a copy:
 ADR-0319.
 
 ## What differs from the release
@@ -21,9 +21,12 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). Each ch
   also counts `branch` and `fail`, and since [change 725](https://github.com/trishume/syntect/pull/725) it stops at a
   `pop` that takes nothing away. 5.3.0 has none of these. It turns an `embed` into a `push`, so that one counts here
   too.
-- **A corrected line that stops a warning (#716).** `Parser` is now `Parser<'_>` in one line, as on the main branch of
-  syntect's authors. It changes nothing in the app. Without it, every build shows a warning, because cargo hides those
-  only for crates from crates.io.
+  The limit does not help if two contexts `include` each other, because then syntect never gets as far as a step. None
+  of the app's languages has such a circle. Their main branch has a fix for it, which came from [change
+  709](https://github.com/trishume/syntect/pull/709) and went in with 705.
+- **A corrected line that stops a warning (#716).** `Parser` is now `Parser<'_>` in one line, as in commit
+  `6b6f2a6e` on the main branch of syntect's authors. It changes nothing in the app. Without it, every build shows a
+  warning, because cargo hides those only for crates from crates.io.
 - **Not copied** are `assets`, `benches`, `examples`, `tests`, and the files that only its authors need, such as
   the changelog. `assets` holds syntect's own languages and themes. Without it, the features `default-fancy`,
   `default-onig`, `default-syntaxes`, and `default-themes` do not compile, so our crates name the features that
@@ -36,7 +39,7 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). Each ch
 With a release of syntect that has this limit, which should be 6.0.0. `two-face` has to be ready for that release too,
 because the app takes most of its languages from there. The tests in `crates/syntax/tests/every_line_ends.rs` stay, and
 have to pass with it. Run them once with many random texts as well, because the usual 256 seldom find such a place. That
-takes about ten minutes:
+takes five to seven minutes:
 
 ```sh
 PROPTEST_CASES=12000 cargo test --release -p notepad-syntax --test every_line_ends
@@ -44,12 +47,19 @@ PROPTEST_CASES=12000 cargo test --release -p notepad-syntax --test every_line_en
 
 There may be another 5.x before that, with newer dependencies ([their issue
 737](https://github.com/trishume/syntect/issues/737)). If it comes without the limit, the copy moves to it, because we
-stay on the newest release (ADR-0214). We have not offered them the limit for 5.x.
+stay on the newest release (ADR-0214). We have offered them the limit for 5.x in [pull request
+739](https://github.com/trishume/syntect/pull/739), which goes into their branch for 5.x if they take it (#729).
 
 To take the copy out:
 
 1. Delete `vendor/syntect`, and its line under `[patch.crates-io]` in the root `Cargo.toml`.
-2. Ask for the new version in `crates/syntax/Cargo.toml` and `crates/iced/Cargo.toml`.
+2. Ask for the new version in `crates/syntax/Cargo.toml` and `crates/iced/Cargo.toml`. From 6.0.0 on, `parse_line`
+   returns a struct instead of a list, and that can also correct lines that were read before (`replayed`). So
+   `crates/iced/src/highlight.rs` and the tests that call `parse_line` have to be changed for it. They also plan that
+   6.0.0 reads only lines that end in `\n` ([their issue 394](https://github.com/trishume/syntect/issues/394)), and we
+   give it lines without one. Then `crates/syntax/build.rs` has to change too, and the colours of a line also cover its
+   `\n`. Their open [change 736](https://github.com/trishume/syntect/pull/736) does this, and has a `MIGRATION.md` with
+   the rest.
 3. Search the repository for `vendor/syntect`, `ADR-0319`, and "syntect (MIT)", and correct what still names the copy,
    such as `THIRD-PARTY.md`, the licence part of `README.md`, and three places in `AGENTS.md`.
 4. Do what §6 of `AGENTS.md` says under "Dependencies", which makes the lockfiles and the lists in `packaging/` again.
@@ -57,7 +67,7 @@ To take the copy out:
 ## Checking and changing the copy
 
 `bash scripts/vendored-crates.sh check` downloads the release, checks its sha256, applies
-`notepad-extra.patch` and compares the result with this directory, file by file. CI runs it in the `core` job
+`notepad-extra.patch`, and compares the result with this directory, file by file. CI runs it in the `core` job
 of `native-ci.yml`.
 
 To change the copy, edit the files. Then make the patch again with `git diff --no-index --no-prefix a b`. `a`

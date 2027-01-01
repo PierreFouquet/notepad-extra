@@ -20,8 +20,8 @@ the line alone. syntect has had the same limit on its main branch since December
 will be in syntect 6, which has no date yet, and `two-face` has to be ready for that one too.
 
 We tried the limit with the languages of the app. In 1.1 million lines from 7,440 files, in 87 languages, no place ever
-took more than 8 such steps, apart from the empty lines in `xman.help`. The most that we found in a short text is 10, in
-a `.csv` file with a single word in its first line. Two million random texts in all languages came to an end.
+took more than 8 such steps, apart from the first two lines of `xman.help`. The most that we found in a short text is
+10, in a `.csv` file with a single word in its first line. Two million random texts in all languages came to an end.
 
 Not taken:
 
@@ -37,14 +37,15 @@ Not taken:
 `vendor/syntect` is 5.3.0 with one change, the limit from its main branch. If the rules take more than 33 steps at one
 place without reading a letter, the rest of the line is not read. The next line goes on from there.
 
-The copy is kept and checked like the others (ADR-0098). Besides it, only a missing `<'_>` goes in, which changes nothing
-in the app but stops a warning in every build. It leaves out the languages and themes of syntect itself, because the app
-has its own.
+The copy is kept and checked like the others (ADR-0098). Besides the limit, only a missing `<'_>` goes in, which changes
+nothing in the app but stops a warning in every build. The copy leaves out the languages and themes of syntect itself,
+because the app has its own.
 
 ## Consequences
 
-- syntect comes to an end in every line, because each place now takes a limited number of steps. Only the search for
-  one pattern can still take long (ADR-0303).
+- syntect comes to an end in every line, because each place now takes a limited number of steps. A line can still
+  take long if the search for one pattern does (ADR-0303), if it needs very many steps, such as 7 s for 16,000 `*` in
+  VimL, or if very much is still open from the lines before it (#728).
 - In such a line, everything behind that place has one colour. The next line goes on from there, so the lines behind it
   can have other colours than without it. After such a line in Scala, for example, the `foo` of `foo = 1` has the colour
   of a type.

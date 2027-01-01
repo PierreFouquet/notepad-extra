@@ -45,4 +45,5 @@ have to move first.
 - **Crate:** yaml-rust 0.4.5, unmaintained.
 - **Comes in through:** `syntect`, which reads grammars in the `.sublime-syntax` format with it. Only the build and the
   tests do that, so it is not in the app.
-- **Goes when:** syntect moves to yaml-rust2 or another crate that is maintained.
+- **Goes when:** syntect stops using it. Its main branch uses another crate, `yaml-rust2`, but no release
+  does yet.

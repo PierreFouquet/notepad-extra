@@ -1,0 +1,7 @@
+# The crates.io release this copy was made from (#716). scripts/vendored-crates.sh
+# downloads it, checks this sha256 (the checksum Cargo.lock carried before the crate was
+# patched in), applies notepad-extra.patch and compares the result with this directory.
+# Flat `key = "value"` lines only, so the script can read them without a TOML parser.
+crate = "syntect"
+version = "5.3.0"
+sha256 = "656b45c05d95a5704399aeef6bd0ddec7b2b3531b7c9e900abbf7c4d2190c925"

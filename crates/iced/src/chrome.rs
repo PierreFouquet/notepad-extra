@@ -211,6 +211,72 @@ mod tests {
         );
     }
 
+    /// The picture of a 200 x 200 window with an open list, after its wheel was turned by
+    /// `turned` px.
+    fn open_list(turned: f32) -> Vec<u8> {
+        use iced::advanced::renderer::{Headless, Style};
+        use iced::advanced::{clipboard, mouse};
+        use iced_test::runtime::user_interface::{Cache, UserInterface};
+
+        let chrome = Chrome::new(fonts::resolve(fonts::BUNDLED_FAMILY), theme::LIGHT);
+        let options: Vec<String> = (0..40).map(|i| format!("MMMMMMMM {i}")).collect();
+        let renderer = <iced::Renderer as Headless>::new(Font::DEFAULT, iced::Pixels(16.0), None);
+        let mut renderer = iced_test::futures::futures::executor::block_on(renderer)
+            .expect("the software renderer");
+        let list = pick_list(&options[..], None::<String>, |s| s);
+        let field: Element<'_, String> = chrome.dropdown(list.width(Fill));
+        let mut cache = Cache::default();
+        let mut ui = UserInterface::build(
+            container(field).padding([40, 0]),
+            Size::new(200.0, 200.0),
+            std::mem::take(&mut cache),
+            &mut renderer,
+        );
+        let mut messages = Vec::new();
+        let mut send = |ui: &mut UserInterface<'_, _, _, _>, event, at| {
+            let cursor = mouse::Cursor::Available(at);
+            let clipboard = &mut clipboard::Null;
+            let _ = ui.update(&[event], cursor, &mut renderer, clipboard, &mut messages);
+        };
+        let field = Point::new(100.0, 50.0);
+        let pressed = mouse::Event::ButtonPressed(mouse::Button::Left);
+        send(&mut ui, iced::Event::Mouse(pressed), field);
+        let delta = mouse::ScrollDelta::Pixels { x: 0.0, y: -turned };
+        let wheel = iced::Event::Mouse(mouse::Event::WheelScrolled { delta });
+        send(&mut ui, wheel, Point::new(100.0, 120.0));
+        let style = Style::default();
+        ui.draw(
+            &mut renderer,
+            &iced::Theme::Light,
+            &style,
+            mouse::Cursor::Unavailable,
+        );
+        let size = iced::Size::new(200, 200);
+        renderer.screenshot(size, 1.0, iced::Color::WHITE)
+    }
+
+    /// An entry of a list that is cut in half at the edge is not drawn outside the list, such
+    /// as over the closed dropdown (#354).
+    #[test]
+    fn an_entry_that_is_cut_in_half_stays_inside_the_list() {
+        let (unmoved, scrolled) = (open_list(0.0), open_list(12.0));
+        // The list opens below the field. Everything above it has to stay as it was.
+        let rows_of = |picture: &[u8]| {
+            picture
+                .chunks(200 * 4)
+                .map(<[u8]>::to_vec)
+                .collect::<Vec<_>>()
+        };
+        let (unmoved, scrolled) = (rows_of(&unmoved), rows_of(&scrolled));
+        assert!(unmoved[75..] != scrolled[75..], "the list did not scroll");
+        // The field ends in row 68.
+        let changed: Vec<usize> = (0..68).filter(|&y| unmoved[y] != scrolled[y]).collect();
+        assert!(
+            changed.is_empty(),
+            "drawn above the list, in rows {changed:?}"
+        );
+    }
+
     /// The test above and those of the window only see the controls that they build. This one
     /// also sees those that no test builds.
     #[test]

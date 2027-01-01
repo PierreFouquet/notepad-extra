@@ -218,7 +218,7 @@ crates/syntax/           # The languages and their colours
 crates/core/             # What the app does, without a window
 crates/iced/             # The window; builds the program `notepad-extra`
 vendor/cosmic-text/      # A copy of cosmic-text 0.15.0 with unreleased fixes and tabs of four columns
-vendor/iced_tiny_skia/   # A copy of the part of iced 0.14 that paints the window, to make it faster
+vendor/iced_tiny_skia/   # A copy of the part of iced 0.14 that paints the window, with fixes of our own
 vendor/syntect/          # A copy of syntect 5.3, which works out the colours, with a limit that it needs
 packaging/               # Builds the packages, installs them, and tries them
 icons/                   # The app's icons for all systems

@@ -44,10 +44,10 @@ struct State {
     pressed: bool,
 }
 
-/// How long the question has been on the screen. Only frames tell the time: iced does not say
+/// How long something has been on the screen. Only frames tell the time: iced does not say
 /// when a click was made, and in a busy app that can be long ago.
 #[derive(Clone, Copy)]
-enum Seen {
+pub(crate) enum Seen {
     NotYet,
     /// The frame of this moment draws it. That can take a while.
     IsDrawn(Instant),
@@ -56,7 +56,7 @@ enum Seen {
     /// The time was up in the frame of this moment. A click from before that, which has waited
     /// while the app was busy, comes before the next frame.
     LongEnough(Instant),
-    /// It can be answered.
+    /// The pause is over.
     Ready,
 }
 
@@ -73,23 +73,23 @@ impl State {
 
 impl Seen {
     /// The frame of the moment `now` is drawn. iced can announce the same one several times.
-    fn after_frame(self, now: Instant) -> Self {
+    pub(crate) fn after_frame(self, now: Instant, pause: Duration) -> Self {
         match self {
             Seen::NotYet => Seen::IsDrawn(now),
             Seen::IsDrawn(first) if first < now => Seen::Since(now),
-            Seen::Since(seen) if seen + PAUSE <= now => Seen::LongEnough(now),
+            Seen::Since(seen) if seen + pause <= now => Seen::LongEnough(now),
             Seen::LongEnough(frame) if frame < now => Seen::Ready,
             unchanged => unchanged,
         }
     }
 
     /// When the next frame is needed.
-    fn next_frame(self) -> window::RedrawRequest {
+    pub(crate) fn next_frame(self, pause: Duration) -> window::RedrawRequest {
         match self {
             Seen::NotYet | Seen::IsDrawn(_) | Seen::LongEnough(_) => {
                 window::RedrawRequest::NextFrame
             }
-            Seen::Since(seen) => window::RedrawRequest::At(seen + PAUSE),
+            Seen::Since(seen) => window::RedrawRequest::At(seen + pause),
             Seen::Ready => window::RedrawRequest::Wait,
         }
     }
@@ -132,8 +132,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Pause<'_, Message> {
                 cursor = mouse::Cursor::Unavailable;
             }
             Event::Window(window::Event::RedrawRequested(now)) if !is_hidden => {
-                state.seen = state.seen.after_frame(*now);
-                shell.request_redraw_at(state.seen.next_frame());
+                state.seen = state.seen.after_frame(*now, PAUSE);
+                shell.request_redraw_at(state.seen.next_frame(PAUSE));
             }
             _ => {}
         }

@@ -31,6 +31,7 @@ use iced::{Element, Fill, Length, Point, Subscription, Task};
 use notepad_core as core;
 use notepad_core::io::NotSaved;
 use notepad_core::{DiskMeta, DiskStatus, Effect, FileToRead, Look, TabId};
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
@@ -107,6 +108,7 @@ mod controls_bar;
 use controls_bar::LanguageEntry;
 
 // The row of tabs, and the menu of those that do not fit (#70).
+mod close_guard;
 mod tab_bar;
 
 // The bar for find, replace and go to line (#33).
@@ -623,6 +625,9 @@ struct Shell {
     drag_hover: bool,
     /// How often the open dropdowns had to close, which each dropdown is told (#419).
     lists_closed: u64,
+    /// The last click on the `×` of a tab (#542). The widgets keep it up to date, because it
+    /// has to outlive the tab that was closed.
+    closed_by_click: Cell<Option<close_guard::Closed>>,
     /// Where the editor's context menu is open, or `None` if it is closed (#97 item 3,
     /// ADR-0302). The place is counted from the editor's top left corner, so
     /// [`Shell::view`] does not need to know where the editor is in the window.
@@ -709,6 +714,7 @@ impl Shell {
                 next_load_id: 0,
                 drag_hover: false,
                 lists_closed: 0,
+                closed_by_click: Cell::new(None),
                 context_menu: None,
                 prefs_file: PrefsFile::of_user(),
                 repaint_nudge: 0,

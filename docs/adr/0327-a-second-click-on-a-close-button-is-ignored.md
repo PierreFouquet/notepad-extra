@@ -3,7 +3,7 @@
 Status: accepted
 Date: 2027-01-01
 Issue: #542
-Governs: crates/iced/src/tab_bar.rs
+Governs: crates/iced/src/close_guard.rs, crates/iced/src/tab_bar.rs
 
 ## Context
 

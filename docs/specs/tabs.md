@@ -55,6 +55,10 @@ belongs to its file, so switching away and back changes nothing.
 - Every tab has a `×`. It closes that tab, active or not. A busy app can get both clicks of a
   double-click on a `×` of the strip before it draws again. Only that tab closes then, and not the one
   that takes its place.
+- After a click on a `×`, another click on a `×` less than 6 px away does nothing for 300 ms, on the
+  strip and in the menu of `▾ N more`. So a double-click closes one tab. The 300 ms start when the next
+  tab is on the screen, and an ignored click does not start them again. A `×` in another place works at
+  once (ADR-0327).
 - A tab without unsaved edits closes at once, or as soon as its file is written. One with unsaved
   edits asks first; see [unsaved changes](unsaved-changes.md).
 - When the active tab closes, the tab on its right becomes active, or the last tab if there is none.
@@ -78,9 +82,6 @@ belongs to its file, so switching away and back changes nothing.
 
 ### Known problems
 
-- #542: a double-click on the `×` of a tab also closes the next one if that brings its `×` under the
-  pointer: in the menu of `▾ N more`, and on the strip if the names are equally long and the app is not
-  busy.
 - #244: in a narrow window the `×` of the active tab can be cut off.
 - #252: in the menu of `▾ N more`, the scroll bar covers the `×` of the entries.
 - #517: a file that is opened while it is being saved for the first time gets a second tab or an
@@ -135,7 +136,9 @@ belongs to its file, so switching away and back changes nothing.
   `app::closing::tests::closing_a_tab_left_of_the_active_one_keeps_the_same_tab_active`,
   `tests::closing_the_active_tab_keeps_the_caret_of_the_tab_that_stays`,
   `app::closing::tests::a_second_close_of_the_same_tab_closes_nothing`,
-  `keyboard::tests::a_double_click_on_the_close_button_of_a_tab_closes_one_tab`.
+  `keyboard::tests::a_double_click_on_the_close_button_of_a_tab_closes_one_tab`,
+  `tab_bar::ui_tests::a_second_click_on_a_close_button_in_the_same_place_does_nothing_for_a_moment`,
+  `tab_bar::ui_tests::the_same_holds_in_the_menu_of_the_other_tabs`.
 - Tabs that do not fit: `tab_bar::tests::tab_overflow_splits_inline_vs_dropdown_and_keeps_active_visible`,
   `ui_tests::a_click_on_an_entry_of_an_open_menu_chooses_it`,
   `ui_tests::a_click_beside_an_open_menu_only_closes_it`,

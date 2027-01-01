@@ -5,10 +5,12 @@
 
 use super::{Chrome, Message, Shell, core, theme};
 use crate::chrome::lifted;
+use crate::close_guard::{Closed, guard};
 use iced::widget::{Space, column, container, row, scrollable};
 use iced::{Element, Fill, Length, Vector};
 use notepad_core::TabId;
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::collections::HashSet;
 
 /// The tabs of one frame (#70): the name of each, which ones are on the strip and which
@@ -46,6 +48,7 @@ impl Shell {
         name: Cow<'a, str>,
         active: bool,
         chrome: Chrome,
+        closed: &'a Cell<Option<Closed>>,
     ) -> Element<'a, Message> {
         let t = chrome.tokens;
         let strip = container(Space::new())
@@ -57,9 +60,12 @@ impl Shell {
                 chrome
                     .button(name, theme::tab_label(active, t))
                     .on_press(Message::TabSelected(id)),
-                chrome
-                    .button("\u{00d7}", theme::tab_close(t))
-                    .on_press(Message::Core(core::Message::TabClosed(id))),
+                guard(
+                    closed,
+                    chrome
+                        .button("\u{00d7}", theme::tab_close(t))
+                        .on_press(Message::Core(core::Message::TabClosed(id))),
+                ),
             ]
             .spacing(2)
             .align_y(iced::Alignment::Center)
@@ -131,6 +137,7 @@ impl Shell {
                 split.names[i].clone(),
                 i == active,
                 chrome,
+                &self.closed_by_click,
             ));
         }
         if !split.overflow.is_empty() {
@@ -170,11 +177,14 @@ impl Shell {
                         .button(split.names[i].clone(), theme::ghost(t))
                         .width(Fill)
                         .on_press(Message::TabSelected(self.core.docs[i].id)),
-                    chrome
-                        .button("\u{00d7}", theme::tab_close(t))
-                        .on_press(Message::Core(core::Message::TabClosed(
-                            self.core.docs[i].id
-                        ))),
+                    guard(
+                        &self.closed_by_click,
+                        chrome
+                            .button("\u{00d7}", theme::tab_close(t))
+                            .on_press(Message::Core(core::Message::TabClosed(
+                                self.core.docs[i].id
+                            ))),
+                    ),
                 ]
                 .spacing(4)
                 .align_y(iced::Alignment::Center),
@@ -313,8 +323,11 @@ mod tests {
 #[cfg(test)]
 mod ui_tests {
     use super::*;
+    use crate::keyboard::tests::{App, opened};
     use crate::test_support::{ui::*, *};
+    use iced::Point;
     use iced_test::{Simulator, simulator};
+    use std::time::Duration;
 
     #[test]
     fn clicking_the_close_button_in_a_tab_closes_a_clean_tab() {
@@ -352,6 +365,59 @@ mod ui_tests {
         let active = shell.core.active_doc().id;
         send(click, &mut shell);
         assert_eq!(shell.core.active_doc().id, active);
+    }
+
+    /// The second click of a double-click lands on the `×` that has moved into the place of
+    /// the first one (#542).
+    #[test]
+    fn a_second_click_on_a_close_button_in_the_same_place_does_nothing_for_a_moment() {
+        let after = Duration::from_millis;
+        let open = |app: &App| app.shell.core.docs.len();
+        let mut app = App::start();
+        for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+            app.send(opened(&format!("/no such folder/{name}"), "text"));
+        }
+        // The first `×` is the one of `a.txt`.
+        let close = app.place_of("\u{00d7}");
+        app.clicks_at(close);
+        app.waits(after(120));
+        app.clicks_at(close);
+        assert_eq!(open(&app), 3, "a double-click");
+        // The ignored click has not started the time again.
+        app.waits(after(200));
+        app.clicks_at(close);
+        assert_eq!(open(&app), 2, "after 300 ms");
+        // The `×` of another tab works at once.
+        let other = close + (app.place_of("d.txt") - app.place_of("c.txt"));
+        app.clicks_at(other);
+        assert_eq!(open(&app), 1, "somewhere else");
+    }
+
+    /// Every entry of the menu has its `×` in the same column (#542).
+    #[test]
+    fn the_same_holds_in_the_menu_of_the_other_tabs() {
+        let mut app = App::start();
+        for i in 0..20 {
+            app.send(opened(&format!("/no such folder/file-{i:02}.txt"), "text"));
+        }
+        app.send(Message::ToggleTabsMenu);
+        let count = app.shell.core.docs.len();
+        let first = app.shell.tab_split().overflow[0];
+        let name = app.place_of(format!("file-{first:02}.txt").as_str());
+        // The `×` is at the right end of the entry, in a card of a fixed width.
+        let close = Point::new(1280.0 - 8.0 - 6.0 - 20.0, name.y);
+        app.clicks_at(close);
+        assert_eq!(
+            app.shell.core.docs.len(),
+            count - 1,
+            "the click is on a `×`"
+        );
+        app.waits(Duration::from_millis(120));
+        app.clicks_at(close);
+        assert_eq!(app.shell.core.docs.len(), count - 1, "a double-click");
+        app.waits(Duration::from_millis(350));
+        app.clicks_at(close);
+        assert_eq!(app.shell.core.docs.len(), count - 2, "after 300 ms");
     }
 
     #[test]

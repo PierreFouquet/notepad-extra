@@ -114,7 +114,8 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   caret one letter too far.
 - With Enter pressed right before or right after a `\r`, the editor shows an empty line. But the text
   now holds `\n\r` or `\r\n`, which is one ending (ADR-0223). So with `.*`, `^$` does not find that
-  line, and `^` does not find its start.
+  line, and `^` does not find its start. The same is so for the empty lines of a file that ends every
+  line with `\n\r`, which the app keeps as it is (#653).
 
 ## Out of scope
 
@@ -189,7 +190,7 @@ Finding text in the active tab, replacing it, and going to a line by its number.
   `find::tests::replace_next_passes_over_the_middle_of_an_lf_cr`,
   `find::tests::matches_around_line_endings_match_the_reference`,
   `app::find_bar::tests::a_regex_finds_no_empty_line_inside_an_lf_cr`,
-  `app::find_bar::tests::a_regex_finds_each_empty_line_of_an_opened_file_with_lf_cr`,
+  `app::find_bar::tests::a_regex_sees_only_the_last_empty_line_of_an_opened_file_with_lf_cr`,
   `stress::a_long_run_of_lf_cr_is_read_only_once`,
   `app::find_bar::tests::case_sensitivity_toggle_changes_match_count`,
   `app::find_bar::tests::whole_word_toggle_restricts_matches`,

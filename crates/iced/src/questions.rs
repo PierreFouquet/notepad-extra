@@ -1999,7 +1999,7 @@ mod tests {
         let id = open_unreadable(&mut shell, "/tmp/old.txt");
         let pick = |shell: &mut Shell, id, path: &str| {
             let path = Some(PathBuf::from(path));
-            let _ = shell.update(Message::SavePicked { id, path });
+            let _ = shell.update(onto_an_open_file(Message::SavePicked { id, path }));
         };
         pick(&mut shell, id, "/tmp/new.txt");
         let _ = shell.update(Message::Core(core::Message::NewTab));
@@ -2036,7 +2036,7 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("second")));
         for id in [first, second] {
             let path = Some(PathBuf::from("/tmp/new.txt"));
-            let _ = shell.update(Message::SavePicked { id, path });
+            let _ = shell.update(onto_an_open_file(Message::SavePicked { id, path }));
         }
         let _ = shell.update(Message::TabSelected(0));
         let _ = shell.update(Message::Core(core::Message::SaveRequested));
@@ -2085,7 +2085,7 @@ mod tests {
             let _ = shell.update(Message::Edit(paste("other")));
             let other = shell.core.active_doc().id;
             let path = Some(PathBuf::from("/tmp/old.txt"));
-            let _ = shell.update(Message::SavePicked { id: other, path });
+            let _ = shell.update(onto_an_open_file(Message::SavePicked { id: other, path }));
             assert!(shell.core.another_tab_saves(id, Path::new("/tmp/old.txt")));
             let _ = shell.update(Message::TabSelected(0));
             let _ = shell.update(Message::Core(core::Message::SaveRequested));
@@ -2160,7 +2160,8 @@ mod tests {
         let _ = shell.update(Message::Edit(paste(text)));
         let id = shell.core.active_doc().id;
         let path = Some(path.to_path_buf());
-        (id, finish(shell.update(Message::SavePicked { id, path })))
+        let picked = onto_an_open_file(Message::SavePicked { id, path });
+        (id, finish(shell.update(picked)))
     }
 
     /// The app hears of `running`, and of all that follows from it.
@@ -2225,7 +2226,8 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("mine ")));
         let text = shell.core.active_doc().content().to_string();
         let picked = Some(path.clone());
-        let mut running = finish(shell.update(Message::SavePicked { id, path: picked }));
+        let mut running =
+            finish(shell.update(onto_an_open_file(Message::SavePicked { id, path: picked })));
         let look = ask_behind_a_second_tab(&mut shell, 0, &path);
         deliver(&mut shell, look);
         running.extend(finish(answer_overwrite(
@@ -2247,7 +2249,8 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("mine ")));
         let id = shell.core.active_doc().id;
         let picked = Some(b.clone());
-        let mut running = finish(shell.update(Message::SavePicked { id, path: picked }));
+        let mut running =
+            finish(shell.update(onto_an_open_file(Message::SavePicked { id, path: picked })));
         let look = ask_behind_a_second_tab(&mut shell, 0, &b);
         deliver(&mut shell, look);
         // The "Save As" fails after all, and the question about b.txt stays.
@@ -2279,7 +2282,8 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("mine ")));
         let id = shell.core.active_doc().id;
         let picked = Some(b.clone());
-        let running = finish(shell.update(Message::SavePicked { id, path: picked }));
+        let running =
+            finish(shell.update(onto_an_open_file(Message::SavePicked { id, path: picked })));
         let look = ask_behind_a_second_tab(&mut shell, 0, &b);
         deliver(&mut shell, look);
         hear_all(&mut shell, fail(running)); // the second tab writes b.txt
@@ -2302,7 +2306,8 @@ mod tests {
             let text = shell.core.active_doc().content().to_string();
             let id = shell.core.active_doc().id;
             let picked = Some(b.clone());
-            let running = finish(shell.update(Message::SavePicked { id, path: picked }));
+            let running =
+                finish(shell.update(onto_an_open_file(Message::SavePicked { id, path: picked })));
             let (_, waiting) = save_new_tab_as(&mut shell, &b, "second");
             assert!(waiting.is_empty());
             let _ = shell.update(Message::TabSelected(0));
@@ -2338,7 +2343,8 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("mine ")));
         let id = shell.core.active_doc().id;
         let picked = Some(path.clone());
-        let running = finish(shell.update(Message::SavePicked { id, path: picked }));
+        let running =
+            finish(shell.update(onto_an_open_file(Message::SavePicked { id, path: picked })));
         let look = ask_behind_a_second_tab(&mut shell, 0, &path);
         deliver(&mut shell, look);
         hear_all(&mut shell, running);
@@ -2368,7 +2374,8 @@ mod tests {
                 deliver(&mut shell, look); // else the drive has not answered yet
             }
             let picked = Some(path.clone());
-            let running = finish(shell.update(Message::SavePicked { id, path: picked }));
+            let running =
+                finish(shell.update(onto_an_open_file(Message::SavePicked { id, path: picked })));
             let look = ask_behind_a_second_tab(&mut shell, 0, &path);
             deliver(&mut shell, look);
             hear_all(&mut shell, running);
@@ -2478,7 +2485,10 @@ mod tests {
             let _ = shell.update(Message::Edit(paste("a second tab")));
             let id = shell.core.active_doc().id;
             let picked = Some(path.clone());
-            update_and_finish(&mut shell, Message::SavePicked { id, path: picked });
+            update_and_finish(
+                &mut shell,
+                onto_an_open_file(Message::SavePicked { id, path: picked }),
+            );
             // It saves once more, and the first tab asks before that is done.
             let _ = shell.update(Message::Edit(paste("!")));
             let slow = shell.update(Message::Core(core::Message::SaveRequested));

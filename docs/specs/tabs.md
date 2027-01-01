@@ -27,9 +27,13 @@ belongs to its file, so switching away and back changes nothing.
   folder, with `..`, or with other capital letters on Windows and macOS. The tab keeps its name.
 - All this holds for one window. Starting the app again opens a second one, which knows nothing of the
   first.
-- Two tabs can still have one file: after `Save As` onto a file that is open in another tab, if the
-  file has hard links, or if it is opened by another path after another program has changed it. An
-  edit in one of the two does not show in the other. Both are told when the app notices that the file
+- `Save As` onto a file that is open in another tab, or that another tab is being saved to, writes
+  nothing, also through a link. The app goes to that tab and shows
+  `Error: “a.txt” is already open in another tab, so nothing was saved.` A close or quit that waited
+  for the save is called off. To replace the file, close that tab first (ADR-0221).
+- Two tabs can still have one file: if the file has hard links, if it is opened by another path after
+  another program has changed it, or if it was opened again while a `Save As` that then failed was
+  taking its tab elsewhere. An edit in one of the two does not show in the other. Both are told when the app notices that the file
   has changed.
 - A tab shows the file name without its folder (ADR-0040), or `Untitled`. The tab of the licences
   is called `THIRD-PARTY-LICENSES.txt`, although it has no file
@@ -113,6 +117,9 @@ belongs to its file, so switching away and back changes nothing.
   `opening::tests::boot_opens_a_file_that_is_named_twice_once`,
   `app::opening::tests::opening_a_file_whose_tab_waits_to_close_keeps_the_tab`,
   `app::opening::tests::a_click_on_a_tab_and_another_file_do_not_keep_a_tab_that_waits_to_close`.
+- `Save As` onto a file of another tab:
+  `app::saving::tests::save_as_onto_the_file_of_another_tab_writes_nothing`,
+  `saving::tests::save_as_onto_a_file_of_another_tab_goes_to_that_tab`.
 - Names: `document::tests::title_is_the_basename_or_untitled`,
   `app::tests::title_is_the_basename_not_the_full_path`,
   `tab_bar::tests::the_name_of_a_saved_tab_is_not_copied_and_an_unsaved_one_gets_a_dot`,

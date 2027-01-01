@@ -365,6 +365,15 @@ pub enum Message {
     /// about overwriting a file for this tab, which can happen when a file picker is
     /// closed. The tab then stays unsaved for that question (#575).
     SaveAbandoned { id: TabId, asks_still: bool },
+    /// The file that was picked in "Save As" for document `id` belongs to another tab
+    /// ([`State::other_tab_with`]). Nothing is written, the app goes to that tab and says
+    /// why, and a close or quit that waited for the save is called off (ADR-0221).
+    /// `asks_still` is that of [`Message::SaveAbandoned`].
+    SavePathTaken {
+        id: TabId,
+        path: PathBuf,
+        asks_still: bool,
+    },
     /// Focus the tab at `index` (ignored if out of range).
     TabSelected(usize),
     /// Close the tab of document `id` (ignored if there is none). The place would not
@@ -744,6 +753,12 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
         } => saving::save_held_back(state, id, path, found, content),
 
         Message::SaveAbandoned { id, asks_still } => saving::save_abandoned(state, id, asks_still),
+
+        Message::SavePathTaken {
+            id,
+            path,
+            asks_still,
+        } => saving::save_path_taken(state, id, path, asks_still),
 
         Message::TabSelected(index) => {
             if index < state.docs.len() {
@@ -1220,6 +1235,11 @@ mod tests {
                 id,
                 asks_still: false,
             }),
+            (0u64..8, 0u8..3).prop_map(|(id, n)| Message::SavePathTaken {
+                id,
+                path: PathBuf::from(format!("/t/{n}.txt")),
+                asks_still: false,
+            }),
             // Writes that start, end and fail (#353). There are only a few names, so that
             // some of the ends belong to a write that is running.
             (r"/t/[a-c]\.txt", 0u64..8, any::<String>(), 0u8..4).prop_map(|(path, id, c, kind)| {
@@ -1436,6 +1456,7 @@ mod tests {
         SaveFailed,
         SaveHeldBack,
         SaveAbandoned,
+        SavePathTaken,
         TabSelected,
         TabClosed,
         TabCloseDiscard,

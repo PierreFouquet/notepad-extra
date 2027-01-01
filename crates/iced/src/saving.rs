@@ -87,18 +87,45 @@ impl Shell {
 
     /// [`Message::SavePicked`] with a file that was picked.
     pub(super) fn save_picked(&mut self, id: TabId, path: PathBuf) -> Task<Message> {
-        // The tab can have the same file by another path, for example through a
-        // link. Then give the core that one, so that it asks before bytes that
-        // could not be read are lost (#214). No other save needs this. The picked
-        // path comes first: for a new file, the app then does not wait for the
-        // old one, which can be on a drive that no longer answers.
-        let doc = self.core.docs.iter().find(|d| d.id == id && d.lossy());
-        let own = doc.and_then(|d| d.path.clone()).filter(|own| {
-            let real = path.canonicalize().ok();
-            real.is_some() && real == own.canonicalize().ok()
-        });
-        let path = own.unwrap_or(path);
+        // Another tab can have the picked file by another path, for example through a
+        // link, and so can the tab itself. Then give the core that one, so that it
+        // refuses another tab's file, and asks before bytes that could not be read are
+        // lost (#214). The picked path comes first: for a new file, the app then does not
+        // wait for an old one, which can be on a drive that no longer answers.
+        let path = self.open_file_at(id, &path).unwrap_or(path);
+        if self.core.other_tab_with(id, &path).is_some() {
+            let asks_still = self.asks_to_overwrite_for(id);
+            return self.apply_core(core::Message::SavePathTaken {
+                id,
+                path,
+                asks_still,
+            });
+        }
         self.apply_core(core::Message::SavePathChosen { id, path })
+    }
+
+    /// The path by which a tab has the file at `path`, if that is another path: another tab
+    /// than `id`, or the tab `id` if parts of its file could not be read. As for opening a
+    /// file, the disk is asked for the real path only of a tab whose file can be that one
+    /// (ADR-0221).
+    fn open_file_at(&self, id: TabId, path: &Path) -> Option<PathBuf> {
+        if self.core.other_tab_with(id, path).is_some() {
+            return None;
+        }
+        let real = path.canonicalize().ok()?;
+        let now = core::io::look_of(std::fs::metadata(path));
+        let file_of = |d: &core::Document| {
+            let (file, _) = self.core.save_target(d.id)?;
+            let can_be_it = if d.id == id {
+                d.lossy()
+            } else {
+                // While a tab is being saved elsewhere, it knows nothing about that file.
+                d.path.as_deref() != Some(file) || d.nothing_new(now)
+            };
+            can_be_it.then(|| file.to_path_buf())
+        };
+        let mut files = self.core.docs.iter().filter_map(file_of);
+        files.find(|file| file.canonicalize().is_ok_and(|file| file == real))
     }
 
     /// The save dialog was cancelled. The core has to know, so that it forgets a
@@ -107,10 +134,15 @@ impl Shell {
     /// A question about overwriting can have come up meanwhile. The tab stays
     /// unsaved until that is answered too (#575).
     pub(super) fn save_cancelled(&mut self, id: TabId) -> Task<Message> {
-        let asks = |q: &Question| matches!(q, Question::Overwrite(save) if save.id == id);
-        let asks_still = self.questions.iter().any(asks);
+        let asks_still = self.asks_to_overwrite_for(id);
         let closed = core::Message::SaveAbandoned { id, asks_still };
         self.apply_core(closed)
+    }
+
+    /// Whether the window asks about overwriting a file for tab `id`.
+    fn asks_to_overwrite_for(&self, id: TabId) -> bool {
+        let asks = |q: &Question| matches!(q, Question::Overwrite(save) if save.id == id);
+        self.questions.iter().any(asks)
     }
 
     /// [`Message::Saved`].
@@ -1235,6 +1267,32 @@ mod tests {
         let _ = shell.update(file_saved(id, "/tmp/a.txt", "a", held_back));
         let _ = shell.update(Message::Core(core::Message::Undo));
         assert_eq!(shell.asks_to_overwrite(), None);
+    }
+
+    #[test]
+    fn save_as_onto_a_file_of_another_tab_goes_to_that_tab() {
+        // Regression (#422), by its own path and through a link.
+        for linked in [false, cfg!(unix)] {
+            let (mut shell, path, dir) = open_a_real_file();
+            let first = shell.core.active_doc().id;
+            let picked = if linked {
+                let link = dir.path().join("link.txt");
+                #[cfg(unix)]
+                std::os::unix::fs::symlink(&path, &link).expect("a link");
+                link
+            } else {
+                path.clone()
+            };
+            let _ = shell.update(Message::Core(core::Message::NewTab));
+            let _ = shell.update(Message::Edit(paste("mine")));
+            let id = shell.core.active_doc().id;
+            let picked = Some(picked);
+            update_and_finish(&mut shell, Message::SavePicked { id, path: picked });
+            assert_eq!(text_in(&path).as_deref(), Some("hello"), "linked: {linked}");
+            assert_eq!(shell.core.active_doc().id, first);
+            let error = shell.error.as_deref().expect("an error");
+            assert!(error.contains("is already open in another tab"), "{error}");
+        }
     }
 
     #[test]

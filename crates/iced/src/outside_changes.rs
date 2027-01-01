@@ -1416,7 +1416,7 @@ mod tests {
         let _ = shell.update(Message::Edit(paste("second")));
         let id = shell.core.active_doc().id;
         let path = Some(link);
-        let saved = finish(shell.update(Message::SavePicked { id, path }));
+        let saved = finish(shell.update(onto_an_open_file(Message::SavePicked { id, path })));
         deliver(&mut shell, saved);
         start_watch(&mut shell);
 

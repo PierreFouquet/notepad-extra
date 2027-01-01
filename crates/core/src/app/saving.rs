@@ -12,9 +12,9 @@
 use super::Message;
 use super::closing::{self, close_or_ask};
 use super::outside_changes;
-use super::{DiskMeta, DiskStatus, Document, Effect, Expected, Look, State, TabId};
+use super::{DiskMeta, DiskStatus, Document, Effect, Expected, Look, State, TabId, go_to_tab};
 use crate::encoding::FileEncoding;
-use crate::text::EndOfLine;
+use crate::text::{self, EndOfLine};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -41,6 +41,18 @@ impl State {
     pub fn another_tab_saves(&self, id: TabId, path: &Path) -> bool {
         let newest = self.saves.iter().rfind(|save| save.path == path);
         newest.is_some_and(|newest| newest.id != Some(id))
+    }
+
+    /// The index of another tab than `id` that has the file at `path`, or is being saved to
+    /// it. "Save As" does not write over such a file ([`Message::SavePathTaken`]).
+    pub fn other_tab_with(&self, id: TabId, path: &Path) -> Option<usize> {
+        let is_being_saved = |d: &Document| {
+            let to_it = |save: &Save| save.id == Some(d.id) && save.path == path;
+            self.saves.iter().any(to_it)
+        };
+        let has =
+            |d: &Document| file_of(self, d).is_some_and(|file| file == path) || is_being_saved(d);
+        self.docs.iter().position(|d| d.id != id && has(d))
     }
 
     /// Where the newest save of document `id` goes, if it has not ended.
@@ -294,6 +306,25 @@ pub(super) fn save_abandoned(state: &mut State, id: TabId, asks_still: bool) -> 
         doc.asks_to_overwrite = None;
     }
     vec![]
+}
+
+/// [`Message::SavePathTaken`].
+pub(super) fn save_path_taken(
+    state: &mut State,
+    id: TabId,
+    path: PathBuf,
+    asks_still: bool,
+) -> Vec<Effect> {
+    let Some(index) = state.other_tab_with(id, &path) else {
+        return vec![]; // that tab is closed
+    };
+    let mut fx = save_abandoned(state, id, asks_still);
+    fx.extend(go_to_tab(state, index));
+    fx.push(Effect::ShowError(format!(
+        "\u{201c}{}\u{201d} is already open in another tab, so nothing was saved.",
+        text::basename(&path)
+    )));
+    fx
 }
 
 /// [`Message::OverwriteConfirmed`].
@@ -1098,6 +1129,51 @@ mod tests {
         save_as(&mut s, other, "/t/a.txt");
         let fx = update(&mut s, held_back(&save, Ok(meta(2, 8))));
         assert_eq!(writes(&fx), [("/t/a.txt", "b")]);
+    }
+
+    #[test]
+    fn save_as_onto_the_file_of_another_tab_writes_nothing() {
+        // Regression (#422): both tabs then had the file, and both could write into it.
+        for (being_saved, quits) in [(false, false), (false, true), (true, false), (true, true)] {
+            let mut s = State::default();
+            let first = if being_saved {
+                update(&mut s, Message::Edited("abc".into()));
+                let first = s.active_doc().id;
+                save_as(&mut s, first, "/t/a.txt");
+                first
+            } else {
+                load(&mut s, "/t/a.txt", "abc");
+                s.active_doc().id
+            };
+            update(&mut s, Message::NewTab);
+            update(&mut s, Message::Edited("mine".into()));
+            let id = s.active_doc().id;
+            let fx = match quits {
+                true => {
+                    update(&mut s, Message::QuitRequested);
+                    update(&mut s, Message::QuitSaveAll)
+                }
+                false => {
+                    update(&mut s, Message::TabClosed(id));
+                    update(&mut s, Message::TabCloseSave(id))
+                }
+            };
+            assert!(fx.contains(&Effect::PickSavePath { id }), "{fx:?}");
+            let taken = Message::SavePathTaken {
+                id,
+                path: PathBuf::from("/t/a.txt"),
+                asks_still: false,
+            };
+            assert!(s.other_tab_with(id, Path::new("/t/a.txt")).is_some());
+            let fx = update(&mut s, taken);
+            assert_eq!(writes(&fx), []);
+            let says =
+                "\u{201c}a.txt\u{201d} is already open in another tab, so nothing was saved.";
+            assert!(fx.contains(&Effect::ShowError(says.into())), "{fx:?}");
+            assert_eq!(s.active_doc().id, first);
+            assert!(s.pending_close.is_empty() && s.pending_quit.is_none());
+            assert!(s.is_unsaved(id) && s.docs.len() == 2);
+        }
     }
 
     #[test]

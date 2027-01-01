@@ -42,10 +42,7 @@ const SET_IN: [(&str, &[&str]); 17] = [
     ("Toolbar", &["toolbar.rs"]),
     ("Controls bar", &["controls_bar.rs"]),
     ("Status bar", &["status_bar.rs"]),
-    (
-        "Questions, find bar",
-        &["questions.rs", "outside_changes.rs", "find_bar.rs"],
-    ),
+    ("Questions, find bar", &["questions.rs", "find_bar.rs"]),
     ("The right-click menu", &["context_menu.rs"]),
     ("The list of further tabs", &["tab_bar.rs"]),
     ("About", &["about.rs"]),
@@ -253,7 +250,6 @@ The find bar stands 8 px from the sides, and the list of further tabs 5 px below
         ("", "gap 16"),
         ("status_bar.rs", "padding 4 and 12"),
         ("questions.rs", "padding 10 and 10"),
-        ("outside_changes.rs", "padding 10 and 10"),
         ("find_bar.rs", "padding 10 and 10"),
         ("toolbar.rs", "padding 4 and 9"),
         ("toolbar.rs", "padding 3 and 3"),
@@ -497,29 +493,7 @@ const CUT_OFF: &[(&str, &[&str], &[f32])] = &[
         ],
         &[600.0],
     ),
-    ("changed and edited file", &["Save As…"], &[800.0]),
-    (
-        "changed and edited file",
-        &["Reload", "Keep mine", "Save As…"],
-        &[600.0],
-    ),
-    ("deleted file", &["Keep in editor"], &[800.0]),
-    ("deleted file", &["Save As…", "Keep in editor"], &[600.0]),
-    // With a very long name of the file, the answers of these questions have no room up to 1024 px,
-    // and some have none at 1920 px either. At 800 px the tab has none for its ×.
-    ("changed file, long name", &["Reload", "Keep mine"], &NARROW),
-    (
-        "changed and edited file, long name",
-        &["Reload", "Keep mine", "Save As…"],
-        &WIDTHS,
-    ),
-    (
-        "deleted file, long name",
-        &["Save As…", "Keep in editor"],
-        &WIDTHS,
-    ),
-    ("closing, long name", &["Save", "Don’t Save"], &NARROW),
-    ("closing, long name", &["Cancel"], &WIDTHS),
+    // With a very long name of the file, the tab has no room for its × at 800 px.
     ("twelve files, long name", &["▾ 11 more", "×"], &NARROW),
     ("open file, long name", &["×"], &[800.0]),
     ("changed file, long name", &["×"], &[800.0]),
@@ -605,6 +579,29 @@ fn every_label_has_the_room_it_needs() {
 }
 
 // ---- Rows and edges ----
+
+#[test]
+fn the_answers_to_a_question_stay_in_one_row() {
+    const ANSWERS: [&str; 10] = [
+        "Save",
+        "Don’t Save",
+        "Cancel",
+        "Save all",
+        "Discard all",
+        "Reload",
+        "Keep mine",
+        "Keep in editor",
+        "Overwrite",
+        "Save As…",
+    ];
+    for window in WINDOWS.iter() {
+        // The toolbar has a "Save As…" too, above the tabs and the questions.
+        let answers = window.things.iter().filter(|thing| thing.words.y > 60.0);
+        let answers = answers.filter(|thing| ANSWERS.contains(&&*thing.says));
+        let rows: BTreeSet<_> = answers.map(|thing| thing.words.y as u32).collect();
+        assert!(rows.len() <= 1, "{}: rows at {rows:?}", window.place());
+    }
+}
 
 #[test]
 fn what_is_in_one_row_has_the_same_middle() {

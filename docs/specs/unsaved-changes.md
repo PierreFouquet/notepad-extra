@@ -111,6 +111,8 @@ The app shows which files have unsaved edits and asks before it throws any of th
 
 ### Several questions
 
+- A question's answers stand beside its words. If there is no room for that, they all move to a new
+  row together, and long words break into lines.
 - The window shows one question at a time, whatever it is about (ADR-0275). The others wait. Only for
   [large files](large-files.md) does it say how many.
 - What the user has just asked for comes first: closing a tab, quitting, a save over a changed file,
@@ -142,7 +144,6 @@ The app shows which files have unsaved edits and asks before it throws any of th
   although its text exists nowhere else. It should count as unsaved (ADR-0133).
 - #233: with several `Untitled` tabs, `Save all` asks for all places at once, and nothing
   says which file picker belongs to which tab.
-- #244: in a narrow window, `Don’t Save` and `Cancel` can be cut off.
 
 ## Out of scope
 
@@ -151,6 +152,8 @@ The app shows which files have unsaved edits and asks before it throws any of th
 
 ## Acceptance
 
+- The answers in any width: `look::every_label_has_the_room_it_needs`,
+  `look::the_answers_to_a_question_stay_in_one_row`.
 - What counts as unsaved: `app::tests::an_edit_makes_a_clean_document_unsaved`,
   `app::tests::going_back_to_the_saved_text_clears_the_dirty_marker`,
   `document::tests::undo_and_redo_apply_in_place_and_track_the_dirty_flag`,

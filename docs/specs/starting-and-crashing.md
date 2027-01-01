@@ -104,8 +104,5 @@ the app has to end.
 | --- | --- | --- |
 | #157 | Written down as it is today | accepted |
 | #346 | The window check empties the log before it starts the app to take its display away, so it cannot take the window of the start before for this one | accepted |
-<<<<<<< HEAD
-| #711 | The message about a crash or a failed start has two buttons, `Copy` and `Close`. `Copy` copies the version of the app, the system with its version and processor type, and the reason as the message shows it. The message then shows again and says `Copied. Paste it into your report before you close this message.` or `Could not copy.` This needs no new library and no second process. A notification, which Linux shows only if neither `zenity` nor `kdialog` works, has no button. Nothing is sent anywhere (ADR-0356) | accepted |
-=======
 | #728 | The spec names a case in which no dialog appears after a crash: when the memory or the stack is full | accepted |
->>>>>>> origin/main
+| #711 | The message about a crash or a failed start has two buttons, `Copy` and `Close`. `Copy` copies the version of the app, the system with its version and processor type, and the reason as the message shows it. The message then shows again and says `Copied. Paste it into your report before you close this message.` or `Could not copy.` This needs no new library and no second process. A notification, which Linux shows only if neither `zenity` nor `kdialog` works, has no button. Nothing is sent anywhere (ADR-0356) | accepted |

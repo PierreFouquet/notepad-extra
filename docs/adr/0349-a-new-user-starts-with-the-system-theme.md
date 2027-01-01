@@ -1,6 +1,6 @@
 # ADR-0349: A new user starts with the system theme
 
-Status: proposed
+Status: accepted
 Date: 2027-01-01
 Issue: #87, #472
 Governs: crates/core/src/prefs.rs

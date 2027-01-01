@@ -131,9 +131,9 @@ Each is a function in `theme.rs`. Styles are written there and nowhere else.
 | Bar | `bar`, `status_bar` | A full-width strip, or a thin dividing line |
 | Pill | `pill` | A short state that cannot be clicked |
 
-### Proposed elements
+### Accepted elements that are not built yet
 
-These are proposed, and not part of the list until the maintainer accepts them.
+These are part of the list once they are built.
 
 - **Hover text** (#246): a short text in a card that appears below a button that shows only a symbol,
   while the pointer rests on it. It says in words what the button does, with its shortcut if it has one.

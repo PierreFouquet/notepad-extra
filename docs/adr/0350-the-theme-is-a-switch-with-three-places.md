@@ -1,6 +1,6 @@
 # ADR-0350: The theme is a switch with three places
 
-Status: proposed
+Status: accepted
 Date: 2027-01-01
 Issue: #472
 Governs: crates/iced/src/toolbar.rs

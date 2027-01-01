@@ -1,6 +1,6 @@
 # ADR-0348: On Linux the system theme comes from the desktop portal
 
-Status: proposed
+Status: accepted
 Date: 2027-01-01
 Issue: #87
 Governs: crates/iced/Cargo.toml

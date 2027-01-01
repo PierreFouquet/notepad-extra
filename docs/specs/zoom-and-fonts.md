@@ -92,4 +92,4 @@ window use.
 | #253 | `A−`, the size and `A+` look like one group: a thin outline with round corners goes around all three | accepted |
 | #280 | `Iced-Icons`, a font without letters that comes with iced, is not in the lists. If the saved settings name it, the built-in font is used instead | accepted |
 | #261 | The controls that several parts of the window use are made in one shared file, which gives each one the font of `UI font:`. The app looks and behaves as before | accepted |
-| #706 | On a system set to Japanese or Korean, Chinese characters that the chosen font lacks are taken from the Japanese or Korean font, and no longer from the one for Simplified Chinese. A system set to Traditional Chinese with the script named, as in `zh-Hant-TW`, gets the font for Taiwan. This holds on Linux, Windows and macOS | proposed |
+| #706 | On a system set to Japanese or Korean, Chinese characters that the chosen font lacks are taken from the Japanese or Korean font, and no longer from the one for Simplified Chinese. A system set to Traditional Chinese with the script named, as in `zh-Hant-TW`, gets the font for Taiwan. This holds on Linux, Windows and macOS | accepted |

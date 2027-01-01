@@ -151,6 +151,20 @@ fn show_new_document(state: &mut State, doc: Document) {
 
 #[cfg(test)]
 mod tests {
+    /// #653. The empty line makes `\n\r\n\r`, and there is a `\r\n` in the middle of that.
+    #[test]
+    fn a_file_with_lf_cr_and_an_empty_line_is_saved_as_it_was() {
+        let file = "one\n\r\n\rtwo\n\rthree";
+        let mut s = State::default();
+        load(&mut s, "/tmp/old.txt", file);
+        assert_eq!(s.active_doc().eol, EndOfLine::Lf);
+        let fx = update(&mut s, Message::SaveRequested);
+        let Some(Effect::WriteFile { content, eol, .. }) = write_file(&fx) else {
+            panic!("nothing is written: {fx:?}");
+        };
+        assert_eq!(eol.join(content), file);
+    }
+
     /// #515. In `Shift_JIS`, the second byte of `予` and of `表` is that of `\`.
     #[cfg(unix)]
     #[test]

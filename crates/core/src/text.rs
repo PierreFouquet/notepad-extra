@@ -21,11 +21,12 @@ pub enum EndOfLine {
 impl EndOfLine {
     /// Tell the line ending of a text and turn its `\r\n` into `\n`. A lone `\r`
     /// stays. The ending is `Crlf` if the text contains any `\r\n`, and `Lf`
-    /// otherwise (what that means for a file with both: ADR-0131). It takes the text
+    /// otherwise (what that means for a file with both: ADR-0131). Endings are read
+    /// from the start, so `\n\r\n\r` is two `\n\r` and holds no `\r\n` (#653). It takes the text
     /// by value and never copies it (ADR-0123). A text without `\r\n` comes back as
     /// it is, in the same memory.
     pub fn normalize(content: String) -> (Self, String) {
-        if !content.contains("\r\n") {
+        if !content.contains("\r\n") || !holds_crlf(content.as_bytes()) {
             return (EndOfLine::Lf, content);
         }
         let mut bytes = content.into_bytes();
@@ -59,6 +60,18 @@ impl EndOfLine {
             EndOfLine::Lf => "LF",
             EndOfLine::Crlf => "CRLF",
         }
+    }
+}
+
+/// Whether `rest` has a `\r\n` that is a line ending, read from the start as the editor does:
+/// `\n\r` is one ending too.
+fn holds_crlf(mut rest: &[u8]) -> bool {
+    loop {
+        rest = match rest {
+            [] => return false,
+            [b'\r', b'\n', ..] => return true,
+            [b'\n', b'\r', tail @ ..] | [_, tail @ ..] => tail,
+        };
     }
 }
 
@@ -126,6 +139,17 @@ mod tests {
 
     /// The simple versions that the faster ones are compared with (ADR-0137).
     mod reference {
+        /// Whether a `\r\n` is a line ending, with each `\r` and `\n` seen once: `open` is
+        /// the one that may still pair with the next.
+        pub fn holds_crlf(content: &str) -> bool {
+            let mut open = None;
+            content.chars().any(|c| {
+                let pair = (open, c);
+                open = (pair != (Some('\n'), '\r')).then_some(c);
+                pair == (Some('\r'), '\n')
+            })
+        }
+
         pub fn to_lf(content: &str) -> String {
             content.replace("\r\n", "\n")
         }
@@ -179,6 +203,19 @@ mod tests {
         assert_eq!(eol(""), EndOfLine::Lf);
         // A lone \r (old Mac) is not CRLF.
         assert_eq!(eol("a\rb"), EndOfLine::Lf);
+    }
+
+    #[test]
+    fn line_endings_are_read_from_the_start() {
+        let eol = |text: &str| EndOfLine::normalize(text.to_string());
+        // #653: two `\n\r`, and three. There is no `\r\n` in them.
+        for text in ["a\n\r\n\rb", "\n\r\n\r\n\r", "a\n\r\n"] {
+            assert_eq!(eol(text), (EndOfLine::Lf, text.to_string()));
+        }
+        // One that is read as it is, before or after those, still counts.
+        for text in ["\r\n\r", "a\n\r\r\nb", "\n\r\n\rx\r\n"] {
+            assert_eq!(eol(text).0, EndOfLine::Crlf, "{text:?}");
+        }
     }
 
     #[test]
@@ -264,9 +301,10 @@ mod tests {
         #[test]
         fn normalize_matches_the_reference(s in "[a-c\r\né😀]{0,60}") {
             let (eol, out) = EndOfLine::normalize(s.clone());
-            let crlf = s.contains("\r\n");
+            let crlf = reference::holds_crlf(&s);
             prop_assert_eq!(eol, if crlf { EndOfLine::Crlf } else { EndOfLine::Lf });
-            prop_assert_eq!(&out, &reference::to_lf(&s));
+            let expected = if crlf { reference::to_lf(&s) } else { s };
+            prop_assert_eq!(out, expected);
         }
 
         /// `join` gives the same text as the simple version, for both endings.

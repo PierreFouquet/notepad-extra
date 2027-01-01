@@ -128,7 +128,9 @@ How files are opened and saved. The app changes nothing in them that the user di
 ### Line endings
 
 - A file with at least one Windows line ending counts as `CRLF`, any other as `LF`. The status bar
-  shows which.
+  shows which. Line endings are read from the start of the text, and `\n\r`, a line feed and then a
+  carriage return, is one ending too. So a file that ends every line with `\n\r` counts as `LF`, also if
+  it has empty lines, and is saved as it was.
 - Saving gives every line that ending (ADR-0021). A file that mixed the two is therefore written
   entirely as `CRLF` (ADR-0131).
 - Text that is pasted with Windows line endings takes on the ending of the file.
@@ -351,6 +353,8 @@ How files are opened and saved. The app changes nothing in them that the user di
   `encoding::tests::valid_utf8_round_trips_byte_identically`.
 - Line endings: `text::tests::a_text_with_any_crlf_counts_as_crlf`,
   `text::tests::crlf_round_trips_through_lf_and_join`, `text::tests::joining_with_lf_changes_nothing`,
+  `text::tests::line_endings_are_read_from_the_start`,
+  `app::opening::tests::a_file_with_lf_cr_and_an_empty_line_is_saved_as_it_was`,
   `app::saving::tests::crlf_document_is_written_back_with_crlf`,
   `saving::tests::text_pasted_with_windows_line_endings_is_saved_with_the_files_own`,
   `tests::a_paste_with_windows_line_endings_over_a_selection_is_one_step`,

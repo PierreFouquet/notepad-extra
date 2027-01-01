@@ -129,6 +129,8 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   goes for a Hebrew or Arabic word in an English line. At the end of a wrapped row it is behind the last
   character.
 - Up and Down go to the row above or below. With none there, the caret stays where it is.
+- Pressed one after the other, Up, Down, Page Up and Page Down keep their column over short lines. Once
+  anything else has put the caret somewhere else, such as a click, typing or Find, they start from there.
 - Each tab keeps its own caret, selection, and scroll position, also sideways (ADR-0041, ADR-0301).
 
 ### Right-click menu
@@ -288,6 +290,7 @@ The keys are in [Keyboard shortcuts](keyboard-shortcuts.md).
   `text_editor::tests::a_key_right_after_the_wheel_brings_the_caret_into_view`,
   `text_editor::tests::the_caret_stays_in_view_when_the_text_around_it_changes`.
 - Up and Down: `text_editor::tests::up_in_the_first_row_and_down_in_the_last_one_leave_the_caret_alone`,
+  `text_editor::tests::down_starts_from_the_column_where_the_caret_was_put`,
   `text_editor::tests::a_key_goes_on_from_the_row_and_the_place_of_the_caret`,
   `text_editor::tests::a_key_goes_on_from_its_row_where_no_glyph_starts_or_ends`,
   `text_editor::tests::down_and_up_keep_the_place_in_a_word_that_runs_against_its_line`,

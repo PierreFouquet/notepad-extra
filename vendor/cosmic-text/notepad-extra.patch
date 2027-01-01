@@ -505,10 +505,19 @@ index d8689fd..19e6604 100644
      pub fn reset_layout(&mut self) {
          self.layout_opt.set_unused();
 diff --git a/src/edit/editor.rs b/src/edit/editor.rs
-index 69d4230..dcf018c 100644
+index 69d4230..0f1188b 100644
 --- a/src/edit/editor.rs
 +++ b/src/edit/editor.rs
-@@ -297,21 +297,15 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
+@@ -245,6 +245,8 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
+     fn set_cursor(&mut self, cursor: Cursor) {
+         if self.cursor != cursor {
+             self.cursor = cursor;
++            // NOTEPAD-EXTRA(#557): Up and Down start from where the caret was put
++            self.cursor_x_opt = None;
+             self.cursor_moved = true;
+             self.with_buffer_mut(|buffer| buffer.set_redraw(true));
+         }
+@@ -297,21 +299,15 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
                  // Get part of line after selection
                  let after = buffer.lines[end.line].split_off(end.index);
  
@@ -533,7 +542,7 @@ index 69d4230..dcf018c 100644
              // Delete the selection from the first line
              {
                  let line = &mut buffer.lines[start.line];
-@@ -441,6 +435,9 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
+@@ -441,6 +437,9 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
                      Shaping::Advanced,
                  ));
              }
@@ -543,7 +552,7 @@ index 69d4230..dcf018c 100644
              // Add last line
              if let Some((range, ending)) = lines_iter.next_back() {
                  let data_line = &data[range];
-@@ -452,8 +449,7 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
+@@ -452,8 +451,7 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
                      Shaping::Advanced,
                  );
                  tmp.append(&after);
@@ -553,7 +562,7 @@ index 69d4230..dcf018c 100644
              } else {
                  line.append(&after);
              }
-@@ -467,9 +463,12 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
+@@ -467,9 +465,12 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
                      final_attrs.split_off(remaining_split_len),
                      Shaping::Advanced,
                  );
@@ -568,7 +577,7 @@ index 69d4230..dcf018c 100644
  
              assert_eq!(remaining_split_len, 0);
  
-@@ -882,6 +881,40 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
+@@ -882,11 +883,50 @@ impl<'buffer> Edit<'buffer> for Editor<'buffer> {
                      let mut scroll = buffer.scroll();
                      //TODO: align to layout lines
                      scroll.vertical += pixels;
@@ -609,6 +618,16 @@ index 69d4230..dcf018c 100644
                      buffer.set_scroll(scroll);
                  });
              }
+         }
+ 
++        // NOTEPAD-EXTRA(#557): the column of Up and Down holds only while the caret moves
++        if !matches!(action, Action::Motion(_) | Action::Scroll { .. }) {
++            self.cursor_x_opt = None;
++        }
++
+         if old_cursor != self.cursor {
+             self.cursor_moved = true;
+             self.with_buffer_mut(|buffer| buffer.set_redraw(true));
 diff --git a/src/font/fallback/mod.rs b/src/font/fallback/mod.rs
 index 00b7218..a79c351 100644
 --- a/src/font/fallback/mod.rs

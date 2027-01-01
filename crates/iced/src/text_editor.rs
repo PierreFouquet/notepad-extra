@@ -7974,6 +7974,80 @@ mod tests {
         }
     }
 
+    /// Up and Down go on from the column where the caret is after anything but Up and Down has
+    /// put it there (#557).
+    #[test]
+    fn down_starts_from_the_column_where_the_caret_was_put() {
+        type Way = fn(&mut Content<iced::Renderer>, f32);
+        // The second line is short. Down from column 8 ends behind it.
+        let down_to_the_short_line = || {
+            let text = "abcdefghij\nab\nabcdefghij\nabcdefghij";
+            let mut content = lay_out_at(400.0, Wrapping::None, text);
+            put_caret(&mut content, 0, 8);
+            content.perform(Action::Move(Motion::Down));
+            let row = content.0.borrow().editor.line_height();
+            (content, row)
+        };
+        let ways: [(&str, Way); 9] = [
+            ("a click", |content, row| {
+                content.perform(Action::Click(Point::new(0.0, row * 1.5)));
+            }),
+            ("a drag and Right", |content, row| {
+                content.perform(Action::Drag(Point::new(0.0, row * 1.5)));
+                content.perform(Action::Move(Motion::Right));
+            }),
+            ("typing", |content, _| {
+                content.perform(Action::Edit(Edit::Insert('x')));
+            }),
+            ("pasting", |content, _| {
+                content.perform(Action::Edit(Edit::Paste(Arc::new("x".to_owned()))));
+            }),
+            ("Enter", |content, _| {
+                content.perform(Action::Edit(Edit::Enter));
+            }),
+            ("Backspace", |content, _| {
+                content.perform(Action::Edit(Edit::Backspace));
+            }),
+            ("Delete", |content, _| {
+                content.perform(Action::Edit(Edit::Delete));
+            }),
+            ("a command", |content, _| put_caret(content, 1, 1)),
+            ("a command that selects, and Right", |content, _| {
+                content.move_to(Cursor {
+                    position: Position { line: 1, column: 1 },
+                    selection: Some(Position { line: 1, column: 0 }),
+                });
+                content.perform(Action::Move(Motion::Right));
+            }),
+        ];
+        for (what, way) in ways {
+            let (mut content, row) = down_to_the_short_line();
+            way(&mut content, row);
+            let Position { line, column } = content.cursor().position;
+            content.perform(Action::Move(Motion::Down));
+            let below = Position {
+                line: line + 1,
+                column,
+            };
+            assert_eq!(content.cursor().position, below, "Down after {what}");
+        }
+        // Scrolling, and Shift with Down and then Down, which only ends the selection, keep it.
+        for keys in [
+            [Action::Move(Motion::Down), Action::Scroll { lines: 1 }],
+            [Action::Select(Motion::Down), Action::Move(Motion::Down)],
+        ] {
+            let text = "abcdefghij\nab\nabcdefghij";
+            let mut content = lay_out_at(400.0, Wrapping::None, text);
+            put_caret(&mut content, 0, 8);
+            for key in keys.clone() {
+                content.perform(key);
+            }
+            content.perform(Action::Move(Motion::Down));
+            let expected = Position { line: 2, column: 8 };
+            assert_eq!(content.cursor().position, expected, "{keys:?}");
+        }
+    }
+
     /// With less than a page left, a page key goes as far as it can. A short row in between does not
     /// change the column.
     #[test]

@@ -1,6 +1,6 @@
 # Vendored crate: `vendor/cosmic-text`
 
-This is **cosmic-text 0.15.0** with five changes by its own authors that are not in 0.15, ten small ones of
+This is **cosmic-text 0.15.0** with five changes by its own authors that are not in 0.15, eleven small ones of
 our own (ADR-0263, ADR-0296, ADR-0308, ADR-0314, ADR-0318), an estimate for the scrollbar (ADR-0297), and tabs of four columns (ADR-0266).
 `[patch.crates-io]` in the root `Cargo.toml` makes the workspace use it instead of the release on
 crates.io. It is a dependency and not a member of the workspace (`exclude = ["vendor"]`), so our
@@ -169,9 +169,15 @@ Only the numbers in `Cargo.toml` change. skrifa, which reads the fonts for both,
   left, and it panicked if there was none. If all of the row is on level 126, there is none, but then there is also
   nothing to turn around.
 
-Its authors have solved only one of these eleven by themselves: since their change #483, which is in 0.19.0, a new
+- **The column of Up and Down (#557).** `cursor_x_opt` holds the column in which Up and Down started, so that the
+  caret comes back to it after a short line. Only the keys that move the caret changed it, so after a click or after
+  typing, Down went back to an older column. Now `set_cursor` forgets it if it moves the caret, and `action` does
+  after everything but a movement and a scroll. If `set_cursor` leaves the caret where it is, the column stays:
+  that is what iced does when Down only ends a selection that was made with Shift and Down.
+
+Its authors have solved only one of these twelve by themselves: since their change #483, which is in 0.19.0, a new
 size lays out only the lines on screen (#139). iced 0.14 cannot use that, because the functions it calls have
-changed (ADR-0296). The other ten are neither in 0.19.0 nor on the main branch (`f9a7e68`, still the newest commit
+changed (ADR-0296). The other eleven are neither in 0.19.0 nor on the main branch (`f9a7e68`, still the newest commit
 on 2026-12-31). Two of them are known there, and both were open on that day:
 
 - [#568](https://github.com/pop-os/cosmic-text/issues/568) reports the direction in the memory for words, the first of
@@ -219,7 +225,8 @@ The exact difference is in [`notepad-extra.patch`](notepad-extra.patch). In word
   `ShapeRunCache` has a limit, a table with a random seed, and the function `clear` (#436).
 - **`src/lib.rs`** has the type `HashSet`, from the commit `2b4c6be`.
 - **`src/edit/editor.rs`**: `delete_range` takes the lines out with one `drain`, and `insert_at` puts
-  them in with one `splice` (#469). `Action::Scroll` skips whole lines on a long way (#284).
+  them in with one `splice` (#469). `Action::Scroll` skips whole lines on a long way (#284). `set_cursor` and
+  `action` forget `cursor_x_opt` (#557).
 - **`src/buffer.rs`** has the commits `83e8bd2` and `5651c2d`, unchanged: `shape_until_scroll` starts by bringing
   the scroll position back to the last line (#284), and goes on from there (#162). Our own changes are that
   `Motion::PreviousWord` goes through the words forwards (#321), that `Buffer::new_empty` sets `tab_width` to 4
@@ -278,9 +285,9 @@ The top-level `THIRD-PARTY.md` lists this copy, for people who check the licence
 
 Delete `vendor/cosmic-text` and the `[patch.crates-io]` entry as soon as the iced we use depends on a
 cosmic-text release with `1e0074c`, `2b4c6be`, `83e8bd2`, `5651c2d`, `7051682`, and #483, and with fixes for #469, #321,
-#284, #499, #486, #436, and #720, gives a text its size before it lays it out and forgets lines out of sight (#162), lays out as many rows as iced asks for (#162), and lets the app choose how wide a tab
+#284, #499, #486, #436, #557, and #720, gives a text its size before it lays it out and forgets lines out of sight (#162), lays out as many rows as iced asks for (#162), and lets the app choose how wide a tab
 is. iced's main branch still lays out a new text without a size (2026-12-31). Something else then has to switch on
 `shape-run-cache`, for example a line for cosmic-text in `crates/iced/Cargo.toml`. The estimate of `rows_of` has to
 move into the app, and a long scroll has to count in the same way. Then regenerate `Cargo.lock` and run
 `scripts/packaging-deps.sh`. The tests for #149, #294, #469, #321, #284, #499, #486, #470, #162, #139, #461, #436,
-#719, and #720 in `crates/iced/src/text_editor.rs` must still pass.
+#719, #720, and #557 in `crates/iced/src/text_editor.rs` must still pass.

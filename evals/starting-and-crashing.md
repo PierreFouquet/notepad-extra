@@ -20,6 +20,8 @@ terminal is open in their folder; on Windows, PowerShell. The program is `notepa
    `preferences.json`. Then start the app. The folder is in `~/.config` on Linux, in
    `~/Library/Application Support` on macOS and in `%APPDATA%` on Windows.
 5. While the app is open, start it a second time.
+6. If at any time a message says that the app has to close: press `Copy`, paste into another
+   program, and then press `Close`.
 
 ## Expected
 
@@ -29,3 +31,5 @@ terminal is open in their folder; on Windows, PowerShell. The program is `notepa
    names came first.
 4. The app starts as if it were new, with the first size and in light colours.
 5. A second window appears, and the first one stays as it was.
+6. The pasted text names the app and its version, your system and the reason. If it could not be
+   copied, the message says so.

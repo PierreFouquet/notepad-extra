@@ -245,12 +245,12 @@ impl State {
         &self.docs[self.active]
     }
 
-    /// The index in `docs` of the tab that has the file at `path`, if it is open. Paths
-    /// are only compared, so the caller has to give the full path (ADR-0221).
+    /// The index in `docs` of the tab that has the file at `path`, if it is open. A tab
+    /// that is being saved has the file that it is saved to. Paths are only compared, so
+    /// the caller has to give the full path (ADR-0221).
     pub fn tab_of(&self, path: &Path) -> Option<usize> {
-        self.docs
-            .iter()
-            .position(|d| d.path.as_deref() == Some(path))
+        let has = |d: &Document| saving::file_of(self, d).is_some_and(|file| file == path);
+        self.docs.iter().position(has)
     }
 
     fn doc_mut(&mut self, id: TabId) -> Option<&mut Document> {
@@ -345,6 +345,9 @@ pub enum Message {
         id: TabId,
         path: PathBuf,
         content: Arc<String>,
+        /// What went wrong, in a few words, if the file holds only a part of the text now
+        /// (`NotSaved::Partly`).
+        partly: Option<String>,
     },
     /// The shell has not written document `id` to `path`, because the file is not the one that
     /// the [`Effect::WriteFile`] expected there. `found` is what it is now, as for
@@ -367,6 +370,15 @@ pub enum Message {
     /// about overwriting a file for this tab, which can happen when a file picker is
     /// closed. The tab then stays unsaved for that question (#575).
     SaveAbandoned { id: TabId, asks_still: bool },
+    /// The file that was picked in "Save As" for document `id` belongs to another tab
+    /// ([`State::other_tab_with`]). Nothing is written, the app goes to that tab and says
+    /// why, and a close or quit that waited for the save is called off (ADR-0360).
+    /// `asks_still` is that of [`Message::SaveAbandoned`].
+    SavePathTaken {
+        id: TabId,
+        path: PathBuf,
+        asks_still: bool,
+    },
     /// Focus the tab at `index` (ignored if out of range).
     TabSelected(usize),
     /// Close the tab of document `id` (ignored if there is none). The place would not
@@ -492,19 +504,16 @@ pub enum Message {
     /// another encoding, and the next save writes the text in the new one, or fails
     /// if that has no way to write one of the characters ([`Effect::WriteFile`]).
     /// The file is not read again. To correct a wrongly detected encoding, use
-    /// [`Message::ReopenAs`] (ADR-0038). An unknown label
-    /// ([`crate::encoding::FileEncoding::from_label`]) is ignored, as in
-    /// [`Message::SetLanguage`].
-    SetEncoding(String),
+    /// [`Message::ReopenAs`] (ADR-0038).
+    SetEncoding(FileEncoding),
 
     /// Read the active tab's file again and decode it with an encoding the user
     /// chose, to correct a wrongly detected one (ADR-0038). It is decoded *strictly*
     /// ([`Decode::Strict`]): if the bytes are not valid in that encoding, the text
     /// stays as it is, just as a save is refused when it would lose characters. If the
-    /// tab has unsaved changes, the shell asks before it loads the text (#212). An
-    /// unknown label ([`crate::encoding::FileEncoding::from_label`]) is ignored, and
-    /// so is a tab without a path, because it has no file to read.
-    ReopenAs(String),
+    /// tab has unsaved changes, the shell asks before it loads the text (#212). A
+    /// tab without a path is left alone, because it has no file to read.
+    ReopenAs(FileEncoding),
 
     // ---- Files changed by another program (#51) ----
     /// The shell's watch has noticed a change to the file of document `id`. This
@@ -736,7 +745,12 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
             encoding,
         } => saving::save_done(state, id, path, disk, content, encoding),
 
-        Message::SaveFailed { id, path, content } => saving::save_failed(state, id, path, content),
+        Message::SaveFailed {
+            id,
+            path,
+            content,
+            partly,
+        } => saving::save_failed(state, id, path, content, partly),
 
         Message::SaveHeldBack {
             id,
@@ -746,6 +760,12 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
         } => saving::save_held_back(state, id, path, found, content),
 
         Message::SaveAbandoned { id, asks_still } => saving::save_abandoned(state, id, asks_still),
+
+        Message::SavePathTaken {
+            id,
+            path,
+            asks_still,
+        } => saving::save_path_taken(state, id, path, asks_still),
 
         Message::TabSelected(index) => {
             if index < state.docs.len() {
@@ -795,9 +815,9 @@ fn apply(state: &mut State, message: Message) -> Vec<Effect> {
 
         // ---- Language and encoding of a tab (#32, #50) ----
         Message::SetLanguage(choice) => language_and_encoding::set_language(state, choice),
-        Message::SetEncoding(label) => language_and_encoding::set_encoding(state, label),
+        Message::SetEncoding(encoding) => language_and_encoding::set_encoding(state, encoding),
 
-        Message::ReopenAs(label) => opening::reopen_as(state, label),
+        Message::ReopenAs(encoding) => opening::reopen_as(state, encoding),
 
         // ---- Files changed by another program (#51) ----
         Message::DiskChanged { id, meta } => outside_changes::note(state, id, meta),
@@ -1222,6 +1242,11 @@ mod tests {
                 id,
                 asks_still: false,
             }),
+            (0u64..8, 0u8..3).prop_map(|(id, n)| Message::SavePathTaken {
+                id,
+                path: PathBuf::from(format!("/t/{n}.txt")),
+                asks_still: false,
+            }),
             // Writes that start, end and fail (#353). There are only a few names, so that
             // some of the ends belong to a write that is running.
             (r"/t/[a-c]\.txt", 0u64..8, any::<String>(), 0u8..4).prop_map(|(path, id, c, kind)| {
@@ -1230,6 +1255,7 @@ mod tests {
                 match kind {
                     0 => Message::SavePathChosen { id, path },
                     1 => Message::SaveFailed {
+                        partly: None,
                         id,
                         path,
                         content: c.into(),
@@ -1323,13 +1349,11 @@ mod tests {
             // `FileReloaded` with small ids, so that it often reaches a real
             // document.
             prop_oneof![
-                Just(Message::SetEncoding("UTF-8".to_string())),
-                Just(Message::SetEncoding("Windows-1252".to_string())),
-                Just(Message::SetEncoding("UTF-16 LE".to_string())),
-                any::<String>().prop_map(Message::SetEncoding),
-                Just(Message::ReopenAs("Windows-1252".to_string())),
-                Just(Message::ReopenAs("UTF-16 LE".to_string())),
-                any::<String>().prop_map(Message::ReopenAs),
+                Just(Message::SetEncoding(enc("UTF-8"))),
+                Just(Message::SetEncoding(enc("Windows-1252"))),
+                Just(Message::SetEncoding(enc("UTF-16 LE"))),
+                Just(Message::ReopenAs(enc("Windows-1252"))),
+                Just(Message::ReopenAs(enc("UTF-16 LE"))),
             ],
             ("[a-z]{1,6}", 0u64..8, any::<bool>()).prop_map(|(c, id, lossy)| {
                 Message::FileReloaded {
@@ -1438,6 +1462,7 @@ mod tests {
         SaveFailed,
         SaveHeldBack,
         SaveAbandoned,
+        SavePathTaken,
         TabSelected,
         TabClosed,
         TabCloseDiscard,
@@ -1695,7 +1720,8 @@ mod tests {
 
         /// Whatever messages come, there is always a document, `active` is always
         /// inside the list, and nothing panics. Opening a file never gives it a second
-        /// tab, and its tab is then the active one (#209).
+        /// tab, and its tab is then the active one (#209). A tab's file is the one that
+        /// it is being saved to, if it is (#517).
         #[test]
         fn there_is_always_a_tab_and_the_active_one_exists(seq in prop::collection::vec(arb_message(), 0..80)) {
             let mut s = State::default();
@@ -1706,8 +1732,8 @@ mod tests {
                     _ => (None, false),
                 };
                 let tabs = |s: &State| {
-                    let with_path = s.docs.iter().filter(|d| d.path.is_some());
-                    with_path.filter(|d| d.path == opened).count()
+                    let with_path = s.docs.iter().filter(|d| saving::file_of(s, d).is_some());
+                    with_path.filter(|d| saving::file_of(s, d) == opened.as_ref()).count()
                 };
                 let before = tabs(&s);
                 let _ = update(&mut s, m);
@@ -1716,7 +1742,7 @@ mod tests {
                 let expected = if loaded { before.max(1) } else { before };
                 prop_assert_eq!(tabs(&s), expected, "tabs with {:?}", opened);
                 prop_assert!(
-                    tabs(&s) == 0 || s.active_doc().path == opened,
+                    tabs(&s) == 0 || saving::file_of(&s, s.active_doc()) == opened.as_ref(),
                     "the tab with {:?} is not the active one",
                     opened
                 );
@@ -2058,7 +2084,7 @@ mod tests {
                     }
                 }
                 Rewrite::SetEncoding(label) => {
-                    update(&mut s, Message::SetEncoding(label.to_string()));
+                    update(&mut s, Message::SetEncoding(enc(label)));
                 }
                 Rewrite::NewTab => {
                     update(&mut s, Message::NewTab);

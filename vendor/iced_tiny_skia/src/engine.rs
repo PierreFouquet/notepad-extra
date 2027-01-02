@@ -1,4 +1,6 @@
 use crate::Primitive;
+// NOTEPAD-EXTRA(#354)
+use crate::core::alignment::Vertical;
 use crate::core::renderer::Quad;
 use crate::core::{
     Background, Color, Gradient, Rectangle, Size, Transformation, Vector,
@@ -425,7 +427,27 @@ impl Engine {
                     return;
                 }
 
-                let clip_mask = match physical_bounds.is_within(&clip_bounds) {
+                // NOTEPAD-EXTRA(#354)
+                // `physical_bounds` is where the text may be, and not where it is: for an
+                // entry of a list it is the whole list. So an entry that is cut in half at
+                // an edge has to be looked at by its own row.
+                let above = match align_y {
+                    Vertical::Top => 0.0,
+                    Vertical::Center => 0.5,
+                    Vertical::Bottom => 1.0,
+                };
+                let height = f32::from(*line_height);
+                let row = Rectangle {
+                    y: bounds.y - above * height,
+                    height,
+                    ..*bounds
+                } * transformation;
+                let sticks_out = row.y < physical_bounds.y
+                    || row.y + row.height > physical_bounds.y + physical_bounds.height;
+
+                let clip_mask = match physical_bounds.is_within(&clip_bounds)
+                    && !sticks_out
+                {
                     true => None,
                     false => {
                         adjust_clip_mask(clip_mask, clip_bounds);

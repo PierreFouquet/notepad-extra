@@ -313,7 +313,13 @@ Code, scripts and rules point to a decision by its number, such as ADR-0030.
 | [0317](0317-slow-painting-shows-new-colours-less-often.md) | When painting is slow, new colours are shown less often | accepted |
 | [0318](0318-lines-out-of-sight-lose-their-colours-too.md) | Lines out of sight lose their colours, too | accepted |
 | [0319](0319-a-copy-of-syntect-that-never-runs-for-ever.md) | We carry a copy of syntect that stops where it gets no further | accepted |
+| [0324](0324-the-status-bar-gets-its-widths-from-the-layout.md) | The status bar learns from the layout whether it fits in one row | accepted |
+| [0326](0326-widths-of-text-are-measured.md) | The app measures the width of a text and does not guess it | accepted |
+| [0327](0327-a-second-click-on-a-close-button-is-ignored.md) | A second click in the same place does not close the next tab | accepted |
 | [0332](0332-typing-closes-a-menu.md) | Typing closes the right-click menu and the list of tabs | accepted |
 | [0335](0335-config-d-in-ssh-is-told-by-the-folder-above.md) | Files in `config.d` inside `.ssh` are told by the folder above, too | accepted |
 | [0336](0336-a-pipe-keeps-its-text-while-the-question-waits.md) | A pipe or command keeps its text while the large-file question waits | accepted |
 | [0339](0339-a-backslash-is-part-of-a-name-that-is-not-utf-8.md) | A `\` is part of a file name that is not UTF-8, except on Windows | accepted |
+| [0356](0356-the-app-copies-the-crash-report-itself.md) | The app copies a crash report itself, and its message stays open | accepted |
+| [0357](0357-a-folder-named-data-makes-the-app-portable.md) | A folder named `data` beside the app makes it portable | accepted |
+| [0360](0360-save-as-refuses-a-file-of-another-tab.md) | `Save As` writes nothing into a file that another tab has | accepted |

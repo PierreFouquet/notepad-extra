@@ -44,10 +44,10 @@ struct State {
     pressed: bool,
 }
 
-/// How long the question has been on the screen. Only frames tell the time: iced does not say
+/// How long something has been on the screen. Only frames tell the time: iced does not say
 /// when a click was made, and in a busy app that can be long ago.
 #[derive(Clone, Copy)]
-enum Seen {
+pub(crate) enum Seen {
     NotYet,
     /// The frame of this moment draws it. That can take a while.
     IsDrawn(Instant),
@@ -56,7 +56,7 @@ enum Seen {
     /// The time was up in the frame of this moment. A click from before that, which has waited
     /// while the app was busy, comes before the next frame.
     LongEnough(Instant),
-    /// It can be answered.
+    /// The pause is over.
     Ready,
 }
 
@@ -73,23 +73,23 @@ impl State {
 
 impl Seen {
     /// The frame of the moment `now` is drawn. iced can announce the same one several times.
-    fn after_frame(self, now: Instant) -> Self {
+    pub(crate) fn after_frame(self, now: Instant, pause: Duration) -> Self {
         match self {
             Seen::NotYet => Seen::IsDrawn(now),
             Seen::IsDrawn(first) if first < now => Seen::Since(now),
-            Seen::Since(seen) if seen + PAUSE <= now => Seen::LongEnough(now),
+            Seen::Since(seen) if seen + pause <= now => Seen::LongEnough(now),
             Seen::LongEnough(frame) if frame < now => Seen::Ready,
             unchanged => unchanged,
         }
     }
 
     /// When the next frame is needed.
-    fn next_frame(self) -> window::RedrawRequest {
+    pub(crate) fn next_frame(self, pause: Duration) -> window::RedrawRequest {
         match self {
             Seen::NotYet | Seen::IsDrawn(_) | Seen::LongEnough(_) => {
                 window::RedrawRequest::NextFrame
             }
-            Seen::Since(seen) => window::RedrawRequest::At(seen + PAUSE),
+            Seen::Since(seen) => window::RedrawRequest::At(seen + pause),
             Seen::Ready => window::RedrawRequest::Wait,
         }
     }
@@ -132,8 +132,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Pause<'_, Message> {
                 cursor = mouse::Cursor::Unavailable;
             }
             Event::Window(window::Event::RedrawRequested(now)) if !is_hidden => {
-                state.seen = state.seen.after_frame(*now);
-                shell.request_redraw_at(state.seen.next_frame());
+                state.seen = state.seen.after_frame(*now, PAUSE);
+                shell.request_redraw_at(state.seen.next_frame(PAUSE));
             }
             _ => {}
         }
@@ -229,8 +229,9 @@ mod tests {
     use super::PAUSE;
     use crate::keyboard::tests::{App, changed_on_disk, click_at, moved, opened, tap};
     use crate::large_file::tests::long_line;
+    use crate::test_support::{enc, select_tab};
     use crate::test_support::{file_read, file_read_again, read_as};
-    use crate::test_support::{keep, overwrite_click, overwrite_question};
+    use crate::test_support::{keep, onto_an_open_file, overwrite_click, overwrite_question};
     use crate::{CloseChoice, Message, OverwriteChoice, QuitChoice};
     use iced::{Event, Point, Vector, window};
     use iced_test::simulator::click;
@@ -261,7 +262,7 @@ mod tests {
         fn saves_behind_another_tab(&mut self, name: &str) {
             let pick = |id| {
                 let path = Some(path(name).into());
-                Message::SavePicked { id, path }
+                onto_an_open_file(Message::SavePicked { id, path })
             };
             let ids = self.shell.core.docs.iter().map(|doc| doc.id);
             let (first, next) = (self.shell.core.docs[0].id, ids.max().unwrap() + 1);
@@ -269,7 +270,7 @@ mod tests {
                 pick(first),
                 Message::Core(core::Message::NewTab),
                 pick(next),
-                Message::TabSelected(0),
+                select_tab(&self.shell, 0),
                 Message::Core(core::Message::SaveRequested),
             ]);
             self.draws();
@@ -728,12 +729,12 @@ mod tests {
             app.opens_changed("here/notes.txt");
             app.opens_changed("there/notes.txt");
         });
-        app.send(Message::TabSelected(0));
+        app.send(select_tab(&app.shell, 0));
         assert!(!app.answers("Reload"));
         app.send(Message::Core(core::Message::SaveRequested));
         app.pauses();
         app.carry_out(vec![
-            Message::TabSelected(1),
+            select_tab(&app.shell, 1),
             Message::Core(core::Message::SaveRequested),
         ]);
         app.draws();
@@ -750,7 +751,7 @@ mod tests {
         app.carry_out(vec![ended(&app, 0, "a.txt", true)]);
         app.carry_out(vec![
             overwrite(&app, first),
-            Message::TabSelected(1),
+            select_tab(&app.shell, 1),
             Message::Core(core::Message::SaveRequested),
         ]);
         app.draws();
@@ -774,10 +775,13 @@ mod tests {
         });
         let asked = app.shell.asks_to_quit();
         let changes_a = [
-            Message::TabSelected(0),
-            Message::Core(core::Message::SetEncoding("UTF-16 LE".into())),
+            select_tab(&app.shell, 0),
+            Message::Core(core::Message::SetEncoding(enc("UTF-16 LE"))),
         ];
-        let undoes_b = [Message::TabSelected(1), Message::Core(core::Message::Undo)];
+        let undoes_b = [
+            select_tab(&app.shell, 1),
+            Message::Core(core::Message::Undo),
+        ];
         app.carry_out([changes_a, undoes_b].concat());
         app.draws();
         let asks = app.shell.asks_to_quit();
@@ -852,9 +856,9 @@ mod tests {
                 ask(app);
             });
             for encoding in ["UTF-16 LE", "UTF-8"] {
-                app.carry_out(vec![Message::Core(core::Message::SetEncoding(
-                    encoding.into(),
-                ))]);
+                app.carry_out(vec![Message::Core(core::Message::SetEncoding(enc(
+                    encoding,
+                )))]);
             }
             app.draws();
             assert!(!app.shell.core.active_doc().dirty());
@@ -939,7 +943,7 @@ mod tests {
         same("another theme", &|app| {
             app.send(Message::Core(core::Message::ToggleTheme))
         });
-        same("another tab", &|app| app.send(Message::TabSelected(0)));
+        same("another tab", &|app| app.send(select_tab(&app.shell, 0)));
         same("the file changes again", &|app| {
             let mut again = changed_on_disk(app);
             if let Message::DiskChangeObserved { meta: Ok(meta), .. } = &mut again {
@@ -956,7 +960,7 @@ mod tests {
             let id = app.shell.core.docs[0].id;
             let choice = CloseChoice::Save;
             app.send(Message::CloseChoiceMade { id, choice });
-            app.send(Message::TabSelected(0));
+            app.send(select_tab(&app.shell, 0));
             app.types("y");
             app.send(saved(app, id, "xtext"));
             assert_eq!(app.shell.questions.len(), 2);
@@ -1055,13 +1059,21 @@ mod tests {
         let about: fn(&mut App) = |app| app.send(Message::ToggleAbout);
         let by_mouse: fn(Point) -> Vec<Event> = |place| click_at(place).collect();
         let by_finger: fn(Point) -> Vec<Event> = |place| tap(place).to_vec();
-        for (opens, closes) in [(list, "SetLanguage"), (about, "AboutClosed")] {
+        // A question that appears closes an open list (#419), so the list is opened over it.
+        for (opens, closes, is_first) in
+            [(list, "SetLanguage", false), (about, "AboutClosed", true)]
+        {
             for clicks in [by_mouse, by_finger] {
                 let mut app = App::start();
                 app.opens("minutes of the meeting.txt");
-                opens(&mut app);
+                if is_first {
+                    opens(&mut app);
+                }
                 app.send(changed_on_disk(&app));
                 app.pauses();
+                if !is_first {
+                    opens(&mut app);
+                }
                 let reload = app.place_of("Reload");
                 let first = app.messages(&clicks(reload));
                 assert!(format!("{first:?}").contains(closes), "{first:?}");

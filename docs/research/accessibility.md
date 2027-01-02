@@ -7,8 +7,8 @@ This describes the app with iced 0.14.0 and winit 0.30.13, the versions in `Carg
 reading the code, their source, and their projects' pages. Nobody has tried it with a screen reader, and
 this survey did not run the app at all.
 
-In short: you can write, save, and search with the keyboard, but you cannot answer the app's questions or
-change tabs, and a screen reader gets nothing of what is in the window.
+In short: you can write, save, and search with the keyboard, but you cannot answer the app's questions,
+and a screen reader gets nothing of what is in the window.
 
 ## Screen readers
 
@@ -30,7 +30,7 @@ windows, so they should work as they do in other apps.
 ## The keyboard alone
 
 What works is in [keyboard shortcuts](../specs/keyboard-shortcuts.md): all of editing, new, open, save,
-save as, undo, redo, find and replace one match, go to line, zoom, and quit.
+save as, undo, redo, find and replace one match, go to line, zoom, changing and closing tabs, and quit.
 
 Nothing else can be reached. iced's [buttons](https://docs.rs/iced_widget/0.14.2/src/iced_widget/button.rs.html)
 and [dropdowns](https://docs.rs/iced_widget/0.14.2/src/iced_widget/pick_list.rs.html) take no keyboard
@@ -38,7 +38,6 @@ focus; only text fields and the editor do. A button also has no look for being f
 
 - **Every question the app asks**, such as the one about unsaved edits when you quit. The keyboard cannot
   answer it, and Escape does not cancel it (#242).
-- Going to another tab, and closing one (#248).
 - `Replace all`, and the find options `Aa`, `W`, and `.*`. Tab does not go from one field of the find bar
   to the next.
 - Wrap, line numbers, the theme, About, both fonts, the language, the text operations, the encoding,
@@ -101,7 +100,7 @@ help among those we can do now.
 1. Answer and cancel every question from the keyboard, and close menus with Escape. Without this, someone
    without a mouse cannot quit with unsaved edits or open a file that the app asks about. All of it is #242,
    so nothing is left for the new issue.
-2. Switch and close tabs from the keyboard. This is #248, with nothing left for the new issue.
+2. Switch and close tabs from the keyboard. Done with #248, with nothing left for the new issue.
 3. Reach the toolbar, the dropdowns, the find options, and `Replace all` from the keyboard, with a focus
    that can be seen. This probably means widgets of our own or a change to iced's. It is for the new issue,
    except Tab between the fields of the find bar, which is in #242.

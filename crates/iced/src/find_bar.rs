@@ -291,7 +291,8 @@ impl Shell {
                 .on_press(Message::Core(core::Message::FindClosed)),
         ]
         .spacing(6)
-        .align_y(iced::Alignment::Center);
+        .align_y(iced::Alignment::Center)
+        .wrap();
 
         let replace_row = row![
             field(
@@ -308,21 +309,26 @@ impl Shell {
             chrome
                 .button("All", theme::btn(t))
                 .on_press(Message::ReplaceAll),
-            chrome.text("Go to line:"),
-            field(
+            row![
+                chrome.text("Go to line:"),
+                field(
+                    chrome
+                        .input("n", &self.goto_input)
+                        .id(FindField::GoTo.id())
+                        .on_input(Message::GoToInputChanged)
+                        .on_submit(Message::GoToSubmit)
+                        .width(Length::Fixed(70.0))
+                ),
                 chrome
-                    .input("n", &self.goto_input)
-                    .id(FindField::GoTo.id())
-                    .on_input(Message::GoToInputChanged)
-                    .on_submit(Message::GoToSubmit)
-                    .width(Length::Fixed(70.0))
-            ),
-            chrome
-                .button("Go", theme::btn(t))
-                .on_press(Message::GoToSubmit),
+                    .button("Go", theme::btn(t))
+                    .on_press(Message::GoToSubmit),
+            ]
+            .spacing(6)
+            .align_y(iced::Alignment::Center),
         ]
         .spacing(6)
-        .align_y(iced::Alignment::Center);
+        .align_y(iced::Alignment::Center)
+        .wrap();
 
         // The bar is on the right, a few pixels from the edge (#70). It is part of the
         // layout and does not float over the editor (ADR-0165).
@@ -763,7 +769,7 @@ mod tests {
                 for message in &in_the_other_tab {
                     let _ = shell.update(message.clone());
                 }
-                let _ = shell.update(Message::TabSelected(0));
+                let _ = shell.update(select_tab(&shell, 0));
                 let selected = shell.active_editor().selection();
                 assert_eq!(selected.as_deref(), Some("dug"));
                 let _ = shell.update(Message::Edit(Action::Scroll { lines: 1 }));
@@ -781,7 +787,7 @@ mod tests {
 
         // A text operation and `All` keep something selected, but the user has not selected it.
         let unindent = || Message::TabKeyPressed { shift: true };
-        let upper = || Message::SelectTextOp("UPPERCASE".into());
+        let upper = || text_op("UPPERCASE");
         for (message, query, still) in [
             (unindent(), "d.g", "dog"),
             (upper(), "d.g", "DOG"),
@@ -794,7 +800,7 @@ mod tests {
                 )));
                 let _ = shell.update(Message::Core(core::Message::NewTab));
                 let _ = shell.update(Message::FindQueryChanged(query.into()));
-                let _ = shell.update(Message::TabSelected(0));
+                let _ = shell.update(select_tab(&shell, 0));
                 if by_the_user {
                     let _ = shell.update(Message::Edit(Action::SelectWord));
                 }

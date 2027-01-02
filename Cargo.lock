@@ -1439,6 +1439,9 @@ dependencies = [
 name = "notepad-iced"
 version = "0.6.1"
 dependencies = [
+ "clipboard-win",
+ "clipboard_macos",
+ "clipboard_x11",
  "flate2",
  "iced",
  "iced_core",

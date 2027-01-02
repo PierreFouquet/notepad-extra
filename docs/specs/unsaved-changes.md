@@ -20,6 +20,8 @@ The app shows which files have unsaved edits and asks before it throws any of th
 - After a save that failed, the tab is unsaved until a save or `Reload` works; see [opening and
   saving](open-and-save.md). That is also so if unsaved edits were not written because another program
   has changed the file.
+- A tab whose file another program has deleted or moved is unsaved, also after `Keep in editor`, because
+  its text may be in no file. That ends when the tab is saved or the file is there again (ADR-0133).
 - After `Keep mine`, for a file that another program has changed, the tab is unsaved until it is saved or
   loaded again, because its text is in no file (ADR-0250).
 - While the app asks whether to overwrite a file with the text of a tab, that tab is unsaved, even if
@@ -111,6 +113,8 @@ The app shows which files have unsaved edits and asks before it throws any of th
 
 ### Several questions
 
+- A question's answers stand beside its words. If there is no room for that, they all move to a new
+  row together, and long words break into lines.
 - The window shows one question at a time, whatever it is about (ADR-0275). The others wait. Only for
   [large files](large-files.md) does it say how many.
 - What the user has just asked for comes first: closing a tab, quitting, a save over a changed file,
@@ -138,11 +142,8 @@ The app shows which files have unsaved edits and asks before it throws any of th
 - #452: nothing says that the app or a tab waits for a save before it closes. If the drive never
   answers, the app can only be ended from outside.
 - #217: on a Mac, the system may end the app on Cmd+Q before the question can be asked.
-- #208: a tab whose file was deleted by another program is not unsaved, so it closes without asking,
-  although its text exists nowhere else. It should count as unsaved (ADR-0133).
 - #233: with several `Untitled` tabs, `Save all` asks for all places at once, and nothing
   says which file picker belongs to which tab.
-- #244: in a narrow window, `Don’t Save` and `Cancel` can be cut off.
 
 ## Out of scope
 
@@ -151,6 +152,9 @@ The app shows which files have unsaved edits and asks before it throws any of th
 
 ## Acceptance
 
+- The answers in any width: `look::every_label_has_the_room_it_needs`,
+  `look::the_answers_to_a_question_stay_in_one_row`,
+  `look::a_question_about_a_name_without_spaces_keeps_its_words_and_answers_in_the_window`.
 - What counts as unsaved: `app::tests::an_edit_makes_a_clean_document_unsaved`,
   `app::tests::going_back_to_the_saved_text_clears_the_dirty_marker`,
   `document::tests::undo_and_redo_apply_in_place_and_track_the_dirty_flag`,
@@ -158,6 +162,8 @@ The app shows which files have unsaved edits and asks before it throws any of th
   `tests::going_back_to_the_saved_text_clears_the_dirty_dot`,
   `app::language_and_encoding::tests::set_encoding_on_a_clean_titled_tab_converts_and_marks_it_unsaved`,
   `document::tests::mark_saved_makes_the_text_and_encoding_the_saved_ones`.
+- A file that is gone: `app::outside_changes::tests::a_tab_whose_file_is_gone_is_unsaved_until_the_file_is_back`,
+  `outside_changes::tests::a_deleted_file_marks_the_tab_gone_and_keeps_the_text`.
 - Changes during a save: `app::saving::tests::an_edit_during_a_save_stays_unsaved_until_it_is_undone`,
   `app::saving::tests::an_encoding_chosen_during_a_save_stays_unsaved`,
   `app::saving::tests::after_a_save_an_undo_during_it_is_compared_with_the_written_text`,
@@ -274,7 +280,7 @@ The app shows which files have unsaved edits and asks before it throws any of th
   `app::saving::tests::after_cancel_the_loaded_text_is_saved_again`,
   `app::saving::tests::an_answer_that_writes_ends_the_wait_and_a_failed_write_is_unsaved`,
   `app::saving::tests::save_as_waits_until_a_file_is_picked_or_not`,
-  `app::saving::tests::a_question_that_a_finished_save_has_taken_away_leaves_no_mark`,
+  `app::saving::tests::a_question_about_another_file_stays_when_a_save_is_done`,
   `app::saving::tests::a_save_of_another_file_leaves_the_question_about_overwriting`,
   `questions::tests::a_save_of_another_file_that_ends_leaves_the_question_about_overwriting`,
   `app::saving::tests::an_older_save_leaves_the_question_while_another_tab_waits_to_write_the_file`,
@@ -286,7 +292,7 @@ The app shows which files have unsaved edits and asks before it throws any of th
   `app::closing::tests::cancelling_the_overwrite_after_save_all_keeps_the_app_open`,
   `app::closing::tests::cancelling_an_older_question_about_the_loaded_text_keeps_the_app_open`,
   `saving::tests::a_closed_file_picker_leaves_the_question_that_came_up_meanwhile`,
-  `saving::tests::a_save_as_that_fails_leaves_the_question_that_came_up_meanwhile`,
+  `saving::tests::a_save_as_that_fails_takes_back_the_question_that_it_came_after`,
   `saving::tests::a_closed_file_picker_calls_off_closing_and_quitting_although_the_question_stays`,
   `saving::tests::a_closed_file_picker_ends_the_wait_of_its_tab_while_another_tab_is_asked_about`,
   `app::saving::tests::a_closed_file_picker_leaves_the_tab_unsaved_while_the_question_stays`,
@@ -337,3 +343,6 @@ The app shows which files have unsaved edits and asks before it throws any of th
 | #616 | The questions of the app (closing, quitting, overwriting and loading a large file) are drawn, listed and answered in a file of their own, `crates/iced/src/questions.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code. Three are new, because no test noticed if `Don’t Save` saved, if a late click took away the question of another tab about the same file, or if `Reopen as…` spoke of unsaved changes that are none | accepted |
 | #616 | Closing a tab and quitting are handled in a file of their own in the core, `crates/core/src/app/closing.rs`, with their tests (ADR-0280). The app does the same as before. The tests move with the code. Three of the random tests that stay in `app.rs` now also run the same random steps every time, because with one case the coverage check fails for that file (ADR-0105). These runs share one helper, and a test makes sure that it fails with the steps that went wrong. Two more tests are new: one for the find bar after a tab closes or a file is read again, which only random tests noticed, and one that the app still waits for the other tabs after a save was held back | accepted |
 | #405 | The app always says `unsaved edits`, also before closing a tab and before `Reopen as…`, where it said `unsaved changes`. The list of words in the design list gets it too | accepted |
+| #208 | A tab whose file another program has deleted or moved counts as unsaved, also after `Keep in editor`. It shows ` •`, and closing it or quitting asks first. That ends when the tab is saved or the file is back as the app knows it (ADR-0133) | accepted |
+| #256 | One function draws the questions about closing, quitting, overwriting and loading a large file, and the bar about a file that changed on disk. They look and answer as before, except that in a narrow window all five move their answers together to a new row, as the question about a large file does now. This fixes part of #244 | accepted |
+| #244 | Buttons are no longer cut off in a narrow window or with a very long file name. A question’s text breaks into lines, with its answers whole below it. The find bar moves what does not fit to another row, and the status bar measures its texts to know when it needs a second one. Long names in the tabs are left to #690 | accepted |
